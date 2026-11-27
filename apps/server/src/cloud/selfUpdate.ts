@@ -302,8 +302,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   });
 });
 
+// Unused in fc; removed with the managed service in server plan Chunk 4b.
+/** @public */
 export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
   Layer.provide(ProcessRunner.layer),
+);
+
+// Upstream updates would replace the fc fork with stock T3 Code, so fc never self-updates.
+const FC_NO_SELF_UPDATE = "fc does not self-update. Pull and rebuild fc on the server instead.";
+export const layerDisabled = Layer.succeed(
+  ServerSelfUpdate,
+  ServerSelfUpdate.of({
+    update: Effect.fn("ServerSelfUpdate.update")(() =>
+      Effect.fail(new ServerSelfUpdateError({ reason: FC_NO_SELF_UPDATE })),
+    ),
+    commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(() =>
+      Effect.fail(new ServerSelfUpdateError({ reason: FC_NO_SELF_UPDATE })),
+    ),
+  }),
 );
 
 // The update outlives client sockets; progress offers to a closed queue are ignored.

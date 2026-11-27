@@ -242,4 +242,6 @@ export const make = Effect.fn("desktopUpdate.desktopAppUpdate.make")(function* (
   return DesktopAppUpdate.of({ available, run, commit });
 });
 
+// Unused in fc; removed with the managed service in server plan Chunk 4b.
+/** @public */
 export const layer = Layer.effect(DesktopAppUpdate, make());

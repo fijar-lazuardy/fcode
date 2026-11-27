@@ -463,4 +463,51 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(capturedPaths, []);
     }),
   );
+
+  // fc's privacy guarantee: even if the real layer is wired back in, nothing is sent unless
+  // telemetry is explicitly turned on and given a destination.
+  it.effect("fc: with no telemetry settings, the real layer queues and sends nothing", () =>
+    Effect.gen(function* () {
+      let sends = 0;
+      const client = HttpClient.make((request) => {
+        sends += 1;
+        return respondWithStatus(204)(request);
+      });
+      const queued = yield* Effect.gen(function* () {
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        const wasQueued = yield* analytics.record("test.fc-default");
+        yield* analytics.flush;
+        yield* TestClock.adjust("1 minute");
+        return wasQueued;
+      }).pipe(
+        Effect.provide(
+          AnalyticsService.layer.pipe(
+            Layer.provideMerge(
+              ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "fc-telemetry-off-" }),
+            ),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(HostProcess.Platform, "linux"),
+                Layer.succeed(HostProcess.Architecture, "x64"),
+                Layer.succeed(HttpClient.HttpClient, client),
+                ManagedPolicy.layerTest(),
+              ),
+            ),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+
+      assert.equal(queued, false);
+      assert.equal(sends, 0);
+    }),
+  );
+
+  it.effect("fc: the no-op layer the server uses never queues an event", () =>
+    Effect.gen(function* () {
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      assert.equal(yield* analytics.record("test.fc-noop", { index: 1 }), false);
+    }).pipe(Effect.provide(AnalyticsService.layerNoop)),
+  );
 });

@@ -273,6 +273,8 @@ const versionArgument = Argument.String("version").pipe(
   Argument.optional,
 );
 
+// Unused in fc; removed with the managed service in server plan Chunk 4b.
+/** @public */
 export const updateCommand = Command.make("update", {
   ...updateFlags,
   version: versionArgument,

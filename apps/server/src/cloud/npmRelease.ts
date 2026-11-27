@@ -127,6 +127,14 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   });
 });
 
+// Unused in fc; removed with the managed service in server plan Chunk 4b.
+/** @public */
 export const layer = Layer.effect(NpmRelease, make()).pipe(
   Layer.provide([ProcessRunner.layer, FetchHttpClient.layer]),
+);
+
+// fc never asks the npm registry for upstream releases.
+export const layerDisabled = Layer.succeed(
+  NpmRelease,
+  NpmRelease.of({ get: Effect.fn("NpmRelease.get")(() => Effect.succeed(null)) }),
 );
