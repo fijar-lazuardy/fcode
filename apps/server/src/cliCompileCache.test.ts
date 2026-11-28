@@ -61,22 +61,11 @@ it.live("loads the CLI with its cache settings only when the command needs it", 
     expect(normal.stderr.replaceAll("\\", "/")).toContain(
       `CACHE=${root}/cache/t3code/compile-cache`.replaceAll("\\", "/"),
     );
-    const launcher = yield* run({ T3CODE_HOME: "" }, ["__service-launcher"]);
+    // The process launcher starts before the CLI, so it must load neither the CLI nor its cache.
+    const launcher = yield* run({}, ["__process-launcher"]);
     expect(launcher.exitCode).toBe(1);
-    expect(launcher.stderr).toContain("[service-launcher] T3CODE_HOME is required");
+    expect(launcher.stderr).toContain("The process launcher is started by the fc server.");
     expect(launcher.stderr).not.toMatch(/LOADED_CLI_MAIN|CACHE=/);
-    const launcherHelp = yield* run({ T3CODE_HOME: "" }, ["__service-launcher", "--help"]);
-    expect(launcherHelp.exitCode).toBe(0);
-    expect(launcherHelp.stderr).toContain("LOADED_CLI_MAIN");
-    expect(launcherHelp.stdout).toContain("t3 __service-launcher [flags]");
-    const launcherFlags = yield* run({ T3CODE_HOME: "" }, [
-      "__service-launcher",
-      "--log-level",
-      "debug",
-    ]);
-    expect(launcherFlags.exitCode).toBe(1);
-    expect(launcherFlags.stderr).toContain("LOADED_CLI_MAIN");
-    expect(launcherFlags.stderr).toContain("[service-launcher] T3CODE_HOME is required");
     const cacheDir = `${root}/cache/t3code/compile-cache`;
     yield* fs.makeDirectory(`${cacheDir}/v24.0.0-x64-legacy-1000`, { recursive: true });
     yield* fs.writeFileString(`${cacheDir}/v24.0.0-x64-legacy-1000/0123abcd`, "stale");

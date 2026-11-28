@@ -34,7 +34,6 @@ import {
 } from "../serverRuntimeState.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import {
-  DevServerNotProxiableError,
   resolveTailscaleLocalTarget,
   ServePortOccupiedError,
   TailscaleServeTargetRefusedError,
@@ -53,23 +52,19 @@ const baseState = {
 } as const satisfies PersistedServerRuntimeState;
 
 describe("pair tailscale local target", () => {
-  it("proxies the dev web port for dev servers", () => {
+  // fc has no web client, so nothing listens at a dev server's recorded dev URL.
+  it("proxies the server's own port, even for dev servers", () => {
     expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://localhost:5733/" })).toEqual(
-      { localPort: 5_733 },
+      { localPort: 3_773 },
     );
-    // tailscale serve defaults to loopback, so non-loopback dev servers need an explicit target.
+    // tailscale serve defaults to loopback, so a non-loopback server needs an explicit target.
     expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://192.168.1.10:5733/" }),
-    ).toEqual({ localPort: 5_733, localHost: "192.168.1.10" });
-    expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://[fd7a:115c::1]:5733/" }),
-    ).toEqual({ localPort: 5_733, localHost: "[fd7a:115c::1]" });
-  });
-
-  it("rejects HTTPS dev URLs, which tailscale serve cannot proxy", () => {
-    expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "https://localhost:5733/" }),
-    ).toBeInstanceOf(DevServerNotProxiableError);
+      resolveTailscaleLocalTarget({
+        ...baseState,
+        host: "192.168.1.10",
+        devUrl: "http://localhost:5733/",
+      }),
+    ).toEqual({ localPort: 3_773, localHost: "192.168.1.10" });
   });
 });
 
@@ -316,7 +311,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("pairs through the recorded dev web URL for dev servers", () =>
+  it.effect("pairs dev servers through their own port, not the unserved dev URL", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
         const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-dev-test-"));
@@ -332,7 +327,8 @@ describe("t3 pair", () => {
 
         const output = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
 
-        assert.include(output, "Pairing URL: http://localhost:5733/pair#token=");
+        assert.include(output, `Pairing URL: http://127.0.0.1:${port}/pair#token=`);
+        assert.notInclude(output, "5733");
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
