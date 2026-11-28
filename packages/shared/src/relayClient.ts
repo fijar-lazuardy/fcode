@@ -717,5 +717,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
   return RelayClient.of({ resolve, install, installWithProgress, pruneManagedVersions });
 });
 
+/** @public */
 export const layerCloudflared = (options: CloudflaredRelayClientOptions) =>
   Layer.effect(RelayClient, makeCloudflaredRelayClient(options));

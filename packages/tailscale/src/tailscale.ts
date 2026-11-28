@@ -355,6 +355,7 @@ export const parseTailscaleExitNode = (
     }),
   );
 
+/** @public */
 export const readTailscaleExitNode = readTailscaleOutput("status", ["status", "--json"]).pipe(
   Effect.flatMap(parseTailscaleExitNode),
 );
