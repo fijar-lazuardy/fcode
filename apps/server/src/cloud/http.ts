@@ -1,4 +1,4 @@
-// fc has no T3 Connect. Clients still call this group, so it answers "not linked" and refuses the rest.
+// fcode has no T3 Connect. Clients still call this group, so it answers "not linked" and refuses the rest.
 import {
   AuthRelayReadScope,
   EnvironmentHttpApi,

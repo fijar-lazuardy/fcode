@@ -74,9 +74,9 @@ export const startCommand = Command.make("start", { ...sharedServerCommandFlags 
 const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCommandFlags;
 
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
-  Command.withShortDescription("Run the fc server in this terminal, with no browser."),
+  Command.withShortDescription("Run the fcode server in this terminal, with no browser."),
   Command.withDescription(
-    "Run the fc server in this terminal without opening a browser, and print pairing details. The fc systemd unit runs this.",
+    "Run the fcode server in this terminal without opening a browser, and print pairing details. The fcode systemd unit runs this.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(

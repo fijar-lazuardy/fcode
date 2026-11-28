@@ -60,7 +60,7 @@ export class DesktopAppUnreachableError extends Schema.TaggedError<DesktopAppUnr
   },
 ) {
   override get message(): string {
-    return "Could not reach the fc desktop app. Start or update the desktop app on this machine, then run `fcode app` again. A running fc server is not enough.";
+    return "Could not reach the fcode desktop app. Start or update the desktop app on this machine, then run `fcode app` again. A running fcode server is not enough.";
   }
 }
 
@@ -276,6 +276,6 @@ export const appCommand = Command.make("app", {
     Argument.optional,
   ),
 }).pipe(
-  Command.withDescription("Open a project in the running fc desktop app."),
+  Command.withDescription("Open a project in the running fcode desktop app."),
   Command.withHandler(runAppCommand),
 );

@@ -225,7 +225,7 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
   row: Row,
 ): Row => ({ ...row, item: withoutFileText(row.item) });
 
-/** The public host guests open shares on. Upstream used the T3 Connect tunnel; fc has none. */
+/** The public host guests open shares on. Upstream used the T3 Connect tunnel; fcode has none. */
 export class GuestShareHost extends Context.Reference<Effect.Effect<string | null>>(
   "t3/guest/GuestShareHost",
   { defaultValue: () => Effect.succeed(null) },

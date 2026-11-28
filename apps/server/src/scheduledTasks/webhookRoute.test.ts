@@ -96,7 +96,7 @@ describe("webhook route", () => {
     }),
   );
 
-  it.live("trusts no relay delivery headers, since fc has no T3 Connect relay", () =>
+  it.live("trusts no relay delivery headers, since fcode has no T3 Connect relay", () =>
     Effect.gen(function* () {
       const received: Array<WebhookTriggerRequest> = [];
       const { handler, dispose } = handlerFor((request) => {

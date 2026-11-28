@@ -149,7 +149,7 @@ export default mergeConfig(
       define: {
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
-        // fc bakes in no T3 Connect, Clerk, or relay-tracing endpoints.
+        // fcode bakes in no T3 Connect, Clerk, or relay-tracing endpoints.
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(""),
         __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(""),
         __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(""),

@@ -66,7 +66,7 @@ First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
 - How is T3 Code running on this machine: `t3 serve` in a terminal, the
-  `fc` systemd user unit, or the desktop app?
+  `fcode` systemd user unit, or the desktop app?
 - Which surface is the user connecting from: the desktop app against a local
   server, the desktop app against a remote server, or the mobile app?
 

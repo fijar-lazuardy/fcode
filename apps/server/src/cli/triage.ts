@@ -169,7 +169,7 @@ export const triageCommand = Command.make("triage", {
   model: modelFlag,
 }).pipe(
   Command.withDescription(
-    "Investigate an fc problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
+    "Investigate an fcode problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {

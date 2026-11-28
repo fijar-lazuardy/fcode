@@ -301,7 +301,7 @@ const layerResourceDiagnostics = Layer.mergeAll(
   ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
 );
 
-// cloudflared only carries T3 Connect, which fc does not have, so it is never installed.
+// cloudflared only carries T3 Connect, which fcode does not have, so it is never installed.
 const relayClientUnavailable = () =>
   Effect.fail(
     new RelayClient.RelayClientInstallError({
@@ -627,7 +627,7 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
 );
 
 // systemd sets INVOCATION_ID for a unit's processes and children inherit it, so also require the
-// manager as parent: only the unit's main process is brought back by fc.service's Restart=always.
+// manager as parent: only the unit's main process is brought back by fcode.service's Restart=always.
 const isSystemdMainProcess = Effect.gen(function* () {
   if ((yield* HostProcess.Environment).INVOCATION_ID === undefined) return false;
   const fs = yield* FileSystem.FileSystem;

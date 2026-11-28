@@ -46,7 +46,7 @@ Of note: Most T3 Code contributions will come from T3 Code itself, often control
 ## The two ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Writing to the live install.** `~/.fc/userdata` is the developer's real fc database, in use while you work (so is `~/.t3/userdata` if T3 Code is installed). Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
+2. **Writing to the live install.** `~/.fcode/userdata` is the developer's real fcode database, in use while you work (so is `~/.t3/userdata` if T3 Code is installed). Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
 
 ## Hit every surface
 

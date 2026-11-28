@@ -64,7 +64,7 @@ it.live("loads the CLI with its cache settings only when the command needs it", 
     // The process launcher starts before the CLI, so it must load neither the CLI nor its cache.
     const launcher = yield* run({}, ["__process-launcher"]);
     expect(launcher.exitCode).toBe(1);
-    expect(launcher.stderr).toContain("The process launcher is started by the fc server.");
+    expect(launcher.stderr).toContain("The process launcher is started by the fcode server.");
     expect(launcher.stderr).not.toMatch(/LOADED_CLI_MAIN|CACHE=/);
     const cacheDir = `${root}/cache/t3code/compile-cache`;
     yield* fs.makeDirectory(`${cacheDir}/v24.0.0-x64-legacy-1000`, { recursive: true });

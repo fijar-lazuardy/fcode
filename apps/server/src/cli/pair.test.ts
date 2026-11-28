@@ -52,7 +52,7 @@ const baseState = {
 } as const satisfies PersistedServerRuntimeState;
 
 describe("pair tailscale local target", () => {
-  // fc has no web client, so nothing listens at a dev server's recorded dev URL.
+  // fcode has no web client, so nothing listens at a dev server's recorded dev URL.
   it("proxies the server's own port, even for dev servers", () => {
     expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://localhost:5733/" })).toEqual(
       { localPort: 3_773 },

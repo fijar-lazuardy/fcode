@@ -36,7 +36,7 @@ const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Net
 
 export const makeCli = () =>
   Command.make("fcode", { ...sharedServerCommandFlags }).pipe(
-    Command.withDescription("Run the fc server in this terminal and open it in your browser."),
+    Command.withDescription("Run the fcode server in this terminal and open it in your browser."),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
       Command.make("help").pipe(
