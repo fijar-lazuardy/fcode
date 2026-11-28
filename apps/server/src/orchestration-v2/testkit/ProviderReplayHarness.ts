@@ -137,7 +137,6 @@ export function makeReplayServerConfig(
       host: undefined,
       cwd: process.cwd(),
       baseDir,
-      staticDir: undefined,
       devUrl: undefined,
       devAllowedOrigins: [],
       noBrowser: false,
