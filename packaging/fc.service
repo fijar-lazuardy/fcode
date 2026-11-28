@@ -1,0 +1,22 @@
+# fc server as a systemd user service.
+#   loginctl enable-linger $USER
+#   cp packaging/fc.service ~/.config/systemd/user/   # then edit ExecStart below
+#   systemctl --user enable --now fc
+#   node apps/server/dist/bin.mjs pair --base-dir ~/.fc   # once per client
+#
+# Edit ExecStart for this machine: the repo path, this server's Tailscale IP
+# (`tailscale ip -4`), and a free port. Pass them as flags, not T3CODE_* env vars,
+# which every agent and dev server started by fc would inherit.
+
+[Unit]
+Description=fc server
+
+[Service]
+# Binding fails until tailscaled has the address; Restart retries it.
+ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/fc/apps/server/dist/bin.mjs serve --base-dir %h/.fc --host 100.64.0.1 --port 13780
+WorkingDirectory=%h
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

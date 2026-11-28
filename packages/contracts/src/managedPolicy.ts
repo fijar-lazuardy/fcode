@@ -153,6 +153,7 @@ export function managedUpdatesMessage(organization: string): string {
 }
 
 /** The message when the policy allows only stable releases. */
+/** @public */
 export function managedNightlyDeniedMessage(organization: string): string {
   return `${managedUpdatesMessage(organization)} Only stable releases can be installed.`;
 }

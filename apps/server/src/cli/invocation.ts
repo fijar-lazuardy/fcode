@@ -9,18 +9,11 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 
 import packageJson from "../../package.json" with { type: "json" };
-import {
-  findPosixLauncher,
-  readPosixLauncherTarget,
-  resolveLauncherPath,
-} from "../cloud/pinnedRuntime.ts";
-
-const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/t3$/;
 
 export type CliRunner = "npx" | "pnpm dlx" | "bunx";
 
 /** Detection is best-effort; callers must fail closed to a plain `t3` command. */
-export function detectCliRunner(entryPath: string): CliRunner | null {
+function detectCliRunner(entryPath: string): CliRunner | null {
   const path = entryPath.replaceAll("\\", "/");
   if (path.includes("/_npx/")) {
     return "npx";
@@ -49,7 +42,7 @@ const decodeInstallManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(I
  * `T3CODE_NPM_LAUNCHER_PATH` is inherited by child shells, so accept it only for this package
  * version to avoid claiming another `t3` invocation is the npm install.
  */
-export const resolveEntryPath = Effect.gen(function* () {
+const resolveEntryPath = Effect.gen(function* () {
   const npmLauncher = (yield* HostProcess.Environment).T3CODE_NPM_LAUNCHER_PATH?.trim();
   if (npmLauncher) {
     const fs = yield* FileSystem.FileSystem;
@@ -74,32 +67,6 @@ export const resolveServerInstallation = Effect.gen(function* () {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const entry = yield* fs.realPath(yield* resolveEntryPath);
-  const runtime = PINNED_RUNTIME_ENTRY.exec(entry);
-  if (runtime) {
-    const launchedAs = yield* resolveLauncherPath;
-    if (launchedAs === undefined) return null;
-    const link = yield* fs.readLink(launchedAs).pipe(Effect.option);
-    // A launcher script execs the runtime itself, so look for the script that runs it.
-    const launcher = Option.isSome(link)
-      ? launchedAs
-      : yield* findPosixLauncher({
-          launchedAs,
-          versionsDir: path.join(runtime[1] || "/", "runtime/versions"),
-        });
-    // None for a runtime started directly, as SSH launches do, or through a copy.
-    if (launcher === undefined) return null;
-    const target = Option.isSome(link)
-      ? path.resolve(path.dirname(launcher), link.value)
-      : yield* readPosixLauncherTarget(launcher);
-    // Keep the home as the launcher spells it; `t3 update` only repoints launchers into that spelling.
-    const linked = target === undefined ? null : PINNED_RUNTIME_ENTRY.exec(target);
-    if (!linked || (yield* fs.realPath(linked[1] || "/")) !== (runtime[1] || "/")) return null;
-    return {
-      kind: "t3-launcher",
-      launcher,
-      baseDir: linked[1] || "/",
-    } satisfies ServerInstallation;
-  }
   const match = /^(.*)\/lib\/node_modules\/t3\/(?:dist\/bin\.mjs|bin\/t3\.mjs)$/.exec(entry);
   if (!match) {
     const runner = detectCliRunner(entry);
@@ -226,16 +193,6 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
 });
 
 /** A hint's command, run against the caller's `--base-dir` when one was given. */
-export const resolveHostCliHint = (
-  subcommand: string,
-  baseDir: Option.Option<string>,
-  args: ReadonlyArray<string> = [],
-) =>
-  resolveHostCliCommand(subcommand, [
-    ...Option.match(baseDir, { onNone: () => [], onSome: (dir) => ["--base-dir", dir] }),
-    ...args,
-  ]).pipe(Effect.map(({ command }) => command));
-
 /**
  * `sudo` resets PATH on most distributions, which drops a user-installed Node
  * (nvm, fnm, a tarball) and with it `npx` or a global `t3`, so the command
