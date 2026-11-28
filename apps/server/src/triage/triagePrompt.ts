@@ -69,11 +69,10 @@ Diagnosis grounded in source beats guessing.
 First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
-- How is T3 Code running on this machine: \`npx t3 serve\` in a terminal, the
-  background service, or the desktop app?
-- Which surface is the user connecting from: the website (app.t3.codes), the
-  desktop app against a local server, the desktop app against a remote server,
-  or the mobile app?
+- How is T3 Code running on this machine: \`t3 serve\` in a terminal, the
+  \`fc\` systemd user unit, or the desktop app?
+- Which surface is the user connecting from: the desktop app against a local
+  server, the desktop app against a remote server, or the mobile app?
 
 Then work from evidence, not assumption. In rough order of value:
 
@@ -226,7 +225,6 @@ export interface TriageContextInput {
     readonly dbPath: string;
     readonly settingsPath: string;
     readonly logsDir: string;
-    readonly serviceLogPath: string;
     readonly desktopBackendLogGlob: string;
     readonly serverTracePath: string;
     readonly providerEventLogPath: string;
@@ -311,7 +309,7 @@ ${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undef
 - Database (SQLite; write only with the user's explicit permission): ${input.paths.dbPath}
 - Settings: ${input.paths.settingsPath}
 - Logs dir: ${input.paths.logsDir}
-- Service log (systemd/launchd service installs only): ${input.paths.serviceLogPath}
+- Service log (systemd user unit only): \`journalctl --user -u fc\`
 - Desktop backend logs (glob; one file per backend plus rotated copies; written only when a backend crashes or fails to start): ${input.paths.desktopBackendLogGlob}
 - Server trace (ndjson): ${input.paths.serverTracePath}
 - Provider event log: ${input.paths.providerEventLogPath}

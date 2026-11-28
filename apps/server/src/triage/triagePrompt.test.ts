@@ -70,7 +70,6 @@ const contextInput = {
     dbPath: "/home/u/.t3/userdata/state.sqlite",
     settingsPath: "/home/u/.t3/userdata/settings.json",
     logsDir: "/home/u/.t3/userdata/logs",
-    serviceLogPath: "/home/u/.t3/userdata/logs/boot-service.log",
     desktopBackendLogGlob: "/home/u/.t3/userdata/logs/server-child*.log*",
     serverTracePath: "/home/u/.t3/userdata/logs/server.trace.ndjson",
     providerEventLogPath: "/home/u/.t3/userdata/logs/provider/events.log",

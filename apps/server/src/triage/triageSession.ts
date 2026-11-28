@@ -77,7 +77,6 @@ export const writeTriageSession = Effect.fn("triage.writeTriageSession")(functio
         dbPath: paths.dbPath,
         settingsPath: paths.settingsPath,
         logsDir: paths.logsDir,
-        serviceLogPath: path.join(paths.logsDir, "boot-service.log"),
         desktopBackendLogGlob: path.join(paths.logsDir, "server-child*.log*"),
         serverTracePath: paths.serverTracePath,
         providerEventLogPath: paths.providerEventLogPath,
