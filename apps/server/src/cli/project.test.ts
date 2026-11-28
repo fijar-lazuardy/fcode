@@ -77,7 +77,6 @@ const makeConfig = (baseDir: string) =>
       cwd: process.cwd(),
       baseDir,
       ...derivedPaths,
-      staticDir: undefined,
       devUrl: undefined,
       devAllowedOrigins: [],
       noBrowser: true,

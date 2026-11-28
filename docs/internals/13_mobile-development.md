@@ -35,5 +35,4 @@ Expo enables the compiler through `experiments.reactCompiler` in `app.config.ts`
 `babel.config.js`), and release builds ship unmemoized bailouts silently (`panicThreshold: "NONE"`).
 [`reactCompilerCoverage.test.ts`](../../apps/mobile/src/reactCompilerCoverage.test.ts) enforces
 compilation across source files and fails on new bailouts or stale entries in `KNOWN_BAILOUTS`. When
-fixing a listed file, remove its entry and manual `useMemo`/`useCallback`/`memo` in the same change
-(see [Web UI](./10_web-ui.md#react-compiler) for common rewrites).
+fixing a listed file, remove its entry and manual `useMemo`/`useCallback`/`memo` in the same change.

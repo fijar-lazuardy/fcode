@@ -63,39 +63,6 @@ export interface LocalChatMessage {
   readonly updatedAt: string;
 }
 
-export function codexFeedbackMessage(
-  submission: CodexFeedbackSubmission,
-  role: "user" | "assistant" = "user",
-  resolve: MFunctionType = mFallback,
-): LocalChatMessage {
-  const text =
-    role === "user"
-      ? submission.command
-      : submission.status === "sent"
-        ? resolve(
-            msg("Feedback sent to OpenAI.\n\nThread ID: `{feedbackId}`", {
-              feedbackId: submission.feedbackId,
-            }),
-          )
-        : submission.status === "failed"
-          ? resolve(
-              msg("Could not send feedback to OpenAI.\n\n{errorMessage}", {
-                errorMessage: submission.errorMessage,
-              }),
-            )
-          : resolve(msg("Sending feedback to OpenAI..."));
-
-  return {
-    id: role === "user" ? submission.id : MessageId.make(`${submission.id}:feedback`),
-    role,
-    text,
-    turnId: null,
-    streaming: false,
-    createdAt: submission.createdAt,
-    updatedAt: submission.createdAt,
-  };
-}
-
 export async function submitCodexFeedback<E>(
   input: {
     readonly submission: CodexFeedbackSubmissionDetails;

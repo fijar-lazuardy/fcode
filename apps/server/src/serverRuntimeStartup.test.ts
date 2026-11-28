@@ -27,7 +27,6 @@ import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
-import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
@@ -40,12 +39,10 @@ import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectService from "./project/ProjectService.ts";
-import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
-import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 
 it.effect.each([
   "disabled-codex",
@@ -89,7 +86,6 @@ it.effect.each([
         otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
         otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
         otelEnvironment: OtelEnvironment.none,
-        staticDir: undefined,
         devAllowedOrigins: [],
         desktopBootstrapToken: undefined,
         logWebSocketEvents: false,
@@ -117,7 +113,6 @@ it.effect.each([
       }),
       Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
-      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ start: () => Effect.void }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
         publish: (event) =>
@@ -203,14 +198,7 @@ it.effect.each([
               );
         },
       }),
-      Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({
-        managed: false,
-        protocol: undefined,
-        prepareTrial: () => Effect.undefined,
-      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      Layer.mock(AnalyticsService.AnalyticsService)({}),
-      // No provider logins or Connect link, so startup records no owners.
       FileSystem.layerNoop({}),
       Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
@@ -241,25 +229,6 @@ it.effect.each([
       Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
       Effect.provideService(ServerActivation, Effect.never),
     );
-  }),
-);
-
-it.effect("interrupts the effect worker when awareness relay startup fails", () =>
-  Effect.gen(function* () {
-    const workerInterrupted = yield* Ref.make(false);
-    const workerFiberRef = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
-
-    const exit = yield* ServerRuntimeStartup.startEffectWorkerWithRelay({
-      runWorker: Effect.never.pipe(Effect.ensuring(Ref.set(workerInterrupted, true))),
-      startRelay: Effect.yieldNow.pipe(
-        Effect.andThen(Effect.die("awareness relay startup failed")),
-      ),
-      workerFiberRef,
-    }).pipe(Effect.exit);
-
-    assert.isTrue(Exit.isFailure(exit));
-    assert.isTrue(yield* Ref.get(workerInterrupted));
-    assert.isNull(yield* Ref.get(workerFiberRef));
   }),
 );
 

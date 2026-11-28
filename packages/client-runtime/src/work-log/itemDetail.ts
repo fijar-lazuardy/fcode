@@ -212,7 +212,7 @@ export interface FileSearchResultGroup {
 }
 
 /** Results under one heading per file, in first-seen order, the way `rg --heading` prints them. */
-export function groupFileSearchResults(
+function groupFileSearchResults(
   results: ReadonlyArray<OrchestrationV2FileSearchResult>,
 ): ReadonlyArray<FileSearchResultGroup> {
   const groups = new Map<string, OrchestrationV2FileSearchResult[]>();

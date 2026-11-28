@@ -42,6 +42,7 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
 /**
  * Provider-native subagents ask on their parent. The coordinator answers child questions,
  * but not a card only the user can answer, such as a secret.
+ * @public
  */
 export function subagentAwaitsUser(
   thread: Pick<

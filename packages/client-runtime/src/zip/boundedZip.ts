@@ -4,8 +4,8 @@ import { ZipError } from "./zipError.ts";
 
 export const ARCHIVE_MAX_BYTES = 50 * 1024 * 1024;
 export const ARCHIVE_ENTRY_MAX_BYTES = 10 * 1024 * 1024;
-export const ARCHIVE_MAX_ENTRIES = 2048;
-export const ARCHIVE_MAX_RATIO = 200;
+const ARCHIVE_MAX_ENTRIES = 2048;
+const ARCHIVE_MAX_RATIO = 200;
 
 export async function boundedZip(
   bytes: ArrayBuffer,

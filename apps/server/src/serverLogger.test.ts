@@ -85,7 +85,6 @@ const layerConfig = (overrides: Partial<ServerConfig.ServerConfig["Service"]>) =
         desktopTelemetryFd: undefined,
         desktopTelemetryControlFd: undefined,
         resourceMonitorPath: undefined,
-        staticDir: undefined,
         devUrl: undefined,
         devAllowedOrigins: [],
         noBrowser: false,

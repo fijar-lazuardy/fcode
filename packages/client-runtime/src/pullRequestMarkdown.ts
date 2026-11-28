@@ -381,13 +381,3 @@ export function githubEmojiAliases(
   }
   return found;
 }
-
-export function expandGithubEmojiAliases(text: string): string {
-  let expanded = "";
-  let start = 0;
-  for (const alias of githubEmojiAliases(text)) {
-    expanded += text.slice(start, alias.index) + alias.emoji;
-    start = alias.index + alias.text.length;
-  }
-  return start === 0 ? text : expanded + text.slice(start);
-}

@@ -4,6 +4,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -11,9 +12,8 @@ import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {
@@ -137,6 +137,49 @@ const runtimePort = Command.make("runtime-port", {
   ),
 );
 
+const SEMVER_NUMBER = "(?:0|[1-9]\\d*)";
+const SEMVER_PRERELEASE = `(?:${SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const EXACT_VERSION = new RegExp(
+  `^${SEMVER_NUMBER}\\.${SEMVER_NUMBER}\\.${SEMVER_NUMBER}(?:-${SEMVER_PRERELEASE}(?:\\.${SEMVER_PRERELEASE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
+);
+
+function compareExactVersions(left: string, right: string): number {
+  const parse = (version: string) => {
+    const withoutBuild = version.split("+", 1)[0] ?? version;
+    const separator = withoutBuild.indexOf("-");
+    const core = separator === -1 ? withoutBuild : withoutBuild.slice(0, separator);
+    const prerelease = separator === -1 ? undefined : withoutBuild.slice(separator + 1);
+    const [major = "0", minor = "0", patch = "0"] = core.split(".");
+    return {
+      core: [BigInt(major), BigInt(minor), BigInt(patch)] as const,
+      prerelease: prerelease?.split(".") ?? [],
+    };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const x = a.core[index] ?? 0n;
+    const y = b.core[index] ?? 0n;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  if (a.prerelease.length === 0 || b.prerelease.length === 0) {
+    return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length === 0 ? 1 : -1;
+  }
+  const count = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let index = 0; index < count; index += 1) {
+    const x = a.prerelease[index];
+    const y = b.prerelease[index];
+    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
+    if (x === y) continue;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) return BigInt(x) < BigInt(y) ? -1 : 1;
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
 const decodeRunningServer = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ pid: Schema.Number, serverVersion: Schema.String })),
 );
@@ -147,8 +190,8 @@ export const keepsRunningServer = (runtimeJson: string, pid: number, ownVersion:
     onNone: () => false,
     onSome: (runtime) =>
       runtime.pid === pid &&
-      isExactServiceVersion(runtime.serverVersion) &&
-      compareExactServiceVersions(runtime.serverVersion, ownVersion) >= 0,
+      EXACT_VERSION.test(runtime.serverVersion) &&
+      compareExactVersions(runtime.serverVersion, ownVersion) >= 0,
   });
 
 /** Exits 0 when the managed server `pid` runs this version or a newer one, else 1. */
@@ -181,13 +224,13 @@ const updateRemaining = Command.make("update-remaining", {
   Command.provide(DesktopUpdateMarker.layer),
 );
 
-/** Exits 0 while a server holds this home or a boot service is about to start one. */
+/** Exits 0 while a server holds this home. */
 const homeOwned = Command.make("home-owned", {
   baseDir: Argument.String("base-dir"),
 }).pipe(
   Command.withHandler(({ baseDir }) =>
-    Effect.promise(async () => {
-      if (!((await serviceLauncherIsServing(baseDir)) || (await stateDirOwned(baseDir)))) {
+    Effect.sync(() => {
+      if (!isServerOwnershipHeld(NodePath.join(baseDir, "userdata", "server-runtime.json"))) {
         process.exitCode = 1;
       }
     }),
