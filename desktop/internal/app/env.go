@@ -1,0 +1,186 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// backend is what the UI needs from a session supervisor; tests fake it.
+type backend interface {
+	State() session.State
+	Retry()
+	Stop()
+	Call(ctx context.Context, tag string, payload any) (json.RawMessage, error)
+	Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error)
+	Subscribe(tag string, payload func() any, onValue func(json.RawMessage) error) subscription
+}
+
+type subscription interface {
+	Restart()
+	Close()
+}
+
+type supervisorBackend struct{ *session.Supervisor }
+
+func (b supervisorBackend) Subscribe(tag string, payload func() any, onValue func(json.RawMessage) error) subscription {
+	return b.Supervisor.Subscribe(tag, payload, onValue)
+}
+
+// maxCachedThreads bounds the threads kept after you leave them, for fast back navigation.
+const maxCachedThreads = 8
+
+// Env is one paired server. Fields under mu are written by stream goroutines
+// and read by the view; the view holds mu while it builds the env's part.
+type Env struct {
+	cred    auth.Credential
+	backend backend
+	redraw  func()
+
+	mu      sync.Mutex
+	conn    session.State
+	shell   state.Shell
+	config  state.Config
+	threads map[string]*threadEntry
+	opened  []string // thread ids, least recently opened first
+	access  accessState
+}
+
+type threadEntry struct {
+	data *state.Thread
+	sub  subscription
+}
+
+type backendFactory func(cred auth.Credential, opts session.Options) backend
+
+func realBackend(hc *http.Client) backendFactory {
+	return func(cred auth.Credential, opts session.Options) backend {
+		opts.Dial = session.Dialer(hc, cred)
+		return supervisorBackend{session.New(opts)}
+	}
+}
+
+func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func()) *Env {
+	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}}
+	e.backend = makeBackend(cred, session.Options{
+		OnState: func(s session.State) {
+			e.mu.Lock()
+			e.conn = s
+			e.mu.Unlock()
+			e.redraw()
+		},
+		OnConfig: func(v json.RawMessage) {
+			e.mu.Lock()
+			_ = e.config.Apply(v)
+			e.mu.Unlock()
+			e.redraw()
+		},
+	})
+	e.backend.Subscribe(state.SubscribeShellRPC,
+		func() any {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			return e.shell.SubscribePayload()
+		},
+		func(v json.RawMessage) error {
+			e.mu.Lock()
+			err := e.shell.Apply(v)
+			if err != nil {
+				e.shell.Reset()
+			}
+			e.mu.Unlock()
+			e.redraw()
+			return err
+		})
+	return e
+}
+
+func (e *Env) ID() string { return e.cred.EnvironmentID }
+
+func (e *Env) Label() string {
+	if e.cred.Label != "" {
+		return e.cred.Label
+	}
+	return e.cred.HTTPBase
+}
+
+func (e *Env) stop() {
+	e.mu.Lock()
+	for _, t := range e.threads {
+		if t.sub != nil {
+			t.sub.Close()
+		}
+	}
+	if e.access.sub != nil {
+		e.access.sub.Close()
+	}
+	e.mu.Unlock()
+	e.backend.Stop()
+}
+
+// openThread keeps one live subscription per thread the user is looking at,
+// and the projections of the last few for when they come back.
+func (e *Env) openThread(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	entry := e.threads[id]
+	if entry == nil {
+		entry = &threadEntry{data: state.NewThread(id)}
+		e.threads[id] = entry
+	}
+	e.touch(id)
+	if entry.sub != nil {
+		return
+	}
+	entry.sub = e.backend.Subscribe(state.SubscribeThreadRPC,
+		func() any {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			return entry.data.SubscribePayload()
+		},
+		func(v json.RawMessage) error {
+			e.mu.Lock()
+			err := entry.data.Apply(v)
+			if err != nil {
+				entry.data.Reset()
+			}
+			e.mu.Unlock()
+			e.redraw()
+			return err
+		})
+}
+
+// closeThread ends the live stream but keeps the projection and its cursor cached.
+func (e *Env) closeThread(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if entry := e.threads[id]; entry != nil && entry.sub != nil {
+		entry.sub.Close()
+		entry.sub = nil
+	}
+}
+
+func (e *Env) touch(id string) {
+	for i, o := range e.opened {
+		if o == id {
+			e.opened = append(e.opened[:i], e.opened[i+1:]...)
+			break
+		}
+	}
+	e.opened = append(e.opened, id)
+	for len(e.opened) > maxCachedThreads {
+		old := e.opened[0]
+		e.opened = e.opened[1:]
+		if entry := e.threads[old]; entry != nil {
+			if entry.sub != nil {
+				entry.sub.Close()
+			}
+			delete(e.threads, old)
+		}
+	}
+}

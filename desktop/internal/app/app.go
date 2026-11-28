@@ -1,0 +1,255 @@
+// Package app is the desktop client's interface. Views read state under each
+// Env's lock and never touch the network; actions run on goroutines and come
+// back through Window.Update.
+package app
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// Window is the part of *mygo.Window the app uses.
+type Window interface {
+	Update(fn func())
+	Invalidate()
+}
+
+type Options struct {
+	Store  *auth.Store
+	Device auth.Device
+	HTTP   *http.Client
+	// PrefsPath holds app preferences; empty keeps them in memory.
+	PrefsPath string
+	// SetTheme applies "system", "light" or "dark".
+	SetTheme func(theme string)
+	// Pair, revoke and backends default to the real network; tests replace them.
+	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
+	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
+	makeBackend backendFactory
+	spawn       func(func()) // runs background work; tests run it inline
+}
+
+const (
+	pageNone = iota
+	pageThread
+	pageNewThread
+	pageAddProject
+	pagePair
+	pageSettings
+)
+
+type App struct {
+	opts Options
+	win  Window
+	envs []*Env
+
+	// Everything below is touched only on the main thread.
+	selected      string // sidebar item id
+	page          int
+	envID         string // environment of the page
+	threadID      string
+	projectID     string
+	sidebarWidth  float32
+	md            markdown.Options
+	lists         map[string]*ui.ListState
+	drafts        map[string]string
+	sendErr       string
+	sending       bool
+	responding    map[string]bool                 // runtime request ids answered
+	stopping      map[string]bool                 // run ids asked to stop
+	models        map[string]state.ModelSelection // model picked per draft key
+	workspaces    map[string]*workspaceChoice     // where a new thread runs, per draft key
+	composerFocus ui.Handle
+	prefs         prefs
+
+	pair     pairForm
+	project  projectForm
+	settings settingsForm
+}
+
+func New(opts Options) *App {
+	if opts.Pair == nil {
+		opts.Pair = func(ctx context.Context, t auth.Target) (auth.Credential, error) {
+			return auth.Pair(ctx, opts.HTTP, t, opts.Device)
+		}
+	}
+	if opts.revoke == nil {
+		opts.revoke = func(ctx context.Context, c auth.Credential, sessionID string) error {
+			return auth.RevokeClient(ctx, opts.HTTP, c, sessionID)
+		}
+	}
+	if opts.makeBackend == nil {
+		opts.makeBackend = realBackend(opts.HTTP)
+	}
+	if opts.spawn == nil {
+		opts.spawn = func(fn func()) { go fn() }
+	}
+	return &App{
+		opts:         opts,
+		sidebarWidth: 260,
+		lists:        map[string]*ui.ListState{},
+		drafts:       map[string]string{},
+		responding:   map[string]bool{},
+		stopping:     map[string]bool{},
+		models:       map[string]state.ModelSelection{},
+		workspaces:   map[string]*workspaceChoice{},
+		prefs:        loadPrefs(opts.PrefsPath),
+	}
+}
+
+// Start loads the paired environments and connects to each. Call it once the
+// window exists.
+func (a *App) Start(win Window) error {
+	a.win = win
+	if a.opts.SetTheme != nil {
+		a.opts.SetTheme(a.prefs.Theme)
+	}
+	creds, err := a.opts.Store.Load()
+	for _, c := range creds {
+		a.addEnv(c)
+	}
+	if len(a.envs) == 0 {
+		a.page = pagePair
+	}
+	return err
+}
+
+// Stop closes every connection.
+func (a *App) Stop() {
+	for _, e := range a.envs {
+		e.stop()
+	}
+}
+
+func (a *App) addEnv(c auth.Credential) *Env {
+	for i, e := range a.envs {
+		if e.ID() == c.EnvironmentID { // re-paired: replace the parked session
+			e.stop()
+			a.envs = append(a.envs[:i], a.envs[i+1:]...)
+			break
+		}
+	}
+	e := startEnv(c, a.opts.makeBackend, a.win.Invalidate)
+	a.envs = append(a.envs, e)
+	return e
+}
+
+func (a *App) env(id string) *Env {
+	for _, e := range a.envs {
+		if e.ID() == id {
+			return e
+		}
+	}
+	return nil
+}
+
+// later runs fn on a goroutine and then done on the main thread.
+func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, error)) {
+	a.opts.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		v, err := fn(ctx)
+		a.win.Update(func() { done(v, err) })
+	})
+}
+
+func (a *App) View(c *ui.Context) {
+	a.shortcuts(c)
+	if a.page == pagePair && len(a.envs) == 0 {
+		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
+		return
+	}
+	ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.content(c) }).SplitReset(260).Fill()
+}
+
+func (a *App) content(c *ui.Context) {
+	ui.Column(c).Fill().Children(func() {
+		if e := a.env(a.envID); e != nil {
+			a.banner(c, e)
+		}
+		switch a.page {
+		case pagePair:
+			ui.Column(c).Grow(1).Center().Children(func() { a.pairView(c) })
+		case pageAddProject:
+			a.addProjectView(c)
+		case pageSettings:
+			a.settingsView(c)
+		case pageThread, pageNewThread:
+			if e := a.env(a.envID); e != nil {
+				a.threadView(c, e)
+				return
+			}
+			a.emptyView(c)
+		default:
+			a.emptyView(c)
+		}
+	})
+}
+
+func (a *App) emptyView(c *ui.Context) {
+	ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
+		ui.Text(c, "Pick a thread, or start one under a project.").TextColor(c.Theme().TextMuted)
+	})
+}
+
+// select item ids: "thread|env|id", "new|env|project".
+func itemID(kind, env, id string) string { return kind + "|" + env + "|" + id }
+
+func (a *App) choose(id string) {
+	parts := strings.SplitN(id, "|", 3)
+	if len(parts) != 3 {
+		return
+	}
+	a.leavePage()
+	a.selected = id
+	a.envID = parts[1]
+	switch parts[0] {
+	case "thread":
+		a.page, a.threadID, a.projectID = pageThread, parts[2], ""
+		if e := a.env(a.envID); e != nil {
+			e.openThread(a.threadID)
+		}
+	case "new":
+		a.page, a.threadID, a.projectID = pageNewThread, "", parts[2]
+		a.refreshRefs()
+	}
+}
+
+// leavePage ends the live streams only the current page needed.
+func (a *App) leavePage() {
+	switch a.page {
+	case pageThread:
+		if e := a.env(a.envID); e != nil {
+			e.closeThread(a.threadID)
+		}
+	case pageSettings:
+		for _, e := range a.envs {
+			e.unwatchAccess()
+		}
+	}
+	a.sendErr = ""
+}
+
+// friendly turns errors into text for people, not logs.
+func friendly(err error) string {
+	var fail *rpc.FailError
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, context.DeadlineExceeded):
+		return "The server did not answer in time."
+	case errors.As(err, &fail) && fail.Message != "":
+		return fail.Message
+	}
+	return err.Error()
+}

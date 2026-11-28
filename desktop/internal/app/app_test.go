@@ -1,0 +1,455 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// fakeWin queues what background work hands back, as the real window does
+// between frames; flush runs it.
+type fakeWin struct {
+	mu      sync.Mutex
+	pending []func()
+}
+
+func (w *fakeWin) Update(fn func()) {
+	w.mu.Lock()
+	w.pending = append(w.pending, fn)
+	w.mu.Unlock()
+}
+
+func (w *fakeWin) Invalidate() {}
+
+type sent struct {
+	tag     string
+	payload map[string]any
+}
+
+type fakeSub struct {
+	tag     string
+	payload func() any
+	onValue func(json.RawMessage) error
+	closed  bool
+}
+
+func (s *fakeSub) Restart() {}
+func (s *fakeSub) Close()   { s.closed = true }
+
+type fakeBackend struct {
+	opts  session.Options
+	reply map[string]func(payload map[string]any) (any, error)
+	sent  []sent
+	subs  []*fakeSub
+}
+
+func (b *fakeBackend) State() session.State { return session.State{Kind: session.Ready} }
+func (b *fakeBackend) Retry()               {}
+func (b *fakeBackend) Stop()                {}
+
+func (b *fakeBackend) Call(_ context.Context, tag string, payload any) (json.RawMessage, error) {
+	p := asMap(payload)
+	b.sent = append(b.sent, sent{tag, p})
+	reply := b.reply[tag]
+	if reply == nil {
+		return json.RawMessage(`{}`), nil
+	}
+	v, err := reply(p)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(v)
+	return raw, nil
+}
+
+func (b *fakeBackend) Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error) {
+	return b.Call(ctx, "dispatch", command)
+}
+
+func (b *fakeBackend) Subscribe(tag string, payload func() any, onValue func(json.RawMessage) error) subscription {
+	s := &fakeSub{tag: tag, payload: payload, onValue: onValue}
+	b.subs = append(b.subs, s)
+	return s
+}
+
+func (b *fakeBackend) push(t *testing.T, tag string, v any) {
+	t.Helper()
+	raw, _ := json.Marshal(v)
+	for _, s := range b.subs {
+		if s.tag == tag && !s.closed {
+			if err := s.onValue(raw); err != nil {
+				t.Fatalf("%s: %v", tag, err)
+			}
+			return
+		}
+	}
+	t.Fatalf("no open %s subscription", tag)
+}
+
+func (b *fakeBackend) last(tag string) map[string]any {
+	for i := len(b.sent) - 1; i >= 0; i-- {
+		if b.sent[i].tag == tag {
+			return b.sent[i].payload
+		}
+	}
+	return nil
+}
+
+func asMap(v any) map[string]any {
+	raw, _ := json.Marshal(v)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
+
+type harness struct {
+	t       *testing.T
+	a       *App
+	b       *fakeBackend
+	w       *fakeWin
+	tt      *ui.Tester
+	store   *auth.Store
+	prefs   string
+	themes  []string // every theme applied
+	revoked []string // session ids revoked
+	revoke  error
+}
+
+const envID = "env-1"
+
+// newHarness starts the app with one paired, ready server, or none.
+func newHarness(t *testing.T, paired bool, pair func(context.Context, auth.Target) (auth.Credential, error)) *harness {
+	h := &harness{t: t, b: &fakeBackend{reply: map[string]func(map[string]any) (any, error){}}, w: &fakeWin{}}
+	dir := t.TempDir()
+	store := auth.NewStore(filepath.Join(dir, "credentials.json"))
+	h.store, h.prefs = store, filepath.Join(dir, "settings.json")
+	if paired {
+		if err := store.Put(auth.Credential{EnvironmentID: envID, Label: "box", HTTPBase: "http://box:3773"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.start(pair)
+	return h
+}
+
+// start opens the app on the harness's store and prefs, as a relaunch does.
+func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential, error)) {
+	t := h.t
+	h.a = New(Options{
+		Store:     h.store,
+		PrefsPath: h.prefs,
+		SetTheme:  func(theme string) { h.themes = append(h.themes, theme) },
+		Pair:      pair,
+		revoke: func(_ context.Context, c auth.Credential, sessionID string) error {
+			h.revoked = append(h.revoked, c.EnvironmentID+"/"+sessionID)
+			return h.revoke
+		},
+		makeBackend: func(_ auth.Credential, opts session.Options) backend {
+			h.b.opts = opts
+			return h.b
+		},
+		spawn: func(fn func()) { fn() },
+	})
+	if err := h.a.Start(h.w); err != nil {
+		t.Fatal(err)
+	}
+	if creds, _ := h.store.Load(); len(creds) > 0 {
+		h.b.opts.OnState(session.State{Kind: session.Ready})
+	}
+	h.tt = ui.NewTester(h.a.View, 1100, 760)
+}
+
+// settle runs what background work handed back, then draws.
+func (h *harness) settle() {
+	for {
+		h.w.mu.Lock()
+		fns := h.w.pending
+		h.w.pending = nil
+		h.w.mu.Unlock()
+		if len(fns) == 0 {
+			break
+		}
+		for _, fn := range fns {
+			fn()
+		}
+		h.tt.Frame()
+	}
+	h.tt.Frame()
+}
+
+func (h *harness) click(label string) {
+	h.t.Helper()
+	if err := h.tt.Click(label); err != nil {
+		h.t.Fatalf("click %q: %v; texts %q", label, err, h.tt.Texts())
+	}
+	h.settle()
+}
+
+func (h *harness) shell(projects []state.Project, threads []state.ThreadSummary, seq int) {
+	h.b.push(h.t, state.SubscribeShellRPC, map[string]any{
+		"kind": "snapshot",
+		"snapshot": map[string]any{
+			"snapshotSequence": seq, "projects": projects, "threads": threads,
+		},
+	})
+	h.settle()
+}
+
+type threadSnap struct {
+	runs     []state.Run
+	items    []any // state.TurnItem drops fields it does not know, so items are maps
+	requests []map[string]any
+	model    *state.ModelSelection
+}
+
+func (h *harness) thread(id string, snap threadSnap) {
+	rows := make([]map[string]any, len(snap.items))
+	for i, it := range snap.items {
+		m := asMap(it)
+		rows[i] = map[string]any{"position": i, "visibility": "local", "sourceThreadId": id, "sourceItemId": m["id"], "item": m}
+	}
+	h.b.push(h.t, state.SubscribeThreadRPC, map[string]any{
+		"kind": "snapshot", "snapshotSequence": 1,
+		"projection": map[string]any{
+			"thread": map[string]any{"id": id, "title": "Fix the bug", "modelSelection": snap.model}, "runs": snap.runs,
+			"attempts": []any{}, "runtimeRequests": snap.requests, "turnItems": snap.items, "visibleTurnItems": rows,
+		},
+	})
+	h.settle()
+}
+
+// snapshot writes the frame to testdata/out for looking at the layout.
+func (h *harness) snapshot(name string) {
+	dir := filepath.Join("testdata", "out")
+	_ = os.MkdirAll(dir, 0o755)
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer f.Close()
+	_ = png.Encode(f, h.tt.Image())
+}
+
+var project = state.Project{ID: "p1", Title: "App", WorkspaceRoot: "/home/u/app"}
+
+func TestPairingShowsWhyItFailed(t *testing.T) {
+	var gotErr error
+	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {
+		return auth.Credential{}, gotErr
+	})
+	if !h.tt.HasText("Pair with an fcode server") {
+		t.Fatalf("no pairing screen: %q", h.tt.Texts())
+	}
+	h.a.pair.host, h.a.pair.code = "box:3773", "ABCD1234EFGH"
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{auth.ErrCodeRejected, "expired or was already used"},
+		{auth.ErrNotFcodeServer, "not an fcode server"},
+		{rpc.ErrVersionMismatch, "different protocol versions"},
+	} {
+		gotErr = tc.err
+		h.click("Pair")
+		if !h.tt.HasText(tc.want) {
+			t.Errorf("after %v: want %q in %q", tc.err, tc.want, h.tt.Texts())
+		}
+	}
+	h.snapshot("pair-error")
+
+	gotErr = nil
+	h.click("Pair")
+	if len(h.a.envs) != 1 || h.a.page != pageNone {
+		t.Fatalf("paired: envs %d, page %d", len(h.a.envs), h.a.page)
+	}
+}
+
+func TestEnterSendsAndQueuesWhileRunning(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug", Status: "idle"}}, 1)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{items: []any{
+		state.TurnItem{ID: "i1", Type: "user_message", Text: "Why does it crash?"},
+		state.TurnItem{ID: "i2", Type: "assistant_message", Text: "Because **nil**."},
+	}})
+	h.snapshot("thread")
+
+	h.tt.Type("hello")
+	h.tt.Key(ui.Shift, ui.KeyEnter)
+	h.tt.Type("there")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	cmd := h.b.last("dispatch")
+	if cmd == nil || cmd["type"] != "message.dispatch" || cmd["text"] != "hello\nthere" || cmd["threadId"] != "t1" {
+		t.Fatalf("dispatch %v", cmd)
+	}
+	if mode := cmd["dispatchMode"].(map[string]any)["type"]; mode != "start_immediately" {
+		t.Fatalf("mode %v while idle", mode)
+	}
+	if d := h.a.drafts[envID+"/t1"]; d != "" {
+		t.Fatalf("draft kept %q after send", d)
+	}
+
+	h.thread("t1", threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "running"}}})
+	h.tt.Type("next")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if mode := h.b.last("dispatch")["dispatchMode"].(map[string]any)["type"]; mode != "queue_after_active" {
+		t.Fatalf("mode %v while running", mode)
+	}
+}
+
+func TestFailedSendKeepsTheDraft(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{})
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "thread is archived"}
+	}
+	h.tt.Type("hello")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if !h.tt.HasText("Not sent: thread is archived") || h.a.drafts[envID+"/t1"] != "hello" {
+		t.Fatalf("texts %q, draft %q", h.tt.Texts(), h.a.drafts[envID+"/t1"])
+	}
+}
+
+func TestNewThreadLaunchesAndOpensIt(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.b.opts.OnConfig(json.RawMessage(`{"type":"snapshot","config":{"providers":[{"instanceId":"claude","enabled":true,"status":"ready","models":[{"slug":"haiku","isDefault":true}]}],"settings":{}}}`))
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["orchestration.launchThread"] = func(map[string]any) (any, error) {
+		return map[string]any{"threadId": "t9"}, nil
+	}
+	h.click("New thread")
+	h.tt.Type("Add a login page")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+
+	p := h.b.last("orchestration.launchThread")
+	if p == nil || p["projectId"] != "p1" || p["initialMessage"].(map[string]any)["text"] != "Add a login page" {
+		t.Fatalf("launch %v", p)
+	}
+	if m := p["modelSelection"].(map[string]any); m["instanceId"] != "claude" || m["model"] != "haiku" {
+		t.Fatalf("model %v", m)
+	}
+	if h.a.page != pageThread || h.a.threadID != "t9" {
+		t.Fatalf("page %d thread %q after launch", h.a.page, h.a.threadID)
+	}
+}
+
+func TestNewThreadWithoutProviderSaysSo(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.click("New thread")
+	h.tt.Type("hi")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if h.b.last("orchestration.launchThread") != nil || !h.tt.HasText("no provider is ready") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+}
+
+func (h *harness) openAddProject(parent string) {
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		return map[string]any{"parentPath": parent, "entries": []any{}}, nil
+	}
+	h.click("Add project")
+	if h.a.page != pageAddProject {
+		h.t.Fatalf("page %d", h.a.page)
+	}
+}
+
+func TestAddProjectRefusesAKnownFolder(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.openAddProject("/home/u/app")
+	h.tt.Type("app")
+	h.settle()
+	if h.a.project.path != "~/app" {
+		t.Fatalf("path %q", h.a.project.path)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if h.b.last("projects.mutate") != nil || !h.tt.HasText("already the project App") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	if p := h.b.last("filesystem.browse"); p["partialPath"] != "~/app/" {
+		t.Fatalf("resolved with %v", p)
+	}
+	h.snapshot("add-project-duplicate")
+}
+
+func TestAddProjectReportsAMissingFolder(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell(nil, nil, 1)
+	h.openAddProject("/home/u")
+	h.b.reply["filesystem.browse"] = func(map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "FilesystemBrowseError", Message: "Failed to read", Raw: json.RawMessage(`{"_tag":"FilesystemBrowseError","pathMissing":true}`)}
+	}
+	h.tt.Type("nope")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if h.b.last("projects.mutate") != nil || !h.tt.HasText("does not exist on the server") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+}
+
+func TestAddProjectSelectsItOnceTheShellHasIt(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.openAddProject("/home/u/web")
+	h.tt.Type("web")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	m := h.b.last("projects.mutate")
+	if m == nil || m["type"] != "project.create" || m["workspaceRoot"] != "/home/u/web" || m["title"] != "web" || m["createWorkspaceRootIfMissing"] != false {
+		t.Fatalf("mutate %v", m)
+	}
+	id := m["projectId"].(string)
+	if h.a.page != pageAddProject {
+		t.Fatalf("left the form before the shell had the project")
+	}
+	h.shell([]state.Project{project, {ID: id, Title: "web", WorkspaceRoot: "/home/u/web"}}, nil, 2)
+	h.settle()
+	if h.a.page != pageNewThread || h.a.projectID != id {
+		t.Fatalf("page %d project %q", h.a.page, h.a.projectID)
+	}
+}
+
+func TestSuggestionsKeepTheTypedForm(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell(nil, nil, 1)
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		if !strings.HasPrefix(p["partialPath"].(string), "~/co") {
+			return map[string]any{"parentPath": "/home/u", "entries": []any{}}, nil
+		}
+		return map[string]any{"parentPath": "/home/u", "entries": []any{
+			map[string]any{"name": "code", "fullPath": "/home/u/code"},
+			map[string]any{"name": "configs", "fullPath": "/home/u/configs"},
+		}}, nil
+	}
+	h.click("Add project")
+	h.tt.Type("co")
+	h.settle()
+	if got := strings.Join(h.a.project.suggestions, ","); got != "~/code/,~/configs/" {
+		t.Fatalf("suggestions %q", got)
+	}
+	if !h.tt.HasText("~/code/") {
+		t.Fatalf("suggestions not shown: %q", h.tt.Texts())
+	}
+	h.snapshot("add-project-suggestions")
+}

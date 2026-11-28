@@ -1,0 +1,233 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+func device(id, label string, current, connected bool) map[string]any {
+	return map[string]any{
+		"sessionId": id, "subject": "u", "scopes": []any{}, "method": "bearer-session-token",
+		"client":   map[string]any{"label": label, "deviceType": "desktop", "os": "Linux"},
+		"issuedAt": "2026-11-20T10:00:00.000Z", "expiresAt": "2026-12-20T10:00:00.000Z",
+		"lastConnectedAt": "2026-11-27T09:30:00.000Z", "connected": connected, "current": current,
+	}
+}
+
+func (h *harness) openSettings() {
+	h.click("Settings")
+	if h.a.page != pageSettings {
+		h.t.Fatalf("page %d", h.a.page)
+	}
+}
+
+func (h *harness) accessSub() *fakeSub {
+	for _, s := range h.b.subs {
+		if s.tag == subscribeAuthAccessRPC && !s.closed {
+			return s
+		}
+	}
+	return nil
+}
+
+func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.openSettings()
+	if !h.tt.HasText("Loading…") {
+		t.Fatalf("texts %q before the snapshot", h.tt.Texts())
+	}
+	h.b.push(t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 1, "type": "snapshot", "payload": map[string]any{
+		"pairingLinks": []any{}, "clientSessions": []any{device("s1", "laptop", true, true), device("s2", "old-phone", false, false)},
+	}})
+	h.settle()
+	h.snapshot("settings")
+	if !h.tt.HasText("This device") || !h.tt.HasText("old-phone") || !h.tt.HasText("Linux · Connected now") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+
+	h.revoke = errors.New("server answered 403 (operation_forbidden)")
+	h.click("Revoke")
+	if !h.tt.HasText("Not revoked: server answered 403 (operation_forbidden)") || h.a.settings.revoking["s2"] {
+		t.Fatalf("failed revoke: texts %q", h.tt.Texts())
+	}
+	h.revoke = nil
+	h.click("Revoke")
+	if len(h.revoked) != 2 || h.revoked[1] != envID+"/s2" {
+		t.Fatalf("revoked %v", h.revoked)
+	}
+	if !h.tt.HasText("old-phone") {
+		t.Fatal("row dropped before the server said so")
+	}
+	h.b.push(t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 2, "type": "clientRemoved", "payload": map[string]any{"sessionId": "s2"}})
+	h.settle()
+	if h.tt.HasText("old-phone") {
+		t.Fatal("revoked device still listed")
+	}
+
+	sub := h.accessSub()
+	h.click("New thread")
+	if !sub.closed {
+		t.Fatal("device stream left open after leaving settings")
+	}
+}
+
+func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.openSettings()
+	h.click("Remove")
+	if creds, _ := h.store.Load(); len(creds) != 1 {
+		t.Fatal("removed before confirming")
+	}
+	h.click("Keep it")
+	h.click("Remove")
+	h.click("Remove box")
+	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {
+		t.Fatalf("after remove: creds %v envs %d page %d", creds, len(h.a.envs), h.a.page)
+	}
+	if !h.tt.HasText("Pair with an fcode server") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+}
+
+func TestPairAgainPrefillsTheServer(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.openSettings()
+	h.click("Pair again")
+	if h.a.page != pagePair || h.a.pair.host != "http://box:3773" {
+		t.Fatalf("page %d host %q", h.a.page, h.a.pair.host)
+	}
+}
+
+func TestThemeAppliesAndSurvivesARelaunch(t *testing.T) {
+	h := newHarness(t, true, nil)
+	if len(h.themes) != 1 || h.themes[0] != "system" {
+		t.Fatalf("themes at start %v", h.themes)
+	}
+	h.openSettings()
+	h.click("Dark")
+	if h.themes[len(h.themes)-1] != "dark" {
+		t.Fatalf("themes %v", h.themes)
+	}
+	h.themes = nil
+	h.start(nil)
+	if len(h.themes) != 1 || h.themes[0] != "dark" {
+		t.Fatalf("themes after relaunch %v", h.themes)
+	}
+}
+
+func refs(names ...string) func(map[string]any) (any, error) {
+	return func(map[string]any) (any, error) {
+		var list []any
+		for i, n := range names {
+			list = append(list, map[string]any{"name": n, "current": i == len(names)-1, "isDefault": n == "main", "worktreePath": nil})
+		}
+		return map[string]any{"isRepo": true, "hasPrimaryRemote": true, "refs": list, "nextCursor": nil, "totalCount": len(names)}, nil
+	}
+}
+
+func newThreadPage(t *testing.T) *harness {
+	h := newHarness(t, true, nil)
+	h.b.opts.OnConfig(json.RawMessage(twoModels))
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["orchestration.launchThread"] = func(map[string]any) (any, error) {
+		return map[string]any{"threadId": "t9"}, nil
+	}
+	h.click("New thread")
+	return h
+}
+
+func TestWorktreeLaunchBranchesFromTheDefaultBranch(t *testing.T) {
+	h := newThreadPage(t)
+	h.b.reply["vcs.listRefs"] = refs("main", "feature")
+	h.click("New worktree")
+	if p := h.b.last("vcs.listRefs"); p["cwd"] != "/home/u/app" {
+		t.Fatalf("listRefs %v", p)
+	}
+	h.snapshot("new-thread-worktree")
+	h.tt.Type("Try it")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	ws := h.b.last("orchestration.launchThread")["workspaceStrategy"].(map[string]any)
+	if ws["type"] != "worktree" || ws["baseRef"] != "main" {
+		t.Fatalf("strategy %v", ws)
+	}
+}
+
+func TestProjectFolderLaunchIsTheDefault(t *testing.T) {
+	h := newThreadPage(t)
+	h.tt.Type("Try it")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	ws := h.b.last("orchestration.launchThread")["workspaceStrategy"].(map[string]any)
+	if ws["type"] != "root" {
+		t.Fatalf("strategy %v", ws)
+	}
+}
+
+func TestWorktreeOutsideGitIsRefused(t *testing.T) {
+	h := newThreadPage(t)
+	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": false, "hasPrimaryRemote": false, "refs": []any{}, "nextCursor": nil, "totalCount": 0}, nil
+	}
+	h.click("New worktree")
+	h.tt.Type("Try it")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if h.b.last("orchestration.launchThread") != nil || !h.tt.HasText("Not sent: this project is not a Git repository, so it cannot have worktrees") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	if h.a.drafts[envID+"/new/p1"] != "Try it" {
+		t.Fatalf("draft %q", h.a.drafts[envID+"/new/p1"])
+	}
+}
+
+func TestShortcuts(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Newer", UpdatedAt: "2026-11-28T10:00:00Z"},
+		{ID: "t2", ProjectID: "p1", Title: "Older", UpdatedAt: "2026-11-27T10:00:00Z"},
+		{ID: "t3", ProjectID: "p1", Title: "Oldest", UpdatedAt: "2026-11-26T10:00:00Z"},
+	}, 1)
+
+	h.tt.Key(ui.Ctrl, ui.KeyTab)
+	h.settle()
+	if h.a.threadID != "t1" {
+		t.Fatalf("Ctrl+Tab from nothing opened %q", h.a.threadID)
+	}
+	h.thread("t1", threadSnap{runs: running})
+	h.tt.Key(ui.Ctrl, ui.KeyTab)
+	h.settle()
+	if h.a.threadID != "t2" {
+		t.Fatalf("Ctrl+Tab opened %q", h.a.threadID)
+	}
+	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
+	h.settle()
+	if h.a.threadID != "t1" {
+		t.Fatalf("Ctrl+Shift+Tab opened %q", h.a.threadID)
+	}
+
+	h.tt.Key(ui.Cmd, ui.KeyPeriod)
+	h.settle()
+	if cmd := h.b.last("dispatch"); cmd == nil || cmd["type"] != "run.interrupt" || cmd["runId"] != "r1" {
+		t.Fatalf("Cmd+. sent %v", cmd)
+	}
+
+	h.tt.Key(ui.Cmd, ui.KeyN)
+	h.settle()
+	if h.a.page != pageNewThread || h.a.projectID != "p1" {
+		t.Fatalf("Cmd+N: page %d project %q", h.a.page, h.a.projectID)
+	}
+
+	h.tt.Key(ui.Cmd, ui.KeyComma)
+	h.settle()
+	if h.a.page != pageSettings {
+		t.Fatalf("Cmd+, page %d", h.a.page)
+	}
+}
