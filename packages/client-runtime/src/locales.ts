@@ -29,16 +29,6 @@ function matchSupportedLocale(tag: string, supported: ReadonlyArray<string>): st
   return supported.find((locale) => locale.toLowerCase() === language);
 }
 
-/** Saved setting to active locale; "system" and unknown values follow the host's languages. */
-export function resolveLocale(
-  language: string,
-  systemLocales: ReadonlyArray<string>,
-  supported: ReadonlyArray<string>,
-  fallback: string,
-): string {
-  return resolveLocaleSelection(language, systemLocales, supported, fallback).catalogLocale;
-}
-
 /** Keep the matching system tag for regional formats while loading a supported catalog. */
 export function resolveLocaleSelection(
   language: string,

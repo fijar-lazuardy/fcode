@@ -29,7 +29,6 @@ const BASE_SERVER_PORT = 13773;
 const BASE_WEB_PORT = 5733;
 const MAX_HASH_OFFSET = 3000;
 const MAX_PORT = 65535;
-const DESKTOP_DEV_LOOPBACK_HOST = "127.0.0.1";
 // Browsers block these ports before networking even when curl accepts them.
 // https://fetch.spec.whatwg.org/#port-blocking
 const FETCH_BAD_PORTS = new Set([
@@ -224,7 +223,6 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
 });
 
 interface CreateDevRunnerEnvInput {
-  readonly mode: DevMode;
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly serverOffset: number;
   readonly webOffset: number;
@@ -238,7 +236,6 @@ interface CreateDevRunnerEnvInput {
 }
 
 export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(function* ({
-  mode,
   baseEnv,
   serverOffset,
   webOffset,
@@ -614,7 +611,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     worktreeHome ??
     (hostEnvironment.T3CODE_HOME?.trim() || undefined);
   const env = yield* createDevRunnerEnv({
-    mode: input.mode,
     baseEnv: hostEnvironment,
     serverOffset,
     webOffset,

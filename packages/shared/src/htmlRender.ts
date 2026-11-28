@@ -69,19 +69,6 @@ export function readHtmlRenderReference(value: unknown): HtmlRenderReference | u
   };
 }
 
-export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: HtmlRenderReference) {
-  return (
-    left.attachmentId === right.attachmentId &&
-    left.title === right.title &&
-    left.height === right.height &&
-    (left.heights ?? []).length === (right.heights ?? []).length &&
-    (left.heights ?? []).every(
-      ([width, height], index) =>
-        right.heights?.[index]?.[0] === width && right.heights[index][1] === height,
-    )
-  );
-}
-
 // Use the taller neighboring measurement because breakpoints can select either height.
 function measuredHeight(heights: NonNullable<HtmlRenderReference["heights"]>, width: number) {
   const above = heights.findIndex(([measuredWidth]) => measuredWidth >= width);
@@ -246,17 +233,6 @@ const SHORTCUTS_METHOD = "t3/notifications/shortcuts";
 const KEY_DOWN_METHOD = "t3/notifications/keydown";
 const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 
-export function readHtmlRenderContentHeight(data: unknown): number | undefined {
-  if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
-  if (jsonrpc !== "2.0" || method !== SIZE_CHANGED_METHOD) return undefined;
-  const height =
-    typeof params === "object" && params !== null
-      ? (params as { height?: unknown }).height
-      : undefined;
-  return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : undefined;
-}
-
 export function readHtmlRenderLinkRequest(data: unknown):
   | {
       readonly id: string | number;
@@ -324,54 +300,12 @@ export function readHtmlRenderImageRequest(
     : { images: [clicked], index: 0 };
 }
 
-export function readHtmlRenderKeyDown(data: unknown):
-  | {
-      readonly key: string;
-      readonly code: string;
-      readonly metaKey: boolean;
-      readonly ctrlKey: boolean;
-      readonly shiftKey: boolean;
-      readonly altKey: boolean;
-      readonly repeat: boolean;
-    }
-  | undefined {
-  if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
-  if (jsonrpc !== "2.0" || method !== KEY_DOWN_METHOD) return undefined;
-  if (typeof params !== "object" || params === null) return undefined;
-  const { key, code, metaKey, ctrlKey, shiftKey, altKey, repeat } = params as Record<
-    string,
-    unknown
-  >;
-  if (typeof key !== "string" || typeof code !== "string") return undefined;
-  return {
-    key,
-    code,
-    metaKey: metaKey === true,
-    ctrlKey: ctrlKey === true,
-    shiftKey: shiftKey === true,
-    altKey: altKey === true,
-    repeat: repeat === true,
-  };
-}
-
 export interface HtmlRenderShortcut {
   readonly key: string;
   readonly metaKey: boolean;
   readonly ctrlKey: boolean;
   readonly shiftKey: boolean;
   readonly altKey: boolean;
-}
-
-export function htmlRenderShortcutsMessage(
-  shortcuts: ReadonlyArray<HtmlRenderShortcut>,
-  blocked: ReadonlyArray<HtmlRenderShortcut>,
-) {
-  return { jsonrpc: "2.0", method: SHORTCUTS_METHOD, params: { shortcuts, blocked } } as const;
-}
-
-export function htmlRenderResult(id: string | number) {
-  return { jsonrpc: "2.0", id, result: {} } as const;
 }
 
 const THEME_FRAGMENT_KEY = "t3-theme";
@@ -381,9 +315,6 @@ export function htmlRenderThemeFragment(theme: HtmlRenderTheme): string {
 }
 
 const CONTAIN_SCROLL_FRAGMENT_KEY = "t3-contain-scroll";
-
-/** Appended after the theme fragment for a frame whose page must not scroll the host. */
-export const HTML_RENDER_CONTAIN_SCROLL_FRAGMENT = `&${CONTAIN_SCROLL_FRAGMENT_KEY}`;
 
 export function htmlRenderThemeMessage(theme: HtmlRenderTheme) {
   return {
@@ -496,31 +427,3 @@ export interface FilePreviewScroll {
  * scroll position across the reload that follows each workspace change.
  */
 export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>(function(){var p=window.parent,f=0;if(p===window)return;addEventListener("scroll",function(){if(!f)f=requestAnimationFrame(function(){f=0;p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(FILE_PREVIEW_SCROLL_METHOD)},params:{x:scrollX,y:scrollY}},"*");});},{passive:true});addEventListener("message",function(e){var d=e.data,q=d&&d.params;if(e.source!==p||!d||d.jsonrpc!=="2.0"||d.method!==${JSON.stringify(FILE_PREVIEW_RESTORE_SCROLL_METHOD)}||!q||typeof q.x!=="number"||typeof q.y!=="number")return;scrollTo({left:q.x,top:q.y,behavior:"instant"});p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(FILE_PREVIEW_SCROLL_RESTORED_METHOD)}},"*");});})();</script>`;
-
-export function readFilePreviewScroll(data: unknown): FilePreviewScroll | undefined {
-  if (typeof data !== "object" || data === null) return undefined;
-  const { jsonrpc, method, params } = data as Record<string, unknown>;
-  if (jsonrpc !== "2.0" || method !== FILE_PREVIEW_SCROLL_METHOD) return undefined;
-  if (typeof params !== "object" || params === null) return undefined;
-  const { x, y } = params as Record<string, unknown>;
-  return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)
-    ? { x, y }
-    : undefined;
-}
-
-export function isFilePreviewScrollRestored(data: unknown): boolean {
-  return (
-    typeof data === "object" &&
-    data !== null &&
-    (data as Record<string, unknown>).jsonrpc === "2.0" &&
-    (data as Record<string, unknown>).method === FILE_PREVIEW_SCROLL_RESTORED_METHOD
-  );
-}
-
-export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
-  return {
-    jsonrpc: "2.0",
-    method: FILE_PREVIEW_RESTORE_SCROLL_METHOD,
-    params: { x: scroll.x, y: scroll.y },
-  } as const;
-}

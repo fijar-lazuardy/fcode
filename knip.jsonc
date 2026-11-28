@@ -42,9 +42,8 @@
         "scenarios/*.ts",
         "setup-worktree.ts",
         "sign-macos.ts",
+        "smoke-cli-archive.ts",
         "prepare-server-compile-cache.cjs",
-        "smoke-desktop-app.ts",
-        "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
       // The `t3` npm package's files: copied into the package, never imported.
@@ -75,7 +74,6 @@
       // CLI archive and desktop sidecar stage them from this manifest.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
-        "@t3tools/web",
         "@napi-rs/keyring",
         "ffi-rs",
         "transcribe-cpp",

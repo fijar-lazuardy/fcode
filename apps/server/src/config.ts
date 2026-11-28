@@ -276,4 +276,3 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
 
 export const layerTest = (cwd: string, baseDirOrPrefix: string | { readonly prefix: string }) =>
   Layer.effect(ServerConfig, makeTest(cwd, baseDirOrPrefix));
-

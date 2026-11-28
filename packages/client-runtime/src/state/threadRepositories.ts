@@ -81,7 +81,7 @@ const NO_TURN_REPOSITORY_CHANGES: ReadonlyMap<
   ReadonlyArray<TurnRepositoryChanges>
 > = new Map();
 
-export function isRepositoryCheckpointScope(
+function isRepositoryCheckpointScope(
   scope: Pick<OrchestrationV2CheckpointScope, "repositoryPath">,
 ): boolean {
   return typeof scope.repositoryPath === "string";

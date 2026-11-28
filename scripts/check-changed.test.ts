@@ -199,30 +199,25 @@ describe("check:changed", () => {
     });
   });
 
-  it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
+  it("builds the server bundle only when the server or something it imports changes", () => {
     const packages = readWorkspace();
-    const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
+    const builds = (file: string) => decide([file], packages, false).outputs.build;
     for (const file of [
-      "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
-      "apps/server/src/persistence/Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts",
-      "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
-      "apps/desktop/src/backend/DesktopBackendManager.ts",
-      "apps/desktop/src/electron/ElectronProtocol.ts",
+      "apps/server/src/server.ts",
       "packages/contracts/src/settings.ts",
-      "scripts/fixtures/desktop-launch/statev2.sqlite",
+      "packages/shared/src/Struct.ts",
     ]) {
-      assert.isTrue(launches(file), file);
+      assert.isTrue(builds(file), file);
     }
-    for (const file of [
-      "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
-      "apps/web/src/components/chat/ChatView.tsx",
-      "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
-      "packages/contracts/src/orchestration.ts",
-    ]) {
-      assert.isFalse(launches(file), file);
+    for (const file of ["apps/mobile/src/App.tsx", "docs/user/install.md"]) {
+      assert.isFalse(builds(file), file);
     }
-    // A script-only change still builds the app it opens.
-    assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
+  });
+
+  it("sends a Rust crate change to the Rust job without running every TypeScript job", () => {
+    const { outputs } = decide(["native/resource-monitor/src/main.rs"], readWorkspace(), false);
+    assert.isTrue(outputs.rust);
+    assert.isFalse(outputs.typecheck);
   });
 
   it.each([

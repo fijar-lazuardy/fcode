@@ -84,9 +84,6 @@ export type AssetUrlState =
       readonly fileRevision?: string;
     };
 
-export const MISSING_FILE_ACCESS_MESSAGE =
-  "This connection cannot read host files. Pair again with a new link to view it.";
-
 export function blockedAssetUrlState(
   resource: AssetResource | null,
   fileAccess: {
@@ -327,7 +324,7 @@ export function createAssetEnvironmentAtoms<R, E>(
  * The resource a project's icon URL is minted for. Refreshing the `createUrl` query for it makes
  * the server resolve the icon again instead of serving a cached answer.
  */
-export function projectFaviconResource(cwd: string, path: string | null | undefined) {
+function projectFaviconResource(cwd: string, path: string | null | undefined) {
   return { _tag: "project-favicon" as const, cwd, ...(path ? { path } : {}) };
 }
 

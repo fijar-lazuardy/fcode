@@ -23,7 +23,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -602,4 +601,3 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
   }),
   SIGNED_URL_ROUTE_OPTIONS,
 );
-

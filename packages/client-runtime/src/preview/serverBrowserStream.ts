@@ -128,21 +128,7 @@ const previewStreamUploadUrl = (
     target.access,
   );
 
-export async function uploadPreviewStreamFiles(
-  chooser: PreviewStreamFileChooser,
-  files: ReadonlyArray<Blob & { readonly name?: string }>,
-): Promise<void> {
-  const body = new FormData();
-  for (const file of files) body.append("file", file, file.name ?? "file");
-  const response = await fetch(chooser.uploadUrl, {
-    method: "POST",
-    body,
-    credentials: chooser.credentials ? "include" : "omit",
-  });
-  if (!response.ok) throw new Error((await response.text()) || "The upload was refused.");
-}
-
-export const previewStreamDownloadUrl = (
+const previewStreamDownloadUrl = (
   target: Pick<PreviewStreamTarget, "access" | "threadId" | "tabId">,
   id: string,
 ): string =>

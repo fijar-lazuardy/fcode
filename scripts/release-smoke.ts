@@ -249,10 +249,7 @@ try {
   const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "pnpm-lock.yaml"), "utf8");
   assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
 
-  for (const relativePath of [
-    "apps/server/package.json",
-    "packages/contracts/package.json",
-  ]) {
+  for (const relativePath of ["apps/server/package.json", "packages/contracts/package.json"]) {
     assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
   }
 

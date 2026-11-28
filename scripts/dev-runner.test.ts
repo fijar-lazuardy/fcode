@@ -84,7 +84,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           port: undefined,
           devUrl: undefined,
         } as const;
-        const env = yield* createDevRunnerEnv({ ...input, mode: "dev" });
+        const env = yield* createDevRunnerEnv(input);
 
         assert.equal(env.T3CODE_DEV_AUTH_TOKEN, input.baseEnv.T3CODE_DEV_AUTH_TOKEN);
       }),
@@ -118,7 +118,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("drops an inherited T3CODE_HOST and T3CODE_LAN from a parent T3 server", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
-          mode: "dev",
           baseEnv: { T3CODE_PORT: "3773", T3CODE_HOST: "0.0.0.0", T3CODE_LAN: "true" },
           serverOffset: 0,
           webOffset: 0,
@@ -264,24 +263,26 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
   describe("resolveModePortOffsets", () => {
     // Only the server listens, so a taken web port must not move the dev server.
-    it.effect.each(["dev", "dev:server"] as const)("shifts only for a taken server port in %s", (mode) =>
-      Effect.gen(function* () {
-        const webTaken = yield* resolveModePortOffsets({
-          mode,
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          checkPortAvailability: (port) => Effect.succeed(port !== 5733),
-        });
-        const serverTaken = yield* resolveModePortOffsets({
-          mode,
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          checkPortAvailability: (port) => Effect.succeed(port !== 13773),
-        });
+    it.effect.each(["dev", "dev:server"] as const)(
+      "shifts only for a taken server port in %s",
+      (mode) =>
+        Effect.gen(function* () {
+          const webTaken = yield* resolveModePortOffsets({
+            mode,
+            startOffset: 0,
+            hasExplicitServerPort: false,
+            checkPortAvailability: (port) => Effect.succeed(port !== 5733),
+          });
+          const serverTaken = yield* resolveModePortOffsets({
+            mode,
+            startOffset: 0,
+            hasExplicitServerPort: false,
+            checkPortAvailability: (port) => Effect.succeed(port !== 13773),
+          });
 
-        assert.deepStrictEqual(webTaken, { serverOffset: 0, webOffset: 0 });
-        assert.deepStrictEqual(serverTaken, { serverOffset: 1, webOffset: 1 });
-      }),
+          assert.deepStrictEqual(webTaken, { serverOffset: 0, webOffset: 0 });
+          assert.deepStrictEqual(serverTaken, { serverOffset: 1, webOffset: 1 });
+        }),
     );
   });
 
@@ -386,7 +387,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("ignores an ambient T3CODE_HOME when no home is resolved", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
-          mode: "dev",
           baseEnv: { T3CODE_HOME: "/home/user/.t3" },
           serverOffset: 0,
           webOffset: 0,
@@ -408,7 +408,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const path = yield* Path.Path;
         const homeFor = (t3Home: string) =>
           createDevRunnerEnv({
-            mode: "dev",
             baseEnv: {},
             serverOffset: 0,
             webOffset: 0,
