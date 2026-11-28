@@ -2,7 +2,7 @@
 #   loginctl enable-linger $USER
 #   cp packaging/fc.service ~/.config/systemd/user/   # then edit ExecStart below
 #   systemctl --user enable --now fc
-#   node apps/server/dist/bin.mjs pair --base-dir ~/.fc   # once per client
+#   fcode pair   # once per client (fcode = a link to apps/server/dist/bin.mjs)
 #
 # Edit ExecStart for this machine: the repo path, this server's Tailscale IP
 # (`tailscale ip -4`), and a free port. Pass them as flags, not T3CODE_* env vars,

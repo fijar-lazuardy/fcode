@@ -23,7 +23,14 @@ vp i
 vp run --filter t3 build:bundle
 ```
 
-The build writes `apps/server/dist/bin.mjs`. If Rust is installed, `vp run build:resource-monitor` also builds the process monitor, which shows per-process CPU and memory. fc runs without it.
+The build writes `apps/server/dist/bin.mjs`. Link it onto your PATH as `fcode`, the fc command (plain `fc` is a shell builtin):
+
+```sh
+mkdir -p ~/.local/bin
+ln -sf ~/fc/apps/server/dist/bin.mjs ~/.local/bin/fcode
+```
+
+If Rust is installed, `vp run build:resource-monitor` also builds the process monitor, which shows per-process CPU and memory. fc runs without it.
 
 ### 2. Install the systemd user service
 
@@ -58,10 +65,10 @@ fc drives the agent CLIs as the server's user, so sign in to them on the server 
 Run this on the server once per client, then scan or open the link it prints:
 
 ```sh
-node ~/fc/apps/server/dist/bin.mjs pair --base-dir ~/.fc
+fcode pair
 ```
 
-Each pairing link works once. Run `pair` again for the next device.
+Each pairing link works once. Run `fcode pair` again for the next device. fc keeps its state in `~/.fc`.
 
 ### Update
 

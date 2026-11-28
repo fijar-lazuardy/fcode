@@ -196,7 +196,7 @@ export const doctorCommand = Command.make("doctor", {
   ),
 }).pipe(
   Command.withDescription(
-    "Inspect this T3 Code data directory and repair it. Stop the server first (`systemctl --user stop fc`).",
+    "Inspect this fc data directory and repair it. Stop the server first (`systemctl --user stop fc`).",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
