@@ -230,6 +230,15 @@
                 "id": "fastMode",
                 "label": "Fast Mode",
                 "type": "boolean"
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -239,7 +248,15 @@
                 "ultracode": "xhigh",
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -283,6 +300,15 @@
                   }
                 ],
                 "promptInjectedValues": ["ultrathink"]
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -292,7 +318,15 @@
                 "ultracode": "xhigh",
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -318,13 +352,30 @@
                 ],
                 "promptInjectedValues": ["ultrathink"]
               },
-              { "id": "fastMode", "label": "Fast Mode", "type": "boolean" }
+              { "id": "fastMode", "label": "Fast Mode", "type": "boolean" },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
+              }
             ]
           },
           "adapter": {
             "claudeCode": {
               "effortMap": { "ultracode": "xhigh", "ultrathink": null },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -373,6 +424,15 @@
                 "id": "fastMode",
                 "label": "Fast Mode",
                 "type": "boolean"
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -382,7 +442,15 @@
                 "ultracode": "xhigh",
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -431,6 +499,15 @@
                 "id": "fastMode",
                 "label": "Fast Mode",
                 "type": "boolean"
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -440,7 +517,15 @@
                 "ultracode": "xhigh",
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -484,6 +569,15 @@
                 "id": "fastMode",
                 "label": "Fast Mode",
                 "type": "boolean"
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -493,7 +587,15 @@
                 "xhigh": "max",
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -642,6 +744,15 @@
                   }
                 ],
                 "promptInjectedValues": ["ultrathink"]
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
@@ -650,7 +761,15 @@
               "effortMap": {
                 "ultrathink": null
               },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -694,13 +813,30 @@
                   }
                 ],
                 "promptInjectedValues": ["ultrathink"]
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
           "adapter": {
             "claudeCode": {
               "effortMap": { "ultrathink": null },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
@@ -793,13 +929,30 @@
                   { "id": "ultrathink", "label": "Ultrathink" }
                 ],
                 "promptInjectedValues": ["ultrathink"]
+              },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
               }
             ]
           },
           "adapter": {
             "claudeCode": {
               "effortMap": { "ultrathink": null },
-              "fixedContextWindowTokens": 1000000
+              "modelSuffixes": {
+                "contextWindow": {
+                  "1m": "[1m]"
+                }
+              },
+              "contextWindowTokens": {
+                "200k": 200000,
+                "1m": 1000000
+              }
             }
           }
         },
