@@ -132,14 +132,16 @@ func TestModelPickerSetsTheThreadModel(t *testing.T) {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.pickModel("Claude Sonnet")
-	if h.a.picker.open {
-		t.Fatal("picking a model leaves the picker open")
+	if !h.a.picker.open {
+		t.Fatal("picker closed after model selection; it should stay open")
 	}
 	cmd := h.b.last("dispatch")
 	sel, _ := cmd["modelSelection"].(map[string]any)
 	if cmd["type"] != "thread.model-selection.set" || cmd["threadId"] != "t1" || sel["instanceId"] != "claude" || sel["model"] != "sonnet" {
 		t.Fatalf("set %v", cmd)
 	}
+	// Close the picker before continuing.
+	h.click("Model")
 	// Until the server echoes it, the pick shows, not the old model.
 	h.thread("t1", threadSnap{model: haiku, runs: running})
 	if !h.tt.HasText("Sonnet") || !h.tt.HasText("High") {
@@ -166,6 +168,8 @@ func TestNewThreadRunsThePickedModel(t *testing.T) {
 	if h.b.last("dispatch") != nil {
 		t.Fatal("a new thread has nothing to update on the server yet")
 	}
+	// Close the picker before clicking Message.
+	h.click("Model")
 	h.click("Message")
 	h.tt.Type("hi")
 	h.tt.Key(0, ui.KeyEnter)
@@ -223,7 +227,10 @@ func TestPickerSearchAndShortcuts(t *testing.T) {
 	h.tt.Key(ui.Cmd, ui.Key1)
 	h.settle()
 	sel, _ := h.b.last("dispatch")["modelSelection"].(map[string]any)
-	if sel["instanceId"] != "codex" || sel["model"] != "gpt" || h.a.picker.open {
-		t.Fatalf("Cmd+1 picked %v, open %v", sel, h.a.picker.open)
+	if sel["instanceId"] != "codex" || sel["model"] != "gpt" {
+		t.Fatalf("Cmd+1 picked %v", sel)
+	}
+	if !h.a.picker.open {
+		t.Fatal("picker closed after shortcut; it should stay open")
 	}
 }

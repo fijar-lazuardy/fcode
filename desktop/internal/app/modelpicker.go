@@ -126,11 +126,9 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 	models := pickerModels(providers, shown, a.picker.query)
 	_, cm, known := e.config.Model(current)
 	pick := func(m pickerModel) {
-		a.picker.open = false
 		if sel := m.selection(); !sel.Same(state.ModelSelection{InstanceID: current.InstanceID, Model: current.Model}) {
 			a.setModel(e, sel)
 		}
-		a.composerFocus.Focus()
 	}
 
 	ui.PopoverBase(c, anchor, &a.picker.open, func(panel ui.Element) {
