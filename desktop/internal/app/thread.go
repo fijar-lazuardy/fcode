@@ -1,0 +1,283 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+func (a *App) listState(key string) *ui.ListState {
+	l := a.lists[key]
+	if l == nil {
+		l = &ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
+		a.lists[key] = l
+	}
+	return l
+}
+
+func (a *App) threadView(c *ui.Context, e *Env) {
+	t := c.Theme()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	var th *state.Thread
+	title, status := "New thread", ""
+	if a.page == pageThread {
+		if entry := e.threads[a.threadID]; entry != nil {
+			th = entry.data
+		}
+		for _, s := range e.shell.Threads {
+			if s.ID == a.threadID {
+				title, status = s.Title, s.Status
+			}
+		}
+		if th != nil && th.HasSnapshot && th.Info.Title != "" {
+			title = th.Info.Title
+		}
+	} else {
+		for _, p := range e.shell.Projects {
+			if p.ID == a.projectID {
+				title = "New thread in " + p.Title
+			}
+		}
+	}
+
+	ui.Column(c).Grow(1).Children(func() {
+		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
+			if status != "" && status != "idle" {
+				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
+			}
+		})
+		switch {
+		case a.page == pageNewThread:
+			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+				ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
+				ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
+			})
+		case th == nil || !th.HasSnapshot:
+			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+		default:
+			rows := th.Visible
+			list := a.listState(e.ID() + "/" + th.ID)
+			list.Key = func(i int) any { return rows[i].SourceItemID }
+			ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
+				centered(c, func() { a.turnItem(c, rows[i].Item) })
+			}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
+			if !list.AtEnd() {
+				ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
+					b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
+						Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
+					b.Children(func() {
+						ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
+						ui.Text(c, "Jump to latest").FontSize(12)
+					})
+					if b.Clicked() {
+						list.ScrollToEnd()
+					}
+				})
+			}
+		}
+		ui.Column(c).Padding(0, 20).Children(func() {
+			centered(c, func() {
+				if th != nil && th.HasSnapshot {
+					a.requestCards(c, e, th)
+				}
+				a.composer(c, e, th)
+			})
+		})
+	})
+}
+
+func (a *App) turnItem(c *ui.Context, it state.TurnItem) {
+	t := c.Theme()
+	switch it.Type {
+	case "user_message":
+		ui.Row(c).Children(func() {
+			ui.Spacer(c)
+			ui.Text(c, it.Text).Wrap().Selectable().Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560)
+		})
+	case "assistant_message":
+		ui.Column(c).Children(func() {
+			if it.Streaming {
+				markdown.Stream(c, it.Text, &a.md)
+			} else {
+				markdown.View(c, it.Text, &a.md)
+			}
+		})
+	case "error":
+		ui.Text(c, firstLine(it.Text, rawString(it.Raw, "message"), "Error")).Wrap().TextColor(t.Danger)
+	default:
+		ui.Text(c, summary(it)).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
+	}
+}
+
+// summary is the collapsed one-line row of a work item.
+func summary(it state.TurnItem) string {
+	label := map[string]string{
+		"reasoning": "Thinking", "command_execution": "Ran", "file_change": "Edited files",
+		"file_search": "Searched files", "web_search": "Searched the web", "todo_list": "Updated the plan",
+		"proposed_plan": "Proposed a plan", "approval_request": "Asked for approval",
+		"user_input_request": "Asked a question", "system_notice": "Notice", "compaction": "Compacted the context",
+		"subagent": "Subagent", "dynamic_tool": "Tool", "checkpoint": "Checkpoint",
+		"run_interrupt_request": "Stop requested", "run_interrupt_result": "Stopped",
+	}[it.Type]
+	if label == "" {
+		label = strings.ReplaceAll(it.Type, "_", " ")
+	}
+	detail := firstLine(it.Title, rawString(it.Raw, "input"), rawString(it.Raw, "prompt"), it.Text)
+	s := label
+	if detail != "" {
+		s += ": " + detail
+	}
+	if it.Status != "" && it.Status != "completed" {
+		s += " · " + it.Status
+	}
+	return s
+}
+
+func firstLine(candidates ...string) string {
+	for _, s := range candidates {
+		if s = strings.TrimSpace(s); s != "" {
+			line, _, _ := strings.Cut(s, "\n")
+			return line
+		}
+	}
+	return ""
+}
+
+func rawString(raw json.RawMessage, field string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return ""
+	}
+	var s string
+	_ = json.Unmarshal(fields[field], &s)
+	return s
+}
+
+func (a *App) draftKey(e *Env) string {
+	if a.page == pageNewThread {
+		return e.ID() + "/new/" + a.projectID
+	}
+	return e.ID() + "/" + a.threadID
+}
+
+func (a *App) send(e *Env, text string, queue bool) {
+	a.sending, a.sendErr = true, ""
+	key := a.draftKey(e)
+	atts := slices.Clone(a.attachments[key])
+	restore := func(err error) {
+		a.sending = false
+		if err == nil {
+			a.dropSent(key, atts)
+		}
+		if err != nil {
+			a.sendErr = "Not sent: " + friendly(err)
+			if a.drafts[key] == "" {
+				a.drafts[key] = text
+			}
+		}
+	}
+	if a.page == pageNewThread {
+		a.launch(e, text, atts, restore)
+		return
+	}
+	mode := "start_immediately"
+	if queue {
+		mode = "queue_after_active"
+	}
+	id := session.NewID()
+	cmd := map[string]any{
+		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
+		"text": text, "dispatchMode": map[string]any{"type": mode},
+		"createdBy": "user", "creationSource": "web",
+	}
+	threadID := a.threadID
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		if err != nil {
+			return nil, err
+		}
+		cmd["attachments"] = persisted
+		return e.backend.Dispatch(ctx, cmd)
+	}, func(_ json.RawMessage, err error) { restore(err) })
+}
+
+func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
+	e.mu.Lock()
+	var project *state.Project
+	for i := range e.shell.Projects {
+		if e.shell.Projects[i].ID == a.projectID {
+			project = &e.shell.Projects[i]
+		}
+	}
+	model, ok := a.currentModel(e, nil)
+	e.mu.Unlock()
+	strategy, err := a.workspaceStrategy(a.draftKey(e))
+	switch {
+	case project == nil:
+		err = errors.New("the project is gone")
+	case !ok:
+		err = errors.New("no provider is ready on the server; sign one in there first")
+	}
+	if err != nil {
+		done(err)
+		return
+	}
+	id, threadID := session.NewID(), session.NewID()
+	payload := map[string]any{
+		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
+		"title": titleFrom(text), "generateTitle": true, "modelSelection": model,
+		"runtimeMode": "full-access", "interactionMode": "default",
+		"workspaceStrategy": strategy,
+	}
+	envID, projectID := e.ID(), project.ID
+	later(a, func(ctx context.Context) (string, error) {
+		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		if err != nil {
+			return "", err
+		}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
+		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
+		if err != nil {
+			return "", err
+		}
+		var res struct {
+			ThreadID string `json:"threadId"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil || res.ThreadID == "" {
+			return "", fmt.Errorf("unexpected launch reply %.80s", raw)
+		}
+		return res.ThreadID, nil
+	}, func(threadID string, err error) {
+		done(err)
+		if err == nil {
+			delete(a.models, envID+"/new/"+projectID)
+		}
+		// Only follow the new thread if the user is still on this new-thread page.
+		if err == nil && a.page == pageNewThread && a.envID == envID && a.projectID == projectID {
+			a.choose(itemID("thread", envID, threadID))
+		}
+	})
+}
+
+func titleFrom(text string) string {
+	line := firstLine(text)
+	if r := []rune(line); len(r) > 60 {
+		line = string(r[:60]) + "…"
+	}
+	if line == "" {
+		line = "New thread"
+	}
+	return line
+}

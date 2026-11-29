@@ -1,0 +1,142 @@
+package state
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Model struct {
+	Slug         string             `json:"slug"`
+	Name         string             `json:"name"`
+	ShortName    string             `json:"shortName"`
+	IsDefault    bool               `json:"isDefault"`
+	Capabilities *ModelCapabilities `json:"capabilities"`
+}
+
+type Provider struct {
+	InstanceID   string  `json:"instanceId"`
+	Driver       string  `json:"driver"`
+	DisplayName  string  `json:"displayName"`
+	Enabled      bool    `json:"enabled"`
+	Status       string  `json:"status"` // ready, warning, error or disabled
+	Availability string  `json:"availability"`
+	Models       []Model `json:"models"`
+}
+
+func (p Provider) Name() string {
+	if p.DisplayName != "" {
+		return p.DisplayName
+	}
+	return p.InstanceID
+}
+
+// Usable reports a provider a new turn can run on.
+func (p Provider) Usable() bool {
+	return p.Enabled && p.Availability != "unavailable" && (p.Status == "ready" || p.Status == "warning") && len(p.Models) > 0
+}
+
+// ModelSelection is the wire shape the server takes for a model.
+type ModelSelection struct {
+	InstanceID string          `json:"instanceId"`
+	Model      string          `json:"model"`
+	Options    json.RawMessage `json:"options,omitempty"`
+}
+
+// Config is the server config stream's subset: providers and the default model.
+type Config struct {
+	Providers    []Provider
+	DefaultModel *ModelSelection
+}
+
+type configEvent struct {
+	Type   string `json:"type"`
+	Config *struct {
+		Providers []Provider `json:"providers"`
+		Settings  struct {
+			DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
+		} `json:"settings"`
+	} `json:"config"`
+	Payload struct {
+		Providers []json.RawMessage `json:"providers"`
+		Settings  *struct {
+			DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
+		} `json:"settings"`
+	} `json:"payload"`
+}
+
+func (c *Config) Apply(raw json.RawMessage) error {
+	var ev configEvent
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		return fmt.Errorf("server config: %w", err)
+	}
+	switch ev.Type {
+	case "snapshot":
+		if ev.Config == nil {
+			return fmt.Errorf("server config snapshot without config")
+		}
+		c.Providers = ev.Config.Providers
+		c.DefaultModel = ev.Config.Settings.DefaultModelSelection
+	case "providerStatuses":
+		providers := make([]Provider, 0, len(ev.Payload.Providers))
+		for _, raw := range ev.Payload.Providers {
+			var p Provider
+			if json.Unmarshal(raw, &p) == nil {
+				providers = append(providers, p)
+			}
+		}
+		c.Providers = providers
+	case "providerStatusDeltas":
+		// Each delta is a whole provider whose models are left out when unchanged
+		// (applyServerProviderDeltas in packages/contracts/src/server.ts).
+		held := map[string]Provider{}
+		for _, p := range c.Providers {
+			held[p.InstanceID] = p
+		}
+		providers := make([]Provider, 0, len(ev.Payload.Providers))
+		for _, raw := range ev.Payload.Providers {
+			var p Provider
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &p) != nil || json.Unmarshal(raw, &fields) != nil {
+				continue
+			}
+			if _, sent := fields["models"]; !sent {
+				base, ok := held[p.InstanceID]
+				if !ok {
+					continue // a list this client never held cannot be rebuilt
+				}
+				p.Models = base.Models
+			}
+			providers = append(providers, p)
+		}
+		c.Providers = providers
+	case "settingsUpdated":
+		if ev.Payload.Settings != nil {
+			c.DefaultModel = ev.Payload.Settings.DefaultModelSelection
+		}
+	}
+	return nil
+}
+
+// NewThreadModel picks the model for a new thread: the project's default, the
+// server's default, then the first usable provider's default model.
+func (c *Config) NewThreadModel(projectDefault *ModelSelection) (ModelSelection, bool) {
+	for _, m := range []*ModelSelection{projectDefault, c.DefaultModel} {
+		if m != nil && m.InstanceID != "" && m.Model != "" {
+			return *m, true
+		}
+	}
+	for _, p := range c.Providers {
+		if !p.Usable() {
+			continue
+		}
+		model := p.Models[0]
+		for _, m := range p.Models {
+			if m.IsDefault {
+				model = m
+				break
+			}
+		}
+		return ModelSelection{InstanceID: p.InstanceID, Model: model.Slug}, true
+	}
+	return ModelSelection{}, false
+}

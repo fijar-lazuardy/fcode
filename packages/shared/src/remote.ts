@@ -175,6 +175,10 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
 export const buildPairingAppLink = (pairingUrl: string): string =>
   `t3code://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 
+/** The Go desktop client registers `fcode://`; it reads the same `pair` link. */
+export const buildDesktopPairingLink = (pairingUrl: string): string =>
+  `fcode://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
+
 /** Reads the pairing URL from a `t3code://pair` link on any app channel scheme. */
 export const readPairingAppLink = (value: string): string | null => {
   const url = parseUrl(value);

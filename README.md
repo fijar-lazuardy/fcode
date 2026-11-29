@@ -10,6 +10,8 @@ fcode sends no product telemetry. Besides your agents' own providers, the server
 
 These steps are for a Linux server running systemd. The server and every client must be on the same tailnet. fcode binds the server's Tailscale IP directly, so you don't need Tailscale Serve or MagicDNS.
 
+With fnm (Node 26), Vite+ and Tailscale installed, `packaging/install.sh` does steps 1 and 2 for you: it builds the checkout, links `fcode` into `~/.local/bin`, writes the service with the server's Tailscale IP and port 13780 (`--host`/`--port` to change them), and starts it. Rerun it after `git pull` to update. The manual steps follow.
+
 ### 1. Build
 
 Install [fnm](https://github.com/Schniz/fnm) and [Vite+](https://viteplus.dev/guide/), then clone fcode to `~/fcode` and build the server:
