@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 	defer e.mu.Unlock()
 
 	var th *state.Thread
+	var project *state.Project
 	title, status := "New thread", ""
 	if a.page == pageThread {
 		if entry := e.threads[a.threadID]; entry != nil {
@@ -38,15 +40,23 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		for _, s := range e.shell.Threads {
 			if s.ID == a.threadID {
 				title, status = s.Title, s.Status
+				// Find the project for this thread
+				for i := range e.shell.Projects {
+					if e.shell.Projects[i].ID == s.ProjectID {
+						project = &e.shell.Projects[i]
+						break
+					}
+				}
 			}
 		}
 		if th != nil && th.HasSnapshot && th.Info.Title != "" {
 			title = th.Info.Title
 		}
 	} else {
-		for _, p := range e.shell.Projects {
-			if p.ID == a.projectID {
-				title = "New thread in " + p.Title
+		for i := range e.shell.Projects {
+			if e.shell.Projects[i].ID == a.projectID {
+				project = &e.shell.Projects[i]
+				title = "New thread in " + project.Title
 			}
 		}
 	}
@@ -54,6 +64,12 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
+			if project != nil && project.WorkspaceRoot != "" {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
+					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
+					ui.Text(c, shortenPath(project.WorkspaceRoot)).FontSize(11).TextColor(t.TextMuted).NoWrap()
+				})
+			}
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
@@ -104,7 +120,9 @@ func (a *App) turnItem(c *ui.Context, it state.TurnItem) {
 	case "user_message":
 		ui.Row(c).Children(func() {
 			ui.Spacer(c)
-			ui.Text(c, it.Text).Wrap().Selectable().Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560)
+			ui.Column(c).Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560).Children(func() {
+				markdown.View(c, it.Text, &a.md)
+			})
 		})
 	case "assistant_message":
 		ui.Column(c).Children(func() {
@@ -176,12 +194,10 @@ func (a *App) send(e *Env, text string, queue bool) {
 	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
 	atts := slices.Clone(a.attachments[key])
-	mentions := slices.Clone(a.mentions[key])
 	restore := func(err error) {
 		a.sending = false
 		if err == nil {
 			a.dropSent(key, atts)
-			a.dropSentMentions(key, mentions)
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
@@ -191,7 +207,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, atts, mentions, restore)
+		a.launch(e, text, atts, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -204,10 +220,6 @@ func (a *App) send(e *Env, text string, queue bool) {
 		"text": text, "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
-	// Add context with mentions
-	if contextRecords := a.mentionContextRecords(key); len(contextRecords) > 0 {
-		cmd["context"] = map[string]any{"version": 1, "records": contextRecords}
-	}
 	threadID := a.threadID
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
@@ -219,7 +231,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 	}, func(_ json.RawMessage, err error) { restore(err) })
 }
 
-func (a *App) launch(e *Env, text string, atts []attachment, mentions []mention, done func(error)) {
+func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	e.mu.Lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -229,8 +241,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, mentions []mention,
 	}
 	model, ok := a.currentModel(e, nil)
 	e.mu.Unlock()
-	key := a.draftKey(e)
-	strategy, err := a.workspaceStrategy(key)
+	strategy, err := a.workspaceStrategy(a.draftKey(e))
 	switch {
 	case project == nil:
 		err = errors.New("the project is gone")
@@ -248,19 +259,13 @@ func (a *App) launch(e *Env, text string, atts []attachment, mentions []mention,
 		"runtimeMode": "full-access", "interactionMode": "default",
 		"workspaceStrategy": strategy,
 	}
-	// Build context with mentions
-	contextRecords := a.mentionContextRecords(key)
 	envID, projectID := e.ID(), project.ID
 	later(a, func(ctx context.Context) (string, error) {
 		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
 		if err != nil {
 			return "", err
 		}
-		initialMsg := map[string]any{"messageId": id, "text": text, "attachments": persisted}
-		if len(contextRecords) > 0 {
-			initialMsg["context"] = map[string]any{"version": 1, "records": contextRecords}
-		}
-		payload["initialMessage"] = initialMsg
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -293,4 +298,18 @@ func titleFrom(text string) string {
 		line = "New thread"
 	}
 	return line
+}
+
+// shortenPath returns a shortened version of an absolute path, showing ~ for home.
+func shortenPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err == nil && strings.HasPrefix(path, home) {
+		path = "~" + path[len(home):]
+	}
+	// Keep last 2-3 components for readability
+	parts := strings.Split(path, "/")
+	if len(parts) > 3 {
+		path = "…/" + strings.Join(parts[len(parts)-2:], "/")
+	}
+	return path
 }
