@@ -13,12 +13,16 @@ set -euo pipefail
 
 desktop_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app="fcode-desktop"
+# The compositor matches a window to its entry by app id, and GTK takes that
+# from the executable's name, so the entry and the icon are named `fcode`
+# even though the command is `fcode-desktop`.
+id="fcode"
 app_dir="$HOME/.local/share/$app"
 bin_dir="$HOME/.local/bin"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 apps_dir="$data_home/applications"
 icons_dir="$data_home/icons/hicolor"
-entry="$apps_dir/$app.desktop"
+entry="$apps_dir/$id.desktop"
 
 build=1
 uninstall=0
@@ -40,8 +44,8 @@ refresh_caches() {
 
 if [ "$uninstall" = 1 ]; then
   rm -rf "$app_dir"
-  rm -f "$bin_dir/$app" "$entry"
-  find "$icons_dir" -name "$app.png" -delete 2>/dev/null || true
+  rm -f "$bin_dir/$app" "$entry" "$apps_dir/$app.desktop"
+  find "$icons_dir" \( -name "$id.png" -o -name "$app.png" \) -delete 2>/dev/null || true
   refresh_caches
   echo "Uninstalled $app. Its settings and paired servers are still in place."
   exit 0
@@ -63,6 +67,10 @@ if [ "$build" = 1 ]; then
 fi
 [ -x "$out/fcode" ] || die "$out/fcode is missing; run without --skip-build"
 
+# Entries earlier versions of this script wrote under the command's name.
+rm -f "$apps_dir/$app.desktop"
+find "$icons_dir" -name "$app.png" -delete 2>/dev/null || true
+
 echo "==> Installing in $app_dir"
 rm -rf "$app_dir"
 mkdir -p "$app_dir" "$bin_dir" "$apps_dir"
@@ -75,7 +83,7 @@ for size in 512x512 256x256; do
   [ -f "$src" ] || src="$out/fcode.png"
   [ -f "$src" ] || continue
   mkdir -p "$icons_dir/$size/apps"
-  cp "$src" "$icons_dir/$size/apps/$app.png"
+  cp "$src" "$icons_dir/$size/apps/$id.png"
 done
 
 cat >"$entry" <<EOF
@@ -85,7 +93,7 @@ Name=fcode
 GenericName=Coding agent client
 Comment=Native client for an fcode server
 Exec=$app_dir/fcode %u
-Icon=$app
+Icon=$id
 Terminal=false
 Categories=Development;
 StartupWMClass=fcode
@@ -94,7 +102,7 @@ EOF
 command -v desktop-file-validate >/dev/null && desktop-file-validate "$entry"
 refresh_caches
 # So that `fcode pair`'s desktop link opens this build.
-command -v xdg-mime >/dev/null && xdg-mime default "$app.desktop" x-scheme-handler/fcode 2>/dev/null || true
+command -v xdg-mime >/dev/null && xdg-mime default "$id.desktop" x-scheme-handler/fcode 2>/dev/null || true
 
 echo
 echo "Installed fcode desktop. Open it from the applications menu, or run $bin_dir/$app"
