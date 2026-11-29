@@ -87,7 +87,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			list := a.listState(e.ID() + "/" + th.ID)
 			list.Key = func(i int) any { return rows[i].SourceItemID }
 			ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-				centered(c, func() { a.turnItem(c, rows[i].Item) })
+				centered(c, func() { a.turnItem(c, e, rows[i].Item) })
 			}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
 			if !list.AtEnd() {
 				ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
@@ -114,14 +114,20 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 	})
 }
 
-func (a *App) turnItem(c *ui.Context, it state.TurnItem) {
+func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 	t := c.Theme()
 	switch it.Type {
 	case "user_message":
+		images := messageImages(it)
 		ui.Row(c).Children(func() {
 			ui.Spacer(c)
-			ui.Column(c).Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560).Children(func() {
-				markdown.View(c, it.Text, &a.md)
+			ui.Column(c).Gap(8).Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560).Children(func() {
+				for _, at := range images {
+					a.messageImage(c, e, at)
+				}
+				if strings.TrimSpace(it.Text) != "" {
+					markdown.View(c, it.Text, &a.md)
+				}
 			})
 		})
 	case "assistant_message":

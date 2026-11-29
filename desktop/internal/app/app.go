@@ -78,6 +78,8 @@ type App struct {
 	models         map[string]state.ModelSelection // model picked per draft key
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
+	images         map[string]*imageState          // decoded chat images, by env/attachment id
+	showPreview    bool                            // render the draft as Markdown below the composer
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
@@ -121,6 +123,7 @@ func New(opts Options) *App {
 		models:       map[string]state.ModelSelection{},
 		workspaces:   map[string]*workspaceChoice{},
 		attachments:  map[string][]attachment{},
+		images:       map[string]*imageState{},
 		prefs:        loadPrefs(opts.PrefsPath),
 	}
 }

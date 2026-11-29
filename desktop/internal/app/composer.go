@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -23,6 +24,7 @@ type attachment struct {
 	mimeType string
 	size     int
 	dataURL  string
+	thumb    ui.ImageSource // decoded preview, nil if it could not be decoded
 }
 
 // The server takes these images, up to 10 MB each
@@ -50,7 +52,7 @@ func loadImage(path string) (attachment, error) {
 	if err != nil {
 		return attachment{}, err
 	}
-	return attachment{name: name, mimeType: mime, size: len(data), dataURL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
+	return makeImageAttachment(name, mime, data), nil
 }
 
 func (a *App) attach(key string) {
@@ -152,6 +154,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 				placeholder = "Queue a follow-up for after this turn"
 			}
 			ta = ui.TextAreaBase(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(2, 10).AutoFocus().Bind(&a.composerFocus).
+				OnPaste(func(string) bool { return a.pasteImage(c, key) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if a.mentionKey(k) {
 						return true
@@ -165,9 +168,15 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 					}
 					return true
 				})
+			if a.showPreview && strings.TrimSpace(draft) != "" {
+				a.draftPreview(c, draft)
+			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
 					a.attach(key)
+				}
+				if toggleIconButton(c, iconEye, "Toggle Markdown preview", a.showPreview).Clicked() {
+					a.showPreview = !a.showPreview
 				}
 				ui.Spacer(c)
 				a.modelButton(c, e, th)
@@ -193,13 +202,68 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 
 func (a *App) attachmentChip(c *ui.Context, key string, at attachment) {
 	t := c.Theme()
-	ui.Row(c.Key(fmt.Sprint("att-", at.id))).Gap(6).AlignItems(ui.Center).Padding(4, 4, 4, 8).Radius(8).Background(t.SurfaceHover).Children(func() {
-		ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
+	ui.Row(c.Key(fmt.Sprint("att-", at.id))).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 4).Radius(8).Background(t.SurfaceHover).Children(func() {
+		if at.thumb != nil {
+			ui.Image(c, at.thumb).Size(28, 28).Fit(ui.Cover).Radius(6).Clip()
+		} else {
+			ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
+		}
 		ui.Text(c, at.name).NoWrap().Ellipsis("…").MaxWidth(180)
 		if iconButton(c, iconX, "Remove "+at.name).Clicked() {
 			a.dropSent(key, []attachment{at})
 		}
 	})
+}
+
+// pasteImage attaches an image from the clipboard, returning whether it took
+// the paste (so text is not inserted). It runs between frames on the main
+// thread, as OnPaste requires.
+func (a *App) pasteImage(c *ui.Context, key string) bool {
+	items := c.Services().ReadClipboardData(transfer.PNG).Items()
+	if len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		b, err := item.Read(transfer.PNG)
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		if len(b) > maxImageBytes {
+			a.sendErr = "Not attached: pasted image is over 10 MB"
+			continue
+		}
+		a.nextAttachment++
+		at := makeImageAttachment(fmt.Sprintf("pasted-%d.png", a.nextAttachment), "image/png", b)
+		at.id = a.nextAttachment
+		a.attachments[key] = append(a.attachments[key], at)
+	}
+	return true
+}
+
+// draftPreview renders the draft as Markdown below the input, so code fences
+// and other formatting show the way they will once sent.
+func (a *App) draftPreview(c *ui.Context, draft string) {
+	t := c.Theme()
+	ui.Column(c).Gap(6).Padding(8, 2, 2, 2).Margin(2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+		sectionLabel(c, "Preview")
+		markdown.View(c, draft, &a.md)
+	})
+}
+
+// toggleIconButton is a quiet icon button that stays lit while active.
+func toggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
+	fg := t.TextMuted
+	switch {
+	case active:
+		b.Background(t.SurfacePressed)
+		fg = t.Text
+	case b.Hovered():
+		b.Background(t.SurfacePressed)
+	}
+	b.Children(func() { ui.Icon(c, icon).FontSize(16).TextColor(fg) })
+	return b
 }
 
 // iconButton is a quiet square button showing only an icon.
