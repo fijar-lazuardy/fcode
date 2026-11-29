@@ -14,13 +14,41 @@ type Model struct {
 }
 
 type Provider struct {
-	InstanceID   string  `json:"instanceId"`
-	Driver       string  `json:"driver"`
-	DisplayName  string  `json:"displayName"`
-	Enabled      bool    `json:"enabled"`
-	Status       string  `json:"status"` // ready, warning, error or disabled
-	Availability string  `json:"availability"`
-	Models       []Model `json:"models"`
+	InstanceID    string         `json:"instanceId"`
+	Driver        string         `json:"driver"`
+	DisplayName   string         `json:"displayName"`
+	Enabled       bool           `json:"enabled"`
+	Status        string         `json:"status"` // ready, warning, error or disabled
+	Availability  string         `json:"availability"`
+	Models        []Model        `json:"models"`
+	SlashCommands []SlashCommand `json:"slashCommands"`
+	Skills        []Skill        `json:"skills"`
+}
+
+// SlashCommand is one entry of a provider's machine catalog, as the composer's
+// / menu offers it (packages/contracts/src/server.ts ServerProviderSlashCommand).
+type SlashCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Input       *struct {
+		Hint string `json:"hint"`
+	} `json:"input"`
+}
+
+// Skill is a provider skill the composer's $ menu offers.
+type Skill struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	ShortDescription string `json:"shortDescription"`
+	DisplayName      string `json:"displayName"`
+	Enabled          bool   `json:"enabled"`
+	// Nil means invocable; false hides the skill from users (userInvocable:false).
+	UserInvocable *bool `json:"userInvocable"`
+}
+
+// Invocable reports a skill the user may trigger from the composer.
+func (s Skill) Invocable() bool {
+	return s.Enabled && (s.UserInvocable == nil || *s.UserInvocable)
 }
 
 func (p Provider) Name() string {
@@ -99,12 +127,18 @@ func (c *Config) Apply(raw json.RawMessage) error {
 			if json.Unmarshal(raw, &p) != nil || json.Unmarshal(raw, &fields) != nil {
 				continue
 			}
+			base, knew := held[p.InstanceID]
 			if _, sent := fields["models"]; !sent {
-				base, ok := held[p.InstanceID]
-				if !ok {
+				if !knew {
 					continue // a list this client never held cannot be rebuilt
 				}
 				p.Models = base.Models
+			}
+			if _, sent := fields["slashCommands"]; !sent && knew {
+				p.SlashCommands = base.SlashCommands
+			}
+			if _, sent := fields["skills"]; !sent && knew {
+				p.Skills = base.Skills
 			}
 			providers = append(providers, p)
 		}

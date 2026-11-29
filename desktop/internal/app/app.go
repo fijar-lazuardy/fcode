@@ -79,6 +79,7 @@ type App struct {
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
 	picker         pickerState
+	mention        mentionState
 	composerFocus  ui.Handle
 	prefs          prefs
 	badge          int

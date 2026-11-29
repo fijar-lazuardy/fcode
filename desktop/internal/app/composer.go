@@ -125,10 +125,13 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 	}
 	ready := e.conn.Kind == session.Ready
 	canSend := ready && !a.sending && strings.TrimSpace(draft) != ""
+	cwd := a.composerCwd(e, th)
+	curModel, _ := a.currentModel(e, th)
 	submit := func(text string) {
 		draft, a.drafts[key] = "", ""
 		a.send(e, text, active != nil)
 	}
+	var ta ui.Element
 	ui.Column(c).Gap(8).Padding(4, 0, 16, 0).Children(func() {
 		if a.sendErr != "" {
 			ui.Text(c, a.sendErr).Wrap().TextColor(t.Danger)
@@ -148,8 +151,11 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			if active != nil {
 				placeholder = "Queue a follow-up for after this turn"
 			}
-			ui.TextAreaBase(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(2, 10).AutoFocus().Bind(&a.composerFocus).
+			ta = ui.TextAreaBase(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(2, 10).AutoFocus().Bind(&a.composerFocus).
 				OnTextKey(func(k ui.TextKey) bool {
+					if a.mentionKey(k) {
+						return true
+					}
 					if k.Key != ui.KeyEnter || k.Mods != 0 {
 						return false
 					}
@@ -178,6 +184,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 				}
 			})
 		})
+		a.mentionMenu(c, e, ta, key, cwd, curModel.InstanceID, &draft)
 	})
 	if a.drafts[key] != "" || draft != "" {
 		a.drafts[key] = draft
