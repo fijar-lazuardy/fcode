@@ -31,7 +31,6 @@ var (
 	iconX         = mustIcon("x")
 	iconZap       = mustIcon("zap")
 	iconImage     = mustIcon("image")
-	iconFile      = mustIcon("file")
 	iconNewThread = mustIcon("square-pen")
 	iconFolder    = mustIcon("folder")
 	iconFolderAdd = mustIcon("folder-plus")
