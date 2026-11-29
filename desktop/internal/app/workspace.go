@@ -110,7 +110,7 @@ func (a *App) workspacePicker(c *ui.Context, e *Env) {
 	if w.worktree {
 		where = 1
 	}
-	if ui.Segmented(c.Key("where"), &where, "Project folder", "New worktree").Label("Run in").Changed() {
+	if segmented(c.Key("where"), &where, "Project folder", "New worktree").Label("Run in").Changed() {
 		w.worktree = where == 1
 		if w.worktree {
 			a.loadRefs(e, a.projectRoot(e))

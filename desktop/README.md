@@ -1,0 +1,65 @@
+# fcode desktop
+
+A native desktop client for an fcode server, built with MyGo native UI (no webview). It never runs agents itself: projects, provider CLIs and threads all live on the server, and the client drives them over Tailscale. macOS and Linux.
+
+## Install
+
+### Linux
+
+The client needs GTK 3 at runtime, and nothing else.
+
+```sh
+sudo pacman -S gtk3            # Arch
+sudo apt install libgtk-3-0    # Debian, Ubuntu
+sudo dnf install gtk3          # Fedora
+```
+
+Then install one of the packages from `build/linux-amd64/`:
+
+- any distro: `tar xzf fcode-<version>-linux-amd64.tar.gz && ./install.sh` (installs to `~/.local`)
+- Debian/Ubuntu: `sudo apt install ./fcode_<version>_amd64.deb`
+- Fedora: `sudo dnf install ./fcode-<version>-1.x86_64.rpm`
+- Arch: `makepkg -si` next to `PKGBUILD` and the tarball
+
+### macOS
+
+Copy `build/darwin-universal/fcode.app` to `/Applications`. The app isn't notarized, so the first time, right-click it and choose **Open**. If macOS says the app is damaged, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/fcode.app
+codesign --force --deep -s - /Applications/fcode.app   # only if it still won't open
+```
+
+## Build
+
+Go 1.27+. MyGo needs no cgo, so one machine builds both platforms:
+
+```sh
+cd desktop
+go tool mygo build -platform linux/amd64,darwin/universal -skip-dmg
+```
+
+The disk image (`.dmg`) can only be made on macOS: drop `-skip-dmg` there. For development, `go tool mygo dev` runs the app with live reload.
+
+## Pair with your server over Tailscale
+
+1. On the server, run `fcode pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`fcode://pair?…`). Codes expire after 5 minutes.
+2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `fcode://`. Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
+3. To add another server, or to pair again after the session expires (30 days), open **Settings** (Cmd/Ctrl+,).
+
+Each device pairs on its own, and several can stay connected at once. Under **Settings**, you can see the server's paired devices and revoke them. Removing a server there only forgets it on this device.
+
+## Notifications
+
+While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.
+
+## Measure memory
+
+The target is under 50 MB of private memory. On Linux, RSS is the wrong number, because most of it is GPU driver code shared with every other GL process.
+
+```sh
+scripts/ram.sh            # launches ./build's binary
+scripts/ram.sh -p <pid>   # or measures a client that's already running
+```
+
+Pair the client first. The script walks you through three phases (idle, a long thread, a streaming reply), samples each for 20 seconds (`SECONDS_PER_PHASE` changes that), and exits non-zero if any phase goes over the target.

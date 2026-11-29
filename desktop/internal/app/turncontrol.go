@@ -97,11 +97,14 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 	t := c.Theme()
 	for _, p := range pendingRequests(th) {
 		busy := a.responding[p.id]
-		ui.Column(c.Key(p.id)).Gap(8).Padding(12, 14).Margin(0, 20, 8, 20).Radius(10).
-			Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Text(c, approvalHeadings[p.kind]).Bold()
+		card(c.Key(p.id)).Gap(10).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
+				ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
+			})
 			if p.prompt != "" {
-				ui.Text(c, p.prompt).Wrap().Selectable().Font("monospace").MaxLines(8)
+				ui.Text(c, p.prompt).Wrap().Selectable().Font("monospace").FontSize(12.5).MaxLines(8).
+					Padding(8, 10).Radius(8).Background(t.SurfaceHover)
 			}
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if p.kind == "user_input" {
@@ -156,32 +159,6 @@ func (a *App) stop(e *Env, threadID, runID string) {
 		})
 }
 
-type modelOption struct {
-	label string
-	sel   state.ModelSelection
-}
-
-// modelOptions lists the models of the providers that can run now. Called with e.mu held.
-func modelOptions(cfg *state.Config) []modelOption {
-	var out []modelOption
-	for _, p := range cfg.Providers {
-		if !p.Usable() {
-			continue
-		}
-		for _, m := range p.Models {
-			out = append(out, modelOption{
-				label: p.Name() + " · " + firstNonEmpty(m.Name, m.Slug),
-				sel:   state.ModelSelection{InstanceID: p.InstanceID, Model: m.Slug},
-			})
-		}
-	}
-	return out
-}
-
-func sameModel(x, y state.ModelSelection) bool {
-	return x.InstanceID == y.InstanceID && x.Model == y.Model
-}
-
 // currentModel is what the composer will run with: the user's pick, else the
 // thread's model, else the new-thread default. Called with e.mu held.
 func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool) {
@@ -198,49 +175,10 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 		}
 	}
 	if pick, picked := a.models[key]; picked {
-		if ok && a.page == pageThread && sameModel(pick, server) {
+		if ok && a.page == pageThread && pick.Same(server) {
 			delete(a.models, key) // the server caught up
 		}
 		return pick, true
 	}
 	return server, ok
-}
-
-// modelPicker is called with e.mu held.
-func (a *App) modelPicker(c *ui.Context, e *Env, th *state.Thread) {
-	options := modelOptions(&e.config)
-	current, ok := a.currentModel(e, th)
-	labels := make([]string, 0, len(options)+1)
-	selected := ""
-	for _, o := range options {
-		labels = append(labels, o.label)
-		if ok && sameModel(o.sel, current) {
-			selected = o.label
-		}
-	}
-	if ok && selected == "" { // a model the server no longer lists as ready
-		selected = current.Model
-		labels = append([]string{selected}, labels...)
-	}
-	if selected == "" {
-		return // no model known yet: nothing honest to show
-	}
-	if !ui.Select(c.Key("model"), &selected, labels).Label("Model").Changed() {
-		return
-	}
-	for _, o := range options {
-		if o.label != selected {
-			continue
-		}
-		key := a.draftKey(e)
-		a.models[key] = o.sel
-		if a.page == pageThread {
-			a.command(e, map[string]any{"type": "thread.model-selection.set", "threadId": a.threadID, "modelSelection": o.sel},
-				"Model not changed: ", func(err error) {
-					if err != nil {
-						delete(a.models, key)
-					}
-				})
-		}
-	}
 }

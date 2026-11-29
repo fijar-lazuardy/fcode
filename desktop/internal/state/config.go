@@ -6,9 +6,11 @@ import (
 )
 
 type Model struct {
-	Slug      string `json:"slug"`
-	Name      string `json:"name"`
-	IsDefault bool   `json:"isDefault"`
+	Slug         string             `json:"slug"`
+	Name         string             `json:"name"`
+	ShortName    string             `json:"shortName"`
+	IsDefault    bool               `json:"isDefault"`
+	Capabilities *ModelCapabilities `json:"capabilities"`
 }
 
 type Provider struct {

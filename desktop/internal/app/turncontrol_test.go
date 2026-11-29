@@ -10,8 +10,11 @@ import (
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
-const twoModels = `{"type":"snapshot","config":{"providers":[{"instanceId":"claude","displayName":"Claude","enabled":true,"status":"ready",
-	"models":[{"slug":"haiku","name":"Haiku","isDefault":true},{"slug":"sonnet","name":"Sonnet"}]}],"settings":{}}}`
+const twoModels = `{"type":"snapshot","config":{"providers":[{"instanceId":"claude","driver":"claudeAgent","displayName":"Claude","enabled":true,"status":"ready",
+	"models":[{"slug":"haiku","name":"Claude Haiku","isDefault":true},{"slug":"sonnet","name":"Claude Sonnet","capabilities":{"optionDescriptors":[
+		{"id":"effort","label":"Reasoning","type":"select","options":[{"id":"low","label":"Low"},{"id":"high","label":"High","isDefault":true}]},
+		{"id":"fastMode","label":"Fast","type":"boolean"}]}}]},
+	{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"status":"ready","models":[{"slug":"gpt","name":"GPT-6"}]}],"settings":{}}}`
 
 func openThread(t *testing.T, snap threadSnap) *harness {
 	h := newHarness(t, true, nil)
@@ -119,21 +122,19 @@ func TestOtherRequestsGetNoCard(t *testing.T) {
 func (h *harness) pickModel(label string) {
 	h.t.Helper()
 	h.click("Model")
-	if err := h.tt.Click(label); err != nil {
-		if err := h.tt.ChooseMenuItem(label); err != nil {
-			h.t.Fatalf("pick %q: %v; texts %q, menu %q", label, err, h.tt.Texts(), h.tt.Menu())
-		}
-	}
-	h.settle()
+	h.click(label)
 }
 
 func TestModelPickerSetsTheThreadModel(t *testing.T) {
 	haiku := &state.ModelSelection{InstanceID: "claude", Model: "haiku"}
 	h := openThread(t, threadSnap{model: haiku})
-	if !h.tt.HasText("Claude · Haiku") {
+	if !h.tt.HasText("Haiku") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	h.pickModel("Claude · Sonnet")
+	h.pickModel("Claude Sonnet")
+	if h.a.picker.open {
+		t.Fatal("picking a model leaves the picker open")
+	}
 	cmd := h.b.last("dispatch")
 	sel, _ := cmd["modelSelection"].(map[string]any)
 	if cmd["type"] != "thread.model-selection.set" || cmd["threadId"] != "t1" || sel["instanceId"] != "claude" || sel["model"] != "sonnet" {
@@ -141,8 +142,7 @@ func TestModelPickerSetsTheThreadModel(t *testing.T) {
 	}
 	// Until the server echoes it, the pick shows, not the old model.
 	h.thread("t1", threadSnap{model: haiku, runs: running})
-	h.snapshot("model-picker")
-	if !h.tt.HasText("Claude · Sonnet") {
+	if !h.tt.HasText("Sonnet") || !h.tt.HasText("High") {
 		t.Fatalf("pick lost: %q", h.tt.Texts())
 	}
 	h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "sonnet"}})
@@ -159,10 +159,10 @@ func TestNewThreadRunsThePickedModel(t *testing.T) {
 		return map[string]any{"threadId": "t9"}, nil
 	}
 	h.click("New thread")
-	if !h.tt.HasText("Claude · Haiku") {
+	if !h.tt.HasText("Haiku") {
 		t.Fatalf("default not shown: %q", h.tt.Texts())
 	}
-	h.pickModel("Claude · Sonnet")
+	h.pickModel("Claude Sonnet")
 	if h.b.last("dispatch") != nil {
 		t.Fatal("a new thread has nothing to update on the server yet")
 	}
@@ -176,5 +176,54 @@ func TestNewThreadRunsThePickedModel(t *testing.T) {
 	}
 	if m := p["modelSelection"].(map[string]any); m["model"] != "sonnet" {
 		t.Fatalf("launched with %v", m)
+	}
+}
+
+func TestPickerSetsReasoningAndSpeed(t *testing.T) {
+	h := openThread(t, threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "sonnet"}})
+	h.click("Model")
+	h.snapshot("model-picker")
+	if !h.tt.HasText("Default") || !h.tt.HasText("Standard") || !h.tt.HasText("Ctrl+2") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	h.click("Low")
+	if !h.a.picker.open {
+		t.Fatal("a reasoning pick closes the picker")
+	}
+	opts := func() []any {
+		sel, _ := h.b.last("dispatch")["modelSelection"].(map[string]any)
+		o, _ := sel["options"].([]any)
+		return o
+	}
+	if o := opts(); len(o) != 1 || o[0].(map[string]any)["value"] != "low" {
+		t.Fatalf("effort sent %v", o)
+	}
+	h.click("Fast")
+	if o := opts(); len(o) != 2 || o[1].(map[string]any)["id"] != "fastMode" || o[1].(map[string]any)["value"] != true {
+		t.Fatalf("speed sent %v", o)
+	}
+}
+
+func TestPickerSearchAndShortcuts(t *testing.T) {
+	h := openThread(t, threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "haiku"}})
+	h.click("Model")
+	if h.tt.HasText("GPT-6") {
+		t.Fatal("another provider's models show before a search")
+	}
+	h.click("Codex")
+	if !h.tt.HasText("GPT-6") || h.tt.HasText("Claude Sonnet") {
+		t.Fatalf("Codex rail: %q", h.tt.Texts())
+	}
+	h.click("Claude")
+	h.tt.Type("gpt")
+	h.settle()
+	if !h.tt.HasText("GPT-6") || h.tt.HasText("Claude Sonnet") {
+		t.Fatalf("search: %q", h.tt.Texts())
+	}
+	h.tt.Key(ui.Cmd, ui.Key1)
+	h.settle()
+	sel, _ := h.b.last("dispatch")["modelSelection"].(map[string]any)
+	if sel["instanceId"] != "codex" || sel["model"] != "gpt" || h.a.picker.open {
+		t.Fatalf("Cmd+1 picked %v, open %v", sel, h.a.picker.open)
 	}
 }

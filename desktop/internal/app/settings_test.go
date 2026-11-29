@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -102,6 +104,33 @@ func TestPairAgainPrefillsTheServer(t *testing.T) {
 	h.click("Pair again")
 	if h.a.page != pagePair || h.a.pair.host != "http://box:3773" {
 		t.Fatalf("page %d host %q", h.a.page, h.a.pair.host)
+	}
+}
+
+func TestPairingLinkOpensTheFilledForm(t *testing.T) {
+	const link = "fcode://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok"
+	var got []auth.Target
+	pair := func(_ context.Context, target auth.Target) (auth.Credential, error) {
+		got = append(got, target)
+		return auth.Credential{EnvironmentID: "env-2", HTTPBase: target.HTTPBase}, nil
+	}
+	h := newHarness(t, true, pair)
+	h.a.OpenLink(link)
+	h.settle()
+	if h.a.page != pagePair || h.a.pair.link != link || len(got) != 0 {
+		t.Fatalf("page %d link %q, paired %v before the user confirmed", h.a.page, h.a.pair.link, got)
+	}
+	h.click("Pair")
+	if len(got) != 1 || got[0].HTTPBase != "http://box2:3773/" || got[0].Credential != "tok" {
+		t.Fatalf("paired %+v", got)
+	}
+
+	// Started by the link, before any window.
+	h.link = link
+	h.start(pair)
+	h.settle()
+	if h.a.page != pagePair || h.a.pair.link != link {
+		t.Fatalf("at start: page %d link %q", h.a.page, h.a.pair.link)
 	}
 }
 
@@ -229,5 +258,11 @@ func TestShortcuts(t *testing.T) {
 	h.settle()
 	if h.a.page != pageSettings {
 		t.Fatalf("Cmd+, page %d", h.a.page)
+	}
+
+	h.a.RunCommand(CmdNextThread)
+	h.settle()
+	if h.a.page != pageThread || h.a.threadID != "t1" {
+		t.Fatalf("menu Next Thread: page %d thread %q", h.a.page, h.a.threadID)
 	}
 }

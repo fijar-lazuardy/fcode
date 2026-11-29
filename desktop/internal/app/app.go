@@ -32,6 +32,14 @@ type Options struct {
 	PrefsPath string
 	// SetTheme applies "system", "light" or "dark".
 	SetTheme func(theme string)
+	// Notify shows a desktop notification while Focused reports false;
+	// SetBadge shows how many threads wait on the user. Any may be nil.
+	Notify   func(title, body string, onClick func())
+	Focused  func() bool
+	SetBadge func(n int)
+	// PickImages asks for image files to attach; nil hides the button.
+	// It is called off the main thread.
+	PickImages func() ([]string, error)
 	// Pair, revoke and backends default to the real network; tests replace them.
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
@@ -54,23 +62,31 @@ type App struct {
 	envs []*Env
 
 	// Everything below is touched only on the main thread.
-	selected      string // sidebar item id
-	page          int
-	envID         string // environment of the page
-	threadID      string
-	projectID     string
-	sidebarWidth  float32
-	md            markdown.Options
-	lists         map[string]*ui.ListState
-	drafts        map[string]string
-	sendErr       string
-	sending       bool
-	responding    map[string]bool                 // runtime request ids answered
-	stopping      map[string]bool                 // run ids asked to stop
-	models        map[string]state.ModelSelection // model picked per draft key
-	workspaces    map[string]*workspaceChoice     // where a new thread runs, per draft key
-	composerFocus ui.Handle
-	prefs         prefs
+	selected       string // sidebar item id
+	page           int
+	envID          string // environment of the page
+	threadID       string
+	projectID      string
+	sidebarWidth   float32
+	md             markdown.Options
+	lists          map[string]*ui.ListState
+	drafts         map[string]string
+	sendErr        string
+	sending        bool
+	responding     map[string]bool                 // runtime request ids answered
+	stopping       map[string]bool                 // run ids asked to stop
+	models         map[string]state.ModelSelection // model picked per draft key
+	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
+	attachments    map[string][]attachment         // images per draft key
+	picker         pickerState
+	composerFocus  ui.Handle
+	prefs          prefs
+	badge          int
+	nextAttachment int
+	startLink      string // the pairing link the app was started with
+
+	theme    *ui.Theme // fcode's version of the system's theme
+	themeKey themeKey  // what it was made from
 
 	pair     pairForm
 	project  projectForm
@@ -103,6 +119,7 @@ func New(opts Options) *App {
 		stopping:     map[string]bool{},
 		models:       map[string]state.ModelSelection{},
 		workspaces:   map[string]*workspaceChoice{},
+		attachments:  map[string][]attachment{},
 		prefs:        loadPrefs(opts.PrefsPath),
 	}
 }
@@ -120,6 +137,9 @@ func (a *App) Start(win Window) error {
 	}
 	if len(a.envs) == 0 {
 		a.page = pagePair
+	}
+	if a.startLink != "" {
+		a.showLink(a.startLink)
 	}
 	return err
 }
@@ -139,7 +159,9 @@ func (a *App) addEnv(c auth.Credential) *Env {
 			break
 		}
 	}
-	e := startEnv(c, a.opts.makeBackend, a.win.Invalidate)
+	e := startEnv(c, a.opts.makeBackend, a.win.Invalidate, func(e *Env, notes []notice) {
+		a.win.Update(func() { a.shellChanged(e.ID(), notes) })
+	})
 	a.envs = append(a.envs, e)
 	return e
 }
@@ -164,6 +186,11 @@ func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, 
 }
 
 func (a *App) View(c *ui.Context) {
+	// The runtime hands back one pointer for every frame, so key on its contents.
+	if base := c.Theme(); a.theme == nil || (themeKey{base.Dark, base.FontSize}) != a.themeKey {
+		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)
+	}
+	c.SetTheme(a.theme)
 	a.shortcuts(c)
 	if a.page == pagePair && len(a.envs) == 0 {
 		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
@@ -197,7 +224,8 @@ func (a *App) content(c *ui.Context) {
 }
 
 func (a *App) emptyView(c *ui.Context) {
-	ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
+	ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+		ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
 		ui.Text(c, "Pick a thread, or start one under a project.").TextColor(c.Theme().TextMuted)
 	})
 }

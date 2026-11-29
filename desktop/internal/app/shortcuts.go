@@ -7,6 +7,43 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Command is an action of the menu bar and of its window shortcut.
+type Command int
+
+const (
+	CmdNewThread Command = iota
+	CmdFocusComposer
+	CmdStop
+	CmdNextThread
+	CmdPrevThread
+	CmdSettings
+)
+
+// RunCommand runs cmd on the main thread, for the menu bar.
+func (a *App) RunCommand(cmd Command) { a.win.Update(func() { a.run(cmd) }) }
+
+func (a *App) run(cmd Command) {
+	if len(a.envs) == 0 {
+		return
+	}
+	switch cmd {
+	case CmdNewThread:
+		a.newThreadHere()
+	case CmdFocusComposer:
+		if a.page == pageThread || a.page == pageNewThread {
+			a.composerFocus.Focus()
+		}
+	case CmdStop:
+		a.stopHere()
+	case CmdNextThread:
+		a.stepThread(1)
+	case CmdPrevThread:
+		a.stepThread(-1)
+	case CmdSettings:
+		a.openSettings()
+	}
+}
+
 func shortcutHelp() [][2]string {
 	cmd := "Ctrl+"
 	if runtime.GOOS == "darwin" {
@@ -21,21 +58,19 @@ func shortcutHelp() [][2]string {
 	}
 }
 
+// shortcuts back the menu bar's accelerators, which take the keys first
+// where the menu exists.
 func (a *App) shortcuts(c *ui.Context) {
-	if len(a.envs) == 0 {
-		return
+	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
+		c.OnWindowShortcut(mods, key, func() { a.run(cmd) })
 	}
-	c.OnWindowShortcut(ui.Cmd, ui.KeyN, a.newThreadHere)
-	c.OnWindowShortcut(ui.Cmd, ui.KeyL, func() {
-		if a.page == pageThread || a.page == pageNewThread {
-			a.composerFocus.Focus(c)
-		}
-	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyPeriod, a.stopHere)
+	bind(ui.Cmd, ui.KeyN, CmdNewThread)
+	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
+	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
 	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyTab, func() { a.stepThread(1) })
-	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() { a.stepThread(-1) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, a.openSettings)
+	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
+	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
+	bind(ui.Cmd, ui.KeyComma, CmdSettings)
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the

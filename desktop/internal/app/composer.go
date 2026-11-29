@@ -1,0 +1,225 @@
+package app
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// attachment is an image waiting to go with a draft.
+type attachment struct {
+	id       int
+	name     string
+	mimeType string
+	size     int
+	dataURL  string
+}
+
+// The server takes these images, up to 10 MB each
+// (packages/contracts/src/chatAttachment.ts).
+var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+const maxImageBytes = 10 << 20
+
+var ImageExtensions = []string{"png", "jpg", "jpeg", "gif", "webp"}
+
+func loadImage(path string) (attachment, error) {
+	name := filepath.Base(path)
+	mime, ok := imageTypes[strings.ToLower(filepath.Ext(path))]
+	if !ok {
+		return attachment{}, fmt.Errorf("%s is not a PNG, JPEG, GIF or WebP image", name)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return attachment{}, err
+	}
+	if info.Size() > maxImageBytes {
+		return attachment{}, fmt.Errorf("%s is over 10 MB", name)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return attachment{}, err
+	}
+	return attachment{name: name, mimeType: mime, size: len(data), dataURL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
+}
+
+func (a *App) attach(key string) {
+	if a.opts.PickImages == nil {
+		return
+	}
+	later(a, func(context.Context) ([]attachment, error) {
+		paths, err := a.opts.PickImages()
+		var out []attachment
+		for _, p := range paths {
+			if err != nil {
+				break
+			}
+			var at attachment
+			if at, err = loadImage(p); err == nil {
+				out = append(out, at)
+			}
+		}
+		return out, err
+	}, func(got []attachment, err error) {
+		for _, at := range got {
+			a.nextAttachment++
+			at.id = a.nextAttachment
+			a.attachments[key] = append(a.attachments[key], at)
+		}
+		if err != nil {
+			a.sendErr = "Not attached: " + err.Error()
+		}
+	})
+}
+
+// dropSent removes the attachments a message took, keeping any added since.
+func (a *App) dropSent(key string, sent []attachment) {
+	a.attachments[key] = slices.DeleteFunc(a.attachments[key], func(at attachment) bool {
+		return slices.ContainsFunc(sent, func(s attachment) bool { return s.id == at.id })
+	})
+	if len(a.attachments[key]) == 0 {
+		delete(a.attachments, key)
+	}
+}
+
+// persistAttachments uploads images for a message, which then refers to them.
+func persistAttachments(ctx context.Context, e *Env, threadID, messageID string, atts []attachment) ([]json.RawMessage, error) {
+	if len(atts) == 0 {
+		return []json.RawMessage{}, nil
+	}
+	uploads := make([]map[string]any, len(atts))
+	for i, at := range atts {
+		uploads[i] = map[string]any{"type": "image", "name": at.name, "mimeType": at.mimeType, "sizeBytes": at.size, "dataUrl": at.dataURL}
+	}
+	raw, err := e.backend.Call(ctx, "assets.persistChatAttachments", map[string]any{"threadId": threadID, "messageId": messageID, "attachments": uploads})
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Attachments []json.RawMessage `json:"attachments"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil || len(res.Attachments) != len(atts) {
+		return nil, fmt.Errorf("unexpected attachment reply %.80s", raw)
+	}
+	return res.Attachments, nil
+}
+
+// composer is called with e.mu held.
+func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
+	t := c.Theme()
+	key := a.draftKey(e)
+	draft := a.drafts[key]
+	var active *state.Run
+	if th != nil {
+		active = th.ActiveRun()
+	}
+	ready := e.conn.Kind == session.Ready
+	canSend := ready && !a.sending && strings.TrimSpace(draft) != ""
+	submit := func(text string) {
+		draft, a.drafts[key] = "", ""
+		a.send(e, text, active != nil)
+	}
+	ui.Column(c).Gap(8).Padding(4, 0, 16, 0).Children(func() {
+		if a.sendErr != "" {
+			ui.Text(c, a.sendErr).Wrap().TextColor(t.Danger)
+		}
+		if a.page == pageNewThread {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
+		}
+		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
+			if atts := a.attachments[key]; len(atts) > 0 {
+				ui.Row(c).Gap(6).Children(func() {
+					for _, at := range atts {
+						a.attachmentChip(c, key, at)
+					}
+				})
+			}
+			placeholder := "Ask anything"
+			if active != nil {
+				placeholder = "Queue a follow-up for after this turn"
+			}
+			ui.TextAreaBase(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(2, 10).AutoFocus().Bind(&a.composerFocus).
+				OnTextKey(func(k ui.TextKey) bool {
+					if k.Key != ui.KeyEnter || k.Mods != 0 {
+						return false
+					}
+					if text := strings.TrimSpace(k.Text()); text != "" && ready && !a.sending {
+						k.SetText("")
+						submit(text)
+					}
+					return true
+				})
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
+					a.attach(key)
+				}
+				ui.Spacer(c)
+				a.modelButton(c, e, th)
+				switch {
+				case active != nil:
+					stopping := a.stopping[active.ID]
+					if roundButton(c, iconStop, "Stop", ready && !stopping, stopping).Clicked() {
+						a.stop(e, a.threadID, active.ID)
+					}
+				default:
+					if roundButton(c, iconArrowUp, "Send", canSend, a.sending).Clicked() {
+						submit(strings.TrimSpace(draft))
+					}
+				}
+			})
+		})
+	})
+	if a.drafts[key] != "" || draft != "" {
+		a.drafts[key] = draft
+	}
+}
+
+func (a *App) attachmentChip(c *ui.Context, key string, at attachment) {
+	t := c.Theme()
+	ui.Row(c.Key(fmt.Sprint("att-", at.id))).Gap(6).AlignItems(ui.Center).Padding(4, 4, 4, 8).Radius(8).Background(t.SurfaceHover).Children(func() {
+		ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
+		ui.Text(c, at.name).NoWrap().Ellipsis("…").MaxWidth(180)
+		if iconButton(c, iconX, "Remove "+at.name).Clicked() {
+			a.dropSent(key, []attachment{at})
+		}
+	})
+}
+
+// iconButton is a quiet square button showing only an icon.
+func iconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
+	if b.Hovered() {
+		b.Background(t.SurfacePressed)
+	}
+	b.Children(func() { ui.Icon(c, icon).FontSize(16).TextColor(t.TextMuted) })
+	return b
+}
+
+// roundButton is the composer's send or stop button.
+func roundButton(c *ui.Context, icon *ui.SVG, label string, enabled, busy bool) ui.Element {
+	t := c.Theme()
+	bg, fg := t.SurfacePressed, t.TextMuted
+	if enabled {
+		bg, fg = t.Text, t.Background
+	}
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(32, 32).Radius(999).Center().Disabled(!enabled).Background(bg)
+	b.Children(func() {
+		if busy {
+			ui.Spinner(c)
+			return
+		}
+		ui.Icon(c, icon).FontSize(16).TextColor(fg)
+	})
+	return b
+}

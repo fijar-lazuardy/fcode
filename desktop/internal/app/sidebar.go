@@ -13,20 +13,24 @@ import (
 )
 
 func (a *App) sidebar(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		selected := a.selected
-		if ui.Sidebar(c, &selected, func() {
-			for _, e := range a.envs {
-				a.envSections(c, e)
-			}
-		}).Grow(1).Changed() {
-			a.choose(selected)
+	p := pal(c)
+	ui.Column(c).Fill().Background(p.sidebar).Children(func() {
+		picked := "" // chosen after the env locks are released
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Gap(1).Padding(10, 8).Children(func() {
+				for _, e := range a.envs {
+					a.envSections(c, e, &picked)
+				}
+			})
+		})
+		if picked != "" {
+			a.choose(picked)
 		}
-		ui.Row(c).Gap(8).Padding(10, 12).Children(func() {
-			if ui.Button(c, "Add project").Clicked() {
+		ui.Column(c).Gap(2).Padding(8).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
+			if ghostRow(c, iconFolderAdd, "Add project", a.page == pageAddProject).Clicked() {
 				a.openAddProject()
 			}
-			if ui.Button(c, "Settings").Clicked() {
+			if ghostRow(c, iconSettings, "Settings", a.page == pageSettings).Clicked() {
 				a.openSettings()
 			}
 		})
@@ -64,16 +68,15 @@ func (a *App) threadOrder() []string {
 	return ids
 }
 
-func (a *App) envSections(c *ui.Context, e *Env) {
+func (a *App) envSections(c *ui.Context, e *Env, picked *string) {
+	t := c.Theme()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	projects, threads := e.sorted()
 
 	if len(projects) == 0 {
-		title := e.Label()
-		ui.SidebarSection(c, title, nil, func() {
-			ui.SidebarItem(c, itemID("none", e.ID(), ""), nil, connectionWord(e.conn))
-		})
+		a.projectHeader(c, e, e.Label(), "", picked)
+		ui.Text(c, connectionWord(e.conn)).FontSize(12).TextColor(t.TextMuted).Padding(4, 10, 4, 32)
 		return
 	}
 	for _, p := range projects {
@@ -81,27 +84,75 @@ func (a *App) envSections(c *ui.Context, e *Env) {
 		if len(a.envs) > 1 {
 			title += " · " + e.Label()
 		}
-		ui.SidebarSection(c, title, nil, func() {
-			ui.SidebarItem(c, itemID("new", e.ID(), p.ID), nil, "New thread")
-			for _, t := range threads {
-				if t.ProjectID != p.ID {
-					continue
-				}
-				label := t.Title
-				if label == "" {
-					label = "Untitled"
-				}
-				ui.SidebarItem(c, itemID("thread", e.ID(), t.ID), nil, label).Children(func() {
-					switch {
-					case t.PendingRuntimeRequest != nil:
-						ui.Badge(c, "needs you")
-					case t.ActiveRunID != nil:
-						ui.Badge(c, "running")
-					}
-				})
+		a.projectHeader(c, e, title, p.ID, picked)
+		for _, th := range threads {
+			if th.ProjectID == p.ID {
+				a.threadRow(c, e, th, picked)
 			}
-		})
+		}
 	}
+}
+
+// projectHeader is a project's name with its new-thread button.
+func (a *App) projectHeader(c *ui.Context, e *Env, title, projectID string, picked *string) {
+	t, p := c.Theme(), pal(c)
+	ui.Row(c.Key("project|"+e.ID()+"|"+projectID)).Gap(8).Padding(4, 4, 4, 10).Margin(8, 0, 2, 0).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, iconFolder).FontSize(15).TextColor(t.TextMuted)
+		ui.Text(c, title).FontWeight(500).NoWrap().Ellipsis("…").Grow(1)
+		if projectID == "" {
+			return
+		}
+		id := itemID("new", e.ID(), projectID)
+		b := ui.ButtonBase(c).Label("New thread").Tooltip("New thread in " + title).Padding(5).Radius(6)
+		if a.selected == id {
+			b.Background(p.sidebarPick)
+		} else if b.Hovered() {
+			b.Background(p.sidebarHover)
+		}
+		b.Children(func() { ui.Icon(c, iconNewThread).FontSize(14).TextColor(t.TextMuted) })
+		if b.Clicked() {
+			*picked = id
+		}
+	})
+}
+
+func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *string) {
+	t, p := c.Theme(), pal(c)
+	id := itemID("thread", e.ID(), th.ID)
+	label := th.Title
+	if label == "" {
+		label = "Untitled"
+	}
+	b := ui.ButtonBase(c.Key(id)).Label(label).Padding(6, 10, 6, 33).Radius(t.Radius).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
+	switch {
+	case a.selected == id:
+		b.Background(p.sidebarPick)
+		if !t.Dark {
+			b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.06)).Border(1, t.Border)
+		}
+	case b.Hovered():
+		b.Background(p.sidebarHover)
+	}
+	b.Children(func() {
+		ui.Text(c, label).NoWrap().Ellipsis("…").Grow(1)
+		switch {
+		case th.PendingRuntimeRequest != nil:
+			statusPill(c, "needs you", t.Warning)
+		case th.ActiveRunID != nil:
+			statusPill(c, "running", t.Accent)
+		}
+	})
+	if b.Clicked() {
+		*picked = id
+	}
+}
+
+// statusPill is a dot and a word in one color.
+func statusPill(c *ui.Context, text string, color ui.Color) {
+	ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Background(color)
+		ui.Text(c, text).FontSize(11).TextColor(color)
+	})
 }
 
 func connectionWord(s session.State) string {

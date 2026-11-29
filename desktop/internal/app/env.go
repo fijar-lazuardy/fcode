@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
@@ -41,6 +42,7 @@ type Env struct {
 	cred    auth.Credential
 	backend backend
 	redraw  func()
+	onShell func(notes []notice) // after a change to notices or pending requests
 
 	mu      sync.Mutex
 	conn    session.State
@@ -49,6 +51,7 @@ type Env struct {
 	threads map[string]*threadEntry
 	opened  []string // thread ids, least recently opened first
 	access  accessState
+	pending int // threads waiting on the user
 }
 
 type threadEntry struct {
@@ -65,8 +68,9 @@ func realBackend(hc *http.Client) backendFactory {
 	}
 }
 
-func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func()) *Env {
+func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), onShell func(*Env, []notice)) *Env {
 	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}}
+	e.onShell = func(notes []notice) { onShell(e, notes) }
 	e.backend = makeBackend(cred, session.Options{
 		OnState: func(s session.State) {
 			e.mu.Lock()
@@ -89,12 +93,24 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func()) *
 		},
 		func(v json.RawMessage) error {
 			e.mu.Lock()
+			// The first snapshot, and the one after a reset, only say how things are.
+			had := e.shell.HasSnapshot
+			before := slices.Clone(e.shell.Threads)
 			err := e.shell.Apply(v)
+			var notes []notice
 			if err != nil {
 				e.shell.Reset()
+			} else if had {
+				notes = shellNotices(before, e.shell.Threads)
 			}
+			pending := pendingCount(e.shell.Threads)
+			changed := pending != e.pending
+			e.pending = pending
 			e.mu.Unlock()
 			e.redraw()
+			if len(notes) > 0 || changed {
+				e.onShell(notes)
+			}
 			return err
 		})
 	return e

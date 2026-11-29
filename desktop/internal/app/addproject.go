@@ -64,7 +64,7 @@ func (a *App) addProjectView(c *ui.Context) {
 				for i, env := range a.envs {
 					labels[i] = env.Label()
 				}
-				if ui.Segmented(c, &f.env, labels...).Changed() {
+				if segmented(c, &f.env, labels...).Changed() {
 					f.err, f.browsed, f.suggestions = "", "", nil
 					a.browse()
 				}

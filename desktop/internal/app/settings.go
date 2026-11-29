@@ -86,38 +86,60 @@ func (a *App) setTheme(theme string) {
 func (a *App) settingsView(c *ui.Context) {
 	t := c.Theme()
 	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Width(620).Gap(18).Padding(28, 24).Children(func() {
-			ui.Text(c, "Settings").FontSize(20).Bold()
-			if a.settings.err != "" {
-				ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
-			}
-			ui.Text(c, "Appearance").Bold()
-			ui.Row(c).Children(func() {
-				theme := slices.Index(themes, a.prefs.Theme)
-				if ui.Segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
-					a.setTheme(themes[theme])
+		ui.Row(c).Justify(ui.Center).Padding(32, 24).Children(func() {
+			ui.Column(c).Grow(1).MaxWidth(640).Gap(10).Children(func() {
+				ui.Text(c, "Settings").FontSize(20).FontWeight(600).Margin(0, 0, 8, 0)
+				if a.settings.err != "" {
+					ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
 				}
-			})
-			ui.Divider(c)
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Servers").Bold().Grow(1)
-				if ui.Button(c, "Pair a server").Clicked() {
-					a.openPair("")
-				}
-			})
-			for _, e := range slices.Clone(a.envs) {
-				a.envSettings(c, e)
-			}
-			ui.Divider(c)
-			ui.Text(c, "Shortcuts").Bold()
-			for _, s := range shortcutHelp() {
-				ui.Row(c).Gap(12).Children(func() {
-					ui.Text(c, s[0]).Width(200).Font("monospace").TextColor(t.TextMuted)
-					ui.Text(c, s[1])
+
+				sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
+				card(c).Padding(12, 16).Children(func() {
+					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, "Theme")
+							ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
+						})
+						theme := slices.Index(themes, a.prefs.Theme)
+						if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
+							a.setTheme(themes[theme])
+						}
+					})
 				})
-			}
+
+				ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+					sectionLabel(c, "Servers").Grow(1)
+					if ui.Button(c, "Pair a server").Clicked() {
+						a.openPair("")
+					}
+				})
+				for _, e := range slices.Clone(a.envs) {
+					a.envSettings(c, e)
+				}
+
+				sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
+				card(c).Children(func() {
+					for i, s := range shortcutHelp() {
+						row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
+						if i > 0 {
+							row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+						}
+						row.Children(func() {
+							ui.Text(c, s[1]).Grow(1)
+							keycap(c, s[0])
+						})
+					}
+				})
+			})
 		})
 	})
+}
+
+// keycap shows a key combination as T3's <kbd>.
+func keycap(c *ui.Context, keys string) {
+	t := c.Theme()
+	ui.Text(c, keys).Font("monospace").FontSize(11.5).TextColor(t.TextMuted).
+		Padding(2, 6).Radius(5).Background(t.SurfaceHover).Border(1, t.Border)
 }
 
 func (a *App) envSettings(c *ui.Context, e *Env) {
@@ -137,7 +159,7 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
 	})
 
-	ui.Column(c.Key(e.ID())).Gap(10).Padding(14, 16).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
+	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Gap(2).Children(func() {
 				ui.Text(c, e.Label()).Bold()
@@ -166,7 +188,7 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 			})
 			return
 		}
-		ui.Text(c, "Paired devices").FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, "Paired devices").FontSize(12).TextColor(t.TextMuted).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
 		if !loaded {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c)
@@ -247,6 +269,7 @@ func (a *App) removeEnv(id string) {
 		}
 		a.envs[i].stop()
 		a.envs = slices.Delete(a.envs, i, i+1)
+		a.shellChanged(id, nil)
 		if a.envID == id {
 			a.envID, a.threadID, a.projectID = "", "", ""
 		}

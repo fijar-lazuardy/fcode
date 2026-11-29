@@ -31,6 +31,16 @@ func TestParseLink(t *testing.T) {
 			"https://app.t3.codes/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%3A44342%2F#token=pairing-token",
 			Target{"pairing-token", "https://desktop.tailnet.ts.net:44342/", "wss://desktop.tailnet.ts.net:44342/"},
 		},
+		{
+			"desktop app link",
+			"fcode://pair?pairingUrl=http%3A%2F%2F100.64.0.1%3A3773%2Fpair%23token%3Dpairing-token",
+			Target{"pairing-token", "http://100.64.0.1:3773/", "ws://100.64.0.1:3773/"},
+		},
+		{
+			"mobile app link",
+			"t3code://pair?pairingUrl=http%3A%2F%2F100.64.0.1%3A3773%2Fpair%23token%3Dpairing-token",
+			Target{"pairing-token", "http://100.64.0.1:3773/", "ws://100.64.0.1:3773/"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -73,6 +83,9 @@ func TestParseErrors(t *testing.T) {
 	}{
 		{"unsupported link scheme", second(ParseLink("ftp://remote.example.com/pair#token=pairing-token")), ErrLinkInvalid},
 		{"empty link", second(ParseLink("  ")), ErrHostMissing},
+		{"app link without a pairing URL", second(ParseLink("fcode://pair")), ErrLinkInvalid},
+		{"app link to something else", second(ParseLink("fcode://open?pairingUrl=http%3A%2F%2Fbox%2Fpair%23token%3Dt")), ErrLinkInvalid},
+		{"app link wrapping an app link", second(ParseLink("fcode://pair?pairingUrl=fcode%3A%2F%2Fpair")), ErrLinkInvalid},
 		{"link without token", second(ParseLink("https://remote.example.com/pair")), ErrTokenMissing},
 		{"no host", second(ParseHostCode("", "code")), ErrHostMissing},
 		{"no code", second(ParseHostCode("https://remote.example.com", "")), ErrCodeMissing},

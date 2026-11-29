@@ -16,6 +16,25 @@ type pairForm struct {
 	busy             bool
 }
 
+// OpenLink shows a pairing link the system opened the app with, filled in
+// for the user to confirm, since any web page can open one. Main thread; it
+// may come before Start.
+func (a *App) OpenLink(link string) {
+	if a.win == nil {
+		a.startLink = link
+		return
+	}
+	a.win.Update(func() { a.showLink(link) })
+}
+
+func (a *App) showLink(link string) {
+	if a.pair.busy {
+		return
+	}
+	a.openPair("")
+	a.pair.link = link
+}
+
 func (a *App) pairView(c *ui.Context) {
 	t := c.Theme()
 	f := &a.pair

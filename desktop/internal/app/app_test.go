@@ -125,6 +125,12 @@ type harness struct {
 	themes  []string // every theme applied
 	revoked []string // session ids revoked
 	revoke  error
+	focused bool
+	notes   []string // "title: body" of each notification shown
+	clicks  []func() // their click handlers
+	badges  []int    // every badge count set
+	link    string   // the pairing link the next start opens with
+	picked  []string // files the image picker returns
 }
 
 const envID = "env-1"
@@ -161,7 +167,17 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 			return h.b
 		},
 		spawn: func(fn func()) { fn() },
+		Notify: func(title, body string, onClick func()) {
+			h.notes = append(h.notes, title+": "+body)
+			h.clicks = append(h.clicks, onClick)
+		},
+		Focused:    func() bool { return h.focused },
+		SetBadge:   func(n int) { h.badges = append(h.badges, n) },
+		PickImages: func() ([]string, error) { return h.picked, nil },
 	})
+	if h.link != "" {
+		h.a.OpenLink(h.link)
+	}
 	if err := h.a.Start(h.w); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +254,17 @@ func (h *harness) snapshot(name string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	defer f.Close()
 	_ = png.Encode(f, h.tt.Image())
+	f.Close()
+	h.tt.SetDark(true)
+	h.tt.Frame()
+	if f, err = os.Create(filepath.Join(dir, name+"-dark.png")); err != nil {
+		h.t.Fatal(err)
+	}
+	_ = png.Encode(f, h.tt.Image())
+	f.Close()
+	h.tt.SetDark(false)
+	h.tt.Frame()
 }
 
 var project = state.Project{ID: "p1", Title: "App", WorkspaceRoot: "/home/u/app"}

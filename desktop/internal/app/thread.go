@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -51,15 +52,16 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 	}
 
 	ui.Column(c).Grow(1).Children(func() {
-		ui.Row(c).Gap(10).Padding(12, 20).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, title).Bold().FontSize(15).NoWrap().Ellipsis("…").Grow(1)
+		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
 			if status != "" && status != "idle" {
-				ui.Text(c, status).TextColor(t.TextMuted)
+				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
 		})
 		switch {
 		case a.page == pageNewThread:
-			ui.Column(c).Grow(1).Center().Children(func() {
+			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+				ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
 				ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
 			})
 		case th == nil || !th.HasSnapshot:
@@ -69,20 +71,30 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			list := a.listState(e.ID() + "/" + th.ID)
 			list.Key = func(i int) any { return rows[i].SourceItemID }
 			ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-				a.turnItem(c, rows[i].Item)
-			}).Grow(1).Padding(16, 20).Gap(12).Justify(ui.End)
+				centered(c, func() { a.turnItem(c, rows[i].Item) })
+			}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
 			if !list.AtEnd() {
-				ui.Row(c).Padding(0, 20).Children(func() {
-					if ui.Button(c, "Jump to latest").Clicked() {
+				ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
+					b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
+						Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
+					b.Children(func() {
+						ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
+						ui.Text(c, "Jump to latest").FontSize(12)
+					})
+					if b.Clicked() {
 						list.ScrollToEnd()
 					}
 				})
 			}
 		}
-		if th != nil && th.HasSnapshot {
-			a.requestCards(c, e, th)
-		}
-		a.composer(c, e, th)
+		ui.Column(c).Padding(0, 20).Children(func() {
+			centered(c, func() {
+				if th != nil && th.HasSnapshot {
+					a.requestCards(c, e, th)
+				}
+				a.composer(c, e, th)
+			})
+		})
 	})
 }
 
@@ -92,10 +104,10 @@ func (a *App) turnItem(c *ui.Context, it state.TurnItem) {
 	case "user_message":
 		ui.Row(c).Children(func() {
 			ui.Spacer(c)
-			ui.Text(c, it.Text).Wrap().Selectable().Padding(8, 12).Radius(14).Background(t.Surface).MaxWidth(560)
+			ui.Text(c, it.Text).Wrap().Selectable().Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560)
 		})
 	case "assistant_message":
-		ui.Column(c).MaxWidth(780).Children(func() {
+		ui.Column(c).Children(func() {
 			if it.Streaming {
 				markdown.Stream(c, it.Text, &a.md)
 			} else {
@@ -160,62 +172,15 @@ func (a *App) draftKey(e *Env) string {
 	return e.ID() + "/" + a.threadID
 }
 
-// composer is called with e.mu held.
-func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
-	key := a.draftKey(e)
-	draft := a.drafts[key]
-	var active *state.Run
-	if th != nil {
-		active = th.ActiveRun()
-	}
-	ready := e.conn.Kind == session.Ready
-	ui.Column(c).Gap(6).Padding(12, 20).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		if a.sendErr != "" {
-			ui.Text(c, a.sendErr).Wrap().TextColor(t.Danger)
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.End).Children(func() {
-			placeholder := "Message (Enter sends, Shift+Enter breaks the line)"
-			if active != nil {
-				placeholder = "Queue a follow-up for after this run"
-			}
-			ui.TextArea(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(1, 8).Grow(1).AutoFocus().Bind(&a.composerFocus).
-				OnTextKey(func(k ui.TextKey) bool {
-					if k.Key != ui.KeyEnter || k.Mods != 0 {
-						return false
-					}
-					if text := strings.TrimSpace(k.Text()); text != "" && ready && !a.sending {
-						k.SetText("")
-						a.drafts[key] = ""
-						a.send(e, text, active != nil)
-					}
-					return true
-				})
-			if a.sending {
-				ui.Spinner(c)
-			}
-		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.modelPicker(c, e, th)
-			if a.page == pageNewThread {
-				a.workspacePicker(c, e)
-			}
-			ui.Spacer(c)
-			if active != nil && ui.Button(c, "Stop").Disabled(a.stopping[active.ID] || !ready).Clicked() {
-				a.stop(e, a.threadID, active.ID)
-			}
-		})
-	})
-	if a.drafts[key] != "" || draft != "" {
-		a.drafts[key] = draft
-	}
-}
-
 func (a *App) send(e *Env, text string, queue bool) {
 	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
+	atts := slices.Clone(a.attachments[key])
 	restore := func(err error) {
 		a.sending = false
+		if err == nil {
+			a.dropSent(key, atts)
+		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
 			if a.drafts[key] == "" {
@@ -224,7 +189,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, restore)
+		a.launch(e, text, atts, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -234,15 +199,21 @@ func (a *App) send(e *Env, text string, queue bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": text, "attachments": []any{}, "dispatchMode": map[string]any{"type": mode},
+		"text": text, "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
+	threadID := a.threadID
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		if err != nil {
+			return nil, err
+		}
+		cmd["attachments"] = persisted
 		return e.backend.Dispatch(ctx, cmd)
 	}, func(_ json.RawMessage, err error) { restore(err) })
 }
 
-func (a *App) launch(e *Env, text string, done func(error)) {
+func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	e.mu.Lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -263,16 +234,20 @@ func (a *App) launch(e *Env, text string, done func(error)) {
 		done(err)
 		return
 	}
-	id := session.NewID()
+	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
-		"commandId": id, "creationSource": "web", "projectId": project.ID,
+		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
 		"title": titleFrom(text), "generateTitle": true, "modelSelection": model,
 		"runtimeMode": "full-access", "interactionMode": "default",
 		"workspaceStrategy": strategy,
-		"initialMessage":    map[string]any{"messageId": id, "text": text, "attachments": []any{}},
 	}
 	envID, projectID := e.ID(), project.ID
 	later(a, func(ctx context.Context) (string, error) {
+		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		if err != nil {
+			return "", err
+		}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err

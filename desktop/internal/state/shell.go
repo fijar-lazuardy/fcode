@@ -38,11 +38,14 @@ type shellItem struct {
 		Projects         []Project       `json:"projects"`
 		Threads          []ThreadSummary `json:"threads"`
 	} `json:"snapshot"`
-	Location  string          `json:"location"`
-	Project   json.RawMessage `json:"project"`
-	ProjectID string          `json:"projectId"`
-	Thread    json.RawMessage `json:"thread"`
-	ThreadID  string          `json:"threadId"`
+	// Present only on an enrichment snapshot, which refreshes project
+	// repository identities and carries no threads.
+	ResolvedRoots *[]string       `json:"resolvedRepositoryIdentityRoots"`
+	Location      string          `json:"location"`
+	Project       json.RawMessage `json:"project"`
+	ProjectID     string          `json:"projectId"`
+	Thread        json.RawMessage `json:"thread"`
+	ThreadID      string          `json:"threadId"`
 }
 
 func (s *Shell) Apply(raw json.RawMessage) error {
@@ -54,6 +57,9 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 	case "snapshot":
 		if it.Snapshot == nil {
 			return fmt.Errorf("%w: shell snapshot without body", ErrResnapshot)
+		}
+		if it.ResolvedRoots != nil && s.HasSnapshot {
+			return nil // we keep no repository identities
 		}
 		s.Sequence = it.Snapshot.SnapshotSequence
 		s.Projects = it.Snapshot.Projects

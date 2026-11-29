@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -19,26 +20,59 @@ import (
 )
 
 func main() {
+	// A second launch, as a clicked fcode:// link starts on Linux, hands its
+	// URL to OnOpenURL here.
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		log.Fatal(err)
 	}
 	host, _ := os.Hostname()
+	var win *mygo.Window
 	a := app.New(app.Options{
 		Store:     auth.NewStore(filepath.Join(dir, "credentials.json")),
 		Device:    auth.Device{Label: host, OS: osName()},
 		HTTP:      http.DefaultClient,
 		PrefsPath: filepath.Join(dir, "settings.json"),
 		SetTheme:  func(theme string) { mygo.Theme.SetSource(mygo.ThemeSource(theme)) },
+		Notify:    notify(func() *mygo.Window { return win }),
+		Focused:   func() bool { return win != nil && win.IsFocused() },
+		SetBadge:  mygo.App.SetBadgeCount,
+		PickImages: func() ([]string, error) {
+			return mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:   win,
+				Title:    "Attach images",
+				Multiple: true,
+				Filters:  []mygo.FileFilter{{Name: "Images", Extensions: app.ImageExtensions}},
+			})
+		},
+	})
+	mygo.App.OnOpenURL(func(link string) {
+		a.OpenLink(link)
+		if win != nil {
+			win.Focus()
+		}
+	})
+	mygo.App.OnSecondInstance(func([]string, string) {
+		if win != nil {
+			win.Restore()
+			win.Focus()
+		}
 	})
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
+		mygo.App.SetMenu(appMenu(a))
+		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
+		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "fcode",
 			Width:     1100,
 			Height:    760,
 			MinWidth:  480,
 			MinHeight: 360,
-			Content:   ui.View(a.View),
+			// Linux keeps the bar out of sight until Alt; its accelerators still work.
+			AutoHideMenuBar: true,
+			Content:         ui.View(a.View),
 		})
 		if err := a.Start(win); err != nil {
 			log.Printf("loading paired servers: %v", err)
@@ -48,6 +82,60 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// notify shows a notification off the main thread: on macOS, Show waits for
+// the first permission prompt.
+func notify(win func() *mygo.Window) func(title, body string, onClick func()) {
+	return func(title, body string, onClick func()) {
+		go func() {
+			n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})
+			n.OnClick(func() {
+				win().Focus()
+				n.Close()
+				onClick()
+			})
+			if err := n.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
+				log.Printf("notification: %v", err)
+			}
+		}()
+	}
+}
+
+func appMenu(a *app.App) *mygo.Menu {
+	item := func(label, accel string, cmd app.Command) *mygo.MenuItem {
+		return &mygo.MenuItem{Label: label, Accelerator: accel, Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
+	}
+	// The macOS-only roles are left out on Linux, leaving Settings and Quit.
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "fcode", Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout},
+			mygo.Separator(),
+			item("Settings…", "CmdOrCtrl+,", app.CmdSettings),
+			mygo.Separator(),
+			{Role: mygo.RoleServices},
+			mygo.Separator(),
+			{Role: mygo.RoleHide},
+			{Role: mygo.RoleHideOthers},
+			{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}},
+		{Label: "File", Submenu: []*mygo.MenuItem{
+			item("New Thread", "CmdOrCtrl+N", app.CmdNewThread),
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Label: "Thread", Submenu: []*mygo.MenuItem{
+			item("Focus Message Box", "CmdOrCtrl+L", app.CmdFocusComposer),
+			item("Stop Turn", "CmdOrCtrl+.", app.CmdStop),
+			mygo.Separator(),
+			item("Next Thread", "Ctrl+Tab", app.CmdNextThread),
+			item("Previous Thread", "Ctrl+Shift+Tab", app.CmdPrevThread),
+		}},
+		{Role: mygo.RoleWindowMenu},
+	})
 }
 
 func osName() string {

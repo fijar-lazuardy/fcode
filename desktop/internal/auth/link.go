@@ -33,13 +33,25 @@ func supportedScheme(s string) bool {
 	return false
 }
 
-// ParseLink reads the link `fcode pair` prints (token in the hash, or in the
-// query on older servers). A hosted link names the server in `host`.
+// appLinkScheme is the desktop app's own scheme, and the mobile app's
+// t3code links, which carry the same pairing URL.
+var appLinkScheme = regexp.MustCompile(`^(fcode|t3code(-[a-z]+)?)$`)
+
+// ParseLink reads a link `fcode pair` prints: the pairing URL (token in the
+// hash, or in the query on older servers), or an app link wrapping it as
+// `fcode://pair?pairingUrl=…`. A hosted link names the server in `host`.
 // Ported from packages/shared/src/remote.ts resolveRemotePairingTarget.
 func ParseLink(link string) (Target, error) {
 	link = strings.TrimSpace(link)
 	if link == "" {
 		return Target{}, ErrHostMissing
+	}
+	if u, err := url.Parse(link); err == nil && appLinkScheme.MatchString(strings.ToLower(u.Scheme)) {
+		inner := strings.TrimSpace(u.Query().Get("pairingUrl"))
+		if u.Host != "pair" || inner == "" {
+			return Target{}, ErrLinkInvalid
+		}
+		link = inner
 	}
 	u, err := url.Parse(link)
 	if err != nil || u.Host == "" || !supportedScheme(strings.ToLower(u.Scheme)) {
