@@ -36,8 +36,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 2. Composer
 
 - [ ] **K** File @-mentions (project file picker)
-- [ ] **M** Skill and model mentions
-- [ ] **M** Rich editor: code blocks with a language picker, list continuation
+- [ ] **K** Skill and model mentions
+- [ ] **K** Rich editor: code blocks with a language picker, list continuation
 - [ ] **K** Slash/command menu
 - [ ] **K** Draft per thread (survives switching threads or a restart)
 - [ ] **M** Stash drafts (stash menu)
@@ -90,7 +90,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [ ] **M** File browser / explorer pane
 - [ ] **M** Read-only source preview with syntax highlighting
-- [ ] **D** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files
+- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files
 
 ## 10. Preview browser
 
