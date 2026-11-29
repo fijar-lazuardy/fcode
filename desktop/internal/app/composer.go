@@ -137,10 +137,15 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
 		}
 		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
-			if atts := a.attachments[key]; len(atts) > 0 {
-				ui.Row(c).Gap(6).Children(func() {
+			atts := a.attachments[key]
+			mentions := a.mentions[key]
+			if len(atts) > 0 || len(mentions) > 0 {
+				ui.Row(c).Gap(6).Wrap().Children(func() {
 					for _, at := range atts {
 						a.attachmentChip(c, key, at)
+					}
+					for _, m := range mentions {
+						a.mentionChip(c, key, m)
 					}
 				})
 			}
@@ -162,6 +167,9 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
 					a.attach(key)
+				}
+				if iconButton(c, iconFile, "Add file reference").Clicked() {
+					a.addMention(key)
 				}
 				ui.Spacer(c)
 				a.modelButton(c, e, th)
