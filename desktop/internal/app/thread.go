@@ -176,10 +176,12 @@ func (a *App) send(e *Env, text string, queue bool) {
 	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
 	atts := slices.Clone(a.attachments[key])
+	mentions := slices.Clone(a.mentions[key])
 	restore := func(err error) {
 		a.sending = false
 		if err == nil {
 			a.dropSent(key, atts)
+			a.dropSentMentions(key, mentions)
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
@@ -189,7 +191,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, atts, restore)
+		a.launch(e, text, atts, mentions, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -202,6 +204,10 @@ func (a *App) send(e *Env, text string, queue bool) {
 		"text": text, "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
+	// Add context with mentions
+	if contextRecords := a.mentionContextRecords(key); len(contextRecords) > 0 {
+		cmd["context"] = map[string]any{"version": 1, "records": contextRecords}
+	}
 	threadID := a.threadID
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
@@ -213,7 +219,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 	}, func(_ json.RawMessage, err error) { restore(err) })
 }
 
-func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
+func (a *App) launch(e *Env, text string, atts []attachment, mentions []mention, done func(error)) {
 	e.mu.Lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -223,7 +229,8 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	}
 	model, ok := a.currentModel(e, nil)
 	e.mu.Unlock()
-	strategy, err := a.workspaceStrategy(a.draftKey(e))
+	key := a.draftKey(e)
+	strategy, err := a.workspaceStrategy(key)
 	switch {
 	case project == nil:
 		err = errors.New("the project is gone")
@@ -241,13 +248,19 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		"runtimeMode": "full-access", "interactionMode": "default",
 		"workspaceStrategy": strategy,
 	}
+	// Build context with mentions
+	contextRecords := a.mentionContextRecords(key)
 	envID, projectID := e.ID(), project.ID
 	later(a, func(ctx context.Context) (string, error) {
 		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
+		initialMsg := map[string]any{"messageId": id, "text": text, "attachments": persisted}
+		if len(contextRecords) > 0 {
+			initialMsg["context"] = map[string]any{"version": 1, "records": contextRecords}
+		}
+		payload["initialMessage"] = initialMsg
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err

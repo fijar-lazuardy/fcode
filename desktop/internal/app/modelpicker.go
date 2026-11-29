@@ -181,24 +181,28 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 					d := cm.Reasoning()
 					if !known || d == nil {
 						ui.Text(c, "This model has no reasoning levels.").Wrap().TextColor(t.TextMuted).Padding(6, 8)
-						return
-					}
-					effort := current.Effort(cm)
-					for _, o := range d.Options {
-						r := menuRow(c, "effort-"+o.ID, o.Label)
-						r.Children(func() {
-							ui.Text(c, o.Label).NoWrap()
-							ui.Spacer(c)
-							if o.IsDefault {
-								ui.Text(c, "Default").FontSize(12).TextColor(t.TextMuted)
+					} else {
+						effort := current.Effort(cm)
+						for _, o := range d.Options {
+							r := menuRow(c, "effort-"+o.ID, o.Label)
+							r.Children(func() {
+								ui.Text(c, o.Label).NoWrap()
+								ui.Spacer(c)
+								if o.IsDefault {
+									ui.Text(c, "Default").FontSize(12).TextColor(t.TextMuted)
+								}
+								if o.ID == effort {
+									ui.Icon(c, iconCheck).FontSize(14)
+								}
+							})
+							if r.Clicked() && o.ID != effort {
+								a.setModel(e, current.WithOption(d.ID, o.ID))
 							}
-							if o.ID == effort {
-								ui.Icon(c, iconCheck).FontSize(14)
-							}
-						})
-						if r.Clicked() && o.ID != effort {
-							a.setModel(e, current.WithOption(d.ID, o.ID))
 						}
+					}
+					// Additional select options like contextWindow
+					for _, opt := range cm.SelectOptions() {
+						a.selectOptionSection(c, e, opt, current)
 					}
 				})
 			})
@@ -232,6 +236,36 @@ func menuRow(c *ui.Context, key, label string) ui.Element {
 		r.Background(c.Theme().SurfaceHover)
 	}
 	return r
+}
+
+// selectOptionSection renders a select option like contextWindow.
+func (a *App) selectOptionSection(c *ui.Context, e *Env, opt state.OptionDescriptor, current state.ModelSelection) {
+	t := c.Theme()
+	ui.Row(c).Padding(6, 8).Gap(8).Margin(8, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+		ui.Text(c, opt.Label).TextColor(t.TextMuted)
+	})
+	selected := ""
+	if v, ok := current.Option(opt.ID).(string); ok && v != "" {
+		selected = v
+	} else {
+		selected = opt.Default()
+	}
+	for _, o := range opt.Options {
+		r := menuRow(c, opt.ID+"-"+o.ID, o.Label)
+		r.Children(func() {
+			ui.Text(c, o.Label).NoWrap()
+			ui.Spacer(c)
+			if o.IsDefault {
+				ui.Text(c, "Default").FontSize(12).TextColor(t.TextMuted)
+			}
+			if o.ID == selected {
+				ui.Icon(c, iconCheck).FontSize(14)
+			}
+		})
+		if r.Clicked() && o.ID != selected {
+			a.setModel(e, current.WithOption(opt.ID, o.ID))
+		}
+	}
 }
 
 func (a *App) modelRow(c *ui.Context, m pickerModel, i int, current state.ModelSelection) ui.Element {

@@ -72,6 +72,23 @@ func (m Model) Boolean(id string) *OptionDescriptor {
 	return nil
 }
 
+// SelectOptions returns select options that are neither reasoning nor fast mode,
+// such as contextWindow.
+func (m Model) SelectOptions() []OptionDescriptor {
+	reasoning := m.Reasoning()
+	var out []OptionDescriptor
+	for _, d := range m.descriptors() {
+		if d.Type != "select" {
+			continue
+		}
+		if reasoning != nil && d.ID == reasoning.ID {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
 // DisplayName is the model's name without its provider's family, as
 // "Opus 5.5" for "Claude Opus 5.5".
 func (m Model) DisplayName() string {

@@ -78,6 +78,7 @@ type App struct {
 	models         map[string]state.ModelSelection // model picked per draft key
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
+	mentions       map[string][]mention            // file references per draft key
 	picker         pickerState
 	composerFocus  ui.Handle
 	prefs          prefs
@@ -120,6 +121,7 @@ func New(opts Options) *App {
 		models:       map[string]state.ModelSelection{},
 		workspaces:   map[string]*workspaceChoice{},
 		attachments:  map[string][]attachment{},
+		mentions:     map[string][]mention{},
 		prefs:        loadPrefs(opts.PrefsPath),
 	}
 }
