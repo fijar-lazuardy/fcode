@@ -46,6 +46,17 @@ menus and system dialogs, and `Theme.SetGTKCSS` never reaches MyGo-drawn UI. The
   targets.
 - A bundled font adds a few MB to the binary. Check its effect on private memory in Chunk 8.
 
+## Composer polish (deferred)
+
+Composer work that is cosmetic or needs a design decision, not correctness:
+
+- **Live markdown preview.** The composer is a plain text area, so markdown only renders after send.
+  Start with a preview panel below the input; a rich text editor is the bigger alternative.
+- **Image attach/paste.** Paste should attach an image, not just plain text.
+- **@ file references.** Autocomplete over server-side files; needs an RPC so it does not pick local
+  paths.
+- **Context selector.** Model/context picker in the thread header.
+
 ## Estimate
 
 About 1 day.
