@@ -14,7 +14,16 @@ sudo apt install libgtk-3-0    # Debian, Ubuntu
 sudo dnf install gtk3          # Fedora
 ```
 
-Then install one of the packages from `build/linux-amd64/`:
+From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `fcode://` links:
+
+```sh
+desktop/scripts/install.sh              # rerun after a git pull to update
+desktop/scripts/install.sh --uninstall  # keeps settings and paired servers
+```
+
+It installs the command as `fcode-desktop`, because the server installer owns `fcode`.
+
+Or install one of the packages `go tool mygo build` writes to `build/linux-amd64/`:
 
 - any distro: `tar xzf fcode-<version>-linux-amd64.tar.gz && ./install.sh` (installs to `~/.local`)
 - Debian/Ubuntu: `sudo apt install ./fcode_<version>_amd64.deb`
