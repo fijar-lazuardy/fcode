@@ -168,15 +168,12 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 					}
 					return true
 				})
-			if a.showPreview && strings.TrimSpace(draft) != "" {
+			if strings.TrimSpace(draft) != "" {
 				a.draftPreview(c, draft)
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
 					a.attach(key)
-				}
-				if toggleIconButton(c, iconEye, "Toggle Markdown preview", a.showPreview).Clicked() {
-					a.showPreview = !a.showPreview
 				}
 				ui.Spacer(c)
 				a.modelButton(c, e, th)
@@ -248,22 +245,6 @@ func (a *App) draftPreview(c *ui.Context, draft string) {
 		sectionLabel(c, "Preview")
 		markdown.View(c, draft, &a.md)
 	})
-}
-
-// toggleIconButton is a quiet icon button that stays lit while active.
-func toggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
-	fg := t.TextMuted
-	switch {
-	case active:
-		b.Background(t.SurfacePressed)
-		fg = t.Text
-	case b.Hovered():
-		b.Background(t.SurfacePressed)
-	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(16).TextColor(fg) })
-	return b
 }
 
 // iconButton is a quiet square button showing only an icon.
