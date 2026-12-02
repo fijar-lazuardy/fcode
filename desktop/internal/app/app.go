@@ -81,6 +81,7 @@ type App struct {
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
+	showPreview    bool                            // render the draft as Markdown below the composer
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
