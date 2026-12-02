@@ -40,6 +40,7 @@ var defaultApprovalOptions = []approvalOption{
 type pendingRequest struct {
 	id, kind, prompt string
 	options          []approvalOption
+	questions        []question // non-nil for user_input requests
 }
 
 var approvalHeadings = map[string]string{
@@ -54,25 +55,34 @@ var approvalHeadings = map[string]string{
 // pendingRequests lists what the run waits on, joined with the approval items
 // that describe them. Called with e.mu held.
 func pendingRequests(th *state.Thread) []pendingRequest {
-	items := map[string]json.RawMessage{}
+	approvalItems := map[string]json.RawMessage{}
+	questionItems := map[string]state.TurnItem{}
 	for _, it := range th.TurnItems {
-		if it.Type == "approval_request" {
-			items[rawString(it.Raw, "requestId")] = it.Raw
+		switch it.Type {
+		case "approval_request":
+			approvalItems[rawString(it.Raw, "requestId")] = it.Raw
+		case "user_input_request":
+			questionItems[rawString(it.Raw, "requestId")] = it
 		}
 	}
 	var out []pendingRequest
 	for _, r := range th.RuntimeRequests {
 		if r.Status != "pending" || approvalHeadings[r.Kind] == "" {
-			continue // dynamic tool calls and auth refreshes are not ours to answer
+			continue
 		}
 		p := pendingRequest{id: r.ID, kind: r.Kind}
+		if r.Kind == "user_input" {
+			if it, ok := questionItems[r.ID]; ok {
+				p.questions = parseQuestions(it)
+			}
+		}
 		var item struct {
 			Title   string           `json:"title"`
 			Prompt  string           `json:"prompt"`
 			Reason  string           `json:"reason"`
 			Options []approvalOption `json:"options"`
 		}
-		_ = json.Unmarshal(items[r.ID], &item)
+		_ = json.Unmarshal(approvalItems[r.ID], &item)
 		p.prompt = firstNonEmpty(item.Prompt, item.Title, item.Reason)
 		p.options = item.Options
 		if len(p.options) == 0 {
@@ -97,6 +107,10 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 	t := c.Theme()
 	for _, p := range pendingRequests(th) {
 		busy := a.responding[p.id]
+		if p.kind == "user_input" && len(p.questions) > 0 {
+			a.userInputCard(c, e, th, p, busy)
+			continue
+		}
 		card(c.Key(p.id)).Gap(10).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
@@ -108,7 +122,7 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 			}
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if p.kind == "user_input" {
-					ui.Text(c, "Answering questions is not supported here yet.").TextColor(t.TextMuted).Grow(1)
+					ui.Text(c, "No questions to show.").TextColor(t.TextMuted).Grow(1)
 					if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
 						a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
 					}
@@ -138,12 +152,49 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 	}
 }
 
+// userInputCard renders a card with the agent's questions and selection controls.
+func (a *App) userInputCard(c *ui.Context, e *Env, th *state.Thread, p pendingRequest, busy bool) {
+	t := c.Theme()
+	draft := a.questionDrafts[p.id]
+	if draft == nil {
+		draft = &questionDraft{}
+		a.questionDrafts[p.id] = draft
+	}
+	card(c.Key(p.id)).Gap(12).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
+			ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
+		})
+		for _, q := range p.questions {
+			a.questionCard(c, q, draft)
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			answers := draft.answers(p.questions)
+			canSubmit := answers != nil
+			if ui.PrimaryButton(c, "Submit").Disabled(busy || !canSubmit).Clicked() {
+				a.respond(e, p.id, map[string]any{
+					"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id,
+					"answers": answers,
+				})
+			}
+			if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
+				a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
+			}
+			if busy {
+				ui.Spinner(c)
+			}
+		})
+	})
+}
+
 func (a *App) respond(e *Env, requestID string, cmd map[string]any) {
 	a.responding[requestID] = true
 	a.sendErr = ""
 	a.command(e, cmd, "Not answered: ", func(err error) {
 		if err != nil {
-			delete(a.responding, requestID) // let them try again; on success the card goes when the server says so
+			delete(a.responding, requestID)
+		} else {
+			delete(a.questionDrafts, requestID)
 		}
 	})
 }

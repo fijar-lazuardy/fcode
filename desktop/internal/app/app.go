@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
@@ -75,6 +76,7 @@ type App struct {
 	sending        bool
 	responding     map[string]bool                 // runtime request ids answered
 	stopping       map[string]bool                 // run ids asked to stop
+	questionDrafts map[string]*questionDraft       // user_input answers in progress, keyed by request id
 	models         map[string]state.ModelSelection // model picked per draft key
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
@@ -113,19 +115,23 @@ func New(opts Options) *App {
 	if opts.spawn == nil {
 		opts.spawn = func(fn func()) { go fn() }
 	}
-	return &App{
-		opts:         opts,
-		sidebarWidth: 260,
-		lists:        map[string]*ui.ListState{},
-		drafts:       map[string]string{},
-		responding:   map[string]bool{},
-		stopping:     map[string]bool{},
-		models:       map[string]state.ModelSelection{},
-		workspaces:   map[string]*workspaceChoice{},
-		attachments:  map[string][]attachment{},
-		images:       map[string]*imageState{},
-		prefs:        loadPrefs(opts.PrefsPath),
+	a := &App{
+		opts:           opts,
+		sidebarWidth:   260,
+		lists:          map[string]*ui.ListState{},
+		drafts:         map[string]string{},
+		responding:     map[string]bool{},
+		stopping:       map[string]bool{},
+		questionDrafts: map[string]*questionDraft{},
+		models:         map[string]state.ModelSelection{},
+		workspaces:     map[string]*workspaceChoice{},
+		attachments:    map[string][]attachment{},
+		images:         map[string]*imageState{},
+		prefs:          loadPrefs(opts.PrefsPath),
 	}
+	a.md.Extensions = parser.Default | parser.ExtDollarMath
+	a.md.Math = func(c *ui.Context, tex string) { mathBlock(c, tex) }
+	return a
 }
 
 // Start loads the paired environments and connects to each. Call it once the
