@@ -61,19 +61,30 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		}
 	}
 
+	cwd := ""
+	if project != nil {
+		cwd = project.WorkspaceRoot
+	}
+
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
-			if project != nil && project.WorkspaceRoot != "" {
+			if cwd != "" {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
 					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, shortenPath(project.WorkspaceRoot)).FontSize(11).TextColor(t.TextMuted).NoWrap()
+					ui.Text(c, shortenPath(cwd)).FontSize(11).TextColor(t.TextMuted).NoWrap()
 				})
+			}
+			if cwd != "" && a.page == pageThread {
+				a.gitBranchBadge(c, e, cwd)
 			}
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
 		})
+		if cwd != "" && a.page == pageThread {
+			a.gitActionPanel(c, e, cwd)
+		}
 		switch {
 		case a.page == pageNewThread:
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {

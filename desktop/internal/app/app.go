@@ -82,6 +82,7 @@ type App struct {
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
+	gitPanels      map[string]*gitPanel           // git operations state per thread workspace
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
@@ -256,6 +257,17 @@ func (a *App) choose(id string) {
 		a.page, a.threadID, a.projectID = pageThread, parts[2], ""
 		if e := a.env(a.envID); e != nil {
 			e.openThread(a.threadID)
+			e.mu.Lock()
+			for _, s := range e.shell.Threads {
+				if s.ID == a.threadID {
+					for i := range e.shell.Projects {
+						if e.shell.Projects[i].ID == s.ProjectID && e.shell.Projects[i].WorkspaceRoot != "" {
+							a.loadGitStatus(e, e.shell.Projects[i].WorkspaceRoot)
+						}
+					}
+				}
+			}
+			e.mu.Unlock()
 		}
 	case "new":
 		a.page, a.threadID, a.projectID = pageNewThread, "", parts[2]
