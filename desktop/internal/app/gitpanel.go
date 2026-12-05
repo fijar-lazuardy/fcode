@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 const (
@@ -55,6 +56,11 @@ type gitPanel struct {
 	// user input
 	commitMsg    string
 	selectedFile string // path of file selected for detail diff
+
+	// text generation model selection
+	textGenModel       *state.ModelSelection
+	textGenModelLoaded bool
+	textGenModelOpen   bool // popover open
 }
 
 type changedFile struct {
@@ -161,6 +167,53 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 		a.gitPanels[key] = gp
 	}
 	return gp
+}
+
+// serverSettingsResult is the subset of server.getSettings we care about.
+type serverSettingsResult struct {
+	TextGenerationModelSelection *state.ModelSelection `json:"textGenerationModelSelection"`
+	SourceControlWriterModelSelection *state.ModelSelection `json:"sourceControlWriterModelSelection"`
+}
+
+func (a *App) loadTextGenModel(e *Env) {
+	gp := a.getGitPanel(e)
+	if gp.textGenModelLoaded {
+		return
+	}
+	later(a, func(ctx context.Context) (serverSettingsResult, error) {
+		var res serverSettingsResult
+		raw, err := e.backend.Call(ctx, "server.getSettings", map[string]any{})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res serverSettingsResult, err error) {
+		gp.textGenModelLoaded = true
+		if err != nil {
+			return
+		}
+		if res.SourceControlWriterModelSelection != nil {
+			gp.textGenModel = res.SourceControlWriterModelSelection
+		} else if res.TextGenerationModelSelection != nil {
+			gp.textGenModel = res.TextGenerationModelSelection
+		}
+	})
+}
+
+func (a *App) setTextGenModel(e *Env, sel state.ModelSelection) {
+	gp := a.getGitPanel(e)
+	gp.textGenModel = &sel
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Call(ctx, "server.updateSettings", map[string]any{
+			"patch": map[string]any{
+				"sourceControlWriterModelSelection": sel,
+			},
+		})
+	}, func(_ json.RawMessage, err error) {
+		if err != nil {
+			gp.err = "Model not saved: " + friendly(err)
+		}
+	})
 }
 
 func (a *App) loadGitStatus(e *Env, cwd string) {
@@ -359,6 +412,7 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 		gp.open = !gp.open
 		if gp.open {
 			a.loadGitStatus(e, cwd)
+			a.loadTextGenModel(e)
 		}
 	}
 }
@@ -447,6 +501,9 @@ func (a *App) gitActionsTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 	if gp.prURL != "" {
 		ui.Text(c, fmt.Sprintf("PR #%d", gp.prNumber)).FontSize(12).TextColor(t.Accent)
 	}
+
+	// Text generation model
+	a.textGenModelRow(c, e, gp)
 
 	// Commit message
 	ui.Column(c).Gap(4).Children(func() {
@@ -699,6 +756,104 @@ func changeColor(t *ui.Theme, ct string) ui.Color {
 	default:
 		return t.Warning
 	}
+}
+
+// textGenModelRow renders the text generation model selector in the actions tab.
+// Called with e.mu held.
+func (a *App) textGenModelRow(c *ui.Context, e *Env, gp *gitPanel) {
+	t := c.Theme()
+
+	providers := usableProviders(&e.config)
+
+	label := "Auto-generate model"
+	modelLabel := "Loading…"
+	if gp.textGenModelLoaded {
+		modelLabel = "Not set"
+		if gp.textGenModel != nil {
+			for _, p := range providers {
+				if p.InstanceID == gp.textGenModel.InstanceID {
+					for _, m := range p.Models {
+						if m.Slug == gp.textGenModel.Model {
+							modelLabel = p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
+							break
+						}
+					}
+					if modelLabel == "Not set" {
+						modelLabel = p.Name() + " — " + gp.textGenModel.Model
+					}
+					break
+				}
+			}
+			if modelLabel == "Not set" {
+				modelLabel = gp.textGenModel.InstanceID + "/" + gp.textGenModel.Model
+			}
+		}
+	}
+
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, iconSparkles).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+		ui.Spacer(c)
+		b := ui.ButtonBase(c).Label("Change model").Padding(3, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+		if gp.textGenModelOpen || b.Hovered() {
+			b.Background(t.SurfaceHover)
+		}
+		b.Children(func() {
+			ui.Text(c, modelLabel).FontSize(11).NoWrap().Ellipsis("…").MaxWidth(200)
+			ui.Icon(c, iconChevron).FontSize(10).TextColor(t.TextMuted)
+		})
+		if b.Clicked() {
+			gp.textGenModelOpen = !gp.textGenModelOpen
+		}
+		a.textGenModelPopover(c, e, gp, b, providers)
+	})
+}
+
+// textGenModelPopover renders the model selection dropdown.
+func (a *App) textGenModelPopover(c *ui.Context, e *Env, gp *gitPanel, anchor ui.Element, providers []state.Provider) {
+	t := c.Theme()
+	ui.PopoverBase(c, anchor, &gp.textGenModelOpen, func(panel ui.Element) {
+		panel.Margin(6, 0, 0, 0).Radius(10).Background(t.Background).Border(1, t.Border).
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.2)).Width(280).Clip()
+		ui.Scroll(c).MaxHeight(300).Children(func() {
+			ui.Column(c).Gap(2).Padding(6).Children(func() {
+				for _, p := range providers {
+					if !p.Usable() {
+						continue
+					}
+					for _, m := range p.Models {
+						current := gp.textGenModel != nil &&
+							gp.textGenModel.InstanceID == p.InstanceID &&
+							gp.textGenModel.Model == m.Slug
+						name := firstNonEmpty(m.Name, m.Slug)
+						r := ui.ButtonBase(c.Key("tg-"+p.InstanceID+"/"+m.Slug)).
+							Label(name).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
+						if r.Hovered() {
+							r.Background(t.SurfaceHover)
+						}
+						r.Children(func() {
+							providerIcon(c, p.Driver, p.Name(), 14)
+							ui.Column(c).Grow(1).Children(func() {
+								ui.Text(c, name).FontSize(12).NoWrap().Ellipsis("…")
+								ui.Text(c, p.Name()).FontSize(10).TextColor(t.TextMuted).NoWrap()
+							})
+							if current {
+								ui.Icon(c, iconCheck).FontSize(13).TextColor(t.Accent)
+							}
+						})
+						if r.Clicked() {
+							sel := state.ModelSelection{InstanceID: p.InstanceID, Model: m.Slug}
+							a.setTextGenModel(e, sel)
+							gp.textGenModelOpen = false
+						}
+					}
+				}
+				if len(providers) == 0 {
+					ui.Text(c, "No providers available.").FontSize(12).TextColor(t.TextMuted).Padding(8)
+				}
+			})
+		})
+	})
 }
 
 // gitActionButton is a small labeled button for git actions.
