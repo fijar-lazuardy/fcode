@@ -4,11 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+)
+
+const (
+	gitTabActions = iota
+	gitTabFiles
+	gitTabDiff
 )
 
 // gitPanel holds the git operations state for a thread's workspace.
@@ -18,12 +25,13 @@ type gitPanel struct {
 	running bool
 	err     string
 	result  string
+	tab     int
 
 	// vcs status fields
 	isRepo         bool
 	refName        string
 	hasChanges     bool
-	fileCount      int
+	files          []changedFile
 	insertions     int
 	deletions      int
 	hasUpstream    bool
@@ -33,8 +41,34 @@ type gitPanel struct {
 	prNumber       int
 	sourceProvider string
 
+	// diff viewer
+	diffText    string
+	diffFiles   []diffFileStat
+	diffLoading bool
+	diffErr     string
+
+	// turn diff (full thread diff)
+	turnDiffText    string
+	turnDiffLoading bool
+	turnDiffErr     string
+
 	// user input
-	commitMsg string
+	commitMsg    string
+	selectedFile string // path of file selected for detail diff
+}
+
+type changedFile struct {
+	Path       string `json:"path"`
+	Insertions int    `json:"insertions"`
+	Deletions  int    `json:"deletions"`
+}
+
+type diffFileStat struct {
+	Path         string  `json:"path"`
+	PreviousPath *string `json:"previousPath"`
+	ChangeType   string  `json:"changeType"`
+	Additions    int     `json:"additions"`
+	Deletions    int     `json:"deletions"`
 }
 
 // vcsStatusResult matches the JSON shape of VcsRefreshStatusResult.
@@ -43,9 +77,10 @@ type vcsStatusResult struct {
 	RefName               *string `json:"refName"`
 	HasWorkingTreeChanges bool    `json:"hasWorkingTreeChanges"`
 	WorkingTree           struct {
-		Files      []struct{} `json:"files"`
-		Insertions int        `json:"insertions"`
-		Deletions  int        `json:"deletions"`
+		RootPath   string        `json:"rootPath"`
+		Files      []changedFile `json:"files"`
+		Insertions int           `json:"insertions"`
+		Deletions  int           `json:"deletions"`
 	} `json:"workingTree"`
 	HasUpstream    bool `json:"hasUpstream"`
 	AheadCount     int  `json:"aheadCount"`
@@ -60,6 +95,27 @@ type vcsStatusResult struct {
 		Title  string `json:"title"`
 		State  string `json:"state"`
 	} `json:"pr"`
+}
+
+// diffPreviewResult matches the JSON shape of ReviewDiffPreviewResult.
+type diffPreviewResult struct {
+	Sources []struct {
+		Kind    string         `json:"kind"`
+		Title   string         `json:"title"`
+		Diff    string         `json:"diff"`
+		Files   []diffFileStat `json:"files"`
+	} `json:"sources"`
+}
+
+// threadDiffResult matches the JSON shape of OrchestrationGetFullThreadDiffResult.
+type threadDiffResult struct {
+	Diff         string `json:"diff"`
+	Repositories []struct {
+		Name           string `json:"name"`
+		RepositoryPath string `json:"repositoryPath"`
+		RelativePath   string `json:"relativePath"`
+		Diff           string `json:"diff"`
+	} `json:"repositories"`
 }
 
 // gitRunResult matches the JSON shape of GitRunStackedActionResult.
@@ -134,7 +190,7 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 			gp.refName = ""
 		}
 		gp.hasChanges = res.HasWorkingTreeChanges
-		gp.fileCount = len(res.WorkingTree.Files)
+		gp.files = res.WorkingTree.Files
 		gp.insertions = res.WorkingTree.Insertions
 		gp.deletions = res.WorkingTree.Deletions
 		gp.hasUpstream = res.HasUpstream
@@ -150,6 +206,79 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 		if res.SourceControlProvider != nil {
 			gp.sourceProvider = res.SourceControlProvider.Kind
 		}
+	})
+}
+
+func (a *App) loadDiffPreview(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if gp.diffLoading {
+		return
+	}
+	gp.diffLoading = true
+	gp.diffErr = ""
+	later(a, func(ctx context.Context) (diffPreviewResult, error) {
+		var res diffPreviewResult
+		raw, err := e.backend.Call(ctx, "review.getDiffPreview", map[string]any{
+			"cwd":        cwd,
+			"sourceKind": "working-tree",
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res diffPreviewResult, err error) {
+		gp.diffLoading = false
+		if err != nil {
+			gp.diffErr = friendly(err)
+			return
+		}
+		var allDiff strings.Builder
+		var allFiles []diffFileStat
+		for _, src := range res.Sources {
+			if src.Diff != "" {
+				allDiff.WriteString(src.Diff)
+			}
+			allFiles = append(allFiles, src.Files...)
+		}
+		gp.diffText = allDiff.String()
+		gp.diffFiles = allFiles
+	})
+}
+
+func (a *App) loadThreadDiff(e *Env, threadID string) {
+	gp := a.getGitPanel(e)
+	if gp.turnDiffLoading {
+		return
+	}
+	gp.turnDiffLoading = true
+	gp.turnDiffErr = ""
+	later(a, func(ctx context.Context) (threadDiffResult, error) {
+		var res threadDiffResult
+		raw, err := e.backend.Call(ctx, "orchestration.getFullThreadDiff", map[string]any{
+			"threadId":    threadID,
+			"toTurnCount": 999999,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res threadDiffResult, err error) {
+		gp.turnDiffLoading = false
+		if err != nil {
+			gp.turnDiffErr = friendly(err)
+			return
+		}
+		var buf strings.Builder
+		if res.Diff != "" {
+			buf.WriteString(res.Diff)
+		}
+		for _, repo := range res.Repositories {
+			if repo.Diff != "" {
+				buf.WriteString("\n")
+				buf.WriteString(repo.Diff)
+			}
+		}
+		gp.turnDiffText = buf.String()
 	})
 }
 
@@ -193,14 +322,12 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 		if strings.Contains(action, "commit") && res.Commit.Status == "created" {
 			gp.commitMsg = ""
 		}
-		// Refresh status after the action
 		gp.loading = false
 		a.loadGitStatus(e, cwd)
 	})
 }
 
 // gitBranchBadge renders the git branch indicator in the thread header.
-// Called with e.mu held.
 func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 	t := c.Theme()
 	gp := a.getGitPanel(e)
@@ -237,104 +364,341 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 }
 
 // gitActionPanel renders the expanded git operations card below the header.
-// Called with e.mu held.
 func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
 	gp := a.getGitPanel(e)
 	if !gp.open || !gp.isRepo {
 		return
 	}
 	t := c.Theme()
-	ready := e.conn.Kind == session.Ready && !gp.running
 
 	centered(c, func() {
 		card(c.Key("git-panel")).Gap(10).Padding(12, 14).Margin(0, 20, 0, 20).Children(func() {
-			// Header: branch info
+			// Header
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconGitBranch).FontSize(14).TextColor(t.TextMuted)
 				ui.Text(c, gp.refName).FontWeight(600).FontSize(13)
 				ui.Spacer(c)
-				if gp.loading {
+				if gp.loading || gp.diffLoading || gp.turnDiffLoading {
 					ui.Spinner(c)
 				}
-				if iconButton(c, iconX, "Close git panel").Clicked() {
+				if iconButton(c, iconRefresh, "Refresh").Clicked() {
+					a.loadGitStatus(e, cwd)
+					if gp.tab == gitTabDiff {
+						a.loadDiffPreview(e, cwd)
+					}
+				}
+				if iconButton(c, iconX, "Close").Clicked() {
 					gp.open = false
 				}
 			})
 
-			// Status summary
-			if gp.hasChanges {
-				summary := fmt.Sprintf("%d changed file", gp.fileCount)
-				if gp.fileCount != 1 {
-					summary += "s"
-				}
-				if gp.insertions > 0 || gp.deletions > 0 {
-					summary += fmt.Sprintf("  (+%d / -%d)", gp.insertions, gp.deletions)
-				}
-				ui.Text(c, summary).FontSize(12).TextColor(t.TextMuted)
-			} else {
-				ui.Text(c, "Working tree clean").FontSize(12).TextColor(t.Success)
-			}
-
-			// Remote status
-			if gp.hasUpstream {
-				var parts []string
-				if gp.aheadCount > 0 {
-					parts = append(parts, fmt.Sprintf("%d ahead", gp.aheadCount))
-				}
-				if gp.behindCount > 0 {
-					parts = append(parts, fmt.Sprintf("%d behind", gp.behindCount))
-				}
-				if len(parts) > 0 {
-					ui.Text(c, strings.Join(parts, ", ")+" of remote").FontSize(12).TextColor(t.TextMuted)
+			// Tabs
+			if segmented(c.Key("git-tab"), &gp.tab, "Actions", "Files", "Diff").Changed() {
+				if gp.tab == gitTabDiff && gp.diffText == "" && !gp.diffLoading {
+					a.loadDiffPreview(e, cwd)
 				}
 			}
 
-			// PR link
-			if gp.prURL != "" {
-				ui.Text(c, fmt.Sprintf("PR #%d", gp.prNumber)).FontSize(12).TextColor(t.Accent)
-			}
-
-			// Commit message input
-			ui.Column(c).Gap(4).Children(func() {
-				sectionLabel(c, "Commit message")
-				ui.TextAreaBase(c.Key("git-commit-msg"), &gp.commitMsg).
-					Placeholder("Leave empty for auto-generated message").
-					Label("Commit message").Lines(2, 4)
-			})
-
-			// Action buttons
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-				canCommit := ready && gp.hasChanges
-				canPush := ready
-				canPR := ready && gp.sourceProvider != ""
-
-				if gitActionButton(c, iconGitCommit, "Commit", canCommit, gp.running).Clicked() {
-					a.runGitAction(e, cwd, "commit")
-				}
-				if gitActionButton(c, iconUpload, "Push", canPush, gp.running).Clicked() {
-					a.runGitAction(e, cwd, "push")
-				}
-				if gitActionButton(c, iconGitPullRequest, "Create PR", canPR, gp.running).Clicked() {
-					a.runGitAction(e, cwd, "create_pr")
-				}
-				ui.Box(c).Width(1).Height(20).Background(t.Border)
-				if gitActionButton(c, iconArrowUp, "Commit & Push", canCommit, gp.running).Clicked() {
-					a.runGitAction(e, cwd, "commit_push")
-				}
-				if gitActionButton(c, iconGitPullRequest, "Commit, Push & PR", canCommit && gp.sourceProvider != "", gp.running).Clicked() {
-					a.runGitAction(e, cwd, "commit_push_pr")
-				}
-			})
-
-			// Error or result
-			if gp.err != "" {
-				ui.Text(c, gp.err).Wrap().FontSize(12).TextColor(t.Danger)
-			}
-			if gp.result != "" {
-				ui.Text(c, gp.result).Wrap().FontSize(12).TextColor(t.Success)
+			switch gp.tab {
+			case gitTabActions:
+				a.gitActionsTab(c, e, gp, cwd)
+			case gitTabFiles:
+				a.gitFilesTab(c, e, gp, cwd)
+			case gitTabDiff:
+				a.gitDiffTab(c, e, gp, cwd)
 			}
 		})
 	})
+}
+
+// gitActionsTab renders the commit/push/PR controls.
+func (a *App) gitActionsTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+	ready := e.conn.Kind == session.Ready && !gp.running
+
+	// Status summary
+	if gp.hasChanges {
+		summary := fmt.Sprintf("%d changed file", len(gp.files))
+		if len(gp.files) != 1 {
+			summary += "s"
+		}
+		if gp.insertions > 0 || gp.deletions > 0 {
+			summary += fmt.Sprintf("  (+%d / -%d)", gp.insertions, gp.deletions)
+		}
+		ui.Text(c, summary).FontSize(12).TextColor(t.TextMuted)
+	} else {
+		ui.Text(c, "Working tree clean").FontSize(12).TextColor(t.Success)
+	}
+
+	// Remote status
+	if gp.hasUpstream {
+		var parts []string
+		if gp.aheadCount > 0 {
+			parts = append(parts, fmt.Sprintf("%d ahead", gp.aheadCount))
+		}
+		if gp.behindCount > 0 {
+			parts = append(parts, fmt.Sprintf("%d behind", gp.behindCount))
+		}
+		if len(parts) > 0 {
+			ui.Text(c, strings.Join(parts, ", ")+" of remote").FontSize(12).TextColor(t.TextMuted)
+		}
+	}
+
+	if gp.prURL != "" {
+		ui.Text(c, fmt.Sprintf("PR #%d", gp.prNumber)).FontSize(12).TextColor(t.Accent)
+	}
+
+	// Commit message
+	ui.Column(c).Gap(4).Children(func() {
+		sectionLabel(c, "Commit message")
+		ui.TextAreaBase(c.Key("git-commit-msg"), &gp.commitMsg).
+			Placeholder("Leave empty for auto-generated message").
+			Label("Commit message").Lines(2, 4)
+	})
+
+	// Action buttons
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		canCommit := ready && gp.hasChanges
+		canPush := ready
+		canPR := ready && gp.sourceProvider != ""
+
+		if gitActionButton(c, iconGitCommit, "Commit", canCommit, gp.running).Clicked() {
+			a.runGitAction(e, cwd, "commit")
+		}
+		if gitActionButton(c, iconUpload, "Push", canPush, gp.running).Clicked() {
+			a.runGitAction(e, cwd, "push")
+		}
+		if gitActionButton(c, iconGitPullRequest, "Create PR", canPR, gp.running).Clicked() {
+			a.runGitAction(e, cwd, "create_pr")
+		}
+		ui.Box(c).Width(1).Height(20).Background(t.Border)
+		if gitActionButton(c, iconArrowUp, "Commit & Push", canCommit, gp.running).Clicked() {
+			a.runGitAction(e, cwd, "commit_push")
+		}
+		if gitActionButton(c, iconGitPullRequest, "Commit, Push & PR", canCommit && gp.sourceProvider != "", gp.running).Clicked() {
+			a.runGitAction(e, cwd, "commit_push_pr")
+		}
+	})
+
+	if gp.err != "" {
+		ui.Text(c, gp.err).Wrap().FontSize(12).TextColor(t.Danger)
+	}
+	if gp.result != "" {
+		ui.Text(c, gp.result).Wrap().FontSize(12).TextColor(t.Success)
+	}
+}
+
+// gitFilesTab renders the file tree of changed files.
+func (a *App) gitFilesTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+
+	if !gp.hasChanges || len(gp.files) == 0 {
+		ui.Text(c, "No changed files").FontSize(12).TextColor(t.TextMuted)
+		return
+	}
+
+	// Summary line
+	ui.Text(c, fmt.Sprintf("%d file%s changed  (+%d / -%d)",
+		len(gp.files), plural(len(gp.files)), gp.insertions, gp.deletions)).
+		FontSize(12).TextColor(t.TextMuted)
+
+	// Thread diff button
+	if gp.turnDiffText == "" && !gp.turnDiffLoading && a.threadID != "" {
+		if ui.Button(c, "Load thread diff").Clicked() {
+			a.loadThreadDiff(e, a.threadID)
+		}
+	}
+	if gp.turnDiffErr != "" {
+		ui.Text(c, gp.turnDiffErr).Wrap().FontSize(12).TextColor(t.Danger)
+	}
+
+	// File list
+	ui.Column(c).Gap(2).Children(func() {
+		for _, f := range gp.files {
+			a.fileRow(c, e, gp, f)
+		}
+	})
+}
+
+// fileRow renders one changed file with stats and a comment button.
+func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
+	t := c.Theme()
+	selected := gp.selectedFile == f.Path
+
+	b := ui.ButtonBase(c).Label(f.Path).Padding(4, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
+	if selected {
+		b.Background(t.SurfacePressed)
+	} else if b.Hovered() {
+		b.Background(t.SurfaceHover)
+	}
+	b.Children(func() {
+		ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+
+		dir := filepath.Dir(f.Path)
+		if dir != "." && dir != "" {
+			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(200)
+		}
+
+		if f.Insertions > 0 {
+			ui.Text(c, fmt.Sprintf("+%d", f.Insertions)).FontSize(10).TextColor(t.Success)
+		}
+		if f.Deletions > 0 {
+			ui.Text(c, fmt.Sprintf("-%d", f.Deletions)).FontSize(10).TextColor(t.Danger)
+		}
+
+		if iconButton(c, iconMessageCircle, "Comment on "+filepath.Base(f.Path)).Clicked() {
+			a.prefillComposer(e, f.Path)
+		}
+	})
+	if b.Clicked() {
+		if selected {
+			gp.selectedFile = ""
+		} else {
+			gp.selectedFile = f.Path
+		}
+	}
+}
+
+// gitDiffTab renders the unified diff text.
+func (a *App) gitDiffTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+
+	if gp.diffErr != "" {
+		ui.Text(c, gp.diffErr).Wrap().FontSize(12).TextColor(t.Danger)
+		return
+	}
+	if gp.diffLoading {
+		return
+	}
+
+	// Diff file stats
+	if len(gp.diffFiles) > 0 {
+		ui.Column(c).Gap(2).Children(func() {
+			for _, f := range gp.diffFiles {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					label := changeLabel(f.ChangeType)
+					fg := changeColor(t, f.ChangeType)
+					ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg).MinWidth(12)
+					ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+					if f.Additions > 0 {
+						ui.Text(c, fmt.Sprintf("+%d", f.Additions)).FontSize(10).TextColor(t.Success)
+					}
+					if f.Deletions > 0 {
+						ui.Text(c, fmt.Sprintf("-%d", f.Deletions)).FontSize(10).TextColor(t.Danger)
+					}
+				})
+			}
+		})
+	}
+
+	// Unified diff
+	if gp.diffText == "" {
+		ui.Text(c, "No diff to show").FontSize(12).TextColor(t.TextMuted)
+		return
+	}
+
+	a.diffBlock(c, gp.diffText)
+
+	// Thread diff section
+	if gp.turnDiffText != "" {
+		ui.Column(c).Gap(4).Margin(8, 0, 0, 0).Children(func() {
+			sectionLabel(c, "Thread changes")
+			a.diffBlock(c, gp.turnDiffText)
+		})
+	}
+}
+
+// diffBlock renders a unified diff as a styled code block with line-level coloring.
+func (a *App) diffBlock(c *ui.Context, diff string) {
+	t := c.Theme()
+	lines := strings.Split(diff, "\n")
+
+	addBg := ui.RGBA(34, 197, 94, 0.08)  // green tint
+	delBg := ui.RGBA(239, 68, 68, 0.08)   // red tint
+	hunkBg := ui.RGBA(96, 165, 250, 0.08) // blue tint
+	if !t.Dark {
+		addBg = ui.RGBA(34, 197, 94, 0.12)
+		delBg = ui.RGBA(239, 68, 68, 0.12)
+		hunkBg = ui.RGBA(96, 165, 250, 0.12)
+	}
+
+	list := a.listState("diff-block")
+	list.FollowEnd = false
+	ui.List(c.Key("diff-lines"), list, len(lines), func(i int) {
+		line := lines[i]
+		var bg ui.Color
+		var fg ui.Color
+		switch {
+		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
+			fg = t.TextMuted
+		case strings.HasPrefix(line, "@@"):
+			bg, fg = hunkBg, t.Accent
+		case strings.HasPrefix(line, "+"):
+			bg, fg = addBg, t.Success
+		case strings.HasPrefix(line, "-"):
+			bg, fg = delBg, t.Danger
+		default:
+			fg = t.Text
+		}
+		row := ui.Row(c).Gap(0).AlignItems(ui.Start).Padding(0, 4)
+		if bg != (ui.Color{}) {
+			row.Background(bg)
+		}
+		row.Children(func() {
+			ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(36)
+			el := ui.Text(c, line).FontSize(11).Font("monospace").Selectable().Wrap()
+			if fg != (ui.Color{}) {
+				el.TextColor(fg)
+			}
+		})
+	}).MaxHeight(400).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
+}
+
+// prefillComposer sets the composer draft to reference a file path.
+func (a *App) prefillComposer(e *Env, filePath string) {
+	key := a.draftKey(e)
+	existing := a.drafts[key]
+	ref := "`" + filePath + "`: "
+	if existing == "" {
+		a.drafts[key] = ref
+	} else if !strings.Contains(existing, filePath) {
+		a.drafts[key] = existing + "\n" + ref
+	}
+	a.composerFocus.Focus()
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func changeLabel(ct string) string {
+	switch ct {
+	case "new":
+		return "A"
+	case "deleted":
+		return "D"
+	case "rename-pure", "rename-changed":
+		return "R"
+	default:
+		return "M"
+	}
+}
+
+func changeColor(t *ui.Theme, ct string) ui.Color {
+	switch ct {
+	case "new":
+		return t.Success
+	case "deleted":
+		return t.Danger
+	case "rename-pure", "rename-changed":
+		return t.Accent
+	default:
+		return t.Warning
+	}
 }
 
 // gitActionButton is a small labeled button for git actions.

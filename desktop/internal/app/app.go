@@ -83,6 +83,7 @@ type App struct {
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel           // git operations state per thread workspace
+	turnDiffs      map[string]*turnDiffState      // expanded turn diffs per item id
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle

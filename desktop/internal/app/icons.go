@@ -47,6 +47,9 @@ var (
 	iconGitCommit      = mustIcon("git-commit")
 	iconGitPullRequest = mustIcon("git-pull-request")
 	iconUpload         = mustIcon("upload")
+	iconFileDiff       = mustIcon("file-diff")
+	iconMessageCircle  = mustIcon("message-circle")
+	iconRefresh        = mustIcon("refresh-cw")
 )
 
 var claudeOrange = ui.Hex("#D97757")

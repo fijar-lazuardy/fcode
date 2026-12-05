@@ -151,6 +151,8 @@ func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 		})
 	case "error":
 		ui.Text(c, firstLine(it.Text, rawString(it.Raw, "message"), "Error")).Wrap().TextColor(t.Danger)
+	case "file_change", "checkpoint":
+		a.turnItemExpanded(c, e, it)
 	default:
 		ui.Text(c, summary(it)).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
 	}
