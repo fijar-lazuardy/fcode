@@ -17,6 +17,7 @@ const (
 	gitTabActions = iota
 	gitTabFiles
 	gitTabDiff
+	gitTabBrowse
 )
 
 // gitPanel holds the git operations state for a thread's workspace.
@@ -48,6 +49,11 @@ type gitPanel struct {
 	diffLoading bool
 	diffErr     string
 
+	// diff options
+	hideWhitespace   bool
+	collapsedFiles   map[string]bool // file path -> collapsed state
+	diffExpanded     bool            // show full height diff
+
 	// turn diff (full thread diff)
 	turnDiffText    string
 	turnDiffLoading bool
@@ -61,12 +67,26 @@ type gitPanel struct {
 	textGenModel       *state.ModelSelection
 	textGenModelLoaded bool
 	textGenModelOpen   bool // popover open
+
+	// file browser
+	fileBrowserOpen bool
+	fileBrowserPath string   // current directory
+	fileBrowserFiles []fileEntry
+	fileBrowserLoading bool
+	fileBrowserErr   string
 }
 
 type changedFile struct {
 	Path       string `json:"path"`
 	Insertions int    `json:"insertions"`
 	Deletions  int    `json:"deletions"`
+}
+
+type fileEntry struct {
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	IsDir bool   `json:"isDir"`
+	Size  int64  `json:"size"`
 }
 
 type diffFileStat struct {
@@ -447,9 +467,12 @@ func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
 			})
 
 			// Tabs
-			if segmented(c.Key("git-tab"), &gp.tab, "Actions", "Files", "Diff").Changed() {
+			if segmented(c.Key("git-tab"), &gp.tab, "Actions", "Files", "Diff", "Browse").Changed() {
 				if gp.tab == gitTabDiff && gp.diffText == "" && !gp.diffLoading {
 					a.loadDiffPreview(e, cwd)
+				}
+				if gp.tab == gitTabBrowse && len(gp.fileBrowserFiles) == 0 && !gp.fileBrowserLoading {
+					a.loadFileBrowser(e, cwd, cwd)
 				}
 			}
 
@@ -460,6 +483,8 @@ func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
 				a.gitFilesTab(c, e, gp, cwd)
 			case gitTabDiff:
 				a.gitDiffTab(c, e, gp, cwd)
+			case gitTabBrowse:
+				a.gitBrowseTab(c, e, gp, cwd)
 			}
 		})
 	})
@@ -629,11 +654,60 @@ func (a *App) gitDiffTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 		return
 	}
 
-	// Diff file stats
+	// Diff options toolbar
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		// Whitespace toggle
+		wsLabel := "Show whitespace"
+		if gp.hideWhitespace {
+			wsLabel = "Whitespace hidden"
+		}
+		if toggleButton(c, iconEye, wsLabel, !gp.hideWhitespace).Clicked() {
+			gp.hideWhitespace = !gp.hideWhitespace
+		}
+
+		// Expand/collapse toggle
+		expandLabel := "Expand"
+		if gp.diffExpanded {
+			expandLabel = "Collapse"
+		}
+		if toggleButton(c, iconChevron, expandLabel, gp.diffExpanded).Clicked() {
+			gp.diffExpanded = !gp.diffExpanded
+		}
+
+		ui.Spacer(c)
+
+		// File count summary
+		if len(gp.diffFiles) > 0 {
+			ui.Text(c, fmt.Sprintf("%d file%s", len(gp.diffFiles), plural(len(gp.diffFiles)))).
+				FontSize(11).TextColor(t.TextMuted)
+		}
+	})
+
+	// Diff file stats with collapsible sections
 	if len(gp.diffFiles) > 0 {
 		ui.Column(c).Gap(2).Children(func() {
 			for _, f := range gp.diffFiles {
+				collapsed := gp.collapsedFiles != nil && gp.collapsedFiles[f.Path]
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					// Collapse toggle
+					chevron := "▸"
+					if !collapsed {
+						chevron = "▾"
+					}
+					cb := ui.ButtonBase(c).Label("Toggle").Padding(2).Radius(4)
+					if cb.Hovered() {
+						cb.Background(t.SurfaceHover)
+					}
+					cb.Children(func() {
+						ui.Text(c, chevron).FontSize(10).TextColor(t.TextMuted)
+					})
+					if cb.Clicked() {
+						if gp.collapsedFiles == nil {
+							gp.collapsedFiles = map[string]bool{}
+						}
+						gp.collapsedFiles[f.Path] = !collapsed
+					}
+
 					label := changeLabel(f.ChangeType)
 					fg := changeColor(t, f.ChangeType)
 					ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg).MinWidth(12)
@@ -655,21 +729,198 @@ func (a *App) gitDiffTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 		return
 	}
 
-	a.diffBlock(c, gp.diffText)
+	diffText := gp.diffText
+	if gp.hideWhitespace {
+		diffText = filterWhitespaceChanges(diffText)
+	}
+
+	maxHeight := float32(400)
+	if gp.diffExpanded {
+		maxHeight = 800
+	}
+	a.diffBlockWithOptions(c, e, diffText, gp.collapsedFiles, maxHeight)
 
 	// Thread diff section
 	if gp.turnDiffText != "" {
 		ui.Column(c).Gap(4).Margin(8, 0, 0, 0).Children(func() {
 			sectionLabel(c, "Thread changes")
-			a.diffBlock(c, gp.turnDiffText)
+			a.diffBlockWithComments(c, e, gp.turnDiffText)
 		})
 	}
 }
 
+// gitBrowseTab renders the workspace file browser.
+func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+
+	// Path breadcrumb and navigation
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		path := gp.fileBrowserPath
+		if path == "" {
+			path = cwd
+		}
+		// Parent button
+		if path != cwd && path != "/" {
+			pb := ui.ButtonBase(c).Label("Parent").Tooltip("Go to parent directory").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+			if pb.Hovered() {
+				pb.Background(t.SurfaceHover)
+			}
+			pb.Children(func() {
+				ui.Icon(c, iconArrowUp).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, "Up").FontSize(11)
+			})
+			if pb.Clicked() {
+				parent := filepath.Dir(path)
+				a.loadFileBrowser(e, cwd, parent)
+			}
+		}
+		// Home button (project root)
+		if path != cwd {
+			hb := ui.ButtonBase(c).Label("Home").Tooltip("Go to project root").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+			if hb.Hovered() {
+				hb.Background(t.SurfaceHover)
+			}
+			hb.Children(func() {
+				ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, "Root").FontSize(11)
+			})
+			if hb.Clicked() {
+				a.loadFileBrowser(e, cwd, cwd)
+			}
+		}
+		ui.Spacer(c)
+		if gp.fileBrowserLoading {
+			ui.Spinner(c)
+		}
+		if iconButton(c, iconRefresh, "Refresh").Clicked() {
+			a.loadFileBrowser(e, cwd, gp.fileBrowserPath)
+		}
+	})
+
+	// Current path
+	ui.Row(c).Gap(4).Padding(4, 0).Children(func() {
+		ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
+		path := gp.fileBrowserPath
+		if path == "" {
+			path = cwd
+		}
+		ui.Text(c, shortenPath(path)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+	})
+
+	if gp.fileBrowserErr != "" {
+		ui.Text(c, gp.fileBrowserErr).Wrap().FontSize(12).TextColor(t.Danger)
+	}
+
+	// File list
+	if len(gp.fileBrowserFiles) > 0 {
+		ui.Column(c).Gap(2).Children(func() {
+			for _, f := range gp.fileBrowserFiles {
+				a.fileEntryRow(c, e, gp, cwd, f)
+			}
+		})
+	} else if !gp.fileBrowserLoading && gp.fileBrowserErr == "" {
+		ui.Text(c, "Empty directory").FontSize(12).TextColor(t.TextMuted)
+	}
+}
+
+// diffLineContext tracks file and line info for a diff line.
+type diffLineContext struct {
+	FilePath   string
+	LineNumber int // source line number (0 if unknown or hunk header)
+	IsAddition bool
+	IsDeletion bool
+}
+
+// parseDiffContext parses a unified diff and returns context for each line.
+func parseDiffContext(diff string) []diffLineContext {
+	lines := strings.Split(diff, "\n")
+	result := make([]diffLineContext, len(lines))
+
+	var currentFile string
+	var srcLine, dstLine int
+
+	for i, line := range lines {
+		ctx := diffLineContext{FilePath: currentFile}
+
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			// Extract file path from "diff --git a/path b/path"
+			parts := strings.Split(line, " ")
+			if len(parts) >= 4 {
+				// Use the b/ path (new file)
+				path := parts[len(parts)-1]
+				if strings.HasPrefix(path, "b/") {
+					currentFile = path[2:]
+				} else {
+					currentFile = path
+				}
+			}
+			ctx.FilePath = currentFile
+		case strings.HasPrefix(line, "+++ "):
+			// Alternative way to get file path
+			path := strings.TrimPrefix(line, "+++ ")
+			if strings.HasPrefix(path, "b/") {
+				currentFile = path[2:]
+			} else if path != "/dev/null" {
+				currentFile = path
+			}
+			ctx.FilePath = currentFile
+		case strings.HasPrefix(line, "@@"):
+			// Parse hunk header: @@ -srcStart,srcCount +dstStart,dstCount @@
+			if idx := strings.Index(line, "+"); idx > 0 {
+				end := strings.Index(line[idx:], " ")
+				if end < 0 {
+					end = strings.Index(line[idx:], ",")
+				}
+				if end < 0 {
+					end = len(line[idx:])
+				}
+				if end > 0 {
+					fmt.Sscanf(line[idx+1:idx+end], "%d", &dstLine)
+				}
+			}
+			if idx := strings.Index(line, "-"); idx > 0 {
+				end := strings.Index(line[idx:], ",")
+				if end < 0 {
+					end = strings.Index(line[idx:], " ")
+				}
+				if end < 0 {
+					end = len(line[idx:])
+				}
+				if end > 0 {
+					fmt.Sscanf(line[idx+1:idx+end], "%d", &srcLine)
+				}
+			}
+			ctx.FilePath = currentFile
+		case strings.HasPrefix(line, "+"):
+			ctx.LineNumber = dstLine
+			ctx.IsAddition = true
+			dstLine++
+		case strings.HasPrefix(line, "-"):
+			ctx.LineNumber = srcLine
+			ctx.IsDeletion = true
+			srcLine++
+		default:
+			// Context line - advance both
+			ctx.LineNumber = dstLine
+			srcLine++
+			dstLine++
+		}
+		result[i] = ctx
+	}
+	return result
+}
+
 // diffBlock renders a unified diff as a styled code block with line-level coloring.
 func (a *App) diffBlock(c *ui.Context, diff string) {
+	a.diffBlockWithComments(c, nil, diff)
+}
+
+// diffBlockWithComments renders a unified diff with optional line-level commenting.
+func (a *App) diffBlockWithComments(c *ui.Context, e *Env, diff string) {
 	t := c.Theme()
 	lines := strings.Split(diff, "\n")
+	lineCtx := parseDiffContext(diff)
 
 	addBg := ui.RGBA(34, 197, 94, 0.08)  // green tint
 	delBg := ui.RGBA(239, 68, 68, 0.08)   // red tint
@@ -684,6 +935,11 @@ func (a *App) diffBlock(c *ui.Context, diff string) {
 	list.FollowEnd = false
 	ui.List(c.Key("diff-lines"), list, len(lines), func(i int) {
 		line := lines[i]
+		ctx := diffLineContext{}
+		if i < len(lineCtx) {
+			ctx = lineCtx[i]
+		}
+
 		var bg ui.Color
 		var fg ui.Color
 		switch {
@@ -698,18 +954,53 @@ func (a *App) diffBlock(c *ui.Context, diff string) {
 		default:
 			fg = t.Text
 		}
-		row := ui.Row(c).Gap(0).AlignItems(ui.Start).Padding(0, 4)
+
+		// Row with hover for comment action
+		b := ui.ButtonBase(c).Label("Diff line").Padding(0, 4).Radius(0).Gap(0).AlignItems(ui.Start).Justify(ui.Start)
 		if bg != (ui.Color{}) {
-			row.Background(bg)
+			b.Background(bg)
 		}
-		row.Children(func() {
+		showComment := e != nil && ctx.FilePath != "" && ctx.LineNumber > 0 && b.Hovered()
+		b.Children(func() {
 			ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(36)
-			el := ui.Text(c, line).FontSize(11).Font("monospace").Selectable().Wrap()
+			el := ui.Text(c, line).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
 			if fg != (ui.Color{}) {
 				el.TextColor(fg)
 			}
+			if showComment {
+				if iconButton(c, iconMessageCircle, "Comment on this line").Clicked() {
+					a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
+				}
+			}
 		})
+		if showComment && b.Clicked() {
+			a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
+		}
 	}).MaxHeight(400).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
+}
+
+// prefillComposerWithLine sets the composer draft to reference a specific line in a file.
+func (a *App) prefillComposerWithLine(e *Env, filePath string, lineNum int, lineContent string) {
+	key := a.draftKey(e)
+	existing := a.drafts[key]
+
+	// Format: `filepath:lineNum`: ```content```
+	ref := fmt.Sprintf("`%s:%d`", filePath, lineNum)
+	content := strings.TrimSpace(lineContent)
+	if len(content) > 80 {
+		content = content[:80] + "…"
+	}
+	if content != "" {
+		// Show a snippet of the line content
+		ref += ": "
+	}
+
+	if existing == "" {
+		a.drafts[key] = ref
+	} else if !strings.Contains(existing, fmt.Sprintf("%s:%d", filePath, lineNum)) {
+		a.drafts[key] = existing + "\n" + ref
+	}
+	a.composerFocus.Focus()
 }
 
 // prefillComposer sets the composer draft to reference a file path.
@@ -877,4 +1168,249 @@ func gitActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, busy bo
 		ui.Text(c, label).FontSize(12).TextColor(fg)
 	})
 	return b
+}
+
+// toggleButton is a small toggle button for diff options.
+func toggleButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+	if active {
+		b.Background(t.SurfacePressed)
+	} else if b.Hovered() {
+		b.Background(t.SurfaceHover)
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
+	})
+	return b
+}
+
+// filterWhitespaceChanges removes whitespace-only changes from a unified diff.
+func filterWhitespaceChanges(diff string) string {
+	lines := strings.Split(diff, "\n")
+	var result []string
+	var pendingAdd, pendingDel []string
+
+	flushPending := func() {
+		// Check if pending changes are whitespace-only
+		if len(pendingAdd) > 0 || len(pendingDel) > 0 {
+			// Compare non-whitespace content
+			addContent := ""
+			delContent := ""
+			for _, l := range pendingAdd {
+				addContent += strings.TrimSpace(strings.TrimPrefix(l, "+"))
+			}
+			for _, l := range pendingDel {
+				delContent += strings.TrimSpace(strings.TrimPrefix(l, "-"))
+			}
+			// Only keep if content differs (not just whitespace)
+			if addContent != delContent {
+				result = append(result, pendingDel...)
+				result = append(result, pendingAdd...)
+			}
+		}
+		pendingAdd, pendingDel = nil, nil
+	}
+
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+			pendingAdd = append(pendingAdd, line)
+		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+			pendingDel = append(pendingDel, line)
+		default:
+			flushPending()
+			result = append(result, line)
+		}
+	}
+	flushPending()
+	return strings.Join(result, "\n")
+}
+
+// diffBlockWithOptions renders a diff with collapsed files and configurable max height.
+func (a *App) diffBlockWithOptions(c *ui.Context, e *Env, diff string, collapsed map[string]bool, maxHeight float32) {
+	t := c.Theme()
+	lines := strings.Split(diff, "\n")
+	lineCtx := parseDiffContext(diff)
+
+	addBg := ui.RGBA(34, 197, 94, 0.08)
+	delBg := ui.RGBA(239, 68, 68, 0.08)
+	hunkBg := ui.RGBA(96, 165, 250, 0.08)
+	if !t.Dark {
+		addBg = ui.RGBA(34, 197, 94, 0.12)
+		delBg = ui.RGBA(239, 68, 68, 0.12)
+		hunkBg = ui.RGBA(96, 165, 250, 0.12)
+	}
+
+	// Build visible line indices based on collapsed state
+	var visibleLines []int
+	var currentFile string
+	for i, ctx := range lineCtx {
+		if ctx.FilePath != "" && ctx.FilePath != currentFile {
+			currentFile = ctx.FilePath
+		}
+		if collapsed != nil && collapsed[currentFile] {
+			// Skip lines for collapsed files, but show file header
+			line := lines[i]
+			if strings.HasPrefix(line, "diff --git") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+++") {
+				visibleLines = append(visibleLines, i)
+			}
+			continue
+		}
+		visibleLines = append(visibleLines, i)
+	}
+
+	list := a.listState("diff-block-opts")
+	list.FollowEnd = false
+	ui.List(c.Key("diff-lines-opts"), list, len(visibleLines), func(vi int) {
+		i := visibleLines[vi]
+		line := lines[i]
+		ctx := diffLineContext{}
+		if i < len(lineCtx) {
+			ctx = lineCtx[i]
+		}
+
+		var bg ui.Color
+		var fg ui.Color
+		switch {
+		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
+			fg = t.TextMuted
+		case strings.HasPrefix(line, "@@"):
+			bg, fg = hunkBg, t.Accent
+		case strings.HasPrefix(line, "+"):
+			bg, fg = addBg, t.Success
+		case strings.HasPrefix(line, "-"):
+			bg, fg = delBg, t.Danger
+		default:
+			fg = t.Text
+		}
+
+		b := ui.ButtonBase(c).Label("Diff line").Padding(0, 4).Radius(0).Gap(0).AlignItems(ui.Start).Justify(ui.Start)
+		if bg != (ui.Color{}) {
+			b.Background(bg)
+		}
+		showComment := e != nil && ctx.FilePath != "" && ctx.LineNumber > 0 && b.Hovered()
+		b.Children(func() {
+			ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(36)
+			el := ui.Text(c, line).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
+			if fg != (ui.Color{}) {
+				el.TextColor(fg)
+			}
+			if showComment {
+				if iconButton(c, iconMessageCircle, "Comment on this line").Clicked() {
+					a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
+				}
+			}
+		})
+		if showComment && b.Clicked() {
+			a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
+		}
+	}).MaxHeight(maxHeight).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
+}
+
+// loadFileBrowser loads the file list for a directory.
+func (a *App) loadFileBrowser(e *Env, cwd, path string) {
+	gp := a.getGitPanel(e)
+	if gp.fileBrowserLoading {
+		return
+	}
+	gp.fileBrowserLoading = true
+	gp.fileBrowserErr = ""
+
+	if path == "" {
+		path = cwd
+	}
+	gp.fileBrowserPath = path
+
+	later(a, func(ctx context.Context) ([]fileEntry, error) {
+		var res struct {
+			Files []fileEntry `json:"files"`
+		}
+		raw, err := e.backend.Call(ctx, "filesystem.listDirectory", map[string]any{
+			"path": path,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res.Files, err
+	}, func(files []fileEntry, err error) {
+		gp.fileBrowserLoading = false
+		if err != nil {
+			gp.fileBrowserErr = friendly(err)
+			return
+		}
+		gp.fileBrowserFiles = files
+	})
+}
+
+// openInEditor opens a file in an external editor.
+func (a *App) openInEditor(e *Env, filePath string) {
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Call(ctx, "filesystem.openInEditor", map[string]any{
+			"path": filePath,
+		})
+	}, func(_ json.RawMessage, err error) {
+		if err != nil {
+			gp := a.getGitPanel(e)
+			gp.fileBrowserErr = "Could not open: " + friendly(err)
+		}
+	})
+}
+
+// fileEntryRow renders a single file entry in the browser.
+func (a *App) fileEntryRow(c *ui.Context, e *Env, gp *gitPanel, cwd string, f fileEntry) {
+	t := c.Theme()
+
+	b := ui.ButtonBase(c).Label(f.Name).Padding(4, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
+	if b.Hovered() {
+		b.Background(t.SurfaceHover)
+	}
+	b.Children(func() {
+		if f.IsDir {
+			ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
+		} else {
+			ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
+		}
+		ui.Text(c, f.Name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+
+		if !f.IsDir {
+			// Size
+			ui.Text(c, formatSize(f.Size)).FontSize(10).TextColor(pal(c).subtle)
+			// Open in editor button
+			if iconButton(c, iconCode, "Open in editor").Clicked() {
+				a.openInEditor(e, f.Path)
+			}
+			// Comment button
+			if iconButton(c, iconMessageCircle, "Comment on "+f.Name).Clicked() {
+				a.prefillComposer(e, f.Path)
+			}
+		}
+	})
+	if b.Clicked() {
+		if f.IsDir {
+			a.loadFileBrowser(e, cwd, f.Path)
+		} else {
+			a.openInEditor(e, f.Path)
+		}
+	}
+}
+
+// formatSize formats a file size in human-readable form.
+func formatSize(size int64) string {
+	const (
+		KB = 1024
+		MB = KB * 1024
+		GB = MB * 1024
+	)
+	switch {
+	case size >= GB:
+		return fmt.Sprintf("%.1f GB", float64(size)/GB)
+	case size >= MB:
+		return fmt.Sprintf("%.1f MB", float64(size)/MB)
+	case size >= KB:
+		return fmt.Sprintf("%.1f KB", float64(size)/KB)
+	default:
+		return fmt.Sprintf("%d B", size)
+	}
 }

@@ -144,12 +144,12 @@ func (a *App) fileChangeTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
 
 	if td.expanded {
 		// Show inline diff info from the raw item
-		a.fileChangeDetail(c, it)
+		a.fileChangeDetail(c, e, it)
 	}
 }
 
 // fileChangeDetail renders the detail content of an expanded file_change item.
-func (a *App) fileChangeDetail(c *ui.Context, it state.TurnItem) {
+func (a *App) fileChangeDetail(c *ui.Context, e *Env, it state.TurnItem) {
 	t := c.Theme()
 
 	// Parse the raw item for diff/patch content
@@ -166,7 +166,7 @@ func (a *App) fileChangeDetail(c *ui.Context, it state.TurnItem) {
 		for _, p := range raw.Patches {
 			if p.Diff != "" {
 				ui.Column(c).Padding(0, 0, 0, 20).Children(func() {
-					a.diffBlock(c, p.Diff)
+					a.diffBlockWithComments(c, e, p.Diff)
 				})
 			}
 		}
@@ -257,7 +257,7 @@ func (a *App) checkpointTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
 				ui.Text(c, td.err).Wrap().FontSize(12).TextColor(t.Danger)
 			}
 			if td.diff != "" {
-				a.diffBlock(c, td.diff)
+				a.diffBlockWithComments(c, e, td.diff)
 			}
 		})
 	}

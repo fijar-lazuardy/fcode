@@ -185,25 +185,25 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 
 ## 7. Files, diffs, source control, and terminal
 
-| Feature                                                                                            | Upstream                                                               | Local | Notes |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----- | ----- |
-| Turn diff panel                                                                                    | ✅                                                                     | ❌    |       |
-| Per-thread/branch diff and commit views                                                            | ✅                                                                     | ❌    |       |
-| File tree for changed files                                                                        | ✅                                                                     | ❌    |       |
-| Inline review comments                                                                             | ✅                                                                     | ❌    |       |
-| Diff layout, whitespace, collapse options                                                          | ✅                                                                     | ❌    |       |
-| Revert/undo to a checkpoint                                                                        | ✅                                                                     | ❌    |       |
-| Workspace file browser                                                                             | ✅                                                                     | ❌    |       |
-| File editor                                                                                        | ✅                                                                     | ❌    |       |
-| Rich file previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid                             | ✅                                                                     | ❌    |       |
-| Open workspace files in remote editors                                                             | ✅                                                                     | ❌    |       |
-| Integrated terminal                                                                                | ✅ Per-thread terminals, splits, scrollback, custom shell, fish config | ❌    |       |
-| Project scripts and run actions                                                                    | ✅                                                                     | ❌    |       |
-| Git commit, push, and create PR from a thread                                                      | ✅                                                                     | ❌    |       |
-| Forge integrations: GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin | ✅                                                                     | ❌    |       |
-| Issue integrations: Linear and Jira                                                                | ✅                                                                     | ❌    |       |
-| PR list, detail, checks, reviews, labels, reviewers, stacks                                        | ✅                                                                     | ❌    |       |
-| Link a PR to a thread and watch it                                                                 | ✅                                                                     | ❌    |       |
+| Feature                                                                                            | Upstream                                                               | Local | Notes                                                         |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----- | ------------------------------------------------------------- |
+| Turn diff panel                                                                                    | ✅                                                                     | ✅    | Expandable diffs in file_change and checkpoint turn items     |
+| Per-thread/branch diff and commit views                                                            | ✅                                                                     | ✅    | Git panel with Diff tab showing working tree and thread diffs |
+| File tree for changed files                                                                        | ✅                                                                     | ✅    | Git panel Files tab with file stats and comment buttons       |
+| Inline review comments                                                                             | ✅                                                                     | ✅    | Click diff lines to comment with file:line reference          |
+| Diff layout, whitespace, collapse options                                                          | ✅                                                                     | ✅    | Whitespace toggle, expand/collapse, collapsible file sections |
+| Revert/undo to a checkpoint                                                                        | ✅                                                                     | ❌    | no need                                                       |
+| Workspace file browser                                                                             | ✅                                                                     | ✅    | Browse tab in git panel with file navigation                  |
+| File editor                                                                                        | ✅                                                                     | ❌    | no need for now                                               |
+| Rich file previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid                             | ✅                                                                     | ❌    | no need for now                                               |
+| Open workspace files in remote editors                                                             | ✅                                                                     | ✅    | Click files in Browse tab to open in editor                   |
+| Integrated terminal                                                                                | ✅ Per-thread terminals, splits, scrollback, custom shell, fish config | ❌    | no need                                                       |
+| Project scripts and run actions                                                                    | ✅                                                                     | ❌    |                                                               |
+| Git commit, push, and create PR from a thread                                                      | ✅                                                                     | ❌    |                                                               |
+| Forge integrations: GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin | ✅                                                                     | ❌    |                                                               |
+| Issue integrations: Linear and Jira                                                                | ✅                                                                     | ❌    |                                                               |
+| PR list, detail, checks, reviews, labels, reviewers, stacks                                        | ✅                                                                     | ❌    |                                                               |
+| Link a PR to a thread and watch it                                                                 | ✅                                                                     | ❌    |                                                               |
 
 ## 8. Built-in browser
 
