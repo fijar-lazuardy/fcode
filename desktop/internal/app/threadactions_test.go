@@ -1,0 +1,147 @@
+package app
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+func ptr(s string) *string { return &s }
+
+func (h *harness) menu(row string, path ...string) {
+	h.t.Helper()
+	if err := h.tt.RightClick(row); err != nil {
+		h.t.Fatalf("right-click %q: %v", row, err)
+	}
+	h.settle()
+	if err := h.tt.ChooseMenuItem(path...); err != nil {
+		h.t.Fatalf("menu %v on %q: %v; items %q", path, row, err, h.tt.Menu())
+	}
+	h.settle()
+}
+
+func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Newer", UpdatedAt: "2026-11-28T10:00:00Z"},
+		{ID: "t2", ProjectID: "p1", Title: "Older pinned", UpdatedAt: "2026-11-27T10:00:00Z", PinnedAt: ptr("2026-11-27T11:00:00Z")},
+	}, 1)
+
+	// Pinned threads come first, even when older.
+	if ids := h.a.threadOrder(); len(ids) != 2 || ids[0] != itemID("thread", envID, "t2") {
+		t.Fatalf("order %v", ids)
+	}
+
+	cases := []struct {
+		path []string
+		want map[string]any
+	}{
+		{[]string{"Pin"}, map[string]any{"type": "thread.pin"}},
+		{[]string{"Archive"}, map[string]any{"type": "thread.archive"}},
+		{[]string{"Settle"}, map[string]any{"type": "thread.settle"}},
+		{[]string{"Regenerate Title"}, map[string]any{"type": "thread.metadata.update", "regenerateTitle": true}},
+		{[]string{"Snooze", "For 1 Hour"}, map[string]any{"type": "thread.snooze"}},
+	}
+	for _, tc := range cases {
+		h.menu("Newer", tc.path...)
+		cmd := h.b.last("dispatch")
+		if cmd == nil || cmd["threadId"] != "t1" {
+			t.Fatalf("%v sent %v", tc.path, cmd)
+		}
+		for k, v := range tc.want {
+			if cmd[k] != v {
+				t.Fatalf("%v sent %v, want %s=%v", tc.path, cmd, k, v)
+			}
+		}
+	}
+	if until, _ := h.b.last("dispatch")["snoozedUntil"].(string); until == "" {
+		t.Fatal("snooze sent no snoozedUntil")
+	}
+	h.menu("Older pinned", "Unpin")
+	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.unpin" || cmd["threadId"] != "t2" {
+		t.Fatalf("unpin sent %v", cmd)
+	}
+
+	// Rename: Enter sends the trimmed title.
+	h.menu("Newer", "Rename")
+	if !h.tt.Focused("Thread title") {
+		t.Fatal("rename field not focused")
+	}
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type("  Better name ")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.metadata.update" || cmd["title"] != "Better name" {
+		t.Fatalf("rename sent %v", cmd)
+	}
+
+	// Delete asks first; Cancel sends nothing.
+	before := len(h.b.sent)
+	h.menu("Newer", "Delete…")
+	if !h.tt.HasText("Delete “Better name”? This can't be undone.") && !h.tt.HasText("Delete “Newer”? This can't be undone.") {
+		t.Fatalf("no dialog: %q", h.tt.Texts())
+	}
+	h.click("Cancel")
+	if len(h.b.sent) != before {
+		t.Fatal("deleted without confirming")
+	}
+	h.menu("Newer", "Delete…")
+	h.click("Delete")
+	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.delete" || cmd["threadId"] != "t1" {
+		t.Fatalf("delete sent %v", cmd)
+	}
+}
+
+func TestSettledAndArchivedThreadsOfferTheWayBack(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Done", UpdatedAt: "2026-11-28T10:00:00Z", SettledAt: ptr("2026-11-28T11:00:00Z"),
+			SnoozedUntil: ptr("2999-01-01T00:00:00Z")},
+		{ID: "t2", ProjectID: "p1", Title: "Shelved", UpdatedAt: "2026-11-27T10:00:00Z", ArchivedAt: ptr("2026-11-27T11:00:00Z")},
+	}, 1)
+	if err := h.tt.RightClick("Done"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	items := h.tt.Menu()
+	if !slices.Contains(items, "Reopen") || !slices.Contains(items, "Unsnooze") || slices.Contains(items, "Settle") {
+		t.Fatalf("menu %q", items)
+	}
+	_ = h.tt.ChooseMenuItem("Reopen")
+	h.settle()
+	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.unsettle" || cmd["reason"] != "user" {
+		t.Fatalf("reopen sent %v", cmd)
+	}
+
+	if h.tt.HasText("Shelved") {
+		t.Fatal("archived thread listed before Show archived")
+	}
+	h.click("Show archived")
+	h.menu("Shelved", "Unarchive")
+	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.unarchive" || cmd["threadId"] != "t2" {
+		t.Fatalf("unarchive sent %v", cmd)
+	}
+}
+
+func TestOpeningAnUnreadThreadMarksItVisited(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Fresh reply", UpdatedAt: "2026-11-28T10:00:00Z", LastVisitedAt: ptr("2026-11-27T10:00:00Z")},
+		{ID: "t2", ProjectID: "p1", Title: "Seen", UpdatedAt: "2026-11-26T10:00:00Z", LastVisitedAt: ptr("2026-11-26T10:00:00Z")},
+	}, 1)
+	if !h.tt.HasText("Unread") {
+		t.Fatalf("no unread marker: %q", h.tt.Texts())
+	}
+	h.click("Seen")
+	if h.b.lastOfType("thread.visit") != nil {
+		t.Fatal("visited a thread with nothing unseen")
+	}
+	h.click("Fresh reply")
+	v := h.b.lastOfType("thread.visit")
+	if v == nil || v["threadId"] != "t1" || v["opened"] != true {
+		t.Fatalf("visit %v", v)
+	}
+}

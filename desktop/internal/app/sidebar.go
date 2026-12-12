@@ -26,9 +26,26 @@ func (a *App) sidebar(c *ui.Context) {
 		if picked != "" {
 			a.choose(picked)
 		}
+		queued := a.queued
+		a.queued = nil
+		for _, fn := range queued {
+			fn()
+		}
+		if a.sidebarErr != "" {
+			ui.Text(c, a.sidebarErr).Wrap().FontSize(12).TextColor(c.Theme().Danger).Padding(6, 16)
+		}
 		ui.Column(c).Gap(2).Padding(8).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
 			if ghostRow(c, iconFolderAdd, "Add project", a.page == pageAddProject).Clicked() {
 				a.openAddProject()
+			}
+			if a.archivedCount() > 0 {
+				label := "Show archived"
+				if a.showArchived {
+					label = "Hide archived"
+				}
+				if ghostRow(c, iconArchive, label, a.showArchived).Clicked() {
+					a.showArchived = !a.showArchived
+				}
 			}
 			if ghostRow(c, iconSettings, "Settings", a.page == pageSettings).Clicked() {
 				a.openSettings()
@@ -37,7 +54,8 @@ func (a *App) sidebar(c *ui.Context) {
 	})
 }
 
-// sorted is the sidebar's order: projects by title, threads newest first.
+// sorted is the sidebar's order: projects by title, then pinned threads
+// before the rest, each newest first. Archived threads are left out.
 // Called with e.mu held.
 func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	projects := slices.Clone(e.shell.Projects)
@@ -46,8 +64,39 @@ func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	})
 	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), state.ThreadSummary.IsArchived)
 	// ISO timestamps sort as strings.
-	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
+	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int {
+		if x.IsPinned() != y.IsPinned() {
+			return boolOrder(x.IsPinned())
+		}
+		return strings.Compare(y.UpdatedAt, x.UpdatedAt)
+	})
 	return projects, threads
+}
+
+// archived lists a project's archived threads, newest first. Called with e.mu held.
+func (e *Env) archived(projectID string) []state.ThreadSummary {
+	var out []state.ThreadSummary
+	for _, t := range e.shell.Threads {
+		if t.IsArchived() && t.ProjectID == projectID {
+			out = append(out, t)
+		}
+	}
+	slices.SortStableFunc(out, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
+	return out
+}
+
+func (a *App) archivedCount() int {
+	n := 0
+	for _, e := range a.envs {
+		e.mu.Lock()
+		for _, t := range e.shell.Threads {
+			if t.IsArchived() {
+				n++
+			}
+		}
+		e.mu.Unlock()
+	}
+	return n
 }
 
 // threadOrder lists the sidebar's thread item ids top to bottom.
@@ -90,6 +139,11 @@ func (a *App) envSections(c *ui.Context, e *Env, picked *string) {
 				a.threadRow(c, e, th, picked)
 			}
 		}
+		if a.showArchived {
+			for _, th := range e.archived(p.ID) {
+				a.threadRow(c, e, th, picked)
+			}
+		}
 	}
 }
 
@@ -119,6 +173,10 @@ func (a *App) projectHeader(c *ui.Context, e *Env, title, projectID string, pick
 func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *string) {
 	t, p := c.Theme(), pal(c)
 	id := itemID("thread", e.ID(), th.ID)
+	if a.rename.id == id {
+		a.renameRow(c, e, th)
+		return
+	}
 	label := th.Title
 	if label == "" {
 		label = "Untitled"
@@ -133,15 +191,32 @@ func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *s
 	case b.Hovered():
 		b.Background(p.sidebarHover)
 	}
+	unread := th.IsUnread() && a.selected != id
 	b.Children(func() {
-		ui.Text(c, label).NoWrap().Ellipsis("…").Grow(1)
+		text := ui.Text(c, label).NoWrap().Ellipsis("…").Grow(1)
+		switch {
+		case unread:
+			text.FontWeight(600)
+		case th.IsSettled() || th.IsArchived():
+			text.TextColor(t.TextMuted)
+		}
+		if th.IsPinned() {
+			ui.Icon(c, iconPin).FontSize(12).TextColor(t.TextMuted).Label("Pinned")
+		}
 		switch {
 		case th.PendingRuntimeRequest != nil:
 			statusPill(c, "needs you", t.Warning)
 		case th.ActiveRunID != nil:
 			statusPill(c, "running", t.Accent)
+		case th.IsArchived():
+			statusPill(c, "archived", t.TextMuted)
+		case th.IsSnoozed(time.Now()):
+			statusPill(c, "snoozed", t.TextMuted)
+		case unread:
+			ui.Box(c).Size(7, 7).Radius(4).Background(t.Accent).Shrink(0).Label("Unread")
 		}
 	})
+	b.ContextMenu(func(m *ui.Menu) { a.threadMenu(m, e, th, id) })
 	if b.Clicked() {
 		*picked = id
 	}

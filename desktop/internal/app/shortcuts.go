@@ -17,6 +17,9 @@ const (
 	CmdNextThread
 	CmdPrevThread
 	CmdSettings
+	CmdRenameThread
+	CmdPinThread
+	CmdArchiveThread
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -41,6 +44,21 @@ func (a *App) run(cmd Command) {
 		a.stepThread(-1)
 	case CmdSettings:
 		a.openSettings()
+	case CmdRenameThread, CmdPinThread, CmdArchiveThread:
+		e, th, ok := a.currentThread()
+		switch {
+		case !ok:
+		case cmd == CmdRenameThread:
+			a.rename = threadEdit{itemID("thread", e.ID(), th.ID), th.Title}
+		case cmd == CmdPinThread && th.IsPinned():
+			a.threadAction(e, "thread.unpin", th.ID, nil)
+		case cmd == CmdPinThread:
+			a.threadAction(e, "thread.pin", th.ID, nil)
+		case th.IsArchived():
+			a.threadAction(e, "thread.unarchive", th.ID, nil)
+		default:
+			a.threadAction(e, "thread.archive", th.ID, nil)
+		}
 	}
 }
 

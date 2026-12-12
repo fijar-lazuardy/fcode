@@ -84,6 +84,11 @@ type App struct {
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel           // git operations state per thread workspace
 	turnDiffs      map[string]*turnDiffState      // expanded turn diffs per item id
+	queued         []func()   // sidebar actions held until the env locks are released
+	rename         threadEdit // sidebar title being edited
+	confirmDelete  string     // sidebar item id waiting for a second click
+	showArchived   bool
+	sidebarErr     string
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
@@ -209,6 +214,9 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.content(c) }).SplitReset(260).Fill()
+	if a.confirmDelete != "" {
+		a.deleteDialog(c)
+	}
 }
 
 func (a *App) content(c *ui.Context) {
@@ -269,6 +277,7 @@ func (a *App) choose(id string) {
 				}
 			}
 			e.mu.Unlock()
+			a.visit(e, a.threadID, true)
 		}
 	case "new":
 		a.page, a.threadID, a.projectID = pageNewThread, "", parts[2]
@@ -281,6 +290,7 @@ func (a *App) leavePage() {
 	switch a.page {
 	case pageThread:
 		if e := a.env(a.envID); e != nil {
+			a.visit(e, a.threadID, false) // covers activity that landed while it was open
 			e.closeThread(a.threadID)
 		}
 	case pageSettings:

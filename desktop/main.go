@@ -133,6 +133,10 @@ func appMenu(a *app.App) *mygo.Menu {
 			mygo.Separator(),
 			item("Next Thread", "Ctrl+Tab", app.CmdNextThread),
 			item("Previous Thread", "Ctrl+Shift+Tab", app.CmdPrevThread),
+			mygo.Separator(),
+			item("Rename Thread", "", app.CmdRenameThread),
+			item("Pin or Unpin Thread", "", app.CmdPinThread),
+			item("Archive or Unarchive Thread", "", app.CmdArchiveThread),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
