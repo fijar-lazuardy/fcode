@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Amp orb setup: Vite+ (vp) and workspace deps, Go for desktop/, GTK 3 to run the client.
+# Idempotent; a warm snapshot skips every download.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { printf '\n==> %s\n' "$*"; }
+timed() { local s=$SECONDS; "$@"; printf '    (%ss)\n' "$((SECONDS - s))"; }
+
+install_gtk() {
+  if /sbin/ldconfig -p | grep 'libgtk-3\.so\.0' >/dev/null; then
+    echo "    already installed"
+    return
+  fi
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libgtk-3-0
+}
+
+install_go() {
+  local want
+  want="go$(awk '$1 == "go" { print $2; exit }' desktop/go.mod)"
+  # go.dev names releases go1.N.0, but go.mod may say just "go 1.N".
+  [[ $want =~ ^go[0-9]+\.[0-9]+$ ]] && want=$want.0
+  if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null || true)" = "$want" ]; then
+    echo "    $want already installed"
+  else
+    local tarball
+    tarball=$(mktemp)
+    curl -fsSL --compressed "https://go.dev/dl/$want.linux-$(dpkg --print-architecture).tar.gz" -o "$tarball"
+    sudo rm -rf /usr/local/go
+    sudo tar -C /usr/local -xzf "$tarball"
+    rm -f "$tarball"
+  fi
+  sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+}
+
+install_vp() {
+  # Pin the install dirs; the installer's XDG defaults have moved between releases.
+  export VP_BIN_DIR="$HOME/.local/share/vite-plus/bin"
+  export VP_DATA_DIR="$HOME/.local/share/vite-plus"
+  export VP_CACHE_DIR="$HOME/.cache/vite-plus"
+  if [ -x "$VP_BIN_DIR/vp" ]; then
+    echo "    already installed"
+  else
+    local installer
+    installer=$(mktemp)
+    curl -fsSL --compressed https://vite.plus -o "$installer"
+    # Node comes from the orb image (matches .node-version), so skip vp's node shims.
+    VP_NODE_MANAGER=no bash "$installer"
+    rm -f "$installer"
+  fi
+  test -x "$VP_BIN_DIR/vp"
+  sudo ln -sf "$VP_BIN_DIR/vp" /usr/local/bin/vp
+}
+
+step "GTK 3 runtime"; timed install_gtk
+step "Go"; timed install_go
+step "Vite+ (vp)"; timed install_vp
+step "Workspace dependencies (vp i)"; timed env CI=true vp i
+step "Desktop Go modules"; timed bash -c 'cd desktop && go mod download && go build ./...'
