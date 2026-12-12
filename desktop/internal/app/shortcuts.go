@@ -22,6 +22,7 @@ const (
 	CmdRenameThread
 	CmdTogglePin
 	CmdArchiveThread
+	CmdToggleChangesPanel
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -67,6 +68,8 @@ func (a *App) run(cmd Command) {
 		a.stepThread(-1)
 	case CmdSettings:
 		a.openSettings()
+	case CmdToggleChangesPanel:
+		a.toggleChangesPanelShortcut()
 	case CmdRenameThread, CmdTogglePin, CmdArchiveThread:
 		e := a.env(a.envID)
 		if e == nil || a.page != pageThread {
@@ -125,6 +128,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
 	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
 	bind(ui.Cmd, ui.KeyComma, CmdSettings)
+	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the

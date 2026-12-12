@@ -95,6 +95,10 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary) {
 		a.setPinned(e, id, true)
 	}
 	m.Separator()
+	if m.Item("Show changes panel").Chosen() {
+		a.toggleChangesPanel(e)
+	}
+	m.Separator()
 	if m.Item(label).Disabled(running).Chosen() {
 		a.setArchived(e, id, true, nil)
 	}

@@ -84,8 +84,10 @@ type App struct {
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
-	gitPanels      map[string]*gitPanel           // git operations state per thread workspace
-	turnDiffs      map[string]*turnDiffState      // expanded turn diffs per item id
+	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
+	turnDiffs      map[string]*turnDiffState       // expanded turn diffs per item id
+	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
+	rightPanelW    float32                         // changes panel width, 420 when unset
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
@@ -101,7 +103,7 @@ type App struct {
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.
 	setThreadMenuEnabled func(bool)
-	threadMenuOn          bool
+	threadMenuOn         bool
 
 	pair     pairForm
 	project  projectForm
@@ -131,6 +133,7 @@ func New(opts Options) *App {
 	a := &App{
 		opts:           opts,
 		sidebarWidth:   260,
+		rightPanelW:    420,
 		lists:          map[string]*ui.ListState{},
 		drafts:         map[string]string{},
 		responding:     map[string]bool{},
@@ -140,6 +143,7 @@ func New(opts Options) *App {
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
 		images:         map[string]*imageState{},
+		rightPanelOpen: map[string]bool{},
 		prefs:          loadPrefs(opts.PrefsPath),
 	}
 	a.md.Extensions = parser.Default | parser.ExtDollarMath
@@ -300,6 +304,26 @@ func (a *App) choose(id string) {
 		a.page, a.threadID, a.projectID = pageNewThread, "", parts[2]
 		a.refreshRefs()
 	}
+}
+
+// toggleChangesPanel shows or hides the changes panel of the thread's env.
+func (a *App) toggleChangesPanel(e *Env) {
+	key := a.gitPanelKey(e)
+	if a.rightPanelOpen[key] {
+		delete(a.rightPanelOpen, key)
+		return
+	}
+	a.rightPanelOpen[key] = true
+}
+
+// toggleChangesPanelShortcut toggles the panel of the env in view, for the
+// menu bar and the shortcut; the panel only exists on a thread page.
+func (a *App) toggleChangesPanelShortcut() {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return
+	}
+	a.toggleChangesPanel(e)
 }
 
 // leavePage ends the live streams only the current page needed.

@@ -91,6 +91,16 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
+			if cwd != "" && a.page == pageThread {
+				label := "Show changes panel"
+				if a.rightPanelOpen[a.gitPanelKey(e)] {
+					label = "Hide changes panel"
+				}
+				btn := toggleIconButton(c, iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
+				if btn.Clicked() {
+					a.toggleChangesPanel(e)
+				}
+			}
 			if summary != nil {
 				more := ui.ButtonBase(c).Label("Thread actions").Tooltip("Thread actions").Padding(5).Radius(6)
 				if more.Hovered() {
@@ -103,34 +113,42 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		if cwd != "" && a.page == pageThread {
 			a.gitActionPanel(c, e, cwd)
 		}
-		switch {
-		case a.page == pageNewThread:
-			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-				ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-				ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
-			})
-		case th == nil || !th.HasSnapshot:
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
-		default:
-			rows := th.Visible
-			list := a.listState(e.ID() + "/" + th.ID)
-			list.Key = func(i int) any { return rows[i].SourceItemID }
-			ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-				centered(c, func() { a.turnItem(c, e, rows[i].Item) })
-			}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
-			if !list.AtEnd() {
-				ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
-					b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
-						Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
-					b.Children(func() {
-						ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
-						ui.Text(c, "Jump to latest").FontSize(12)
-					})
-					if b.Clicked() {
-						list.ScrollToEnd()
-					}
+		panelOpen := cwd != "" && a.page == pageThread && a.rightPanelOpen[a.gitPanelKey(e)]
+		chat := func() {
+			switch {
+			case a.page == pageNewThread:
+				ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+					ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
+					ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
 				})
+			case th == nil || !th.HasSnapshot:
+				ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+			default:
+				rows := th.Visible
+				list := a.listState(e.ID() + "/" + th.ID)
+				list.Key = func(i int) any { return rows[i].SourceItemID }
+				ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
+					centered(c, func() { a.turnItem(c, e, rows[i].Item) })
+				}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
+				if !list.AtEnd() {
+					ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
+						b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
+							Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
+						b.Children(func() {
+							ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
+							ui.Text(c, "Jump to latest").FontSize(12)
+						})
+						if b.Clicked() {
+							list.ScrollToEnd()
+						}
+					})
+				}
 			}
+		}
+		if panelOpen {
+			ui.Split(c, &a.rightPanelW, func() { a.changesPanel(c, e, cwd) }, chat).Direction(ui.RightToLeft).SplitReset(420).Fill()
+		} else {
+			chat()
 		}
 		ui.Column(c).Padding(0, 20).Children(func() {
 			centered(c, func() {

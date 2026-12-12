@@ -33,7 +33,7 @@ func TestRenameSendsTheTrimmedTitle(t *testing.T) {
 	if err := h.tt.RightClick("Fix the bug"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Pin|-|Archive" {
+	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Pin|-|Show changes panel|-|Archive" {
 		t.Fatalf("menu %q", got)
 	}
 	if err := h.tt.ChooseMenuItem("Rename…"); err != nil {
@@ -147,7 +147,7 @@ func TestUnpinFromTheMenu(t *testing.T) {
 	if err := h.tt.RightClick("Pinned"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Unpin|-|Archive" {
+	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Unpin|-|Show changes panel|-|Archive" {
 		t.Fatalf("menu %q", got)
 	}
 	if err := h.tt.ChooseMenuItem("Unpin"); err != nil {
@@ -279,7 +279,7 @@ func TestHeaderMenuButton(t *testing.T) {
 	if err := h.tt.Click("Thread actions"); err != nil {
 		t.Fatalf("no ⋯ button: %v; texts %q", err, h.tt.Texts())
 	}
-	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Pin|-|Archive" {
+	if got := strings.Join(menuItems(t, h), "|"); got != "Rename…|Pin|-|Show changes panel|-|Archive" {
 		t.Fatalf("menu %q", got)
 	}
 	if err := h.tt.ChooseMenuItem("Archive"); err != nil {

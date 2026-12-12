@@ -148,6 +148,8 @@ func appMenu(a *app.App) *mygo.Menu {
 			threadItem("thread-rename", "Rename Thread…", app.CmdRenameThread),
 			threadItem("thread-pin", "Pin Thread", app.CmdTogglePin),
 			threadItem("thread-archive", "Archive Thread", app.CmdArchiveThread),
+			mygo.Separator(),
+			item("Show changes panel", "CmdOrCtrl+Shift+D", app.CmdToggleChangesPanel),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
