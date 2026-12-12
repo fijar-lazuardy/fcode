@@ -37,6 +37,7 @@ type shellItem struct {
 		SnapshotSequence int             `json:"snapshotSequence"`
 		Projects         []Project       `json:"projects"`
 		Threads          []ThreadSummary `json:"threads"`
+		ArchivedThreads  []ThreadSummary `json:"archivedThreads"`
 	} `json:"snapshot"`
 	// Present only on an enrichment snapshot, which refreshes project
 	// repository identities and carries no threads.
@@ -63,7 +64,11 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 		}
 		s.Sequence = it.Snapshot.SnapshotSequence
 		s.Projects = it.Snapshot.Projects
-		s.Threads = it.Snapshot.Threads
+		threads := it.Snapshot.Threads
+		if len(it.Snapshot.ArchivedThreads) > 0 {
+			threads = append(threads, it.Snapshot.ArchivedThreads...)
+		}
+		s.Threads = threads
 		s.HasSnapshot = true
 		return nil
 	case "synchronized":
@@ -92,9 +97,10 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 		if err := json.Unmarshal(it.Thread, &t); err != nil {
 			return fmt.Errorf("%w: thread: %v", ErrResnapshot, err)
 		}
-		if it.Location == "active" {
+		switch it.Location {
+		case "active", "archived":
 			s.Threads = upsert(s.Threads, t, func(e ThreadSummary) bool { return e.ID == t.ID })
-		} else {
+		default:
 			s.Threads = slices.DeleteFunc(s.Threads, func(e ThreadSummary) bool { return e.ID == t.ID })
 		}
 	case "thread.removed":

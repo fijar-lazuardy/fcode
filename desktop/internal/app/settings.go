@@ -16,8 +16,15 @@ import (
 
 var themes = []string{"system", "light", "dark"}
 
+const prefsVersion = 1
+
 type prefs struct {
-	Theme string `json:"theme"`
+	Version int    `json:"version"`
+	Theme   string `json:"theme"`
+
+	// Future settings (F2 scaffolding): keep zero values compatible.
+	// Notifications, appearance, keybindings will add fields here without
+	// breaking older files. Each section owns its fields and migration.
 }
 
 func loadPrefs(path string) prefs {
@@ -30,12 +37,18 @@ func loadPrefs(path string) prefs {
 	if !slices.Contains(themes, p.Theme) {
 		p.Theme = "system"
 	}
+	if p.Version == 0 {
+		p.Version = prefsVersion
+	}
 	return p
 }
 
 func savePrefs(path string, p prefs) error {
 	if path == "" {
 		return nil
+	}
+	if p.Version == 0 {
+		p.Version = prefsVersion
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
@@ -93,45 +106,59 @@ func (a *App) settingsView(c *ui.Context) {
 					ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
 				}
 
-				sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
-				card(c).Padding(12, 16).Children(func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, "Theme")
-							ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
-						})
-						theme := slices.Index(themes, a.prefs.Theme)
-						if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
-							a.setTheme(themes[theme])
-						}
-					})
-				})
-
-				ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
-					sectionLabel(c, "Servers").Grow(1)
-					if ui.Button(c, "Pair a server").Clicked() {
-						a.openPair("")
-					}
-				})
-				for _, e := range slices.Clone(a.envs) {
-					a.envSettings(c, e)
-				}
-
-				sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
-				card(c).Children(func() {
-					for i, s := range shortcutHelp() {
-						row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
-						if i > 0 {
-							row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
-						}
-						row.Children(func() {
-							ui.Text(c, s[1]).Grow(1)
-							keycap(c, s[0])
-						})
-					}
-				})
+				a.appearanceSection(c)
+				a.serversSection(c)
+				a.shortcutsSection(c)
+				// Future sections (notifications I, appearance L, keybindings M) hook in here
+				// as their own methods to keep merge conflicts local to this orchestrator.
 			})
 		})
+	})
+}
+
+func (a *App) appearanceSection(c *ui.Context) {
+	t := c.Theme()
+	sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
+	card(c).Padding(12, 16).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, "Theme")
+				ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
+			})
+			theme := slices.Index(themes, a.prefs.Theme)
+			if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
+				a.setTheme(themes[theme])
+			}
+		})
+	})
+}
+
+func (a *App) serversSection(c *ui.Context) {
+	ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+		sectionLabel(c, "Servers").Grow(1)
+		if ui.Button(c, "Pair a server").Clicked() {
+			a.openPair("")
+		}
+	})
+	for _, e := range slices.Clone(a.envs) {
+		a.envSettings(c, e)
+	}
+}
+
+func (a *App) shortcutsSection(c *ui.Context) {
+	t := c.Theme()
+	sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
+	card(c).Children(func() {
+		for i, s := range shortcutHelp() {
+			row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			}
+			row.Children(func() {
+				ui.Text(c, s[1]).Grow(1)
+				keycap(c, s[0])
+			})
+		}
 	})
 }
 

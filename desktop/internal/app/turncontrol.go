@@ -25,6 +25,16 @@ func (a *App) command(e *Env, cmd map[string]any, failed string, done func(error
 	})
 }
 
+// threadCommand is the shared helper for thread lifecycle actions (F1).
+// It builds a command with type and threadId plus optional extra fields.
+func (a *App) threadCommand(e *Env, typ, threadID string, extra map[string]any, failed string, done func(error)) {
+	cmd := map[string]any{"type": typ, "threadId": threadID}
+	for k, v := range extra {
+		cmd[k] = v
+	}
+	a.command(e, cmd, failed, done)
+}
+
 type approvalOption struct {
 	Decision string `json:"decision"`
 	Label    string `json:"label"`

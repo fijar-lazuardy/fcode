@@ -33,6 +33,46 @@ type ThreadSummary struct {
 	UpdatedAt             string          `json:"updatedAt"`
 	ModelSelection        json.RawMessage `json:"modelSelection"`
 	PendingRuntimeRequest *PendingRequest `json:"pendingRuntimeRequest"`
+
+	// Lifecycle fields decoded from the shell (orchestrationV2). All are optional
+	// so older servers still decode; a nil pointer means the server sent null/absent.
+	PinnedAt        *string `json:"pinnedAt"`
+	ArchivedAt      *string `json:"archivedAt"`
+	SettledAt       *string `json:"settledAt"`
+	SettledOverride *string `json:"settledOverride"`
+	SnoozedAt       *string `json:"snoozedAt"`
+	SnoozedUntil    *string `json:"snoozedUntil"`
+	LastVisitedAt   *string `json:"lastVisitedAt"`
+	PinOrderKey     *string `json:"pinOrderKey"`
+	ActiveOrderKey  *string `json:"activeOrderKey"`
+}
+
+// IsPinned reports the server marked this thread pinned.
+func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
+
+// IsArchived reports the server marked this thread archived.
+func (t ThreadSummary) IsArchived() bool { return t.ArchivedAt != nil }
+
+// IsSettled reports settled state. The server can force settled via
+// settledOverride, or leave it derived from settledAt.
+func (t ThreadSummary) IsSettled() bool {
+	if t.SettledOverride != nil {
+		return *t.SettledOverride == "settled"
+	}
+	return t.SettledAt != nil
+}
+
+// IsSnoozed reports the thread is currently snoozed (future snoozedUntil).
+func (t ThreadSummary) IsSnoozed() bool { return t.SnoozedUntil != nil }
+
+// IsUnread reports updatedAt newer than lastVisitedAt. Absent lastVisitedAt
+// means unread on first sight; callers should treat nil as unread only when
+// they want an optimistic mark.
+func (t ThreadSummary) IsUnread() bool {
+	if t.LastVisitedAt == nil {
+		return false
+	}
+	return t.UpdatedAt > *t.LastVisitedAt
 }
 
 type ThreadInfo struct {
