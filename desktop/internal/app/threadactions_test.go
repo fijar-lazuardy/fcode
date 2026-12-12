@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -192,5 +193,24 @@ func TestDeletingTheOpenThreadLeavesIt(t *testing.T) {
 	h.click("Delete")
 	if h.a.page == pageThread || h.a.threadID != "" {
 		t.Fatalf("still on page %d thread %q", h.a.page, h.a.threadID)
+	}
+}
+
+// A sidebar error clears as soon as the next thread action succeeds, so a
+// stale failure can't outlive the action that caused it.
+func TestSidebarErrorClearsOnTheNextAction(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "thread is archived"}
+	}
+	h.menu("Fix the bug", "Pin")
+	if !h.tt.HasText("thread is archived") {
+		t.Fatalf("no sidebar error shown: %q", h.tt.Texts())
+	}
+	delete(h.b.reply, "dispatch")
+	h.menu("Fix the bug", "Settle")
+	if h.tt.HasText("thread is archived") {
+		t.Fatalf("error outlived the next action: %q", h.tt.Texts())
 	}
 }

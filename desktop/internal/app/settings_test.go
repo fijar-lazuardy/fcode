@@ -250,6 +250,41 @@ func TestArchivedThreadsStayOutOfTheSidebar(t *testing.T) {
 	}
 }
 
+// While "Show archived" is on, Ctrl+Tab cycles archived threads too;
+// TestArchivedThreadsStayOutOfTheSidebar covers them staying out when it's off.
+func TestCtrlTabCyclesArchivedThreadsWhileShowArchivedIsOn(t *testing.T) {
+	h := newHarness(t, true, nil)
+	archivedAt := "2026-11-27T10:00:00Z"
+	h.b.push(t, state.SubscribeShellRPC, map[string]any{"kind": "snapshot", "snapshot": map[string]any{
+		"snapshotSequence": 1, "projects": []state.Project{project},
+		"threads": []state.ThreadSummary{
+			{ID: "t1", ProjectID: "p1", Title: "Older", UpdatedAt: "2026-11-26T10:00:00Z"},
+			{ID: "t2", ProjectID: "p1", Title: "Newer", UpdatedAt: "2026-11-27T11:00:00Z"},
+		},
+		"archivedThreads": []state.ThreadSummary{
+			{ID: "t3", ProjectID: "p1", Title: "Archived newest", UpdatedAt: "2026-11-28T10:00:00Z", ArchivedAt: &archivedAt},
+		},
+	}})
+	h.settle()
+	h.click("Show archived")
+	if !h.tt.HasText("Archived newest") {
+		t.Fatalf("archived thread hidden with Show archived on: %q", h.tt.Texts())
+	}
+	// The cycle is t2, t1, then the archived t3 — newest first overall.
+	for _, want := range []string{"t2", "t1", "t3"} {
+		h.tt.Key(ui.Ctrl, ui.KeyTab)
+		h.settle()
+		if h.a.threadID != want {
+			t.Fatalf("Ctrl+Tab opened %q, want %q", h.a.threadID, want)
+		}
+	}
+	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
+	h.settle()
+	if h.a.threadID != "t1" {
+		t.Fatalf("Ctrl+Shift+Tab opened %q, want t1", h.a.threadID)
+	}
+}
+
 func TestShortcuts(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{
