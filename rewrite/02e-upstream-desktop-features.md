@@ -185,25 +185,57 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 
 ## 7. Files, diffs, source control, and terminal
 
-| Feature                                                                                            | Upstream                                                               | Local | Notes                                                         |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----- | ------------------------------------------------------------- |
-| Turn diff panel                                                                                    | ✅                                                                     | ✅    | Expandable diffs in file_change and checkpoint turn items     |
-| Per-thread/branch diff and commit views                                                            | ✅                                                                     | ✅    | Git panel with Diff tab showing working tree and thread diffs |
-| File tree for changed files                                                                        | ✅                                                                     | ✅    | Git panel Files tab with file stats and comment buttons       |
-| Inline review comments                                                                             | ✅                                                                     | ✅    | Click diff lines to comment with file:line reference          |
-| Diff layout, whitespace, collapse options                                                          | ✅                                                                     | ✅    | Whitespace toggle, expand/collapse, collapsible file sections |
-| Revert/undo to a checkpoint                                                                        | ✅                                                                     | ❌    | no need                                                       |
-| Workspace file browser                                                                             | ✅                                                                     | ✅    | Browse tab in git panel with file navigation                  |
-| File editor                                                                                        | ✅                                                                     | ❌    | no need for now                                               |
-| Rich file previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid                             | ✅                                                                     | ❌    | no need for now                                               |
-| Open workspace files in remote editors                                                             | ✅                                                                     | ✅    | Click files in Browse tab to open in editor                   |
-| Integrated terminal                                                                                | ✅ Per-thread terminals, splits, scrollback, custom shell, fish config | ❌    | no need                                                       |
-| Project scripts and run actions                                                                    | ✅                                                                     | ❌    |                                                               |
-| Git commit, push, and create PR from a thread                                                      | ✅                                                                     | ❌    |                                                               |
-| Forge integrations: GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin | ✅                                                                     | ❌    |                                                               |
-| Issue integrations: Linear and Jira                                                                | ✅                                                                     | ❌    |                                                               |
-| PR list, detail, checks, reviews, labels, reviewers, stacks                                        | ✅                                                                     | ❌    |                                                               |
-| Link a PR to a thread and watch it                                                                 | ✅                                                                     | ❌    |                                                               |
+| Feature                                                                                            | Upstream                                                               | Local | Notes                                                                                         |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------- |
+| Turn diff panel                                                                                    | ✅                                                                     | ✅    | Expandable diffs in file_change and checkpoint turn items                                     |
+| Per-thread/branch diff and commit views                                                            | ✅                                                                     | ✅    | Git panel with Diff tab showing working tree and thread diffs                                 |
+| File tree for changed files                                                                        | ✅                                                                     | ✅    | Git panel Files tab with file stats and comment buttons                                       |
+| Inline review comments                                                                             | ✅                                                                     | ✅    | Click diff lines to comment with file:line reference                                          |
+| Diff layout, whitespace, collapse options                                                          | ✅                                                                     | ✅    | Whitespace toggle, expand/collapse, collapsible file sections                                 |
+| Revert/undo to a checkpoint                                                                        | ✅                                                                     | ❌    | no need                                                                                       |
+| Workspace file browser                                                                             | ✅                                                                     | ✅    | Browse tab in git panel with file navigation                                                  |
+| Right-side changes panel beside chat                                                               | ✅                                                                     | ❌    | See [Right-side changes panel and file explorer](#right-side-changes-panel-and-file-explorer) |
+| Workspace file tree explorer                                                                       | ✅                                                                     | ❌    | See [Right-side changes panel and file explorer](#right-side-changes-panel-and-file-explorer) |
+| File editor                                                                                        | ✅                                                                     | ❌    | no need for now                                                                               |
+| Rich file previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid                             | ✅                                                                     | ❌    | no need for now                                                                               |
+| Open workspace files in remote editors                                                             | ✅                                                                     | ✅    | Click files in Browse tab to open in editor                                                   |
+| Integrated terminal                                                                                | ✅ Per-thread terminals, splits, scrollback, custom shell, fish config | ❌    | no need                                                                                       |
+| Project scripts and run actions                                                                    | ✅                                                                     | ❌    |                                                                                               |
+| Git commit, push, and create PR from a thread                                                      | ✅                                                                     | ❌    |                                                                                               |
+| Forge integrations: GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin | ✅                                                                     | ❌    |                                                                                               |
+| Issue integrations: Linear and Jira                                                                | ✅                                                                     | ❌    |                                                                                               |
+| PR list, detail, checks, reviews, labels, reviewers, stacks                                        | ✅                                                                     | ❌    |                                                                                               |
+| Link a PR to a thread and watch it                                                                 | ✅                                                                     | ❌    |                                                                                               |
+
+### Right-side changes panel and file explorer
+
+Upstream has a panel docked on the right of the chat. It stays open while you scroll and send messages, and it has two views.
+
+**Changes view.** A list of changed files. Each row shows the file's icon, its path and its `+N -N` counts, and the list totals the lines added and removed. Clicking a file opens its diff in the same panel:
+
+- the file header can be collapsed and has a copy-path button
+- old and new line numbers are shown, with added lines highlighted
+- unchanged lines are folded into "N unmodified lines" bars that expand in place
+- syntax highlighting follows the file's language
+- the panel scrolls on its own, so the chat keeps its position
+
+**File explorer view.** The whole workspace as a folder tree, not only the changed files:
+
+- folders collapse and expand lazily, and the open/closed state is kept while the panel stays open
+- folders are listed before files, sorted by name
+- gitignored entries such as `node_modules` are shown dimmed
+- file-type icons by extension, including dotfiles
+- clicking a file opens it in the same viewer as the diffs
+
+**What fcode has today.** The git panel in [gitpanel.go](../desktop/internal/app/gitpanel.go) is an inline card in the thread column. It has Actions/Files/Diff/Browse tabs. It stacks above the composer instead of sitting beside the chat, it shows one diff blob instead of per-file sections, and Browse is a flat list per directory rather than a tree. That is why the §7 rows above are ✅ while the panel itself is ❌: the data is there, the layout and the viewer are not.
+
+**What it needs.**
+
+- a resizable right split in the thread layout that can be toggled and remembers its width
+- a changed-file list built from the existing git status and turn diffs
+- a per-file diff viewer with folded context
+- a lazily loaded directory tree that uses the server's existing file listing
+- no new server work is expected: check that the file-listing RPC reports gitignored entries before promising dimming
 
 ## 8. Built-in browser
 

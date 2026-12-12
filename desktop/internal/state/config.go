@@ -70,17 +70,20 @@ type ModelSelection struct {
 	Options    json.RawMessage `json:"options,omitempty"`
 }
 
-// Config is the server config stream's subset: providers and the default model.
+// Config is the server config stream's subset: providers, the default model,
+// and the editors the server can launch on its own machine.
 type Config struct {
 	Providers    []Provider
 	DefaultModel *ModelSelection
+	Editors      []string
 }
 
 type configEvent struct {
 	Type   string `json:"type"`
 	Config *struct {
-		Providers []Provider `json:"providers"`
-		Settings  struct {
+		Providers        []Provider `json:"providers"`
+		AvailableEditors []string   `json:"availableEditors"`
+		Settings         struct {
 			DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
 		} `json:"settings"`
 	} `json:"config"`
@@ -104,6 +107,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		}
 		c.Providers = ev.Config.Providers
 		c.DefaultModel = ev.Config.Settings.DefaultModelSelection
+		c.Editors = ev.Config.AvailableEditors
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
 		for _, raw := range ev.Payload.Providers {

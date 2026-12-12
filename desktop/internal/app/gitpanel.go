@@ -70,7 +70,7 @@ type gitPanel struct {
 
 	// file browser
 	fileBrowserOpen bool
-	fileBrowserPath string   // current directory
+	fileBrowserPath string   // current directory, workspace-relative ("" is the root)
 	fileBrowserFiles []fileEntry
 	fileBrowserLoading bool
 	fileBrowserErr   string
@@ -82,12 +82,16 @@ type changedFile struct {
 	Deletions  int    `json:"deletions"`
 }
 
+// fileEntry is one ProjectEntry from projects.listEntries; Path is
+// workspace-relative.
 type fileEntry struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	IsDir bool   `json:"isDir"`
-	Size  int64  `json:"size"`
+	Path    string `json:"path"`
+	Kind    string `json:"kind"`
+	Ignored bool   `json:"ignored"`
 }
+
+func (f fileEntry) IsDir() bool  { return f.Kind == "directory" }
+func (f fileEntry) Name() string { return filepath.Base(f.Path) }
 
 type diffFileStat struct {
 	Path         string  `json:"path"`
@@ -472,7 +476,7 @@ func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
 					a.loadDiffPreview(e, cwd)
 				}
 				if gp.tab == gitTabBrowse && len(gp.fileBrowserFiles) == 0 && !gp.fileBrowserLoading {
-					a.loadFileBrowser(e, cwd, cwd)
+					a.loadFileBrowser(e, cwd, "")
 				}
 			}
 
@@ -755,12 +759,8 @@ func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 
 	// Path breadcrumb and navigation
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		path := gp.fileBrowserPath
-		if path == "" {
-			path = cwd
-		}
-		// Parent button
-		if path != cwd && path != "/" {
+		dir := gp.fileBrowserPath
+		if dir != "" {
 			pb := ui.ButtonBase(c).Label("Parent").Tooltip("Go to parent directory").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
 			if pb.Hovered() {
 				pb.Background(t.SurfaceHover)
@@ -770,12 +770,12 @@ func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 				ui.Text(c, "Up").FontSize(11)
 			})
 			if pb.Clicked() {
-				parent := filepath.Dir(path)
+				parent := filepath.Dir(dir)
+				if parent == "." {
+					parent = ""
+				}
 				a.loadFileBrowser(e, cwd, parent)
 			}
-		}
-		// Home button (project root)
-		if path != cwd {
 			hb := ui.ButtonBase(c).Label("Home").Tooltip("Go to project root").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
 			if hb.Hovered() {
 				hb.Background(t.SurfaceHover)
@@ -785,7 +785,7 @@ func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 				ui.Text(c, "Root").FontSize(11)
 			})
 			if hb.Clicked() {
-				a.loadFileBrowser(e, cwd, cwd)
+				a.loadFileBrowser(e, cwd, "")
 			}
 		}
 		ui.Spacer(c)
@@ -800,11 +800,7 @@ func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 	// Current path
 	ui.Row(c).Gap(4).Padding(4, 0).Children(func() {
 		ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-		path := gp.fileBrowserPath
-		if path == "" {
-			path = cwd
-		}
-		ui.Text(c, shortenPath(path)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+		ui.Text(c, shortenPath(filepath.Join(cwd, gp.fileBrowserPath))).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 	})
 
 	if gp.fileBrowserErr != "" {
@@ -1310,30 +1306,27 @@ func (a *App) diffBlockWithOptions(c *ui.Context, e *Env, diff string, collapsed
 }
 
 // loadFileBrowser loads the file list for a directory.
-func (a *App) loadFileBrowser(e *Env, cwd, path string) {
+func (a *App) loadFileBrowser(e *Env, cwd, dir string) {
 	gp := a.getGitPanel(e)
 	if gp.fileBrowserLoading {
 		return
 	}
 	gp.fileBrowserLoading = true
 	gp.fileBrowserErr = ""
-
-	if path == "" {
-		path = cwd
-	}
-	gp.fileBrowserPath = path
+	gp.fileBrowserPath = dir
 
 	later(a, func(ctx context.Context) ([]fileEntry, error) {
 		var res struct {
-			Files []fileEntry `json:"files"`
+			Entries []fileEntry `json:"entries"`
 		}
-		raw, err := e.backend.Call(ctx, "filesystem.listDirectory", map[string]any{
-			"path": path,
+		raw, err := e.backend.Call(ctx, "projects.listEntries", map[string]any{
+			"cwd":           cwd,
+			"directoryPath": dir,
 		})
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
 		}
-		return res.Files, err
+		return res.Entries, err
 	}, func(files []fileEntry, err error) {
 		gp.fileBrowserLoading = false
 		if err != nil {
@@ -1344,11 +1337,30 @@ func (a *App) loadFileBrowser(e *Env, cwd, path string) {
 	})
 }
 
-// openInEditor opens a file in an external editor.
-func (a *App) openInEditor(e *Env, filePath string) {
+// serverEditor is the first editor the server can launch, or "" for none.
+// The file manager is skipped: it reveals a folder rather than opening a file.
+func serverEditor(e *Env) string {
+	for _, id := range e.config.Editors {
+		if id != "file-manager" {
+			return id
+		}
+	}
+	return ""
+}
+
+// openOnServer opens a workspace file in an editor on the server's machine,
+// which over a remote connection is not the screen in front of the user.
+func (a *App) openOnServer(e *Env, cwd, rel string) {
+	editor := serverEditor(e)
+	if editor == "" {
+		return
+	}
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
-		return e.backend.Call(ctx, "filesystem.openInEditor", map[string]any{
-			"path": filePath,
+		return e.backend.Call(ctx, "shell.openInEditor", map[string]any{
+			"cwd":         filepath.Join(cwd, rel),
+			"editor":      editor,
+			"position":    map[string]any{},
+			"projectRoot": cwd,
 		})
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
@@ -1362,55 +1374,37 @@ func (a *App) openInEditor(e *Env, filePath string) {
 func (a *App) fileEntryRow(c *ui.Context, e *Env, gp *gitPanel, cwd string, f fileEntry) {
 	t := c.Theme()
 
-	b := ui.ButtonBase(c).Label(f.Name).Padding(4, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
+	name := f.Name()
+	canOpen := serverEditor(e) != ""
+	b := ui.ButtonBase(c).Label(name).Padding(4, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
 	if b.Hovered() {
 		b.Background(t.SurfaceHover)
 	}
 	b.Children(func() {
-		if f.IsDir {
+		if f.IsDir() {
 			ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
 		} else {
 			ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
 		}
-		ui.Text(c, f.Name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		label := ui.Text(c, name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		if f.Ignored {
+			label.TextColor(pal(c).subtle)
+		}
 
-		if !f.IsDir {
-			// Size
-			ui.Text(c, formatSize(f.Size)).FontSize(10).TextColor(pal(c).subtle)
-			// Open in editor button
-			if iconButton(c, iconCode, "Open in editor").Clicked() {
-				a.openInEditor(e, f.Path)
+		if !f.IsDir() {
+			if canOpen && iconButton(c, iconCode, "Open on server").Clicked() {
+				a.openOnServer(e, cwd, f.Path)
 			}
-			// Comment button
-			if iconButton(c, iconMessageCircle, "Comment on "+f.Name).Clicked() {
+			if iconButton(c, iconMessageCircle, "Comment on "+name).Clicked() {
 				a.prefillComposer(e, f.Path)
 			}
 		}
 	})
 	if b.Clicked() {
-		if f.IsDir {
+		if f.IsDir() {
 			a.loadFileBrowser(e, cwd, f.Path)
-		} else {
-			a.openInEditor(e, f.Path)
+		} else if canOpen {
+			a.openOnServer(e, cwd, f.Path)
 		}
-	}
-}
-
-// formatSize formats a file size in human-readable form.
-func formatSize(size int64) string {
-	const (
-		KB = 1024
-		MB = KB * 1024
-		GB = MB * 1024
-	)
-	switch {
-	case size >= GB:
-		return fmt.Sprintf("%.1f GB", float64(size)/GB)
-	case size >= MB:
-		return fmt.Sprintf("%.1f MB", float64(size)/MB)
-	case size >= KB:
-		return fmt.Sprintf("%.1f KB", float64(size)/KB)
-	default:
-		return fmt.Sprintf("%d B", size)
 	}
 }
