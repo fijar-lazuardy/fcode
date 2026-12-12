@@ -217,6 +217,39 @@ func TestWorktreeOutsideGitIsRefused(t *testing.T) {
 	}
 }
 
+// Archived threads arrive in the shell but stay out of the sidebar and Ctrl+Tab.
+func TestArchivedThreadsStayOutOfTheSidebar(t *testing.T) {
+	h := newHarness(t, true, nil)
+	archivedAt := "2026-11-27T10:00:00Z"
+	h.b.push(t, state.SubscribeShellRPC, map[string]any{"kind": "snapshot", "snapshot": map[string]any{
+		"snapshotSequence": 1, "projects": []state.Project{project},
+		"threads": []state.ThreadSummary{
+			{ID: "t1", ProjectID: "p1", Title: "Active one", UpdatedAt: "2026-11-26T10:00:00Z"},
+			{ID: "t2", ProjectID: "p1", Title: "Archived later", UpdatedAt: "2026-11-27T10:00:00Z"},
+		},
+		"archivedThreads": []state.ThreadSummary{
+			{ID: "t3", ProjectID: "p1", Title: "Old archived", UpdatedAt: "2026-11-28T10:00:00Z", ArchivedAt: &archivedAt},
+		},
+	}})
+	h.settle()
+	if h.tt.HasText("Old archived") || !h.tt.HasText("Archived later") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	h.b.push(t, state.SubscribeShellRPC, map[string]any{"kind": "thread.updated", "sequence": 2, "location": "archived",
+		"thread": state.ThreadSummary{ID: "t2", ProjectID: "p1", Title: "Archived later", UpdatedAt: archivedAt, ArchivedAt: &archivedAt}})
+	h.settle()
+	if h.tt.HasText("Archived later") {
+		t.Fatalf("archived thread still listed: %q", h.tt.Texts())
+	}
+	h.tt.Key(ui.Ctrl, ui.KeyTab)
+	h.settle()
+	h.tt.Key(ui.Ctrl, ui.KeyTab)
+	h.settle()
+	if h.a.threadID != "t1" {
+		t.Fatalf("Ctrl+Tab reached %q", h.a.threadID)
+	}
+}
+
 func TestShortcuts(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{

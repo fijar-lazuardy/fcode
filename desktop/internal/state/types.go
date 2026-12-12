@@ -6,6 +6,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // ErrResnapshot means an event that changes what we render could not be
@@ -62,12 +63,17 @@ func (t ThreadSummary) IsSettled() bool {
 	return t.SettledAt != nil
 }
 
-// IsSnoozed reports the thread is currently snoozed (future snoozedUntil).
-func (t ThreadSummary) IsSnoozed() bool { return t.SnoozedUntil != nil }
+// IsSnoozed reports a snooze that has not yet ended at now.
+func (t ThreadSummary) IsSnoozed(now time.Time) bool {
+	if t.SnoozedUntil == nil {
+		return false
+	}
+	until, err := time.Parse(time.RFC3339, *t.SnoozedUntil)
+	return err == nil && until.After(now)
+}
 
-// IsUnread reports updatedAt newer than lastVisitedAt. Absent lastVisitedAt
-// means unread on first sight; callers should treat nil as unread only when
-// they want an optimistic mark.
+// IsUnread reports updatedAt newer than lastVisitedAt. A thread never
+// visited (no lastVisitedAt) counts as read.
 func (t ThreadSummary) IsUnread() bool {
 	if t.LastVisitedAt == nil {
 		return false

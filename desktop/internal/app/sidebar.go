@@ -44,7 +44,7 @@ func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	slices.SortFunc(projects, func(x, y state.Project) int {
 		return strings.Compare(strings.ToLower(x.Title), strings.ToLower(y.Title))
 	})
-	threads := slices.Clone(e.shell.Threads)
+	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), state.ThreadSummary.IsArchived)
 	// ISO timestamps sort as strings.
 	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
 	return projects, threads
