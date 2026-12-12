@@ -34,10 +34,12 @@ type Options struct {
 	// SetTheme applies "system", "light" or "dark".
 	SetTheme func(theme string)
 	// Notify shows a desktop notification while Focused reports false;
-	// SetBadge shows how many threads wait on the user. Any may be nil.
+	// SetBadge shows how many threads wait on the user; SetTitle names the
+	// window after what it shows. Any may be nil.
 	Notify   func(title, body string, onClick func())
 	Focused  func() bool
 	SetBadge func(n int)
+	SetTitle func(title string)
 	// PickImages asks for image files to attach; nil hides the button.
 	// It is called off the main thread.
 	PickImages func() ([]string, error)
@@ -89,6 +91,7 @@ type App struct {
 	composerFocus  ui.Handle
 	prefs          prefs
 	badge          int
+	title          string // last window title set
 	nextAttachment int
 	startLink      string // the pairing link the app was started with
 
@@ -203,6 +206,10 @@ func (a *App) View(c *ui.Context) {
 		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)
 	}
 	c.SetTheme(a.theme)
+	if t := a.windowTitle(); t != a.title && a.opts.SetTitle != nil {
+		a.title = t
+		a.opts.SetTitle(t)
+	}
 	a.shortcuts(c)
 	if a.page == pagePair && len(a.envs) == 0 {
 		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })

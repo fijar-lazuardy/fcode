@@ -40,6 +40,11 @@ func main() {
 		Notify:    notify(func() *mygo.Window { return win }),
 		Focused:   func() bool { return win != nil && win.IsFocused() },
 		SetBadge:  mygo.App.SetBadgeCount,
+		SetTitle: func(t string) {
+			if win != nil {
+				win.SetTitle(t)
+			}
+		},
 		PickImages: func() ([]string, error) {
 			return mygo.Dialog.Open(mygo.OpenDialogOptions{
 				Parent:   win,

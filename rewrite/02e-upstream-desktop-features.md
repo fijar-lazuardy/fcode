@@ -297,7 +297,7 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 | Notification mode and per-event settings    | ✅       | ❌                                |                               |
 | Clear notifications on activation           | ✅       | ✅                                |                               |
 | Dock/taskbar badge                          | ✅       | ✅ `SetBadgeCount`                |                               |
-| Window title reflects current thread/status | ✅       | ❌ Fixed `fcode` title            |                               |
+| Window title reflects current thread/status | ✅       | ✅                                |                               |
 | Screen-reader announcements                 | ✅       | ❌                                |                               |
 | Keep awake / power controls                 | ✅       | ❌                                |                               |
 
