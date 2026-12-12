@@ -29,10 +29,11 @@ func TestBrowseListsWorkspaceEntries(t *testing.T) {
 		t.Fatalf("browse error %q", gp.fileBrowserErr)
 	}
 	files := gp.fileBrowserFiles
+	// After sorting: node_modules (dir, ignored), src (dir), README.md (file)
 	if len(files) != 3 || !files[0].IsDir() || files[2].IsDir() || files[2].Name() != "README.md" {
 		t.Fatalf("entries %+v", files)
 	}
-	if files[0].Ignored || !files[1].Ignored {
+	if !files[0].Ignored || files[1].Ignored {
 		t.Fatalf("ignored flags lost: %+v", files)
 	}
 

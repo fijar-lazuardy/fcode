@@ -52,8 +52,22 @@ type gitPanel struct {
 	// changes view of the right panel
 	source          string          // "working" or "thread": which diff the panel shows
 	sourceIdx       int             // the segmented control's index: 0 working, 1 thread
+	viewIdx         int             // the segmented control's index: 0 changes, 1 files
 	threadDiffFiles []changedFile   // the thread's diff's files, parsed once on load
 	openedBars      map[string]bool // file path + fold bar start, of runs the user opened
+
+	// files view of the right panel
+	treeChildren map[string][]fileEntry // key = relative dir ("" = root), loaded folders
+	treeOpen     map[string]*bool       // key = relative dir, open state (pointer for ui.Tree)
+	treeLoading  map[string]bool        // key = relative dir, loading state
+	treeErr      map[string]string      // key = relative dir, error message
+	fileView     struct {
+		Path      string // workspace-relative path of the file being viewed
+		Contents  string // file contents
+		Truncated bool   // whether the file was truncated
+		Loading   bool   // whether the file is loading
+		Err       string // error message if loading failed
+	}
 
 	// diff options
 	hideWhitespace bool
@@ -193,7 +207,13 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 	}
 	gp := a.gitPanels[key]
 	if gp == nil {
-		gp = &gitPanel{source: "working"}
+		gp = &gitPanel{
+			source:       "working",
+			treeChildren: map[string][]fileEntry{},
+			treeOpen:     map[string]*bool{},
+			treeLoading:  map[string]bool{},
+			treeErr:      map[string]string{},
+		}
 		a.gitPanels[key] = gp
 	}
 	return gp
@@ -1362,7 +1382,79 @@ func (a *App) loadFileBrowser(e *Env, cwd, dir string) {
 			gp.fileBrowserErr = friendly(err)
 			return
 		}
+		sortTree(files)
 		gp.fileBrowserFiles = files
+	})
+}
+
+// loadTreeFolder loads the children of a directory in the tree, if not already loaded.
+func (a *App) loadTreeFolder(e *Env, cwd, dir string) {
+	gp := a.getGitPanel(e)
+	if gp.treeLoading[dir] || gp.treeChildren[dir] != nil {
+		return
+	}
+	gp.treeLoading[dir] = true
+	gp.treeErr[dir] = ""
+
+	later(a, func(ctx context.Context) ([]fileEntry, error) {
+		var res struct {
+			Entries []fileEntry `json:"entries"`
+		}
+		raw, err := e.backend.Call(ctx, "projects.listEntries", map[string]any{
+			"cwd":           cwd,
+			"directoryPath": dir,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res.Entries, err
+	}, func(files []fileEntry, err error) {
+		gp.treeLoading[dir] = false
+		if err != nil {
+			gp.treeErr[dir] = friendly(err)
+			return
+		}
+		sortTree(files)
+		gp.treeChildren[dir] = files
+	})
+}
+
+// loadFileViewer loads a file's contents for the read-only viewer.
+func (a *App) loadFileViewer(e *Env, cwd, path string) {
+	gp := a.getGitPanel(e)
+	gp.fileView.Path = path
+	gp.fileView.Loading = true
+	gp.fileView.Err = ""
+	gp.fileView.Contents = ""
+	gp.fileView.Truncated = false
+
+	later(a, func(ctx context.Context) (struct {
+		Contents  string `json:"contents"`
+		Truncated bool   `json:"truncated"`
+	}, error) {
+		var res struct {
+			Contents  string `json:"contents"`
+			Truncated bool   `json:"truncated"`
+		}
+		raw, err := e.backend.Call(ctx, "projects.readFile", map[string]any{
+			"cwd":          cwd,
+			"relativePath": path,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res struct {
+		Contents  string `json:"contents"`
+		Truncated bool   `json:"truncated"`
+	}, err error) {
+		gp.fileView.Loading = false
+		if err != nil {
+			gp.fileView.Err = friendly(err)
+			return
+		}
+		gp.fileView.Contents = res.Contents
+		gp.fileView.Truncated = res.Truncated
 	})
 }
 

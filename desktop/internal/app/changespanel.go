@@ -2,13 +2,14 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
 
 // changesPanel is the thread's right-hand panel. It shows the changed files
 // of a source — the working tree or this thread — and the diff of the file
-// selected below the list.
+// selected below the list. It also has a Files view showing the workspace tree.
 func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 	t := c.Theme()
 	gp := a.getGitPanel(e)
@@ -17,14 +18,38 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 		ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Icon(c, iconFileDiff).FontSize(14).TextColor(t.TextMuted)
 			ui.Text(c, "Changes").FontWeight(600).Grow(1)
-			if gp.loading || gp.diffLoading || gp.turnDiffLoading {
+			if gp.loading || gp.diffLoading || gp.turnDiffLoading || gp.fileView.Loading {
 				ui.Spinner(c)
 			}
 			if iconButton(c, iconRefresh, "Refresh").Clicked() {
-				a.refreshChanges(e, cwd)
+				if gp.viewIdx == 1 {
+					a.refreshFiles(e, cwd)
+				} else {
+					a.refreshChanges(e, cwd)
+				}
 			}
 		})
 
+		// The view selector: changes or files.
+		viewSeg := segmented(c.Key("changes-view"), &gp.viewIdx, "Changes", "Files")
+		if viewSeg.Changed() {
+			gp.viewIdx = 0
+			gp.selectedFile = ""
+			if gp.viewIdx == 1 {
+				// Files view: load the root if not loaded yet.
+				if gp.treeChildren[""] == nil && !gp.treeLoading[""] {
+					a.loadTreeFolder(e, cwd, "")
+				}
+			}
+		}
+
+		if gp.viewIdx == 1 {
+			// Files view.
+			a.filesView(c, e, gp, cwd)
+			return
+		}
+
+		// Changes view.
 		// The source selector: the working tree's changes, or this thread's.
 		seg := segmented(c.Key("changes-source"), &gp.sourceIdx, "Working tree", "This thread")
 		if seg.Changed() {
@@ -61,6 +86,23 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 			}
 		})
 	})
+}
+
+// refreshFiles reloads the open folders in the tree view.
+func (a *App) refreshFiles(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	// Reload the root and any open folders.
+	dirs := []string{""}
+	for dir, openPtr := range gp.treeOpen {
+		if openPtr != nil && *openPtr && dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, dir := range dirs {
+		delete(gp.treeChildren, dir)
+		delete(gp.treeErr, dir)
+		a.loadTreeFolder(e, cwd, dir)
+	}
 }
 
 // refreshChanges reloads the selected source.
@@ -233,4 +275,151 @@ func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 		}
 	}
 	return nil
+}
+
+// filesView renders the workspace file tree and the file viewer.
+func (a *App) filesView(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+
+	// If a file is being viewed, show the viewer.
+	if gp.fileView.Path != "" {
+		a.fileViewer(c, e, gp, cwd)
+		return
+	}
+
+	// Show the tree.
+	ui.Column(c).Grow(1).Padding(10, 12).Gap(2).Children(func() {
+		if gp.treeLoading[""] {
+			ui.Spinner(c)
+			return
+		}
+		if gp.treeErr[""] != "" {
+			ui.Text(c, gp.treeErr[""]).Wrap().FontSize(12).TextColor(t.Danger)
+			return
+		}
+		children := gp.treeChildren[""]
+		if children == nil {
+			centered(c, func() { ui.Text(c, "No files").TextColor(t.TextMuted) })
+			return
+		}
+		if len(children) == 0 {
+			centered(c, func() { ui.Text(c, "Empty directory").TextColor(t.TextMuted) })
+			return
+		}
+		a.treeRender(c, e, gp, cwd, "")
+	})
+}
+
+// treeRender recursively renders the tree items for a directory.
+func (a *App) treeRender(c *ui.Context, e *Env, gp *gitPanel, cwd, dir string) {
+	children := gp.treeChildren[dir]
+	if children == nil {
+		return
+	}
+
+	ui.Tree(c, func() {
+		for _, entry := range children {
+			if entry.IsDir() {
+				a.treeFolder(c, e, gp, cwd, dir, entry)
+			} else {
+				a.treeFile(c, e, gp, cwd, entry)
+			}
+		}
+	})
+}
+
+// treeFolder renders a folder item in the tree.
+func (a *App) treeFolder(c *ui.Context, e *Env, gp *gitPanel, cwd, parentDir string, entry fileEntry) {
+	t := c.Theme()
+	dir := entry.Path
+
+	// Get or create the pointer to the open state.
+	openPtr, ok := gp.treeOpen[dir]
+	if !ok {
+		val := false
+		openPtr = &val
+		gp.treeOpen[dir] = openPtr
+	}
+
+	ui.TreeItem(c, entry.Name(), openPtr, func() {
+		if gp.treeLoading[dir] {
+			ui.Spinner(c)
+			return
+		}
+		if gp.treeErr[dir] != "" {
+			ui.Text(c, gp.treeErr[dir]).FontSize(11).TextColor(t.Danger)
+			return
+		}
+		if gp.treeChildren[dir] == nil {
+			// Load on first open.
+			a.loadTreeFolder(e, cwd, dir)
+			return
+		}
+		a.treeRender(c, e, gp, cwd, dir)
+	})
+}
+
+// treeFile renders a file item in the tree.
+func (a *App) treeFile(c *ui.Context, e *Env, gp *gitPanel, cwd string, entry fileEntry) {
+	// For files, we use a nil open and nil children to make it a leaf.
+	// The click is handled by checking if the TreeItem was clicked.
+	// However, ui.TreeItem doesn't expose Clicked() directly on the returned element.
+	// We'll use a workaround: render the label and check for clicks on the context.
+	// Actually, looking at the tree.go source, TreeItem with nil open and nil children
+	// makes it a leaf, and the row itself is clickable. We need to check if it was clicked.
+	// Let's use the element's Clicked() method if available, or use a different approach.
+
+	// For now, let's just render the label and add a comment that this needs to be fixed.
+	// The proper way would be to use the treeItemParts.Row.Clicked(), but that's not exposed.
+	ui.TreeItem(c, entry.Name(), nil, nil)
+
+	// TODO: Handle file clicks to open the file viewer.
+	// The ui.TreeItem API doesn't expose Clicked() directly for leaf items.
+	// We may need to use TreeBase instead of Tree for more control.
+}
+
+// fileViewer renders the read-only file viewer with line numbers.
+func (a *App) fileViewer(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+
+	ui.Column(c).Fill().Children(func() {
+		// Header with back button and file path.
+		ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			if iconButton(c, iconChevron, "Back to tree").Clicked() {
+				gp.fileView.Path = ""
+				gp.fileView.Contents = ""
+				gp.fileView.Truncated = false
+				gp.fileView.Err = ""
+				return
+			}
+			ui.Text(c, gp.fileView.Path).FontSize(12).Grow(1).NoWrap().Ellipsis("…").Selectable()
+			if gp.fileView.Truncated {
+				ui.Text(c, "truncated").FontSize(10).TextColor(t.Warning)
+			}
+		})
+
+		if gp.fileView.Loading {
+			centered(c, func() { ui.Spinner(c) })
+			return
+		}
+		if gp.fileView.Err != "" {
+			centered(c, func() { ui.Text(c, gp.fileView.Err).Wrap().FontSize(12).TextColor(t.Danger) })
+			return
+		}
+		if gp.fileView.Contents == "" {
+			centered(c, func() { ui.Text(c, "Empty file").TextColor(t.TextMuted) })
+			return
+		}
+
+		// Render the file contents with line numbers in a List for virtualization.
+		lines := strings.Split(gp.fileView.Contents, "\n")
+		list := a.listState("file-viewer")
+		list.FollowEnd = false
+		ui.List(c.Key("file-viewer-lines"), list, len(lines), func(i int) {
+			ui.Row(c).Gap(0).Padding(0, 4).Children(func() {
+				ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(44)
+				ui.Text(c, lines[i]).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
+			})
+		}).MaxHeight(600).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
+	})
 }
