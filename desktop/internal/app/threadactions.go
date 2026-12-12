@@ -96,7 +96,7 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary) {
 	}
 	m.Separator()
 	if m.Item("Show changes panel").Chosen() {
-		a.toggleChangesPanel(e)
+		a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID))
 	}
 	m.Separator()
 	if m.Item(label).Disabled(running).Chosen() {

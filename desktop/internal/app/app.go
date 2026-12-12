@@ -85,7 +85,6 @@ type App struct {
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
-	turnDiffs      map[string]*turnDiffState       // expanded turn diffs per item id
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
 	rightPanelW    float32                         // changes panel width, 420 when unset
 	picker         pickerState
@@ -307,13 +306,42 @@ func (a *App) choose(id string) {
 }
 
 // toggleChangesPanel shows or hides the changes panel of the thread's env.
-func (a *App) toggleChangesPanel(e *Env) {
+func (a *App) toggleChangesPanel(e *Env, cwd string) {
 	key := a.gitPanelKey(e)
 	if a.rightPanelOpen[key] {
 		delete(a.rightPanelOpen, key)
 		return
 	}
 	a.rightPanelOpen[key] = true
+	a.loadChangesSource(e, cwd)
+}
+
+// loadChangesSource loads the selected source's diff when the panel opens.
+// Render never loads; the loaders guard themselves against repeats.
+func (a *App) loadChangesSource(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if gp.source == "thread" {
+		a.loadThreadDiff(e, a.threadID)
+		return
+	}
+	a.loadGitStatus(e, cwd)
+	a.loadDiffPreview(e, cwd)
+}
+
+// threadCwd is the workspace root of the project a thread runs in, "" when
+// the shell does not know it yet.
+func (a *App) threadCwd(e *Env, projectID string) string {
+	if e == nil {
+		return ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.shell.Projects {
+		if e.shell.Projects[i].ID == projectID {
+			return e.shell.Projects[i].WorkspaceRoot
+		}
+	}
+	return ""
 }
 
 // toggleChangesPanelShortcut toggles the panel of the env in view, for the
@@ -323,7 +351,16 @@ func (a *App) toggleChangesPanelShortcut() {
 	if e == nil || a.page != pageThread {
 		return
 	}
-	a.toggleChangesPanel(e)
+	projectID := ""
+	e.mu.Lock()
+	for _, s := range e.shell.Threads {
+		if s.ID == a.threadID {
+			projectID = s.ProjectID
+			break
+		}
+	}
+	e.mu.Unlock()
+	a.toggleChangesPanel(e, a.threadCwd(e, projectID))
 }
 
 // leavePage ends the live streams only the current page needed.

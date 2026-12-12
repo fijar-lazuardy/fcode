@@ -98,7 +98,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				}
 				btn := toggleIconButton(c, iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
 				if btn.Clicked() {
-					a.toggleChangesPanel(e)
+					a.toggleChangesPanel(e, cwd)
 				}
 			}
 			if summary != nil {

@@ -49,10 +49,16 @@ type gitPanel struct {
 	diffLoading bool
 	diffErr     string
 
+	// changes view of the right panel
+	source          string          // "working" or "thread": which diff the panel shows
+	sourceIdx       int             // the segmented control's index: 0 working, 1 thread
+	threadDiffFiles []changedFile   // the thread's diff's files, parsed once on load
+	openedBars      map[string]bool // file path + fold bar start, of runs the user opened
+
 	// diff options
-	hideWhitespace   bool
-	collapsedFiles   map[string]bool // file path -> collapsed state
-	diffExpanded     bool            // show full height diff
+	hideWhitespace bool
+	collapsedFiles map[string]bool // file path -> collapsed state
+	diffExpanded   bool            // show full height diff
 
 	// turn diff (full thread diff)
 	turnDiffText    string
@@ -69,11 +75,11 @@ type gitPanel struct {
 	textGenModelOpen   bool // popover open
 
 	// file browser
-	fileBrowserOpen bool
-	fileBrowserPath string   // current directory, workspace-relative ("" is the root)
-	fileBrowserFiles []fileEntry
+	fileBrowserOpen    bool
+	fileBrowserPath    string // current directory, workspace-relative ("" is the root)
+	fileBrowserFiles   []fileEntry
 	fileBrowserLoading bool
-	fileBrowserErr   string
+	fileBrowserErr     string
 }
 
 type changedFile struct {
@@ -112,9 +118,9 @@ type vcsStatusResult struct {
 		Insertions int           `json:"insertions"`
 		Deletions  int           `json:"deletions"`
 	} `json:"workingTree"`
-	HasUpstream    bool `json:"hasUpstream"`
-	AheadCount     int  `json:"aheadCount"`
-	BehindCount    int  `json:"behindCount"`
+	HasUpstream           bool `json:"hasUpstream"`
+	AheadCount            int  `json:"aheadCount"`
+	BehindCount           int  `json:"behindCount"`
 	SourceControlProvider *struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
@@ -130,10 +136,10 @@ type vcsStatusResult struct {
 // diffPreviewResult matches the JSON shape of ReviewDiffPreviewResult.
 type diffPreviewResult struct {
 	Sources []struct {
-		Kind    string         `json:"kind"`
-		Title   string         `json:"title"`
-		Diff    string         `json:"diff"`
-		Files   []diffFileStat `json:"files"`
+		Kind  string         `json:"kind"`
+		Title string         `json:"title"`
+		Diff  string         `json:"diff"`
+		Files []diffFileStat `json:"files"`
 	} `json:"sources"`
 }
 
@@ -187,7 +193,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 	}
 	gp := a.gitPanels[key]
 	if gp == nil {
-		gp = &gitPanel{}
+		gp = &gitPanel{source: "working"}
 		a.gitPanels[key] = gp
 	}
 	return gp
@@ -195,7 +201,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 
 // serverSettingsResult is the subset of server.getSettings we care about.
 type serverSettingsResult struct {
-	TextGenerationModelSelection *state.ModelSelection `json:"textGenerationModelSelection"`
+	TextGenerationModelSelection      *state.ModelSelection `json:"textGenerationModelSelection"`
 	SourceControlWriterModelSelection *state.ModelSelection `json:"sourceControlWriterModelSelection"`
 }
 
@@ -356,7 +362,30 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 			}
 		}
 		gp.turnDiffText = buf.String()
+		a.parseThreadDiffFiles(gp)
 	})
+}
+
+// parseThreadDiffFiles lists the files a thread diff covers, parsed once on
+// load so the panel's file list is not re-parsed every frame.
+func (a *App) parseThreadDiffFiles(gp *gitPanel) {
+	if gp.turnDiffText == "" {
+		gp.threadDiffFiles = nil
+		return
+	}
+	var files []changedFile
+	for _, f := range parseUnifiedDiff(gp.turnDiffText) {
+		add, del := 0, 0
+		for _, l := range f.Lines {
+			if l.Kind == '+' {
+				add++
+			} else if l.Kind == '-' {
+				del++
+			}
+		}
+		files = append(files, changedFile{Path: f.Path(), Insertions: add, Deletions: del})
+	}
+	gp.threadDiffFiles = files
 }
 
 func (a *App) runGitAction(e *Env, cwd, action string) {
@@ -918,7 +947,7 @@ func (a *App) diffBlockWithComments(c *ui.Context, e *Env, diff string) {
 	lines := strings.Split(diff, "\n")
 	lineCtx := parseDiffContext(diff)
 
-	addBg := ui.RGBA(34, 197, 94, 0.08)  // green tint
+	addBg := ui.RGBA(34, 197, 94, 0.08)   // green tint
 	delBg := ui.RGBA(239, 68, 68, 0.08)   // red tint
 	hunkBg := ui.RGBA(96, 165, 250, 0.08) // blue tint
 	if !t.Dark {
