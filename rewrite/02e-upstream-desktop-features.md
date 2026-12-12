@@ -53,22 +53,22 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 
 | Feature                                         | Upstream                                                       | Local                                                    | Notes                                          |
 | ----------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------- |
-| Embedded local server                           | ✅ Starts and manages a local T3 server by default             | ❌ Client-only                                           | Local always connects to an existing server    |
+| Embedded local server                           | ✅ Starts and manages a local T3 server by default             | ❌ Client-only                                           | Local always connects to an existing server - no need |
 | Multiple saved environments                     | ✅ Connection catalog with metadata                            | ✅ Multiple connected servers                            | Local lists environments in one sidebar        |
 | Environment labels and last-connected state     | ✅                                                             | ◐ Server label and live connection state                 | No full catalog UI                             |
 | Automatic reconnect and stream resume           | ✅                                                             | ✅ Exponential backoff, stream reopening, resubscription |                                                |
 | Connection state banner and retry               | ✅                                                             | ✅ Ready, offline, version-mismatch, connecting          | Auth-state details are outside this comparison |
-| Local network exposure mode                     | ✅ Local-only or network-accessible                            | ❌                                                       | Server exposure is managed outside this client |
-| Tailscale Serve and advertised endpoints        | ✅                                                             | ◐ Client can connect to a server over Tailscale          | No Serve or endpoint management                |
-| SSH host discovery and environment tunnel       | ✅                                                             | ❌                                                       |                                                |
-| WSL backend, distro selection, WSL-only mode    | ✅                                                             | ❌                                                       |                                                |
-| Linked environments and load balancing          | ✅ Peer environments, route selection, load-balancing controls | ❌                                                       |                                                |
-| Preview port forwarding and loopback tunnel     | ✅                                                             | ❌                                                       |                                                |
-| Login-shell environment capture                 | ✅                                                             | ❌                                                       |                                                |
-| Power keep-awake and background-service control | ✅                                                             | ❌                                                       |                                                |
-| Database migration progress                     | ✅                                                             | ❌                                                       |                                                |
-| Remote server updates                           | ✅                                                             | ❌                                                       |                                                |
-| Host process ownership and recovery             | ✅                                                             | ❌                                                       |                                                |
+| Local network exposure mode                     | ✅ Local-only or network-accessible                            | ❌                                                       | Server exposure is managed outside this client - no need |
+| Tailscale Serve and advertised endpoints        | ✅                                                             | ◐ Client can connect to a server over Tailscale          | No Serve or endpoint management - no need |
+| SSH host discovery and environment tunnel       | ✅                                                             | ❌                                                       | no need |
+| WSL backend, distro selection, WSL-only mode    | ✅                                                             | ❌                                                       | no need |
+| Linked environments and load balancing          | ✅ Peer environments, route selection, load-balancing controls | ❌                                                       | no need |
+| Preview port forwarding and loopback tunnel     | ✅                                                             | ❌                                                       | no need |
+| Login-shell environment capture                 | ✅                                                             | ❌                                                       | no need |
+| Power keep-awake and background-service control | ✅                                                             | ❌                                                       | no need |
+| Database migration progress                     | ✅                                                             | ❌                                                       | no need |
+| Remote server updates                           | ✅                                                             | ❌                                                       | no need |
+| Host process ownership and recovery             | ✅                                                             | ❌                                                       | no need |
 
 ## 3. Projects and workspaces
 
@@ -209,70 +209,70 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 
 | Feature                                                 | Upstream                                     | Local | Notes |
 | ------------------------------------------------------- | -------------------------------------------- | ----- | ----- |
-| Browser panel beside chat                               | ✅                                           | ❌    |       |
-| Browser tabs create/close                               | ✅                                           | ❌    |       |
-| Navigate, back, forward, refresh, hard reload, stop     | ✅                                           | ❌    |       |
-| Find in page                                            | ✅                                           | ❌    |       |
-| Browser zoom and reset                                  | ✅                                           | ❌    |       |
-| Viewport presets and rotation                           | ✅ Freeform, fill, phone, and tablet presets | ❌    |       |
-| Browser appearance and audio mute                       | ✅                                           | ❌    |       |
-| Browser profiles                                        | ✅                                           | ❌    |       |
-| Link target and search-engine settings                  | ✅                                           | ❌    |       |
-| Floating preview window                                 | ✅                                           | ❌    |       |
-| Element picker                                          | ✅                                           | ❌    |       |
-| Annotation drawing and send-to-composer                 | ✅ Voice annotations too                     | ❌    |       |
-| Browser screenshot capture                              | ✅                                           | ❌    |       |
-| Screen recording with key/mouse overlays and frame rate | ✅                                           | ❌    |       |
-| Picture-in-picture browser                              | ✅                                           | ❌    |       |
-| Browser DevTools                                        | ✅                                           | ❌    |       |
-| Clear cache and cookies                                 | ✅                                           | ❌    |       |
-| Agent browser access and Take control                   | ✅                                           | ❌    |       |
-| Local native tabs vs. remote streamed browser host      | ✅                                           | ❌    |       |
-| Preview tunnel and loopback port forwarding             | ✅                                           | ❌    |       |
-| T3 Code as macOS default browser                        | ✅                                           | ❌    |       |
-| Open HTML files in the app                              | ✅                                           | ❌    |       |
+| Browser panel beside chat                               | ✅                                           | ❌    | no need |
+| Browser tabs create/close                               | ✅                                           | ❌    | no need |
+| Navigate, back, forward, refresh, hard reload, stop     | ✅                                           | ❌    | no need |
+| Find in page                                            | ✅                                           | ❌    | no need |
+| Browser zoom and reset                                  | ✅                                           | ❌    | no need |
+| Viewport presets and rotation                           | ✅ Freeform, fill, phone, and tablet presets | ❌    | no need |
+| Browser appearance and audio mute                       | ✅                                           | ❌    | no need |
+| Browser profiles                                        | ✅                                           | ❌    | no need |
+| Link target and search-engine settings                  | ✅                                           | ❌    | no need |
+| Floating preview window                                 | ✅                                           | ❌    | no need |
+| Element picker                                          | ✅                                           | ❌    | no need |
+| Annotation drawing and send-to-composer                 | ✅ Voice annotations too                     | ❌    | no need |
+| Browser screenshot capture                              | ✅                                           | ❌    | no need |
+| Screen recording with key/mouse overlays and frame rate | ✅                                           | ❌    | no need |
+| Picture-in-picture browser                              | ✅                                           | ❌    | no need |
+| Browser DevTools                                        | ✅                                           | ❌    | no need |
+| Clear cache and cookies                                 | ✅                                           | ❌    | no need |
+| Agent browser access and Take control                   | ✅                                           | ❌    | no need |
+| Local native tabs vs. remote streamed browser host      | ✅                                           | ❌    | no need |
+| Preview tunnel and loopback port forwarding             | ✅                                           | ❌    | no need |
+| T3 Code as macOS default browser                        | ✅                                           | ❌    | no need |
+| Open HTML files in the app                              | ✅                                           | ❌    | no need |
 
 ## 9. SnapShots
 
 | Feature                                                          | Upstream                                                  | Local | Notes |
 | ---------------------------------------------------------------- | --------------------------------------------------------- | ----- | ----- |
-| Capture a window into the active draft                           | ✅                                                        | ❌    |       |
-| Include app name, window title, and accessibility text           | ✅ Optional                                               | ❌    |       |
-| Configurable global shortcut                                     | ✅ Modifier pairs on macOS/Windows, key chords on Linux   | ❌    |       |
-| Sound, flash, and animation options                              | ✅                                                        | ❌    |       |
-| Permission and setup flows                                       | ✅ macOS Screen Recording/Accessibility, Windows, Wayland | ❌    |       |
-| GNOME extension support                                          | ✅                                                        | ❌    |       |
-| KDE Plasma 6 capture helper                                      | ✅                                                        | ❌    |       |
-| Hyprland/Omarchy config preview and apply                        | ✅                                                        | ❌    |       |
-| Niri config preview, validation, and apply                       | ✅                                                        | ❌    |       |
-| Screenshot-portal and manual-window fallback                     | ✅ Other Wayland desktops                                 | ❌    |       |
-| Pending capture, animation destination, and acknowledgement flow | ✅                                                        | ❌    |       |
+| Capture a window into the active draft                           | ✅                                                        | ❌    | no need |
+| Include app name, window title, and accessibility text           | ✅ Optional                                               | ❌    | no need |
+| Configurable global shortcut                                     | ✅ Modifier pairs on macOS/Windows, key chords on Linux   | ❌    | no need |
+| Sound, flash, and animation options                              | ✅                                                        | ❌    | no need |
+| Permission and setup flows                                       | ✅ macOS Screen Recording/Accessibility, Windows, Wayland | ❌    | no need |
+| GNOME extension support                                          | ✅                                                        | ❌    | no need |
+| KDE Plasma 6 capture helper                                      | ✅                                                        | ❌    | no need |
+| Hyprland/Omarchy config preview and apply                        | ✅                                                        | ❌    | no need |
+| Niri config preview, validation, and apply                       | ✅                                                        | ❌    | no need |
+| Screenshot-portal and manual-window fallback                     | ✅ Other Wayland desktops                                 | ❌    | no need |
+| Pending capture, animation destination, and acknowledgement flow | ✅                                                        | ❌    | no need |
 
 ## 10. Voice and speech
 
 | Feature                                      | Upstream                         | Local | Notes |
 | -------------------------------------------- | -------------------------------- | ----- | ----- |
-| Dictation button and shortcut                | ✅                               | ❌    |       |
-| Tap/hold/auto shortcut modes                 | ✅                               | ❌    |       |
-| Transcribe on environment, local, or cloud   | ✅                               | ❌    |       |
-| Apple Speech local transcription             | ✅ macOS 26+ helper              | ❌    |       |
-| Local transcription model configuration      | ✅ Backend, GPU/CPU, idle unload | ❌    |       |
-| Streaming transcription                      | ✅                               | ❌    |       |
-| Language selection and translate-to-English  | ✅                               | ❌    |       |
-| Custom words and project/device dictionaries | ✅                               | ❌    |       |
-| Silence filtering and filler-word removal    | ✅                               | ❌    |       |
-| Transcript cleanup with a text model         | ✅                               | ❌    |       |
-| Microphone priority list and testing         | ✅                               | ❌    |       |
-| Start/stop spoken text from the app menu     | ✅ macOS Speech menu             | ❌    |       |
+| Dictation button and shortcut                | ✅                               | ❌    | no need |
+| Tap/hold/auto shortcut modes                 | ✅                               | ❌    | no need |
+| Transcribe on environment, local, or cloud   | ✅                               | ❌    | no need |
+| Apple Speech local transcription             | ✅ macOS 26+ helper              | ❌    | no need |
+| Local transcription model configuration      | ✅ Backend, GPU/CPU, idle unload | ❌    | no need |
+| Streaming transcription                      | ✅                               | ❌    | no need |
+| Language selection and translate-to-English  | ✅                               | ❌    | no need |
+| Custom words and project/device dictionaries | ✅                               | ❌    | no need |
+| Silence filtering and filler-word removal    | ✅                               | ❌    | no need |
+| Transcript cleanup with a text model         | ✅                               | ❌    | no need |
+| Microphone priority list and testing         | ✅                               | ❌    | no need |
+| Start/stop spoken text from the app menu     | ✅ macOS Speech menu             | ❌    | no need |
 
 ## 11. Devices, automation, and extension surfaces
 
 | Feature                                                                  | Upstream                                  | Local | Notes |
 | ------------------------------------------------------------------------ | ----------------------------------------- | ----- | ----- |
-| iOS Simulator streaming                                                  | ✅                                        | ❌    |       |
-| Android emulator and physical Android devices                            | ✅                                        | ❌    |       |
-| SSH device hosts                                                         | ✅                                        | ❌    |       |
-| Simlock device pools                                                     | ✅                                        | ❌    |       |
+| iOS Simulator streaming                                                  | ✅                                        | ❌    | no need |
+| Android emulator and physical Android devices                            | ✅                                        | ❌    | no need |
+| SSH device hosts                                                         | ✅                                        | ❌    | no need |
+| Simlock device pools                                                     | ✅                                        | ❌    | no need |
 | Scheduled tasks                                                          | ✅ List, run now, delete                  | ❌    |       |
 | Workflows page                                                           | ✅ Definitions, runs, questions, subjects | ❌    |       |
 | Workflow schedules                                                       | ✅                                        | ❌    |       |
@@ -283,7 +283,7 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 | Skill visibility settings                                                | ✅                                        | ❌    |       |
 | Text-generation models for titles, commits, PR descriptions, and cleanup | ✅                                        | ❌    |       |
 | Prompt links and shareable prefilled drafts                              | ✅                                        | ❌    |       |
-| HTML render dialogs and interactive MCP apps                             | ✅                                        | ❌    |       |
+| HTML render dialogs and interactive MCP apps                             | ✅                                        | ❌    | no need |
 
 ## 12. Notifications, attention, and app identity
 
@@ -331,7 +331,7 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 | Download/install update and restart countdown | ✅                                                                                 | ❌                                                             |                                                                      |
 | Release notes                                 | ✅                                                                                 | ❌                                                             |                                                                      |
 | Update all: desktop, servers, providers       | ✅                                                                                 | ❌                                                             |                                                                      |
-| Remote server updates                         | ✅                                                                                 | ❌                                                             |                                                                      |
+| Remote server updates                         | ✅                                                                                 | ❌                                                             | no need |
 | Provider update controls                      | ✅                                                                                 | ❌                                                             |                                                                      |
 | Install/uninstall `t3` CLI shim               | ✅                                                                                 | ❌                                                             |                                                                      |
 | Add CLI to PATH                               | ✅                                                                                 | ❌                                                             |                                                                      |
@@ -357,9 +357,9 @@ Local `desktop` is a native Go/MyGo client with no webview. It is intentionally 
 | Providers and models             | ✅ Full configuration; authentication excluded here            | ◐ Read-only provider/model discovery in picker | No provider settings                           |
 | Environments and server exposure | ✅ Exposure, connections, and updates; auth mechanics excluded | ◐ Server list and connection status            | Auth mechanics and sharing excluded            |
 | Projects                         | ✅                                                             | ❌                                             |                                                |
-| Browser                          | ✅                                                             | ❌                                             |                                                |
-| Voice                            | ✅                                                             | ❌                                             |                                                |
-| SnapShots                        | ✅                                                             | ❌                                             |                                                |
+| Browser                          | ✅                                                             | ❌                                             | no need |
+| Voice                            | ✅                                                             | ❌                                             | no need |
+| SnapShots                        | ✅                                                             | ❌                                             | no need |
 | Source control and issues        | ✅                                                             | ❌                                             |                                                |
 | Maintenance and updates          | ✅                                                             | ❌                                             |                                                |
 | About and licenses               | ✅                                                             | ◐ System About only                            |                                                |
