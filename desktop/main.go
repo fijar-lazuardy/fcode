@@ -67,7 +67,9 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(appMenu(a))
+		menu := appMenu(a)
+		a.SetThreadMenuEnabled(func(on bool) { setThreadMenuEnabled(menu, on) })
+		mygo.App.SetMenu(menu)
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "fcode",
@@ -111,6 +113,9 @@ func appMenu(a *app.App) *mygo.Menu {
 	item := func(label, accel string, cmd app.Command) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: accel, Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
 	}
+	threadItem := func(id, label string, cmd app.Command) *mygo.MenuItem {
+		return &mygo.MenuItem{ID: id, Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
+	}
 	// The macOS-only roles are left out on Linux, leaving Settings and Quit.
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "fcode", Submenu: []*mygo.MenuItem{
@@ -138,9 +143,24 @@ func appMenu(a *app.App) *mygo.Menu {
 			mygo.Separator(),
 			item("Next Thread", "Ctrl+Tab", app.CmdNextThread),
 			item("Previous Thread", "Ctrl+Shift+Tab", app.CmdPrevThread),
+			mygo.Separator(),
+			// Greyed while no thread is open; the click also no-ops.
+			threadItem("thread-rename", "Rename Thread…", app.CmdRenameThread),
+			threadItem("thread-pin", "Pin Thread", app.CmdTogglePin),
+			threadItem("thread-archive", "Archive Thread", app.CmdArchiveThread),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
+}
+
+// setThreadMenuEnabled greys the Thread actions in or out, as the view
+// reports whether a thread is open.
+func setThreadMenuEnabled(m *mygo.Menu, on bool) {
+	for _, id := range []string{"thread-rename", "thread-pin", "thread-archive"} {
+		if it := m.ItemByID(id); it != nil {
+			it.SetEnabled(on)
+		}
+	}
 }
 
 func osName() string {

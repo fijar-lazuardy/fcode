@@ -33,6 +33,19 @@ type ThreadSummary struct {
 	UpdatedAt             string          `json:"updatedAt"`
 	ModelSelection        json.RawMessage `json:"modelSelection"`
 	PendingRuntimeRequest *PendingRequest `json:"pendingRuntimeRequest"`
+	PinnedAt              *string         `json:"pinnedAt"`
+}
+
+// ArchivedShell is what orchestration.getArchivedShellSnapshot answers: the
+// archived threads with the projects they belong to.
+type ArchivedShell struct {
+	Projects []Project        `json:"projects"`
+	Threads  []ArchivedThread `json:"threads"`
+}
+
+type ArchivedThread struct {
+	ThreadSummary
+	ArchivedAt string `json:"archivedAt"`
 }
 
 type ThreadInfo struct {

@@ -98,9 +98,17 @@ type App struct {
 	theme    *ui.Theme // fcode's version of the system's theme
 	themeKey themeKey  // what it was made from
 
+	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
+	// main.go sets it, nil in tests.
+	setThreadMenuEnabled func(bool)
+	threadMenuOn          bool
+
 	pair     pairForm
 	project  projectForm
 	settings settingsForm
+	rename   renameForm
+	toast    string // message waiting for c.Toast in View
+	archived archivedForm
 }
 
 func New(opts Options) *App {
@@ -211,11 +219,22 @@ func (a *App) View(c *ui.Context) {
 		a.opts.SetTitle(t)
 	}
 	a.shortcuts(c)
+	if open := a.HasOpenThread(); open != a.threadMenuOn {
+		a.threadMenuOn = open
+		if a.setThreadMenuEnabled != nil {
+			a.setThreadMenuEnabled(open)
+		}
+	}
+	if a.toast != "" {
+		c.Toast(a.toast)
+		a.toast = ""
+	}
 	if a.page == pagePair && len(a.envs) == 0 {
 		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
 		return
 	}
 	ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.content(c) }).SplitReset(260).Fill()
+	a.renameModal(c)
 }
 
 func (a *App) content(c *ui.Context) {
@@ -295,6 +314,8 @@ func (a *App) leavePage() {
 			e.unwatchAccess()
 		}
 	}
+	a.rename.open = false
+	a.archived = archivedForm{byEnv: map[string]*state.ArchivedShell{}}
 	a.sendErr = ""
 }
 

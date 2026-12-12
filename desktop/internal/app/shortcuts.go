@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 // Command is an action of the menu bar and of its window shortcut.
@@ -17,10 +19,34 @@ const (
 	CmdNextThread
 	CmdPrevThread
 	CmdSettings
+	CmdRenameThread
+	CmdTogglePin
+	CmdArchiveThread
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
 func (a *App) RunCommand(cmd Command) { a.win.Update(func() { a.run(cmd) }) }
+
+// HasOpenThread reports whether a thread is open, so the menu bar can grey
+// the Thread actions out. Called on the main thread.
+func (a *App) HasOpenThread() bool {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.shell.Threads {
+		if s.ID == a.threadID {
+			return true
+		}
+	}
+	return false
+}
+
+// SetThreadMenuEnabled sets how the menu bar greys the Thread actions in or
+// out; main.go wires it to the app menu.
+func (a *App) SetThreadMenuEnabled(fn func(bool)) { a.setThreadMenuEnabled = fn }
 
 func (a *App) run(cmd Command) {
 	if len(a.envs) == 0 {
@@ -41,6 +67,34 @@ func (a *App) run(cmd Command) {
 		a.stepThread(-1)
 	case CmdSettings:
 		a.openSettings()
+	case CmdRenameThread, CmdTogglePin, CmdArchiveThread:
+		e := a.env(a.envID)
+		if e == nil || a.page != pageThread {
+			return // the menu acts on the open thread
+		}
+		e.mu.Lock()
+		var th state.ThreadSummary
+		found := false
+		for _, s := range e.shell.Threads {
+			if s.ID == a.threadID {
+				th, found = s, true
+				break
+			}
+		}
+		e.mu.Unlock()
+		if !found {
+			return
+		}
+		switch cmd {
+		case CmdRenameThread:
+			a.openRename(e, th)
+		case CmdTogglePin:
+			a.setPinned(e, th.ID, th.PinnedAt == nil)
+		case CmdArchiveThread:
+			if th.ActiveRunID == nil {
+				a.setArchived(e, th.ID, true, nil)
+			}
+		}
 	}
 }
 

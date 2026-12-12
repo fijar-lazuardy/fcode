@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 var themes = []string{"system", "light", "dark"}
@@ -57,9 +58,11 @@ func (a *App) openSettings() {
 	a.leavePage()
 	a.page, a.selected = pageSettings, ""
 	a.settings = settingsForm{revoking: map[string]bool{}}
+	a.archived = archivedForm{byEnv: map[string]*state.ArchivedShell{}}
 	for _, e := range a.envs {
 		e.watchAccess()
 	}
+	a.refreshArchived()
 }
 
 func (a *App) openPair(host string) {
@@ -115,6 +118,11 @@ func (a *App) settingsView(c *ui.Context) {
 				})
 				for _, e := range slices.Clone(a.envs) {
 					a.envSettings(c, e)
+				}
+
+				sectionLabel(c, "Archived threads").Margin(16, 0, 0, 0)
+				for _, e := range slices.Clone(a.envs) {
+					a.archivedSection(c, e)
 				}
 
 				sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
@@ -212,6 +220,62 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 				}
 				if busy {
 					ui.Spinner(c)
+				}
+			})
+		}
+	})
+}
+
+// archivedSection lists one server's archived threads with an Unarchive per
+// row; the list is fetched when Settings opens.
+func (a *App) archivedSection(c *ui.Context, e *Env) {
+	t := c.Theme()
+	f := &a.archived
+	s := f.byEnv[e.ID()]
+	if s == nil {
+		switch {
+		case f.err != "":
+			// A server it could not fetch from shows its status.
+			ui.Text(c, f.err).FontSize(12).TextColor(t.TextMuted).Margin(4, 0, 0, 0)
+		case !f.loaded:
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "Loading…").TextColor(t.TextMuted)
+			})
+		}
+		return
+	}
+	if len(s.Threads) == 0 {
+		ui.Text(c, "No archived threads.").FontSize(12).TextColor(t.TextMuted).Margin(4, 0, 0, 0)
+		return
+	}
+	card(c.Key("archived/" + e.ID())).Children(func() {
+		for i, th := range s.Threads {
+			row := ui.Row(c.Key(th.ID)).Gap(8).AlignItems(ui.Center).Padding(10, 16)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			}
+			row.Children(func() {
+				project := ""
+				for _, p := range s.Projects {
+					if p.ID == th.ProjectID {
+						project = p.Title
+					}
+				}
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, th.Title).NoWrap().Ellipsis("…")
+					date := th.ArchivedAt
+					if at, err := time.Parse(time.RFC3339, date); err == nil {
+						date = at.Local().Format("Jan 2, 2006")
+					}
+					details := date
+					if project != "" {
+						details = project + " · " + details
+					}
+					ui.Text(c, details).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				})
+				if ui.Button(c, "Unarchive").Clicked() {
+					a.unarchive(e, th.ID)
 				}
 			})
 		}

@@ -29,7 +29,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Subagent / child-thread bar, child-thread approvals
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
-- [ ] **K** Thread actions: rename, archive/unarchive, pin
+- [x] **K** Thread actions: rename, archive/unarchive, pin
 - [ ] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference
 - [ ] **M** Provider status / thread error banners
 

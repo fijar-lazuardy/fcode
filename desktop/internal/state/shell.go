@@ -6,7 +6,10 @@ import (
 	"slices"
 )
 
-const SubscribeShellRPC = "orchestration.subscribeShell"
+const (
+	SubscribeShellRPC = "orchestration.subscribeShell"
+	ArchivedShellRPC  = "orchestration.getArchivedShellSnapshot"
+)
 
 // Shell is the project and thread list. Ported from
 // packages/client-runtime/src/state/shellReducer.ts applyShellStreamEvents.

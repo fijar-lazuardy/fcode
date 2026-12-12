@@ -37,7 +37,8 @@ func (a *App) sidebar(c *ui.Context) {
 	})
 }
 
-// sorted is the sidebar's order: projects by title, threads newest first.
+// sorted is the sidebar's order: projects by title, pinned threads first by
+// pin age, then by recency.
 // Called with e.mu held.
 func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	projects := slices.Clone(e.shell.Projects)
@@ -46,7 +47,17 @@ func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	})
 	threads := slices.Clone(e.shell.Threads)
 	// ISO timestamps sort as strings.
-	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
+	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int {
+		switch {
+		case x.PinnedAt != nil && y.PinnedAt == nil:
+			return -1
+		case x.PinnedAt == nil && y.PinnedAt != nil:
+			return 1
+		case x.PinnedAt != nil && y.PinnedAt != nil:
+			return strings.Compare(*x.PinnedAt, *y.PinnedAt)
+		}
+		return strings.Compare(y.UpdatedAt, x.UpdatedAt)
+	})
 	return projects, threads
 }
 
@@ -134,6 +145,9 @@ func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *s
 		b.Background(p.sidebarHover)
 	}
 	b.Children(func() {
+		if th.PinnedAt != nil {
+			ui.Icon(c, iconPin).FontSize(12).TextColor(t.TextMuted)
+		}
 		ui.Text(c, label).NoWrap().Ellipsis("…").Grow(1)
 		switch {
 		case th.PendingRuntimeRequest != nil:
@@ -142,6 +156,7 @@ func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *s
 			statusPill(c, "running", t.Accent)
 		}
 	})
+	b.ContextMenu(func(m *ui.Menu) { a.threadMenu(m, e, th) })
 	if b.Clicked() {
 		*picked = id
 	}

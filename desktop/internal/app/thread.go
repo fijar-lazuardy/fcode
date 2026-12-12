@@ -66,6 +66,16 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		cwd = project.WorkspaceRoot
 	}
 
+	var summary *state.ThreadSummary
+	if a.page == pageThread {
+		for _, s := range e.shell.Threads {
+			if s.ID == a.threadID {
+				summary = &s
+				break
+			}
+		}
+	}
+
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
@@ -80,6 +90,14 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			}
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
+			}
+			if summary != nil {
+				more := ui.ButtonBase(c).Label("Thread actions").Tooltip("Thread actions").Padding(5).Radius(6)
+				if more.Hovered() {
+					more.Background(t.SurfaceHover)
+				}
+				more.Children(func() { ui.Icon(c, iconMore).FontSize(15).TextColor(t.TextMuted) })
+				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary) })
 			}
 		})
 		if cwd != "" && a.page == pageThread {

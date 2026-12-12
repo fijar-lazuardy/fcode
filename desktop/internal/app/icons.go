@@ -50,6 +50,8 @@ var (
 	iconFileDiff       = mustIcon("file-diff")
 	iconMessageCircle  = mustIcon("message-circle")
 	iconRefresh        = mustIcon("refresh-cw")
+	iconPin            = mustIcon("pin")
+	iconMore           = mustIcon("more-vertical")
 )
 
 var claudeOrange = ui.Hex("#D97757")
