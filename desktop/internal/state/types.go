@@ -44,6 +44,8 @@ type ThreadSummary struct {
 	SnoozedAt       *string `json:"snoozedAt"`
 	SnoozedUntil    *string `json:"snoozedUntil"`
 	LastVisitedAt   *string `json:"lastVisitedAt"`
+	// When the latest run ended; null while one runs or before the first.
+	LatestRunCompletedAt *string `json:"latestRunCompletedAt"`
 	PinOrderKey     *string `json:"pinOrderKey"`
 	ActiveOrderKey  *string `json:"activeOrderKey"`
 }
@@ -72,13 +74,20 @@ func (t ThreadSummary) IsSnoozed(now time.Time) bool {
 	return err == nil && until.After(now)
 }
 
-// IsUnread reports updatedAt newer than lastVisitedAt. A thread never
-// visited (no lastVisitedAt) counts as read.
+// IsUnread reports a run that finished after the user last looked, as
+// threadHasUnseenCompletion does on mobile. updatedAt is no guide: pinning,
+// renaming or archiving moves it too. A run the user stopped, and a thread
+// never visited, count as read.
 func (t ThreadSummary) IsUnread() bool {
-	if t.LastVisitedAt == nil {
+	if t.LatestRunCompletedAt == nil || t.LastVisitedAt == nil || t.Status == "interrupted" || t.Status == "cancelled" {
 		return false
 	}
-	return t.UpdatedAt > *t.LastVisitedAt
+	done, err := time.Parse(time.RFC3339, *t.LatestRunCompletedAt)
+	if err != nil {
+		return false
+	}
+	seen, err := time.Parse(time.RFC3339, *t.LastVisitedAt)
+	return err != nil || done.After(seen)
 }
 
 type ThreadInfo struct {

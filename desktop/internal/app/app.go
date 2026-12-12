@@ -82,11 +82,13 @@ type App struct {
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
-	gitPanels      map[string]*gitPanel           // git operations state per thread workspace
-	turnDiffs      map[string]*turnDiffState      // expanded turn diffs per item id
-	queued         []func()   // sidebar actions held until the env locks are released
-	rename         threadEdit // sidebar title being edited
-	confirmDelete  string     // sidebar item id waiting for a second click
+	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
+	turnDiffs      map[string]*turnDiffState       // expanded turn diffs per item id
+	queued         []func()                        // sidebar actions held until the env locks are released
+	rename         threadEdit                      // sidebar title being edited
+	renameDrawn    bool                            // the rename row was built this frame
+	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
+	archivedTotal  int                             // archived threads counted while drawing the sidebar
 	showArchived   bool
 	sidebarErr     string
 	picker         pickerState

@@ -10,13 +10,14 @@ import (
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
-// command dispatches cmd with a fresh commandId; a failure shows in the composer.
+// command dispatches cmd with a fresh commandId; a failure shows in the
+// composer, prefixed with failed, unless failed is empty.
 func (a *App) command(e *Env, cmd map[string]any, failed string, done func(error)) {
 	cmd["commandId"] = session.NewID()
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		return e.backend.Dispatch(ctx, cmd)
 	}, func(_ json.RawMessage, err error) {
-		if err != nil {
+		if err != nil && failed != "" {
 			a.sendErr = failed + friendly(err)
 		}
 		if done != nil {

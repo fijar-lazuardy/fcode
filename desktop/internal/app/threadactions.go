@@ -74,18 +74,24 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary, id string) 
 	}
 }
 
-// threadAction dispatches a thread lifecycle command; a failure shows in the sidebar.
+// threadAction dispatches a thread lifecycle command from the sidebar,
+// where a failure shows.
 func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
 	a.sidebarErr = ""
 	a.threadCommand(e, typ, threadID, extra, "", func(err error) {
-		if err != nil {
-			a.sidebarErr, a.sendErr = friendly(err), ""
+		switch {
+		case err != nil:
+			a.sidebarErr = friendly(err)
+		case typ == "thread.delete" && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID:
+			e.closeThread(threadID)
+			a.page, a.threadID, a.selected = pageNone, "", ""
 		}
 	})
 }
 
 // renameRow replaces a thread's row while the user edits its title.
 func (a *App) renameRow(c *ui.Context, e *Env, th state.ThreadSummary) {
+	a.renameDrawn = true
 	input := ui.TextInput(c.Key(a.rename.id+"|rename"), &a.rename.title).Label("Thread title").AutoFocus().
 		FontSize(13).Margin(0, 0, 0, 23)
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.rename = threadEdit{} })
@@ -144,21 +150,24 @@ func (a *App) deleteDialog(c *ui.Context) {
 }
 
 // visit tells the server the user has seen a thread, which clears its
-// unread marker on every client. It is skipped when nothing is unseen.
+// unread marker on every client. Opening always counts, as the server ranks
+// search by opens; otherwise it is skipped when nothing is unseen. visitedAt
+// is the server's own updatedAt, as upstream sends, so a skewed local clock
+// can neither leave the thread unread nor hide later activity.
 func (a *App) visit(e *Env, threadID string, opened bool) {
 	e.mu.Lock()
-	send := false
+	visitedAt := ""
 	for _, t := range e.shell.Threads {
-		if t.ID == threadID {
-			send = t.LastVisitedAt == nil || t.IsUnread()
+		if t.ID == threadID && (opened || t.IsUnread()) {
+			visitedAt = t.UpdatedAt
 		}
 	}
 	e.mu.Unlock()
-	if !send {
+	if visitedAt == "" {
 		return
 	}
 	cmd := map[string]any{"type": "thread.visit", "commandId": session.NewID(), "threadId": threadID,
-		"visitedAt": isoTime(time.Now()), "opened": opened}
+		"visitedAt": visitedAt, "opened": opened}
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		return e.backend.Dispatch(ctx, cmd)
 	}, func(json.RawMessage, error) {}) // a missed visit only leaves a marker on

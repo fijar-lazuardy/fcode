@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"testing"
 
@@ -10,6 +11,8 @@ import (
 )
 
 func ptr(s string) *string { return &s }
+
+var isoMillis = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`)
 
 func (h *harness) menu(row string, path ...string) {
 	h.t.Helper()
@@ -57,8 +60,8 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 			}
 		}
 	}
-	if until, _ := h.b.last("dispatch")["snoozedUntil"].(string); until == "" {
-		t.Fatal("snooze sent no snoozedUntil")
+	if until, _ := h.b.last("dispatch")["snoozedUntil"].(string); !isoMillis.MatchString(until) {
+		t.Fatalf("snoozedUntil %q", until)
 	}
 	h.menu("Older pinned", "Unpin")
 	if cmd := h.b.last("dispatch"); cmd["type"] != "thread.unpin" || cmd["threadId"] != "t2" {
@@ -81,7 +84,7 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 	// Delete asks first; Cancel sends nothing.
 	before := len(h.b.sent)
 	h.menu("Newer", "Delete…")
-	if !h.tt.HasText("Delete “Better name”? This can't be undone.") && !h.tt.HasText("Delete “Newer”? This can't be undone.") {
+	if !h.tt.HasText("Delete “Newer”? This can't be undone.") {
 		t.Fatalf("no dialog: %q", h.tt.Texts())
 	}
 	h.click("Cancel")
@@ -129,19 +132,65 @@ func TestSettledAndArchivedThreadsOfferTheWayBack(t *testing.T) {
 func TestOpeningAnUnreadThreadMarksItVisited(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{
-		{ID: "t1", ProjectID: "p1", Title: "Fresh reply", UpdatedAt: "2026-11-28T10:00:00Z", LastVisitedAt: ptr("2026-11-27T10:00:00Z")},
-		{ID: "t2", ProjectID: "p1", Title: "Seen", UpdatedAt: "2026-11-26T10:00:00Z", LastVisitedAt: ptr("2026-11-26T10:00:00Z")},
+		{ID: "t1", ProjectID: "p1", Title: "Fresh reply", Status: "completed", UpdatedAt: "2026-11-28T10:00:00.000Z",
+			LatestRunCompletedAt: ptr("2026-11-28T09:59:00.000Z"), LastVisitedAt: ptr("2026-11-27T10:00:00.000Z")},
+		{ID: "t2", ProjectID: "p1", Title: "Seen", Status: "completed", UpdatedAt: "2026-11-26T10:00:00.000Z",
+			LatestRunCompletedAt: ptr("2026-11-26T09:00:00.000Z"), LastVisitedAt: ptr("2026-11-26T10:00:00.000Z")},
 	}, 1)
 	if !h.tt.HasText("Unread") {
 		t.Fatalf("no unread marker: %q", h.tt.Texts())
 	}
-	h.click("Seen")
-	if h.b.lastOfType("thread.visit") != nil {
-		t.Fatal("visited a thread with nothing unseen")
-	}
 	h.click("Fresh reply")
 	v := h.b.lastOfType("thread.visit")
-	if v == nil || v["threadId"] != "t1" || v["opened"] != true {
+	// visitedAt is the server's updatedAt, not this machine's clock.
+	if v == nil || v["threadId"] != "t1" || v["opened"] != true || v["visitedAt"] != "2026-11-28T10:00:00.000Z" {
 		t.Fatalf("visit %v", v)
+	}
+	// Opening a read thread still counts as an open, for search ranking.
+	h.click("Seen")
+	if v := h.b.lastOfType("thread.visit"); v["threadId"] != "t2" || v["opened"] != true {
+		t.Fatalf("visit after switching: %v", v)
+	}
+}
+
+// Pin, rename and archive move updatedAt on the server; they must not make a read thread unread.
+func TestActionsOnAReadThreadKeepItRead(t *testing.T) {
+	h := newHarness(t, true, nil)
+	read := state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Read", Status: "completed", UpdatedAt: "2026-11-28T10:00:00.000Z",
+		LatestRunCompletedAt: ptr("2026-11-28T09:00:00.000Z"), LastVisitedAt: ptr("2026-11-28T10:00:00.000Z")}
+	h.shell([]state.Project{project}, []state.ThreadSummary{read}, 1)
+	h.menu("Read", "Pin")
+	read.UpdatedAt, read.PinnedAt = "2026-11-28T12:00:00.000Z", ptr("2026-11-28T12:00:00.000Z")
+	h.b.push(t, state.SubscribeShellRPC, map[string]any{"kind": "thread.updated", "sequence": 2, "location": "active", "thread": read})
+	h.settle()
+	if h.tt.HasText("Unread") {
+		t.Fatal("pinning a read thread marked it unread")
+	}
+}
+
+// A rename whose thread is archived mid-edit ends, and does not come back with Show archived.
+func TestRenameEndsWhenItsThreadLeaves(t *testing.T) {
+	h := newHarness(t, true, nil)
+	th := state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Doomed", UpdatedAt: "2026-11-28T10:00:00.000Z"}
+	h.shell([]state.Project{project}, []state.ThreadSummary{th}, 1)
+	h.menu("Doomed", "Rename")
+	th.ArchivedAt = ptr("2026-11-28T11:00:00.000Z")
+	h.b.push(t, state.SubscribeShellRPC, map[string]any{"kind": "thread.updated", "sequence": 2, "location": "archived", "thread": th})
+	h.settle()
+	h.click("Show archived")
+	if h.a.rename.id != "" || h.tt.Focused("Thread title") {
+		t.Fatalf("rename still open: %+v", h.a.rename)
+	}
+}
+
+// Deleting the open thread leaves its page.
+func TestDeletingTheOpenThreadLeavesIt(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Gone", UpdatedAt: "2026-11-28T10:00:00.000Z"}}, 1)
+	h.click("Gone")
+	h.menu("Gone", "Delete…")
+	h.click("Delete")
+	if h.a.page == pageThread || h.a.threadID != "" {
+		t.Fatalf("still on page %d thread %q", h.a.page, h.a.threadID)
 	}
 }

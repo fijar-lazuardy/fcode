@@ -16,6 +16,8 @@ func (a *App) sidebar(c *ui.Context) {
 	p := pal(c)
 	ui.Column(c).Fill().Background(p.sidebar).Children(func() {
 		picked := "" // chosen after the env locks are released
+		a.renameDrawn, a.archivedTotal = false, 0
+		renaming := a.rename.id
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Gap(1).Padding(10, 8).Children(func() {
 				for _, e := range a.envs {
@@ -25,6 +27,9 @@ func (a *App) sidebar(c *ui.Context) {
 		})
 		if picked != "" {
 			a.choose(picked)
+		}
+		if renaming != "" && a.rename.id == renaming && !a.renameDrawn {
+			a.rename = threadEdit{} // its thread went away mid-edit
 		}
 		queued := a.queued
 		a.queued = nil
@@ -38,7 +43,7 @@ func (a *App) sidebar(c *ui.Context) {
 			if ghostRow(c, iconFolderAdd, "Add project", a.page == pageAddProject).Clicked() {
 				a.openAddProject()
 			}
-			if a.archivedCount() > 0 {
+			if a.archivedTotal > 0 {
 				label := "Show archived"
 				if a.showArchived {
 					label = "Hide archived"
@@ -85,34 +90,25 @@ func (e *Env) archived(projectID string) []state.ThreadSummary {
 	return out
 }
 
-func (a *App) archivedCount() int {
-	n := 0
-	for _, e := range a.envs {
-		e.mu.Lock()
-		for _, t := range e.shell.Threads {
-			if t.IsArchived() {
-				n++
-			}
-		}
-		e.mu.Unlock()
-	}
-	return n
-}
-
 // threadOrder lists the sidebar's thread item ids top to bottom.
 func (a *App) threadOrder() []string {
 	var ids []string
 	for _, e := range a.envs {
 		e.mu.Lock()
 		projects, threads := e.sorted()
-		e.mu.Unlock()
 		for _, p := range projects {
 			for _, t := range threads {
 				if t.ProjectID == p.ID {
 					ids = append(ids, itemID("thread", e.ID(), t.ID))
 				}
 			}
+			if a.showArchived {
+				for _, t := range e.archived(p.ID) {
+					ids = append(ids, itemID("thread", e.ID(), t.ID))
+				}
+			}
 		}
+		e.mu.Unlock()
 	}
 	return ids
 }
@@ -122,6 +118,11 @@ func (a *App) envSections(c *ui.Context, e *Env, picked *string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	projects, threads := e.sorted()
+	for _, t := range e.shell.Threads {
+		if t.IsArchived() {
+			a.archivedTotal++
+		}
+	}
 
 	if len(projects) == 0 {
 		a.projectHeader(c, e, e.Label(), "", picked)
