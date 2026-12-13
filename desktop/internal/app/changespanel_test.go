@@ -161,9 +161,9 @@ func TestTreeSortFoldersFirst(t *testing.T) {
 		],"truncated":false}`), nil
 	}
 
-	h.a.loadFileBrowser(e, "/repo", "")
+	h.a.loadTreeFolder(e, "/repo", "")
 	h.settle()
-	files := h.a.getGitPanel(e).fileBrowserFiles
+	files := h.a.getGitPanel(e).treeChildren[""]
 	if len(files) != 5 {
 		t.Fatalf("got %d entries, want 5", len(files))
 	}

@@ -33,8 +33,8 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 		// The view selector: changes or files.
 		viewSeg := segmented(c.Key("changes-view"), &gp.viewIdx, "Changes", "Files")
 		if viewSeg.Changed() {
-			gp.viewIdx = 0
 			gp.selectedFile = ""
+			gp.fileView.Path = ""
 			if gp.viewIdx == 1 {
 				// Files view: load the root if not loaded yet.
 				if gp.treeChildren[""] == nil && !gp.treeLoading[""] {
@@ -341,7 +341,7 @@ func (a *App) treeFolder(c *ui.Context, e *Env, gp *gitPanel, cwd, parentDir str
 		gp.treeOpen[dir] = openPtr
 	}
 
-	ui.TreeItem(c, entry.Name(), openPtr, func() {
+	item := ui.TreeItem(c, entry.Name(), openPtr, func() {
 		if gp.treeLoading[dir] {
 			ui.Spinner(c)
 			return
@@ -355,27 +355,26 @@ func (a *App) treeFolder(c *ui.Context, e *Env, gp *gitPanel, cwd, parentDir str
 			a.loadTreeFolder(e, cwd, dir)
 			return
 		}
+		if gp.treeTruncated[dir] {
+			ui.Text(c, "list truncated").FontSize(11).TextColor(t.TextMuted)
+		}
 		a.treeRender(c, e, gp, cwd, dir)
 	})
+	if entry.Ignored {
+		item.TextColor(pal(c).subtle)
+	}
 }
 
-// treeFile renders a file item in the tree.
+// treeFile renders a file item in the tree; clicking it opens the read-only
+// file viewer.
 func (a *App) treeFile(c *ui.Context, e *Env, gp *gitPanel, cwd string, entry fileEntry) {
-	// For files, we use a nil open and nil children to make it a leaf.
-	// The click is handled by checking if the TreeItem was clicked.
-	// However, ui.TreeItem doesn't expose Clicked() directly on the returned element.
-	// We'll use a workaround: render the label and check for clicks on the context.
-	// Actually, looking at the tree.go source, TreeItem with nil open and nil children
-	// makes it a leaf, and the row itself is clickable. We need to check if it was clicked.
-	// Let's use the element's Clicked() method if available, or use a different approach.
-
-	// For now, let's just render the label and add a comment that this needs to be fixed.
-	// The proper way would be to use the treeItemParts.Row.Clicked(), but that's not exposed.
-	ui.TreeItem(c, entry.Name(), nil, nil)
-
-	// TODO: Handle file clicks to open the file viewer.
-	// The ui.TreeItem API doesn't expose Clicked() directly for leaf items.
-	// We may need to use TreeBase instead of Tree for more control.
+	item := ui.TreeItem(c, entry.Name(), nil, nil)
+	if entry.Ignored {
+		item.TextColor(pal(c).subtle)
+	}
+	if item.Clicked() {
+		a.loadFileViewer(e, cwd, entry.Path)
+	}
 }
 
 // fileViewer renders the read-only file viewer with line numbers.
@@ -393,6 +392,9 @@ func (a *App) fileViewer(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 				return
 			}
 			ui.Text(c, gp.fileView.Path).FontSize(12).Grow(1).NoWrap().Ellipsis("…").Selectable()
+			if serverEditor(e) != "" && iconButton(c, iconCode, "Open on server").Clicked() {
+				a.openOnServer(e, cwd, gp.fileView.Path)
+			}
 			if gp.fileView.Truncated {
 				ui.Text(c, "truncated").FontSize(10).TextColor(t.Warning)
 			}

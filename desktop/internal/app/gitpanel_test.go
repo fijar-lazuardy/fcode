@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// Browse must call the server's real listing method with a workspace-relative
-// directory: the method it used before does not exist, so Browse only ever
-// showed "Unknown request tag".
+// The tree must call the server's real listing method with a workspace-relative
+// directory: the method the old Browse tab used does not exist, so Browse only
+// ever showed "Unknown request tag".
 func TestBrowseListsWorkspaceEntries(t *testing.T) {
 	h := newHarness(t, true, nil)
 	e := h.a.envs[0]
@@ -19,16 +19,16 @@ func TestBrowseListsWorkspaceEntries(t *testing.T) {
 		],"truncated":false}`), nil
 	}
 
-	h.a.loadFileBrowser(e, "/repo", "")
+	h.a.loadTreeFolder(e, "/repo", "")
 	h.settle()
 	if got := h.b.last("projects.listEntries"); got == nil || got["cwd"] != "/repo" || got["directoryPath"] != "" {
 		t.Fatalf("listEntries payload %v", got)
 	}
 	gp := h.a.getGitPanel(e)
-	if gp.fileBrowserErr != "" {
-		t.Fatalf("browse error %q", gp.fileBrowserErr)
+	if gp.treeErr[""] != "" {
+		t.Fatalf("tree error %q", gp.treeErr[""])
 	}
-	files := gp.fileBrowserFiles
+	files := gp.treeChildren[""]
 	// After sorting: node_modules (dir, ignored), src (dir), README.md (file)
 	if len(files) != 3 || !files[0].IsDir() || files[2].IsDir() || files[2].Name() != "README.md" {
 		t.Fatalf("entries %+v", files)
@@ -38,7 +38,7 @@ func TestBrowseListsWorkspaceEntries(t *testing.T) {
 	}
 
 	// Opening a folder lists it by its workspace-relative path.
-	h.a.loadFileBrowser(e, "/repo", "src/lib")
+	h.a.loadTreeFolder(e, "/repo", "src/lib")
 	h.settle()
 	if got := h.b.last("projects.listEntries"); got["directoryPath"] != "src/lib" {
 		t.Fatalf("nested payload %v", got)
