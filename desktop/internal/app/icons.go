@@ -34,6 +34,14 @@ var (
 	iconEye            = mustIcon("eye")
 	iconNewThread      = mustIcon("square-pen")
 	iconFile           = mustIcon("file")
+	iconFileCode       = mustIcon("file-code")
+	iconFileText       = mustIcon("file-text")
+	iconFileCog        = mustIcon("file-cog")
+	iconFileImage      = mustIcon("file-image")
+	iconFileAudio      = mustIcon("file-audio")
+	iconFileVideo      = mustIcon("file-video")
+	iconFileArchive    = mustIcon("file-archive")
+	iconFileDatabase   = mustIcon("file-database")
 	iconCode           = mustIcon("code")
 	iconSparkles       = mustIcon("sparkles")
 	iconFolder         = mustIcon("folder")
@@ -56,6 +64,28 @@ var (
 )
 
 var claudeOrange = ui.Hex("#D97757")
+
+// fileIconFor returns the icon for a workspace file by extension, and a
+// color for it: "" keeps the label's color. Defined in changespanel.go.
+var (
+	fileIconGo       = ui.Hex("#00ADD8")
+	fileIconTS       = ui.Hex("#3178C6")
+	fileIconJSON     = ui.Hex("#E8B33D")
+	fileIconToml     = ui.Color{}
+	fileIconHTML     = ui.Hex("#E34F26")
+	fileIconCSS      = ui.Hex("#663399")
+	fileIconImage    = ui.Hex("#A371F7")
+	fileIconPDF      = ui.Hex("#F85149")
+	fileIconTerminal = ui.Hex("#7EE787")
+	fileIconPy       = ui.Hex("#FFD43D")
+	fileIconRust     = ui.Hex("#DEA584")
+	fileIconJava     = ui.Hex("#ED8B00")
+	fileIconC        = ui.Hex("#659AD2")
+	fileIconRuby     = ui.Hex("#CC342D")
+	fileIconDocker   = ui.Hex("#2496ED")
+	fileIconDatabase = ui.Hex("#79C0FF")
+	fileIconMuted    = ui.Color{}
+)
 
 // providerIcon draws a provider's glyph, or its initials where there is none.
 func providerIcon(c *ui.Context, driver, name string, size float32) ui.Element {

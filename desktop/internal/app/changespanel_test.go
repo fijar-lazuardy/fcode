@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -147,6 +148,52 @@ func TestCheckpointRowOpensThePanel(t *testing.T) {
 	}
 }
 
+// Opening a file in the Files view shows it highlighted in its language,
+// with the file's rows visible: the tree keeps a per-extension icon, and
+// the viewer is the read-only code editor rather than plain text lines.
+func TestFileViewerUsesTheCodeEditor(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	e := h.a.envs[0]
+	h.b.reply["projects.listEntries"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"entries":[{"path":"src","kind":"directory"},{"path":"main.go","kind":"file"}],"truncated":false}`), nil
+	}
+	h.b.reply["projects.readFile"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"contents":"package main\n\nfunc main() {}","truncated":false}`), nil
+	}
+	gp := h.a.getGitPanel(e)
+	a := h.a
+	if a.fileEditorState(gp) == nil {
+		t.Fatal("no editor state")
+	}
+	h.a.loadTreeFolder(e, "/repo", "")
+	h.settle()
+	a.loadFileViewer(e, "/repo", "src/main.go")
+	h.settle()
+	if gp.fileView.Path != "src/main.go" {
+		t.Fatalf("file view path %q", gp.fileView.Path)
+	}
+	st := a.fileEditorState(gp)
+	if st.Buffer == nil || st.Buffer.String() == "" {
+		t.Fatal("editor buffer not loaded")
+	}
+	if st.Buffer.Language() == nil {
+		t.Fatal("no language detected for main.go")
+	}
+}
+
+// A selected file's diff renders through the diff viewer and keeps the
+// file's raw section for SetPatch.
+func TestSelectedDiffCarriesRawSection(t *testing.T) {
+	diff := "diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1,2 +1,3 @@\n package main\n-old\n+new\n+more\n"
+	files := parseUnifiedDiff(diff)
+	if len(files) != 1 || files[0].RawDiff() == "" {
+		t.Fatalf("raw section lost: %+v", files)
+	}
+	if !strings.Contains(files[0].RawDiff(), "diff --git") {
+		t.Fatalf("raw section %q", files[0].RawDiff())
+	}
+}
+
 // The tree sorts folders first, then by name, so src/ never sorts below README.md.
 func TestTreeSortFoldersFirst(t *testing.T) {
 	h := newHarness(t, true, nil)
@@ -239,6 +286,9 @@ func TestTreeStateSurvivesThreadSwitch(t *testing.T) {
 			{"path":"README.md","kind":"file"}
 		],"truncated":false}`), nil
 	}
+	h.b.reply["projects.readFile"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"contents":"package main\n\nfunc main() { println(\"hi\") }","truncated":false}`), nil
+	}
 	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
 		return json.RawMessage(`{"isRepo":true,"refName":"main","hasWorkingTreeChanges":false,"workingTree":{"files":[],"insertions":0,"deletions":0}}`), nil
 	}
@@ -279,4 +329,39 @@ func TestTreeStateSurvivesThreadSwitch(t *testing.T) {
 	if !h.a.rightPanelOpen[key] {
 		t.Fatal("panel did not reopen with its thread")
 	}
+}
+
+// Opening the changes panel must not push the composer off the bottom of
+// the window: the panel owns the chat's height, the composer stays below it.
+func TestComposerStaysVisibleWithPanelOpen(t *testing.T) {
+	h := openThread(t, threadSnap{items: []any{map[string]any{
+		"id": "m1", "type": "assistant_message", "threadId": "t1", "status": "completed",
+		"text": "hello from the assistant",
+	}}})
+	const winH = 760.0
+	// A short window, as on a small laptop: the panel must still leave the
+	// composer on screen.
+	h.tt.SetSize(900, int(winH))
+	h.settle()
+
+	beforeInfo, ok := h.tt.Access("Message")
+	if !ok {
+		t.Fatalf("composer not found; texts %q", h.tt.Texts())
+	}
+	before := beforeInfo.Bounds
+	if before.Y+before.H > winH {
+		t.Fatalf("composer already off-screen without panel: %+v", before)
+	}
+
+	h.click("Show changes panel")
+	h.settle()
+	afterInfo, ok := h.tt.Access("Message")
+	if !ok {
+		t.Fatalf("composer gone with panel open; texts %q", h.tt.Texts())
+	}
+	after := afterInfo.Bounds
+	if after.Y < 0 || after.Y+after.H > winH {
+		t.Fatalf("composer pushed off-screen by panel: before %+v after %+v", before, after)
+	}
+	h.snapshot("panel-open-composer")
 }

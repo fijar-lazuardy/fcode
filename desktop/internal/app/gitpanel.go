@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -41,11 +42,15 @@ type gitPanel struct {
 	diffErr     string
 
 	// changes view of the right panel
-	source          string          // "working" or "thread": which diff the panel shows
-	sourceIdx       int             // the segmented control's index: 0 working, 1 thread
-	viewIdx         int             // the segmented control's index: 0 changes, 1 files
-	threadDiffFiles []changedFile   // the thread's diff's files, parsed once on load
-	openedBars      map[string]bool // file path + fold bar start, of runs the user opened
+	source          string        // "working" or "thread": which diff the panel shows
+	sourceIdx       int           // the segmented control's index: 0 working, 1 thread
+	viewIdx         int           // the segmented control's index: 0 changes, 1 files
+	threadDiffFiles []changedFile // the thread's diff's files, parsed once on load
+	diffViewer      *editor.DiffState
+	diffViewerKey   string
+	fileEditor      *editor.State
+	fileEditorPath  string
+	fileEditorText  string
 
 	// files view of the right panel
 	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
@@ -594,7 +599,13 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		b.Background(t.SurfaceHover)
 	}
 	b.Children(func() {
-		ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
+		fIcon, fColor := fileIconFor(f.Path)
+		ic := ui.Icon(c, fIcon).FontSize(13)
+		if fColor != (ui.Color{}) {
+			ic.TextColor(fColor)
+		} else {
+			ic.TextColor(t.TextMuted)
+		}
 		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
 
 		dir := filepath.Dir(f.Path)

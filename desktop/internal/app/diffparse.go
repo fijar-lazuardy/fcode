@@ -11,30 +11,28 @@ import (
 // in the old and new file; one of them is 0 when the line exists on only one
 // side. The review comment's `file:line` reference reads these, so they must
 // be exact. Kind is ' ', '+', '-', or 'b' for a "\ No newline at end of file"
-// marker. Folded hides a context line the viewer keeps behind a bar.
+// marker.
 type diffLine struct {
-	Text   string
-	Old    int
-	New    int
-	Kind   byte
-	Folded bool
-}
-
-// foldBar is one "N unmodified lines" bar: Count context lines starting at
-// Start in the file's Lines, hidden while the bar is collapsed.
-type foldBar struct {
-	Start, Count int
+	Text string
+	Old  int
+	New  int
+	Kind byte
 }
 
 // parsedFileDiff is one file's section of a unified diff. Change is "", "new",
-// "deleted" or "rename". Bars are the file's folded context runs, longest
-// first; a viewer collapses them all until the user opens one.
+// "deleted" or "rename". Unchanged-run folding is the diff viewer's job
+// (editor.DiffView collapses runs past its context lines).
 type parsedFileDiff struct {
 	OldPath, NewPath string
 	Change           string
 	Lines            []diffLine
-	Bars             []foldBar
+	// RawDiff is the file's section of the unified diff, verbatim, for the
+	// diff viewer (editor.ParsePatch).
+	RawDiffText string
 }
+
+// RawDiff returns the file's verbatim diff section.
+func (f parsedFileDiff) RawDiff() string { return f.RawDiffText }
 
 // ChangeType is the one-letter marker of changeLabel, as the server reports
 // a diff file: "M", "A", "D", "R" or "".
@@ -85,7 +83,9 @@ func parseUnifiedDiff(diff string) []parsedFileDiff {
 	}
 
 	for _, section := range sections {
-		files = append(files, parseDiffSection(section))
+		f := parseDiffSection(section)
+		f.RawDiffText = section
+		files = append(files, f)
 	}
 	return files
 }
@@ -225,54 +225,6 @@ func hunkCount(s string) int {
 	return n
 }
 
-// foldContext hides unchanged runs longer than diffFoldMore lines between
-// changes, keeping foldPadding context lines around every change, and records
-// each run as a bar on the file. It runs once per load, not per frame. A run
-// of diffFoldMore or fewer lines stays visible, so folding can never hide a
-// change.
-const (
-	diffFoldMore = 6
-	foldPadding  = 3
-)
-
-func foldContext(f *parsedFileDiff) {
-	if f == nil {
-		return
-	}
-	n := len(f.Lines)
-	start := -1
-	closeRun := func(end int) {
-		if start < 0 || end-start <= diffFoldMore {
-			start = -1
-			return
-		}
-		// Keep foldPadding lines of context on each side of the run, so a
-		// folded file still shows what changed around the hole. A run whose
-		// middle is that small still folds: the bar replaces the hole.
-		lo := start + foldPadding
-		hi := end - foldPadding
-		if hi-lo <= 1 {
-			lo, hi = start, end
-		}
-		for i := lo; i < hi; i++ {
-			f.Lines[i].Folded = true
-		}
-		f.Bars = append(f.Bars, foldBar{Start: lo, Count: hi - lo})
-		start = -1
-	}
-	for i := 0; i < n; i++ {
-		if f.Lines[i].Kind == ' ' {
-			if start < 0 {
-				start = i
-			}
-			continue
-		}
-		closeRun(i)
-	}
-	closeRun(n)
-	slices.SortStableFunc(f.Bars, func(a, b foldBar) int { return b.Count - a.Count })
-}
-
 // sortTree lists folders first, then files, each group by name, so src/ never
 // sorts below README.md.
 func sortTree(entries []fileEntry) {
@@ -289,4 +241,3 @@ func sortTree(entries []fileEntry) {
 		return 1
 	})
 }
-

@@ -146,7 +146,21 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			}
 		}
 		if panelOpen {
-			ui.Split(c, &a.rightPanelW, func() { a.changesPanel(c, e, cwd) }, chat).Direction(ui.RightToLeft).SplitReset(420).Fill()
+			// Grow (not Fill): the split takes the leftover height and can
+			// shrink below the panel's content, so the composer below it
+			// keeps its room. Fill sized it to the full column height plus
+			// the panel's unbounded content, pushing the composer out of
+			// the window. RightToLeft puts the first pane (the panel) on
+			// the right, but it also flips text direction for everything
+			// inside the panes, so both panes reset to LeftToRight: the
+			// panel's rows and segmented controls would otherwise mirror.
+			panel := func() {
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Direction(ui.LeftToRight).Children(func() { a.changesPanel(c, e, cwd) })
+			}
+			chatPane := func() {
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Direction(ui.LeftToRight).Children(chat)
+			}
+			ui.Split(c, &a.rightPanelW, panel, chatPane).Direction(ui.RightToLeft).SplitReset(420).Grow(1).Shrink(1).MinHeight(0)
 		} else {
 			chat()
 		}

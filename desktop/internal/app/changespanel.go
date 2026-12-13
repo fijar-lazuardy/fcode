@@ -2,9 +2,11 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // changesPanel is the thread's right-hand panel. It shows the changed files
@@ -14,7 +16,7 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 	t := c.Theme()
 	gp := a.getGitPanel(e)
 
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Icon(c, iconFileDiff).FontSize(14).TextColor(t.TextMuted)
 			ui.Text(c, "Changes").FontWeight(600).Grow(1)
@@ -80,10 +82,12 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 				len(files), plural(len(files)), gp.insertions, gp.deletions)).
 				FontSize(12).TextColor(t.TextMuted)
 		}
-		ui.Column(c).Grow(1).Padding(10, 12).Gap(2).Children(func() {
-			for _, f := range files {
-				a.fileRow(c, e, gp, f)
-			}
+		ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Padding(10, 12).Children(func() {
+			list := a.listState("changes-files")
+			list.FollowEnd = false
+			ui.List(c.Key("changes-files-list"), list, len(files), func(i int) {
+				a.fileRow(c, e, gp, files[i])
+			}).Grow(1).Shrink(1).MinHeight(0).Gap(2)
 		})
 	})
 }
@@ -139,7 +143,7 @@ func (a *App) changesDiff(c *ui.Context, e *Env, gp *gitPanel) {
 	} else {
 		hdr := ui.Row(c).Gap(8).Padding(4, 8).AlignItems(ui.Center)
 		hdr.Children(func() {
-			if iconButton(c, iconChevron, "Back to files").Clicked() {
+			if backButton(c, "Back to files").Clicked() {
 				gp.selectedFile = ""
 				return
 			}
@@ -158,104 +162,50 @@ func (a *App) changesDiff(c *ui.Context, e *Env, gp *gitPanel) {
 	}
 }
 
-// fileDiffView renders one file's diff: the gutters and tints of every line,
-// and the unchanged runs folded behind "N unmodified lines" bars the user can
-// open.
+// fileDiffView renders one file's diff with MyGo's diff viewer: syntax
+// highlighting in the file's language, old/new gutters, and unchanged runs
+// collapsed behind separators that expand in place. SetPatch highlights
+// each hunk on its own from its first line, as git colors it.
 func (a *App) fileDiffView(c *ui.Context, e *Env, gp *gitPanel, fd *parsedFileDiff) {
-	t := c.Theme()
-	addBg := ui.RGBA(34, 197, 94, 0.08)
-	delBg := ui.RGBA(239, 68, 68, 0.08)
-	if !t.Dark {
-		addBg = ui.RGBA(34, 197, 94, 0.12)
-		delBg = ui.RGBA(239, 68, 68, 0.12)
+	st := a.diffViewerState(gp, fd)
+	if st == nil {
+		ui.Text(c, "Could not render this diff").FontSize(12).TextColor(c.Theme().TextMuted)
+		return
 	}
-
-	ui.Column(c).Grow(1).Gap(0).Children(func() {
-		bars := fd.Bars
-		barAt := map[int]*foldBar{}
-		for i := range bars {
-			barAt[bars[i].Start] = &bars[i]
-		}
-		for i := range fd.Lines {
-			line := &fd.Lines[i]
-			if line.Folded {
-				continue
-			}
-			a.diffLineRow(c, e, gp, fd, line, addBg, delBg)
-			if bar, ok := barAt[i+1]; ok && !gp.openedBars[barKey(fd.Path(), bar.Start)] {
-				a.foldBarRow(c, e, gp, fd, bar)
-			}
-		}
-	})
+	editor.DiffView(c, st).Grow(1).Shrink(1).MinHeight(0).FillWidth()
 }
 
-// foldBarRow renders one "N unmodified lines" bar; choosing it opens the run.
-func (a *App) foldBarRow(c *ui.Context, e *Env, gp *gitPanel, fd *parsedFileDiff, bar *foldBar) {
-	b := ui.ButtonBase(c).Label("Show unmodified lines").Padding(2, 8).Radius(4).AlignItems(ui.Center).Justify(ui.Start)
-	if b.Hovered() {
-		b.Background(pal(c).card)
-	}
-	b.Children(func() {
-		ui.Text(c, fmt.Sprintf("%d unmodified lines", bar.Count)).
-			FontSize(11).TextColor(pal(c).subtle)
-	})
-	if b.Clicked() {
-		if gp.openedBars == nil {
-			gp.openedBars = map[string]bool{}
+// diffViewerState returns the panel's diff viewer state for fd, rebuilding
+// it only when the file or its diff changes. The language comes from the
+// file's name; for a shebang-only file it falls back to the new text.
+func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffState {
+	if gp.diffViewer == nil {
+		gp.diffViewer = &editor.DiffState{
+			Layout:         editor.DiffUnified,
+			ContextLines:   3,
+			ExpansionLines: 100,
+			Wrap:           true,
 		}
-		gp.openedBars[barKey(fd.Path(), bar.Start)] = true
 	}
-}
-
-// diffLineRow renders one diff line: gutters, tint, and the comment action
-// that prefills the composer with `file:line`.
-func (a *App) diffLineRow(c *ui.Context, e *Env, gp *gitPanel, fd *parsedFileDiff, line *diffLine, addBg, delBg ui.Color) {
-	t := c.Theme()
-	var bg ui.Color
-	var fg ui.Color
-	switch line.Kind {
-	case '+':
-		bg, fg = addBg, t.Success
-	case '-':
-		bg, fg = delBg, t.Danger
-	case 'b':
-		fg = t.TextMuted
-	default:
-		fg = t.Text
+	key := fd.Path() + "\x00" + fd.RawDiff()
+	if gp.diffViewerKey == key {
+		return gp.diffViewer
 	}
-
-	b := ui.ButtonBase(c).Label("Diff line").Padding(0, 4).Radius(0).Gap(0).AlignItems(ui.Start).Justify(ui.Start)
-	if bg != (ui.Color{}) {
-		b.Background(bg)
+	gp.diffViewerKey = key
+	patches, err := editor.ParsePatch(fd.RawDiff())
+	if err != nil || len(patches) == 0 {
+		return nil
 	}
-	hover := e != nil && b.Hovered()
-	b.Children(func() {
-		old, new := "", ""
-		if line.Old > 0 {
-			old = fmt.Sprintf("%d", line.Old)
-		}
-		if line.New > 0 {
-			new = fmt.Sprintf("%d", line.New)
-		}
-		ui.Text(c, fmt.Sprintf("%4s %4s", old, new)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(44)
-		el := ui.Text(c, line.Text).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
-		if fg != (ui.Color{}) {
-			el.TextColor(fg)
-		}
-		if hover {
-			if iconButton(c, iconMessageCircle, "Comment on this line").Clicked() {
-				a.prefillComposerWithLine(e, fd.Path(), line.New, line.Text)
+	gp.diffViewer.SetPatch(patches[0])
+	if st := gp.diffViewer; st.New != nil {
+		if lang := editor.LanguageForText(fd.Path(), st.New.String()); lang != nil {
+			st.New.SetLanguage(lang)
+			if st.Old != nil {
+				st.Old.SetLanguage(lang)
 			}
 		}
-	})
-	if hover && b.Clicked() {
-		a.prefillComposerWithLine(e, fd.Path(), line.New, line.Text)
 	}
-}
-
-// barKey names a fold bar the user opened, for the panel's state.
-func barKey(path string, start int) string {
-	return path + "@" + fmt.Sprint(start)
+	return gp.diffViewer
 }
 
 // selectedDiff is the parsed file whose path is gp.selectedFile, or nil.
@@ -270,7 +220,6 @@ func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 	files := parseUnifiedDiff(diff)
 	for i := range files {
 		if files[i].Path() == gp.selectedFile {
-			foldContext(&files[i])
 			return &files[i]
 		}
 	}
@@ -279,8 +228,6 @@ func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 
 // filesView renders the workspace file tree and the file viewer.
 func (a *App) filesView(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
-	t := c.Theme()
-
 	// If a file is being viewed, show the viewer.
 	if gp.fileView.Path != "" {
 		a.fileViewer(c, e, gp, cwd)
@@ -288,7 +235,17 @@ func (a *App) filesView(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 	}
 
 	// Show the tree.
-	ui.Column(c).Grow(1).Padding(10, 12).Gap(2).Children(func() {
+	ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Padding(10, 12).Gap(2).Children(func() {
+		ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			a.treeBody(c, e, gp, cwd)
+		})
+	})
+}
+
+// treeBody is the tree's content.
+func (a *App) treeBody(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+	{
 		if gp.treeLoading[""] {
 			ui.Spinner(c)
 			return
@@ -307,89 +264,197 @@ func (a *App) filesView(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 			return
 		}
 		a.treeRender(c, e, gp, cwd, "")
-	})
+	}
 }
 
-// treeRender recursively renders the tree items for a directory.
+// treeRender renders the loaded children of dir as tree items, with a
+// folder/file icon on every row.
 func (a *App) treeRender(c *ui.Context, e *Env, gp *gitPanel, cwd, dir string) {
 	children := gp.treeChildren[dir]
 	if children == nil {
 		return
 	}
-
-	ui.Tree(c, func() {
+	tree := ui.TreeBase(c)
+	tree.Root.Children(func() {
 		for _, entry := range children {
-			if entry.IsDir() {
-				a.treeFolder(c, e, gp, cwd, dir, entry)
-			} else {
-				a.treeFile(c, e, gp, cwd, entry)
-			}
+			a.treeNode(c, e, gp, cwd, tree, entry)
 		}
 	})
 }
 
-// treeFolder renders a folder item in the tree.
-func (a *App) treeFolder(c *ui.Context, e *Env, gp *gitPanel, cwd, parentDir string, entry fileEntry) {
+// treeNode renders one tree row: chevron for folders, a colored file icon
+// for files, dimmed when the entry is gitignored. Clicking a file opens
+// the read-only viewer; clicking a folder toggles it (loading on first open).
+func (a *App) treeNode(c *ui.Context, e *Env, gp *gitPanel, cwd string, tree ui.TreeParts, entry fileEntry) {
 	t := c.Theme()
-	dir := entry.Path
-
-	// Get or create the pointer to the open state.
-	openPtr, ok := gp.treeOpen[dir]
-	if !ok {
-		val := false
-		openPtr = &val
-		gp.treeOpen[dir] = openPtr
+	if entry.IsDir() {
+		dir := entry.Path
+		openPtr, ok := gp.treeOpen[dir]
+		if !ok {
+			val := false
+			openPtr = &val
+			gp.treeOpen[dir] = openPtr
+		}
+		c.Key(dir)
+		item := tree.Item(openPtr)
+		row := item.Row.Gap(6).Padding(3, 8).Radius(6).AlignItems(ui.Center)
+		if row.Hovered() {
+			row.Background(t.SurfaceHover)
+		}
+		row.Children(func() {
+			ui.Box(c).Size(14, 14).Children(func() {
+				ui.Icon(c, iconChevron).FontSize(11).TextColor(t.TextMuted).Rotate(arrowAngle(*openPtr))
+			})
+			ui.Icon(c, iconFolder).FontSize(13).TextColor(t.TextMuted)
+			label := ui.Text(c, entry.Name()).FontSize(12).NoWrap().Ellipsis("…")
+			if entry.Ignored {
+				label.TextColor(pal(c).subtle)
+			}
+		})
+		if row.Clicked() {
+			if !*openPtr && gp.treeChildren[dir] == nil && !gp.treeLoading[dir] {
+				a.loadTreeFolder(e, cwd, dir)
+			}
+			*openPtr = !*openPtr
+		}
+		item.Group(func() {
+			if gp.treeLoading[dir] {
+				ui.Spinner(c)
+				return
+			}
+			if gp.treeErr[dir] != "" {
+				ui.Text(c, gp.treeErr[dir]).FontSize(11).TextColor(t.Danger)
+				return
+			}
+			if gp.treeTruncated[dir] {
+				ui.Text(c, "list truncated").FontSize(11).TextColor(t.TextMuted)
+			}
+			a.treeRender(c, e, gp, cwd, dir)
+		})
+		return
 	}
-
-	item := ui.TreeItem(c, entry.Name(), openPtr, func() {
-		if gp.treeLoading[dir] {
-			ui.Spinner(c)
-			return
+	c.Key(entry.Path)
+	item := tree.Item(nil)
+	row := item.Row.Gap(6).Padding(3, 8).Radius(6).AlignItems(ui.Center)
+	if row.Hovered() {
+		row.Background(t.SurfaceHover)
+	}
+	row.Children(func() {
+		ui.Box(c).Size(14, 14)
+		fIcon, fColor := fileIconFor(entry.Path)
+		ic := ui.Icon(c, fIcon).FontSize(13)
+		if fColor != (ui.Color{}) && !entry.Ignored {
+			ic.TextColor(fColor)
+		} else {
+			ic.TextColor(t.TextMuted)
 		}
-		if gp.treeErr[dir] != "" {
-			ui.Text(c, gp.treeErr[dir]).FontSize(11).TextColor(t.Danger)
-			return
+		label := ui.Text(c, entry.Name()).FontSize(12).NoWrap().Ellipsis("…")
+		if entry.Ignored {
+			label.TextColor(pal(c).subtle)
 		}
-		if gp.treeChildren[dir] == nil {
-			// Load on first open.
-			a.loadTreeFolder(e, cwd, dir)
-			return
-		}
-		if gp.treeTruncated[dir] {
-			ui.Text(c, "list truncated").FontSize(11).TextColor(t.TextMuted)
-		}
-		a.treeRender(c, e, gp, cwd, dir)
 	})
-	if entry.Ignored {
-		item.TextColor(pal(c).subtle)
-	}
-}
-
-// treeFile renders a file item in the tree; clicking it opens the read-only
-// file viewer.
-func (a *App) treeFile(c *ui.Context, e *Env, gp *gitPanel, cwd string, entry fileEntry) {
-	item := ui.TreeItem(c, entry.Name(), nil, nil)
-	if entry.Ignored {
-		item.TextColor(pal(c).subtle)
-	}
-	if item.Clicked() {
+	if row.Clicked() {
 		a.loadFileViewer(e, cwd, entry.Path)
 	}
 }
 
-// fileViewer renders the read-only file viewer with line numbers.
+// arrowAngle is the chevron rotation for a folder row: pointing right when
+// closed, down when open.
+func arrowAngle(open bool) float32 {
+	if open {
+		return 0
+	}
+	return -90
+}
+
+// fileIconFor returns the colored icon for a workspace file, by extension
+// and well-known name, as an editor's file tree does.
+func fileIconFor(path string) (*ui.SVG, ui.Color) {
+	base := filepath.Base(path)
+	lower := strings.ToLower(base)
+	switch lower {
+	case "go.mod", "go.sum", "go.work":
+		return iconFileCode, fileIconGo
+	case "package.json", "package-lock.json":
+		return iconFileCode, fileIconJSON
+	case "tsconfig.json", ".eslintrc.json", ".prettierrc.json":
+		return iconFileCode, fileIconJSON
+	case "dockerfile", "docker-compose.yml", "docker-compose.yaml":
+		return iconFileCode, fileIconDocker
+	case "makefile", "cmakelists.txt", "cargo.toml", "cargo.lock":
+		return iconFileCode, fileIconToml
+	case ".gitignore", ".gitattributes", ".dockerignore", ".editorconfig", ".env":
+		return iconFileCog, fileIconMuted
+	case "readme.md", "license", "license.md", "changelog.md", "authors":
+		return iconFileText, fileIconMuted
+	}
+	switch strings.ToLower(filepath.Ext(base)) {
+	case ".go":
+		return iconFileCode, fileIconGo
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+		return iconFileCode, fileIconTS
+	case ".json", ".jsonc", ".json5":
+		return iconFileCode, fileIconJSON
+	case ".md", ".markdown", ".txt", ".rst":
+		return iconFileText, fileIconMuted
+	case ".toml", ".ini", ".cfg", ".conf", ".yaml", ".yml":
+		return iconFileCog, fileIconToml
+	case ".html", ".htm", ".xml", ".svg":
+		return iconFileCode, fileIconHTML
+	case ".css", ".scss", ".sass", ".less":
+		return iconFileCode, fileIconCSS
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".avif":
+		return iconFileImage, fileIconImage
+	case ".mp3", ".wav", ".ogg", ".flac":
+		return iconFileAudio, fileIconImage
+	case ".mp4", ".mov", ".webm", ".mkv":
+		return iconFileVideo, fileIconImage
+	case ".zip", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".rar":
+		return iconFileArchive, fileIconMuted
+	case ".pdf":
+		return iconFileText, fileIconPDF
+	case ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd":
+		return iconFileCode, fileIconTerminal
+	case ".lock":
+		return iconFileCog, fileIconMuted
+	case ".py", ".pyw":
+		return iconFileCode, fileIconPy
+	case ".rs":
+		return iconFileCode, fileIconRust
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".cs":
+		return iconFileCode, fileIconC
+	case ".java", ".kt", ".kts", ".scala":
+		return iconFileCode, fileIconJava
+	case ".rb", ".php", ".pl", ".pm":
+		return iconFileCode, fileIconRuby
+	case ".sql":
+		return iconFileDatabase, fileIconDatabase
+	case ".vue", ".svelte":
+		return iconFileCode, fileIconHTML
+	}
+	return iconFile, ui.Color{}
+}
+
+// fileViewer renders the read-only file viewer: the code editor in
+// read-only mode, highlighted in the language the file's content gives.
 func (a *App) fileViewer(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 	t := c.Theme()
 
-	ui.Column(c).Fill().Children(func() {
-		// Header with back button and file path.
+	ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			if iconButton(c, iconChevron, "Back to tree").Clicked() {
+			if backButton(c, "Back to tree").Clicked() {
 				gp.fileView.Path = ""
 				gp.fileView.Contents = ""
 				gp.fileView.Truncated = false
 				gp.fileView.Err = ""
 				return
+			}
+			fIcon, fColor := fileIconFor(gp.fileView.Path)
+			fic := ui.Icon(c, fIcon).FontSize(13)
+			if fColor != (ui.Color{}) {
+				fic.TextColor(fColor)
+			} else {
+				fic.TextColor(t.TextMuted)
 			}
 			ui.Text(c, gp.fileView.Path).FontSize(12).Grow(1).NoWrap().Ellipsis("…").Selectable()
 			if serverEditor(e) != "" && iconButton(c, iconCode, "Open on server").Clicked() {
@@ -409,19 +474,42 @@ func (a *App) fileViewer(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 			return
 		}
 		if gp.fileView.Contents == "" {
-			centered(c, func() { ui.Text(c, "Empty file").TextColor(t.TextMuted) })
+			centered(c, func() { ui.Text(c, "empty").FontSize(12).TextColor(t.TextMuted) })
 			return
 		}
-
-		// Render the file contents with line numbers in a List for virtualization.
-		lines := strings.Split(gp.fileView.Contents, "\n")
-		list := a.listState("file-viewer")
-		list.FollowEnd = false
-		ui.List(c.Key("file-viewer-lines"), list, len(lines), func(i int) {
-			ui.Row(c).Gap(0).Padding(0, 4).Children(func() {
-				ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(44)
-				ui.Text(c, lines[i]).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
-			})
-		}).MaxHeight(600).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
+		editor.View(c, a.fileEditorState(gp)).Grow(1).Shrink(1).MinHeight(0).FillWidth()
 	})
+}
+
+// fileEditorState is the read-only editor state for the file being viewed,
+// rebuilt only when the file or its contents change.
+func (a *App) fileEditorState(gp *gitPanel) *editor.State {
+	if gp.fileEditor == nil {
+		gp.fileEditor = &editor.State{ReadOnly: true, SoftWrap: true, Label: "File contents"}
+		gp.fileEditor.Buffer = editor.NewBuffer("")
+	}
+	if gp.fileEditorPath != gp.fileView.Path || gp.fileEditorText != gp.fileView.Contents {
+		gp.fileEditorPath = gp.fileView.Path
+		gp.fileEditorText = gp.fileView.Contents
+		gp.fileEditor.Buffer.Reset(gp.fileView.Contents)
+		if lang := editor.LanguageForText(gp.fileView.Path, gp.fileView.Contents); lang != nil {
+			gp.fileEditor.Buffer.SetLanguage(lang)
+		} else {
+			gp.fileEditor.Buffer.SetLanguage(nil)
+		}
+	}
+	gp.fileEditor.ReadOnly = true
+	gp.fileEditor.SoftWrap = true
+	return gp.fileEditor
+}
+
+// backButton is a left-pointing chevron button (iconChevron points down).
+func backButton(c *ui.Context, label string) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
+	if b.Hovered() {
+		b.Background(t.SurfacePressed)
+	}
+	b.Children(func() { ui.Icon(c, iconChevron).FontSize(16).TextColor(t.TextMuted).Rotate(90) })
+	return b
 }

@@ -103,36 +103,6 @@ Binary files a/logo.png and b/logo.png differ
 	}
 }
 
-// Folding guards against hiding a change: a run of more than 6 unchanged
-// lines becomes one bar, and a 3-line run never does. The 8-line run keeps
-// 3 lines of context on each side around the hole.
-func TestFoldContext(t *testing.T) {
-	long := append([]diffLine{{Text: " a", Kind: '-'}}, repeat(diffLine{Text: " ctx", Kind: ' '}, 8)...)
-	long = append(long, diffLine{Text: " b", Kind: '+'})
-	f := &parsedFileDiff{Lines: long}
-	foldContext(f)
-	if len(f.Bars) != 1 || f.Bars[0].Count != 2 {
-		t.Fatalf("8-line run: bars %+v", f.Bars)
-	}
-	folded := 0
-	for _, l := range f.Lines {
-		if l.Folded {
-			folded++
-		}
-	}
-	if folded != 2 {
-		t.Fatalf("folded %d lines, want 2", folded)
-	}
-
-	short := append([]diffLine{{Text: " a", Kind: '-'}}, repeat(diffLine{Text: " ctx", Kind: ' '}, 3)...)
-	short = append(short, diffLine{Text: " b", Kind: '+'})
-	f2 := &parsedFileDiff{Lines: short}
-	foldContext(f2)
-	if len(f2.Bars) != 0 {
-		t.Fatalf("3-line run folded: %+v", f2.Bars)
-	}
-}
-
 func repeat(l diffLine, n int) []diffLine {
 	out := make([]diffLine, n)
 	for i := range out {
