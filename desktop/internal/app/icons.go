@@ -61,6 +61,7 @@ var (
 	iconRefresh        = mustIcon("refresh-cw")
 	iconPin            = mustIcon("pin")
 	iconMore           = mustIcon("more-vertical")
+	iconArchive        = mustIcon("archive")
 )
 
 var claudeOrange = ui.Hex("#D97757")

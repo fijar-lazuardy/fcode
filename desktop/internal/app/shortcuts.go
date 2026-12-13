@@ -5,8 +5,6 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 // Command is an action of the menu bar and of its window shortcut.
@@ -20,7 +18,7 @@ const (
 	CmdPrevThread
 	CmdSettings
 	CmdRenameThread
-	CmdTogglePin
+	CmdPinThread
 	CmdArchiveThread
 	CmdToggleChangesPanel
 )
@@ -70,33 +68,20 @@ func (a *App) run(cmd Command) {
 		a.openSettings()
 	case CmdToggleChangesPanel:
 		a.toggleChangesPanelShortcut()
-	case CmdRenameThread, CmdTogglePin, CmdArchiveThread:
-		e := a.env(a.envID)
-		if e == nil || a.page != pageThread {
-			return // the menu acts on the open thread
-		}
-		e.mu.Lock()
-		var th state.ThreadSummary
-		found := false
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				th, found = s, true
-				break
-			}
-		}
-		e.mu.Unlock()
-		if !found {
-			return
-		}
-		switch cmd {
-		case CmdRenameThread:
-			a.openRename(e, th)
-		case CmdTogglePin:
-			a.setPinned(e, th.ID, th.PinnedAt == nil)
-		case CmdArchiveThread:
-			if th.ActiveRunID == nil {
-				a.setArchived(e, th.ID, true, nil)
-			}
+	case CmdRenameThread, CmdPinThread, CmdArchiveThread:
+		e, th, ok := a.currentThread()
+		switch {
+		case !ok:
+		case cmd == CmdRenameThread:
+			a.rename = threadEdit{itemID("thread", e.ID(), th.ID), th.Title}
+		case cmd == CmdPinThread && th.IsPinned():
+			a.threadAction(e, "thread.unpin", th.ID, nil)
+		case cmd == CmdPinThread:
+			a.threadAction(e, "thread.pin", th.ID, nil)
+		case th.IsArchived():
+			a.threadAction(e, "thread.unarchive", th.ID, nil)
+		default:
+			a.threadAction(e, "thread.archive", th.ID, nil)
 		}
 	}
 }

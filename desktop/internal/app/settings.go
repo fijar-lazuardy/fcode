@@ -12,13 +12,19 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 var themes = []string{"system", "light", "dark"}
 
+const prefsVersion = 1
+
 type prefs struct {
-	Theme string `json:"theme"`
+	Version int    `json:"version"`
+	Theme   string `json:"theme"`
+
+	// Future settings (F2 scaffolding): keep zero values compatible.
+	// Notifications, appearance, keybindings will add fields here without
+	// breaking older files. Each section owns its fields and migration.
 }
 
 func loadPrefs(path string) prefs {
@@ -31,12 +37,18 @@ func loadPrefs(path string) prefs {
 	if !slices.Contains(themes, p.Theme) {
 		p.Theme = "system"
 	}
+	if p.Version == 0 {
+		p.Version = prefsVersion
+	}
 	return p
 }
 
 func savePrefs(path string, p prefs) error {
 	if path == "" {
 		return nil
+	}
+	if p.Version == 0 {
+		p.Version = prefsVersion
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
@@ -58,11 +70,9 @@ func (a *App) openSettings() {
 	a.leavePage()
 	a.page, a.selected = pageSettings, ""
 	a.settings = settingsForm{revoking: map[string]bool{}}
-	a.archived = archivedForm{byEnv: map[string]*state.ArchivedShell{}}
 	for _, e := range a.envs {
 		e.watchAccess()
 	}
-	a.refreshArchived()
 }
 
 func (a *App) openPair(host string) {
@@ -96,50 +106,59 @@ func (a *App) settingsView(c *ui.Context) {
 					ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
 				}
 
-				sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
-				card(c).Padding(12, 16).Children(func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, "Theme")
-							ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
-						})
-						theme := slices.Index(themes, a.prefs.Theme)
-						if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
-							a.setTheme(themes[theme])
-						}
-					})
-				})
-
-				ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
-					sectionLabel(c, "Servers").Grow(1)
-					if ui.Button(c, "Pair a server").Clicked() {
-						a.openPair("")
-					}
-				})
-				for _, e := range slices.Clone(a.envs) {
-					a.envSettings(c, e)
-				}
-
-				sectionLabel(c, "Archived threads").Margin(16, 0, 0, 0)
-				for _, e := range slices.Clone(a.envs) {
-					a.archivedSection(c, e)
-				}
-
-				sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
-				card(c).Children(func() {
-					for i, s := range shortcutHelp() {
-						row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
-						if i > 0 {
-							row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
-						}
-						row.Children(func() {
-							ui.Text(c, s[1]).Grow(1)
-							keycap(c, s[0])
-						})
-					}
-				})
+				a.appearanceSection(c)
+				a.serversSection(c)
+				a.shortcutsSection(c)
+				// Future sections (notifications I, appearance L, keybindings M) hook in here
+				// as their own methods to keep merge conflicts local to this orchestrator.
 			})
 		})
+	})
+}
+
+func (a *App) appearanceSection(c *ui.Context) {
+	t := c.Theme()
+	sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
+	card(c).Padding(12, 16).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, "Theme")
+				ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
+			})
+			theme := slices.Index(themes, a.prefs.Theme)
+			if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
+				a.setTheme(themes[theme])
+			}
+		})
+	})
+}
+
+func (a *App) serversSection(c *ui.Context) {
+	ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+		sectionLabel(c, "Servers").Grow(1)
+		if ui.Button(c, "Pair a server").Clicked() {
+			a.openPair("")
+		}
+	})
+	for _, e := range slices.Clone(a.envs) {
+		a.envSettings(c, e)
+	}
+}
+
+func (a *App) shortcutsSection(c *ui.Context) {
+	t := c.Theme()
+	sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
+	card(c).Children(func() {
+		for i, s := range shortcutHelp() {
+			row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			}
+			row.Children(func() {
+				ui.Text(c, s[1]).Grow(1)
+				keycap(c, s[0])
+			})
+		}
 	})
 }
 
@@ -220,62 +239,6 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 				}
 				if busy {
 					ui.Spinner(c)
-				}
-			})
-		}
-	})
-}
-
-// archivedSection lists one server's archived threads with an Unarchive per
-// row; the list is fetched when Settings opens.
-func (a *App) archivedSection(c *ui.Context, e *Env) {
-	t := c.Theme()
-	f := &a.archived
-	s := f.byEnv[e.ID()]
-	if s == nil {
-		switch {
-		case f.err != "":
-			// A server it could not fetch from shows its status.
-			ui.Text(c, f.err).FontSize(12).TextColor(t.TextMuted).Margin(4, 0, 0, 0)
-		case !f.loaded:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "Loading…").TextColor(t.TextMuted)
-			})
-		}
-		return
-	}
-	if len(s.Threads) == 0 {
-		ui.Text(c, "No archived threads.").FontSize(12).TextColor(t.TextMuted).Margin(4, 0, 0, 0)
-		return
-	}
-	card(c.Key("archived/" + e.ID())).Children(func() {
-		for i, th := range s.Threads {
-			row := ui.Row(c.Key(th.ID)).Gap(8).AlignItems(ui.Center).Padding(10, 16)
-			if i > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
-			}
-			row.Children(func() {
-				project := ""
-				for _, p := range s.Projects {
-					if p.ID == th.ProjectID {
-						project = p.Title
-					}
-				}
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, th.Title).NoWrap().Ellipsis("…")
-					date := th.ArchivedAt
-					if at, err := time.Parse(time.RFC3339, date); err == nil {
-						date = at.Local().Format("Jan 2, 2006")
-					}
-					details := date
-					if project != "" {
-						details = project + " · " + details
-					}
-					ui.Text(c, details).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
-				})
-				if ui.Button(c, "Unarchive").Clicked() {
-					a.unarchive(e, th.ID)
 				}
 			})
 		}

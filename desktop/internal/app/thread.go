@@ -135,7 +135,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 					more.Background(t.SurfaceHover)
 				}
 				more.Children(func() { ui.Icon(c, iconMore).FontSize(15).TextColor(t.TextMuted) })
-				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary) })
+				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary, itemID("thread", e.ID(), summary.ID)) })
 			}
 		})
 		composerRow := func() {

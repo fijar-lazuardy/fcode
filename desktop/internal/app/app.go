@@ -87,6 +87,13 @@ type App struct {
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
 	rightPanelW    float32                         // changes panel width, 420 when unset
+	queued         []func()                        // sidebar actions held until the env locks are released
+	rename         threadEdit                      // sidebar title being edited
+	renameDrawn    bool                            // the rename row was built this frame
+	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
+	archivedTotal  int                             // archived threads counted while drawing the sidebar
+	showArchived   bool
+	sidebarErr     string
 	picker         pickerState
 	mention        mentionState
 	composerFocus  ui.Handle
@@ -107,9 +114,7 @@ type App struct {
 	pair     pairForm
 	project  projectForm
 	settings settingsForm
-	rename   renameForm
 	toast    string // message waiting for c.Toast in View
-	archived archivedForm
 }
 
 func New(opts Options) *App {
@@ -237,7 +242,9 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.content(c) }).SplitReset(260).Fill()
-	a.renameModal(c)
+	if a.confirmDelete != "" {
+		a.deleteDialog(c)
+	}
 }
 
 func (a *App) content(c *ui.Context) {
@@ -298,6 +305,7 @@ func (a *App) choose(id string) {
 				}
 			}
 			e.mu.Unlock()
+			a.visit(e, a.threadID, true)
 		}
 	case "new":
 		a.page, a.threadID, a.projectID = pageNewThread, "", parts[2]
@@ -373,6 +381,7 @@ func (a *App) leavePage() {
 	switch a.page {
 	case pageThread:
 		if e := a.env(a.envID); e != nil {
+			a.visit(e, a.threadID, false) // covers activity that landed while it was open
 			e.closeThread(a.threadID)
 		}
 	case pageSettings:
@@ -380,8 +389,7 @@ func (a *App) leavePage() {
 			e.unwatchAccess()
 		}
 	}
-	a.rename.open = false
-	a.archived = archivedForm{byEnv: map[string]*state.ArchivedShell{}}
+	a.rename = threadEdit{}
 	a.sendErr = ""
 }
 

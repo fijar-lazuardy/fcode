@@ -98,9 +98,20 @@ func (b *fakeBackend) push(t *testing.T, tag string, v any) {
 	t.Fatalf("no open %s subscription", tag)
 }
 
+// last skips thread.visit, which opening a thread sends on its own; read visits with lastOfType.
 func (b *fakeBackend) last(tag string) map[string]any {
 	for i := len(b.sent) - 1; i >= 0; i-- {
-		if b.sent[i].tag == tag {
+		if b.sent[i].tag == tag && b.sent[i].payload["type"] != "thread.visit" {
+			return b.sent[i].payload
+		}
+	}
+	return nil
+}
+
+// lastOfType is the newest dispatched command of type typ.
+func (b *fakeBackend) lastOfType(typ string) map[string]any {
+	for i := len(b.sent) - 1; i >= 0; i-- {
+		if b.sent[i].tag == "dispatch" && b.sent[i].payload["type"] == typ {
 			return b.sent[i].payload
 		}
 	}

@@ -6,6 +6,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // ErrResnapshot means an event that changes what we render could not be
@@ -33,19 +34,60 @@ type ThreadSummary struct {
 	UpdatedAt             string          `json:"updatedAt"`
 	ModelSelection        json.RawMessage `json:"modelSelection"`
 	PendingRuntimeRequest *PendingRequest `json:"pendingRuntimeRequest"`
-	PinnedAt              *string         `json:"pinnedAt"`
+
+	// Lifecycle fields decoded from the shell (orchestrationV2). All are optional
+	// so older servers still decode; a nil pointer means the server sent null/absent.
+	PinnedAt        *string `json:"pinnedAt"`
+	ArchivedAt      *string `json:"archivedAt"`
+	SettledAt       *string `json:"settledAt"`
+	SettledOverride *string `json:"settledOverride"`
+	SnoozedAt       *string `json:"snoozedAt"`
+	SnoozedUntil    *string `json:"snoozedUntil"`
+	LastVisitedAt   *string `json:"lastVisitedAt"`
+	// When the latest run ended; null while one runs or before the first.
+	LatestRunCompletedAt *string `json:"latestRunCompletedAt"`
+	PinOrderKey     *string `json:"pinOrderKey"`
+	ActiveOrderKey  *string `json:"activeOrderKey"`
 }
 
-// ArchivedShell is what orchestration.getArchivedShellSnapshot answers: the
-// archived threads with the projects they belong to.
-type ArchivedShell struct {
-	Projects []Project        `json:"projects"`
-	Threads  []ArchivedThread `json:"threads"`
+// IsPinned reports the server marked this thread pinned.
+func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
+
+// IsArchived reports the server marked this thread archived.
+func (t ThreadSummary) IsArchived() bool { return t.ArchivedAt != nil }
+
+// IsSettled reports settled state. The server can force settled via
+// settledOverride, or leave it derived from settledAt.
+func (t ThreadSummary) IsSettled() bool {
+	if t.SettledOverride != nil {
+		return *t.SettledOverride == "settled"
+	}
+	return t.SettledAt != nil
 }
 
-type ArchivedThread struct {
-	ThreadSummary
-	ArchivedAt string `json:"archivedAt"`
+// IsSnoozed reports a snooze that has not yet ended at now.
+func (t ThreadSummary) IsSnoozed(now time.Time) bool {
+	if t.SnoozedUntil == nil {
+		return false
+	}
+	until, err := time.Parse(time.RFC3339, *t.SnoozedUntil)
+	return err == nil && until.After(now)
+}
+
+// IsUnread reports a run that finished after the user last looked, as
+// threadHasUnseenCompletion does on mobile. updatedAt is no guide: pinning,
+// renaming or archiving moves it too. A run the user stopped, and a thread
+// never visited, count as read.
+func (t ThreadSummary) IsUnread() bool {
+	if t.LatestRunCompletedAt == nil || t.LastVisitedAt == nil || t.Status == "interrupted" || t.Status == "cancelled" {
+		return false
+	}
+	done, err := time.Parse(time.RFC3339, *t.LatestRunCompletedAt)
+	if err != nil {
+		return false
+	}
+	seen, err := time.Parse(time.RFC3339, *t.LastVisitedAt)
+	return err != nil || done.After(seen)
 }
 
 type ThreadInfo struct {

@@ -3,194 +3,194 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
-// archivedForm is the Settings list of archived threads, fetched when
-// Settings opens.
-type archivedForm struct {
-	loaded bool
-	err    string
-	byEnv  map[string]*state.ArchivedShell
-}
+// threadEdit is a rename in progress in the sidebar.
+type threadEdit struct{ id, title string }
 
-type renameForm struct {
-	open      bool
-	envID     string
-	threadID  string
-	text      string
-	startedAs string // the title the field opened with; saving it is a no-op
-	err       string
-	busy      bool
-	focus     ui.Handle
-}
-
-func (a *App) renameThread(e *Env, threadID, title string, done func(error)) {
-	a.command(e, map[string]any{
-		"type": "thread.metadata.update", "threadId": threadID, "title": title,
-	}, "", done)
-}
-
-func (a *App) setPinned(e *Env, threadID string, pinned bool) {
-	cmd := map[string]any{"type": "thread.unpin", "threadId": threadID}
-	if pinned {
-		cmd["type"] = "thread.pin"
+// threadMenu fills a sidebar thread's context menu. It runs under e.mu, so
+// anything that dispatches waits in a.queued until the lock is released.
+func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary, id string) {
+	do := func(typ string, extra map[string]any) {
+		a.queued = append(a.queued, func() { a.threadAction(e, typ, th.ID, extra) })
 	}
-	a.command(e, cmd, "", func(err error) {
-		if err != nil {
-			a.toast = "Couldn't " + verb(pinned, "pin", "unpin") + ": " + friendly(err)
-		}
-	})
-}
-
-func (a *App) setArchived(e *Env, threadID string, archived bool, done func(error)) {
-	cmd := map[string]any{"type": "thread.unarchive", "threadId": threadID}
-	if archived {
-		cmd["type"] = "thread.archive"
+	if m.Item("Rename").Chosen() {
+		a.rename = threadEdit{id, th.Title}
 	}
-	a.command(e, cmd, "", func(err error) {
-		if err != nil {
-			a.toast = "Couldn't " + verb(archived, "archive", "unarchive") + ": " + friendly(err)
-		}
-		if done != nil {
-			done(err)
-		}
-	})
-}
-
-func verb(on bool, a, b string) string {
-	if on {
-		return a
+	if m.Item("Regenerate Title").Chosen() {
+		do("thread.metadata.update", map[string]any{"regenerateTitle": true})
 	}
-	return b
-}
-
-// openRename starts the rename modal of one thread.
-func (a *App) openRename(e *Env, th state.ThreadSummary) {
-	a.rename = renameForm{open: true, envID: e.ID(), threadID: th.ID, text: th.Title, startedAs: th.Title}
-	a.rename.focus.SelectAll() // typing replaces the title
-}
-
-// threadMenu fills the menu of a thread row or of the header's ⋯ button.
-// Callers hold e.mu while drawing; the handlers only capture IDs.
-func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary) {
-	id, pinned, running := th.ID, th.PinnedAt != nil, th.ActiveRunID != nil
-	label := "Archive"
-	if running {
-		label = "Archive (stop the turn first)"
-	}
-	if m.Item("Rename…").Chosen() {
-		a.openRename(e, th)
-	}
-	if pinned {
+	m.Separator()
+	if th.IsPinned() {
 		if m.Item("Unpin").Chosen() {
-			a.setPinned(e, id, false)
+			do("thread.unpin", nil)
 		}
 	} else if m.Item("Pin").Chosen() {
-		a.setPinned(e, id, true)
+		do("thread.pin", nil)
+	}
+	if m.Item("Mark as Unread").Disabled(th.IsUnread()).Chosen() {
+		do("thread.mark-unread", nil)
+	}
+	if th.IsSettled() {
+		if m.Item("Reopen").Chosen() {
+			do("thread.unsettle", map[string]any{"reason": "user"})
+		}
+	} else if m.Item("Settle").Chosen() {
+		do("thread.settle", nil)
+	}
+	if th.IsSnoozed(time.Now()) {
+		if m.Item("Unsnooze").Chosen() {
+			do("thread.unsnooze", map[string]any{"reason": "user"})
+		}
+	} else {
+		m.Submenu("Snooze", func(m *ui.Menu) {
+			now := time.Now()
+			if m.Item("For 1 Hour").Chosen() {
+				do("thread.snooze", map[string]any{"snoozedUntil": isoTime(now.Add(time.Hour))})
+			}
+			if m.Item("Until Tomorrow").Chosen() {
+				y, mo, d := now.Date()
+				do("thread.snooze", map[string]any{"snoozedUntil": isoTime(time.Date(y, mo, d+1, 9, 0, 0, 0, now.Location()))})
+			}
+		})
+	}
+	if th.IsArchived() {
+		if m.Item("Unarchive").Chosen() {
+			do("thread.unarchive", nil)
+		}
+	} else if m.Item("Archive").Chosen() {
+		do("thread.archive", nil)
 	}
 	m.Separator()
 	if m.Item("Show changes panel").Chosen() {
-		a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID))
+		a.queued = append(a.queued, func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) })
 	}
 	m.Separator()
-	if m.Item(label).Disabled(running).Chosen() {
-		a.setArchived(e, id, true, nil)
+	if m.Item("Delete…").Danger().Chosen() {
+		a.confirmDelete = id
 	}
 }
 
-// renameModal draws the rename dialog; nil while closed.
-func (a *App) renameModal(c *ui.Context) {
-	if !a.rename.open {
-		return
-	}
-	f, t := &a.rename, c.Theme()
-	open := &f.open
-	ui.Modal(c, open, func() {
-		ui.Text(c, "Rename thread").FontSize(16).FontWeight(600)
-		submit := ui.TextInput(c.Key("rename-title"), &f.text).Label("Title").Bind(&f.focus).Disabled(f.busy).Submitted()
-		if f.err != "" {
-			ui.Text(c, f.err).Wrap().TextColor(t.Danger)
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.PrimaryButton(c, "Rename").Disabled(f.busy).Clicked() {
-				submit = true
-			}
-			if ui.Button(c, "Cancel").Disabled(f.busy).Clicked() {
-				f.open = false
-			}
-			if f.busy {
-				ui.Spinner(c)
-			}
-		})
-		if submit && !f.busy {
-			a.saveRename()
+// threadAction dispatches a thread lifecycle command from the sidebar,
+// where a failure shows.
+func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
+	a.sidebarErr = ""
+	a.threadCommand(e, typ, threadID, extra, "", func(err error) {
+		switch {
+		case err != nil:
+			a.sidebarErr = friendly(err)
+		case typ == "thread.delete" && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID:
+			e.closeThread(threadID)
+			a.page, a.threadID, a.selected = pageNone, "", ""
 		}
 	})
 }
 
-func (a *App) saveRename() {
-	f := &a.rename
-	title := strings.TrimSpace(f.text)
-	if title == "" || title == f.startedAs {
-		f.open = false
-		return
+// renameRow replaces a thread's row while the user edits its title.
+func (a *App) renameRow(c *ui.Context, e *Env, th state.ThreadSummary) {
+	a.renameDrawn = true
+	input := ui.TextInput(c.Key(a.rename.id+"|rename"), &a.rename.title).Label("Thread title").AutoFocus().
+		FontSize(13).Margin(0, 0, 0, 23)
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.rename = threadEdit{} })
+	switch {
+	case input.Submitted():
+		title := strings.TrimSpace(a.rename.title)
+		a.rename = threadEdit{}
+		if title != "" && title != th.Title {
+			a.queued = append(a.queued, func() {
+				a.threadAction(e, "thread.metadata.update", th.ID, map[string]any{"title": title})
+			})
+		}
+	case input.FocusLeft():
+		a.rename = threadEdit{}
 	}
-	e := a.env(f.envID)
+}
+
+// deleteDialog asks before a thread is deleted, since the server cannot undo it.
+func (a *App) deleteDialog(c *ui.Context) {
+	parts := strings.SplitN(a.confirmDelete, "|", 3)
+	var e *Env
+	if len(parts) == 3 {
+		e = a.env(parts[1])
+	}
 	if e == nil {
-		f.open = false
+		a.confirmDelete = ""
 		return
 	}
-	f.busy, f.err = true, ""
-	threadID := f.threadID
-	a.renameThread(e, threadID, title, func(err error) {
-		if err != nil {
-			f.busy = false
-			f.err = "Not renamed: " + friendly(err)
-			return
+	threadID, title := parts[2], "this thread"
+	e.mu.Lock()
+	for _, t := range e.shell.Threads {
+		if t.ID == threadID && t.Title != "" {
+			title = "“" + t.Title + "”"
 		}
-		f.open, f.busy = false, false
-	})
-}
-
-// refreshArchived fetches the archived threads of every server, for the
-// Settings list.
-func (a *App) refreshArchived() {
-	for _, e := range slices.Clone(a.envs) {
-		archived := e
-		later(a, func(ctx context.Context) (json.RawMessage, error) {
-			return archived.backend.Call(ctx, state.ArchivedShellRPC, map[string]any{})
-		}, func(raw json.RawMessage, err error) {
-			f := &a.archived
-			f.loaded = true
-			delete(f.byEnv, archived.ID())
-			if err != nil {
-				f.err = archived.ID() + ": " + friendly(err)
-				return
-			}
-			var s state.ArchivedShell
-			if err := json.Unmarshal(raw, &s); err != nil {
-				f.err = archived.ID() + ": " + err.Error()
-				return
-			}
-			f.byEnv[archived.ID()], f.err = &s, ""
+	}
+	e.mu.Unlock()
+	open := true
+	ui.Modal(c, &open, func() {
+		card(c).Gap(14).Padding(18, 20).Width(380).Children(func() {
+			ui.Text(c, "Delete thread?").FontSize(15).FontWeight(600)
+			ui.Text(c, "Delete "+title+"? This can't be undone.").Wrap().TextColor(c.Theme().TextMuted)
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				if ui.Button(c, "Cancel").Clicked() {
+					open = false
+				}
+				if ui.PrimaryButton(c, "Delete").Clicked() {
+					open = false
+					a.threadAction(e, "thread.delete", threadID, nil)
+				}
+			})
 		})
+	})
+	if !open {
+		a.confirmDelete = ""
 	}
 }
 
-func (a *App) unarchive(e *Env, threadID string) {
-	a.setArchived(e, threadID, false, func(err error) {
-		if err != nil {
-			return
+// visit tells the server the user has seen a thread, which clears its
+// unread marker on every client. Opening always counts, as the server ranks
+// search by opens; otherwise it is skipped when nothing is unseen. visitedAt
+// is the server's own updatedAt, as upstream sends, so a skewed local clock
+// can neither leave the thread unread nor hide later activity.
+func (a *App) visit(e *Env, threadID string, opened bool) {
+	e.mu.Lock()
+	visitedAt := ""
+	for _, t := range e.shell.Threads {
+		if t.ID == threadID && (opened || t.IsUnread()) {
+			visitedAt = t.UpdatedAt
 		}
-		// The row goes at once; the thread returns through the shell stream.
-		if s := a.archived.byEnv[e.ID()]; s != nil {
-			s.Threads = slices.DeleteFunc(s.Threads, func(t state.ArchivedThread) bool { return t.ID == threadID })
-		}
-	})
+	}
+	e.mu.Unlock()
+	if visitedAt == "" {
+		return
+	}
+	cmd := map[string]any{"type": "thread.visit", "commandId": session.NewID(), "threadId": threadID,
+		"visitedAt": visitedAt, "opened": opened}
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Dispatch(ctx, cmd)
+	}, func(json.RawMessage, error) {}) // a missed visit only leaves a marker on
 }
+
+// currentThread is the summary of the thread on screen.
+func (a *App) currentThread() (*Env, state.ThreadSummary, bool) {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return nil, state.ThreadSummary{}, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, t := range e.shell.Threads {
+		if t.ID == a.threadID {
+			return e, t, true
+		}
+	}
+	return nil, state.ThreadSummary{}, false
+}
+
+func isoTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }

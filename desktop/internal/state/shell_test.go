@@ -55,14 +55,4 @@ func TestPinAndArchiveFieldsDecode(t *testing.T) {
 	if len(s.Threads) != 1 || s.Threads[0].ID != "t1" {
 		t.Fatalf("archive did not drop the thread: %+v", s.Threads)
 	}
-
-	var arch ArchivedShell
-	raw := `{"projects":[{"id":"p1","title":"App","workspaceRoot":"/w"}],
-		"threads":[{"id":"t2","projectId":"p1","title":"Older","status":"idle","updatedAt":"2026-11-28T10:00:00.000Z","archivedAt":"2026-12-03T08:00:00.000Z"}]}`
-	if err := json.Unmarshal(json.RawMessage(raw), &arch); err != nil {
-		t.Fatal(err)
-	}
-	if arch.Threads[0].ArchivedAt != "2026-12-03T08:00:00.000Z" || arch.Threads[0].Title != "Older" || len(arch.Projects) != 1 {
-		t.Fatalf("archived snapshot %+v", arch)
-	}
 }
