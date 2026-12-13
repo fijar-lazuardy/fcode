@@ -366,6 +366,123 @@ func TestComposerStaysVisibleWithPanelOpen(t *testing.T) {
 	h.snapshot("panel-open-composer")
 }
 
+// The full-thread diff must end at the newest completed run's ordinal: the
+// server rejects any toTurnCount past its last checkpointed turn, so the old
+// hard-coded 999999 always failed and the panel showed "No changes".
+func TestThreadDiffUsesNewestCompletedRunOrdinal(t *testing.T) {
+	h := openThread(t, threadSnap{runs: []state.Run{
+		{ID: "r1", Ordinal: 1, Status: "completed"},
+		{ID: "r2", Ordinal: 3, Status: "completed"},
+		{ID: "r3", Ordinal: 4, Status: "running"},
+	}})
+	h.b.reply["orchestration.getFullThreadDiff"] = func(map[string]any) (any, error) {
+		return map[string]any{
+			"threadId": "t1", "fromTurnCount": 0, "toTurnCount": 3,
+			"diff": "diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n",
+		}, nil
+	}
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	gp.source, gp.sourceIdx = "thread", 1
+	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
+	h.settle()
+	p := h.b.last("orchestration.getFullThreadDiff")
+	if p == nil {
+		t.Fatal("getFullThreadDiff never called")
+	}
+	if got := p["toTurnCount"]; got != float64(3) {
+		t.Fatalf("toTurnCount = %v, want 3 (newest completed run)", got)
+	}
+	if len(gp.threadDiffFiles) != 1 || gp.threadDiffFiles[0].Path != "src/main.go" {
+		t.Fatalf("thread diff files = %+v", gp.threadDiffFiles)
+	}
+	if gp.turnDiffErr != "" {
+		t.Fatalf("turn diff error %q", gp.turnDiffErr)
+	}
+}
+
+// With no completed run there is no checkpointed turn to end at: the loader
+// must not call the RPC at all, and the empty state must say so.
+func TestThreadDiffWithoutCompletedRunSkipsRPC(t *testing.T) {
+	h := openThread(t, threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "running"}}})
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	gp.source, gp.sourceIdx = "thread", 1
+	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
+	h.settle()
+	if h.b.last("orchestration.getFullThreadDiff") != nil {
+		t.Fatal("getFullThreadDiff called with no completed run")
+	}
+	if msg := gp.changesEmptyMessage(); !strings.Contains(msg, "No changes from this thread") {
+		t.Fatalf("empty message %q", msg)
+	}
+}
+
+// Branch source compares committed changes against the chosen base branch:
+// the picker loads local branches defaulting to the repository default, and
+// the preview goes out as sourceKind branch-range with that baseRef.
+func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.b.reply["vcs.listRefs"] = refs("main", "feature", "develop")
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"cwd": "/home/u/app", "generatedAt": "2026-12-13T00:00:00Z", "sources": []any{
+			map[string]any{
+				"id": "branch-range", "kind": "branch-range", "title": "Changes vs develop",
+				"baseRef": "develop", "headRef": "feature",
+				"diff":     "diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n",
+				"diffHash": "x", "truncated": false,
+				"files": []any{map[string]any{"path": "src/main.go", "previousPath": nil, "additions": 1, "deletions": 1}},
+			},
+		}}, nil
+	}
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	gp.source, gp.sourceIdx = "branch", 2
+	env := h.a.env(h.a.envID)
+	h.a.loadBranchRefs(env, "/home/u/app")
+	h.settle()
+	if gp.baseRef != "main" {
+		t.Fatalf("baseRef = %q, want repository default main", gp.baseRef)
+	}
+	if len(gp.branchRefs) != 3 {
+		t.Fatalf("branchRefs = %v", gp.branchRefs)
+	}
+	// Pick develop, as the Select would.
+	gp.baseRef = "develop"
+	h.a.loadBranchDiff(env, "/home/u/app")
+	h.settle()
+	p := h.b.last("review.getDiffPreview")
+	if p == nil || p["sourceKind"] != "branch-range" || p["baseRef"] != "develop" {
+		t.Fatalf("diff preview payload %v", p)
+	}
+	if len(gp.branchDiffFiles) != 1 || gp.branchDiffFiles[0].Path != "src/main.go" {
+		t.Fatalf("branch diff files = %+v", gp.branchDiffFiles)
+	}
+	if gp.selectedDiff() != nil {
+		t.Fatal("selectedDiff without a selection")
+	}
+	gp.selectedFile = "src/main.go"
+	fd := gp.selectedDiff()
+	if fd == nil || fd.Path() != "src/main.go" || fd.RawDiff() == "" {
+		t.Fatalf("branch selected diff %+v", fd)
+	}
+}
+
+// Each empty scope names its comparison instead of the shared bare
+// "No changes": working tree vs HEAD, this thread's checkpoints, branch vs
+// its merge-base. Errors surface here too, not as a silent empty list.
+func TestChangesEmptyMessageNamesTheComparison(t *testing.T) {
+	working := &gitPanel{source: "working"}
+	if msg := working.changesEmptyMessage(); !strings.Contains(msg, "HEAD") {
+		t.Fatalf("working message %q", msg)
+	}
+	thread := &gitPanel{source: "thread", turnDiffErr: "turn range unavailable"}
+	if msg := thread.changesEmptyMessage(); msg != "turn range unavailable" {
+		t.Fatalf("thread error message %q", msg)
+	}
+	branch := &gitPanel{source: "branch", baseRef: "develop"}
+	if msg := branch.changesEmptyMessage(); !strings.Contains(msg, "develop") || !strings.Contains(msg, "merge-base") {
+		t.Fatalf("branch message %q", msg)
+	}
+}
+
 // Dragging the divider left must widen the panel (and right must narrow it),
 // and the composer must follow the chat pane: it lives inside it, so its
 // bounds move with the divider instead of staying put over the full width.

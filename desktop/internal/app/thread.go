@@ -138,9 +138,6 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary) })
 			}
 		})
-		if cwd != "" && a.page == pageThread {
-			a.gitActionPanel(c, e, cwd)
-		}
 		composerRow := func() {
 			ui.Column(c).Padding(0, 20).Children(func() {
 				centered(c, func() {

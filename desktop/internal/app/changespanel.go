@@ -52,15 +52,25 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 		}
 
 		// Changes view.
-		// The source selector: the working tree's changes, or this thread's.
-		seg := segmented(c.Key("changes-source"), &gp.sourceIdx, "Working tree", "This thread")
+		// The source selector: the working tree, this thread, or a chosen
+		// branch. Branch shows committed changes since the merge-base with
+		// the picked base branch, not uncommitted edits.
+		seg := segmented(c.Key("changes-source"), &gp.sourceIdx, "Working tree", "This thread", "Branch")
 		if seg.Changed() {
-			gp.source = "working"
-			if gp.sourceIdx == 1 {
+			switch gp.sourceIdx {
+			case 1:
 				gp.source = "thread"
+			case 2:
+				gp.source = "branch"
+			default:
+				gp.source = "working"
 			}
 			gp.selectedFile = ""
 			a.loadChangesSource(e, cwd)
+		}
+
+		if gp.source == "branch" {
+			a.branchCompareRow(c, e, gp, cwd)
 		}
 
 		if gp.selectedFile != "" {
@@ -73,13 +83,29 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 			if gp.loading || gp.diffLoading || gp.turnDiffLoading {
 				return
 			}
-			centered(c, func() { ui.Text(c, "No changes").TextColor(t.TextMuted) })
+			if msg := gp.changesEmptyMessage(); msg != "" {
+				centered(c, func() {
+					ui.Column(c).Gap(6).Padding(16, 20).AlignItems(ui.Center).Children(func() {
+						for _, line := range strings.Split(msg, "\n") {
+							ui.Text(c, line).Wrap().FontSize(12).TextColor(t.TextMuted)
+						}
+					})
+				})
+			}
 			return
 		}
 
-		if gp.source == "working" {
+		if gp.source == "working" || gp.source == "branch" {
+			ins, del := gp.insertions, gp.deletions
+			if gp.source == "branch" {
+				ins, del = 0, 0
+				for _, f := range files {
+					ins += f.Insertions
+					del += f.Deletions
+				}
+			}
 			ui.Text(c, fmt.Sprintf("%d file%s changed  (+%d / -%d)",
-				len(files), plural(len(files)), gp.insertions, gp.deletions)).
+				len(files), plural(len(files)), ins, del)).
 				FontSize(12).TextColor(t.TextMuted)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Padding(10, 12).Children(func() {
@@ -90,6 +116,70 @@ func (a *App) changesPanel(c *ui.Context, e *Env, cwd string) {
 			}).Grow(1).Shrink(1).MinHeight(0).Gap(2)
 		})
 	})
+}
+
+// branchCompareRow picks the base branch for the Branch source. Until the
+// branch list lands it shows a spinner; after that it is a plain Select
+// over the local branches, defaulting to the repository default.
+func (a *App) branchCompareRow(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
+	t := c.Theme()
+	ui.Row(c).Gap(8).Padding(8, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "Compare").FontSize(12).TextColor(t.TextMuted)
+		switch {
+		case gp.branchRefsErr != "":
+			ui.Text(c, gp.branchRefsErr).Wrap().FontSize(12).TextColor(t.Danger)
+		case gp.branchRefs == nil:
+			ui.Spinner(c)
+			ui.Text(c, "Loading branches…").FontSize(12).TextColor(t.TextMuted)
+		case !gp.branchRefsRepo:
+			ui.Text(c, "Not a Git repository").FontSize(12).TextColor(t.TextMuted)
+		case len(gp.branchRefs) == 0:
+			ui.Text(c, "No local branches").FontSize(12).TextColor(t.TextMuted)
+		default:
+			options := gp.branchRefs
+			if ui.Select(c.Key("changes-branch-base"), &gp.baseRef, options).Changed() {
+				gp.selectedFile = ""
+				gp.branchDiffText = ""
+				gp.branchDiffFiles = nil
+				a.loadBranchDiff(e, cwd)
+			}
+		}
+		if gp.branchDiffErr != "" && gp.branchRefs != nil {
+			ui.Text(c, gp.branchDiffErr).Wrap().FontSize(12).TextColor(t.Danger)
+		}
+	})
+}
+
+// changesEmptyMessage says what was compared and what to do next, instead
+// of the bare "No changes" the three scopes shared. "" while loading.
+func (gp *gitPanel) changesEmptyMessage() string {
+	if gp.loading || gp.diffLoading || gp.turnDiffLoading {
+		return ""
+	}
+	switch gp.source {
+	case "thread":
+		if gp.turnDiffErr != "" {
+			return gp.turnDiffErr
+		}
+		return "No changes from this thread yet.\nThis compares the thread's checkpoints from its first turn to its last completed turn."
+	case "branch":
+		if gp.branchDiffErr != "" {
+			return gp.branchDiffErr
+		}
+		base := gp.baseRef
+		if base == "" {
+			base = "the default branch"
+		}
+		return "No committed changes vs " + base + ".\nBranch compares committed changes since the merge-base with that branch; uncommitted edits stay under Working tree."
+	default:
+		if gp.diffErr != "" {
+			return gp.diffErr
+		}
+		if gp.err != "" {
+			return gp.err
+		}
+		return "No uncommitted changes.\nWorking tree compares your uncommitted edits against HEAD, including untracked files."
+	}
 }
 
 // refreshFiles reloads the open folders in the tree view.
@@ -112,10 +202,18 @@ func (a *App) refreshFiles(e *Env, cwd string) {
 // refreshChanges reloads the selected source.
 func (a *App) refreshChanges(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
-	if gp.source == "thread" {
+	switch gp.source {
+	case "thread":
 		gp.turnDiffText = ""
 		a.parseThreadDiffFiles(gp)
 		a.loadThreadDiff(e, a.threadID)
+		return
+	case "branch":
+		gp.branchDiffText = ""
+		gp.branchDiffFiles = nil
+		gp.branchRefs = nil
+		a.loadBranchRefs(e, cwd)
+		a.loadBranchDiff(e, cwd)
 		return
 	}
 	a.loadGitStatus(e, cwd)
@@ -126,10 +224,13 @@ func (a *App) refreshChanges(e *Env, cwd string) {
 // counts the row shows. The working tree's come from vcs.refreshStatus; the
 // thread's are the files its diff touches.
 func (a *App) changesFiles(gp *gitPanel) []changedFile {
-	if gp.source == "working" {
-		return gp.files
+	switch gp.source {
+	case "thread":
+		return gp.threadDiffFiles
+	case "branch":
+		return gp.branchDiffFiles
 	}
-	return gp.threadDiffFiles
+	return gp.files
 }
 
 // changesDiff shows the selected file's diff with gutters, tints and folded
@@ -211,8 +312,11 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 // selectedDiff is the parsed file whose path is gp.selectedFile, or nil.
 func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 	diff := gp.diffText
-	if gp.source == "thread" {
+	switch gp.source {
+	case "thread":
 		diff = gp.turnDiffText
+	case "branch":
+		diff = gp.branchDiffText
 	}
 	if gp.selectedFile == "" || diff == "" {
 		return nil

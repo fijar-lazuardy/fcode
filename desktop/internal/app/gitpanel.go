@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -42,10 +43,18 @@ type gitPanel struct {
 	diffErr     string
 
 	// changes view of the right panel
-	source          string        // "working" or "thread": which diff the panel shows
-	sourceIdx       int           // the segmented control's index: 0 working, 1 thread
+	source          string        // "working", "thread" or "branch": which diff the panel shows
+	sourceIdx       int           // the segmented control's index: 0 working, 1 thread, 2 branch
 	viewIdx         int           // the segmented control's index: 0 changes, 1 files
 	threadDiffFiles []changedFile // the thread's diff's files, parsed once on load
+	branchDiffFiles []changedFile // the branch comparison's files, parsed once on load
+	branchDiffText  string
+	branchDiffErr   string
+	baseRef         string   // chosen comparison branch; "" = server default
+	branchRefs      []string // local branches offered by the picker
+	branchRefsLoad  bool
+	branchRefsErr   string
+	branchRefsRepo  bool
 	diffViewer      *editor.DiffState
 	diffViewerKey   string
 	fileEditor      *editor.State
@@ -136,10 +145,11 @@ type vcsStatusResult struct {
 // diffPreviewResult matches the JSON shape of ReviewDiffPreviewResult.
 type diffPreviewResult struct {
 	Sources []struct {
-		Kind  string         `json:"kind"`
-		Title string         `json:"title"`
-		Diff  string         `json:"diff"`
-		Files []diffFileStat `json:"files"`
+		Kind    string         `json:"kind"`
+		Title   string         `json:"title"`
+		BaseRef *string        `json:"baseRef"`
+		Diff    string         `json:"diff"`
+		Files   []diffFileStat `json:"files"`
 	} `json:"sources"`
 }
 
@@ -337,13 +347,20 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 	if gp.turnDiffLoading {
 		return
 	}
+	toTurnCount := a.threadTurnCount(e, threadID)
+	if toTurnCount == 0 {
+		gp.turnDiffText = ""
+		gp.threadDiffFiles = nil
+		gp.turnDiffErr = ""
+		return
+	}
 	gp.turnDiffLoading = true
 	gp.turnDiffErr = ""
 	later(a, func(ctx context.Context) (threadDiffResult, error) {
 		var res threadDiffResult
 		raw, err := e.backend.Call(ctx, "orchestration.getFullThreadDiff", map[string]any{
 			"threadId":    threadID,
-			"toTurnCount": 999999,
+			"toTurnCount": toTurnCount,
 		})
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
@@ -367,6 +384,136 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 		}
 		gp.turnDiffText = buf.String()
 		a.parseThreadDiffFiles(gp)
+	})
+}
+
+// threadTurnCount is the newest completed run's ordinal in the thread
+// projection, which the server stamps onto checkpoints as appRunOrdinal.
+// orchestration.getFullThreadDiff rejects a toTurnCount past the last
+// checkpointed turn, so 999999 always failed and the panel showed an empty
+// thread diff. Called with e.mu held, like projectRoot.
+func (a *App) threadTurnCount(e *Env, threadID string) int {
+	entry := e.threads[threadID]
+	if entry == nil || entry.data == nil {
+		return 0
+	}
+	max := 0
+	for _, run := range entry.data.Runs {
+		if run.Status == "completed" && run.Ordinal > max {
+			max = run.Ordinal
+		}
+	}
+	return max
+}
+
+// loadBranchRefs lists local branches for the branch comparison picker.
+func (a *App) loadBranchRefs(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if cwd == "" || gp.branchRefsLoad || gp.branchRefs != nil {
+		return
+	}
+	gp.branchRefsLoad = true
+	gp.branchRefsErr = ""
+	later(a, func(ctx context.Context) (refsResult, error) {
+		var res refsResult
+		raw, err := e.backend.Call(ctx, "vcs.listRefs", map[string]any{
+			"cwd": cwd, "refKind": "local", "limit": 200,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res refsResult, err error) {
+		gp.branchRefsLoad = false
+		if err != nil {
+			gp.branchRefsErr = "Could not list branches: " + friendly(err)
+			return
+		}
+		gp.branchRefsRepo = res.IsRepo
+		def, current := "", ""
+		refs := make([]string, 0, len(res.Refs))
+		for _, r := range res.Refs {
+			refs = append(refs, r.Name)
+			if r.IsDefault && def == "" {
+				def = r.Name
+			}
+			if r.Current {
+				current = r.Name
+			}
+		}
+		slices.Sort(refs)
+		gp.branchRefs = refs
+		if gp.baseRef == "" {
+			// The server resolves the default base when baseRef is omitted;
+			// preselect that branch here so the picker reads truthfully.
+			gp.baseRef = firstNonEmpty(def, firstOf(refs))
+			_ = current
+		}
+	})
+}
+
+// loadBranchDiff loads the committed branch-range diff: merge-base of the
+// chosen base and HEAD through HEAD, via review.getDiffPreview. The server
+// resolves a remote-tracking ref when the picker holds a short name.
+func (a *App) loadBranchDiff(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if gp.diffLoading || cwd == "" {
+		return
+	}
+	gp.diffLoading = true
+	gp.branchDiffErr = ""
+	baseRef := gp.baseRef
+	later(a, func(ctx context.Context) (diffPreviewResult, error) {
+		var res diffPreviewResult
+		payload := map[string]any{
+			"cwd":        cwd,
+			"sourceKind": "branch-range",
+		}
+		if baseRef != "" {
+			payload["baseRef"] = baseRef
+		}
+		raw, err := e.backend.Call(ctx, "review.getDiffPreview", payload)
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res diffPreviewResult, err error) {
+		gp.diffLoading = false
+		if err != nil {
+			gp.branchDiffErr = friendly(err)
+			return
+		}
+		gp.branchDiffText = ""
+		gp.branchDiffFiles = nil
+		for _, src := range res.Sources {
+			if src.Kind != "branch-range" {
+				continue
+			}
+			if src.BaseRef != nil && *src.BaseRef != "" {
+				gp.baseRef = *src.BaseRef
+			}
+			gp.branchDiffText = src.Diff
+			for _, f := range src.Files {
+				gp.branchDiffFiles = append(gp.branchDiffFiles, changedFile{
+					Path: f.Path, Insertions: f.Additions, Deletions: f.Deletions,
+				})
+			}
+			if len(src.Files) == 0 && src.Diff != "" {
+				for _, f := range parseUnifiedDiff(src.Diff) {
+					add, del := 0, 0
+					for _, l := range f.Lines {
+						if l.Kind == '+' {
+							add++
+						} else if l.Kind == '-' {
+							del++
+						}
+					}
+					gp.branchDiffFiles = append(gp.branchDiffFiles, changedFile{
+						Path: f.Path(), Insertions: add, Deletions: del,
+					})
+				}
+			}
+		}
 	})
 }
 
@@ -472,21 +619,21 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 			a.loadTextGenModel(e)
 		}
 	}
+	a.gitActionPopover(c, e, gp, cwd, b)
 }
 
-// gitActionPanel renders the expanded git operations card below the header.
-// It shows only the Actions tab (commit/push/PR); Files, Diff and Browse moved
-// to the right-side changes panel.
-func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
-	gp := a.getGitPanel(e)
-	if !gp.open || !gp.isRepo {
+// gitActionPopover renders the git operations card as a popover anchored to
+// the branch badge: it floats above the chat instead of pushing it down.
+// Clicking outside it, pressing Escape, or the close button sets *open to
+// false. Files, Diff and Browse live in the right-side changes panel.
+func (a *App) gitActionPopover(c *ui.Context, e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
+	if !gp.isRepo {
 		return
 	}
 	t := c.Theme()
-
-	centered(c, func() {
-		card(c.Key("git-panel")).Gap(10).Padding(12, 14).Margin(0, 20, 0, 20).Children(func() {
-			// Header
+	p := ui.PopoverBase(c.Key("git-panel"), anchor, &gp.open, func(panel ui.Element) {
+		panel.Margin(6, 0, 0, 0).Width(560).MaxWidth(760)
+		card(c.Key("git-panel-card")).Gap(10).Padding(12, 14).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconGitBranch).FontSize(14).TextColor(t.TextMuted)
 				ui.Text(c, gp.refName).FontWeight(600).FontSize(13)
@@ -501,10 +648,12 @@ func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
 					gp.open = false
 				}
 			})
-
 			a.gitActionsTab(c, e, gp, cwd)
 		})
 	})
+	if p.Dismissed() {
+		gp.open = false
+	}
 }
 
 // gitActionsTab renders the commit/push/PR controls.

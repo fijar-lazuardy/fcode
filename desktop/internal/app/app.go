@@ -320,8 +320,13 @@ func (a *App) toggleChangesPanel(e *Env, cwd string) {
 // Render never loads; the loaders guard themselves against repeats.
 func (a *App) loadChangesSource(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
-	if gp.source == "thread" {
+	switch gp.source {
+	case "thread":
 		a.loadThreadDiff(e, a.threadID)
+		return
+	case "branch":
+		a.loadBranchRefs(e, cwd)
+		a.loadBranchDiff(e, cwd)
 		return
 	}
 	a.loadGitStatus(e, cwd)

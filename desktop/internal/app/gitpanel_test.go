@@ -65,3 +65,65 @@ func TestOpenOnServerUsesTheServersEditor(t *testing.T) {
 		t.Fatalf("openInEditor payload %v", got)
 	}
 }
+
+// The git operations card floats over the chat as a popover anchored to the
+// branch badge: opening it must not move the chat text or the composer down.
+func TestGitPanelFloatsOverChatWithoutDisplacingIt(t *testing.T) {
+	h := openThread(t, threadSnap{items: []any{map[string]any{
+		"id": "m1", "type": "assistant_message", "threadId": "t1", "status": "completed",
+		"text": "hello from the assistant",
+	}}})
+	env := h.a.env(h.a.envID)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"isRepo":true,"refName":"feat/qwen4","hasWorkingTreeChanges":true,"hasUpstream":false,"workingTree":{"files":[{"path":"src/main.go","insertions":2,"deletions":1}],"insertions":2,"deletions":1}}`), nil
+	}
+	h.a.loadGitStatus(env, "/home/u/app")
+	h.settle()
+	gp := h.a.getGitPanel(env)
+	if !gp.isRepo || gp.refName != "feat/qwen4" {
+		t.Fatalf("git status not loaded: %+v", gp)
+	}
+	chatY := func() float32 {
+		for _, info := range h.tt.AccessAll() {
+			if info.Name == "hello from the assistant" {
+				return info.Bounds.Y
+			}
+		}
+		return -1
+	}
+	msgBounds := func() (x, y, w, hh float32, ok bool) {
+		info, ok := h.tt.Access("Message")
+		return info.Bounds.X, info.Bounds.Y, info.Bounds.W, info.Bounds.H, ok
+	}
+	y0 := chatY()
+	x0, my0, w0, h0, ok := msgBounds()
+	if !ok || y0 < 0 {
+		t.Fatalf("chat or composer not found; texts %q", h.tt.Texts())
+	}
+	h.snapshot("git-panel-before")
+
+	h.click("Git operations")
+	h.settle()
+	if !gp.open {
+		t.Fatal("git popover did not open")
+	}
+	if !h.tt.HasText("1 changed file") {
+		t.Fatalf("git popover contents missing; texts %q", h.tt.Texts())
+	}
+	x1, my1, w1, h1, ok := msgBounds()
+	if !ok {
+		t.Fatal("composer gone with git popover open")
+	}
+	if y1 := chatY(); y1 != y0 {
+		t.Fatalf("chat text pushed by git popover: y %v -> %v", y0, y1)
+	}
+	if x1 != x0 || my1 != my0 || w1 != w0 || h1 != h0 {
+		t.Fatalf("composer moved by git popover: (%v,%v,%v,%v) -> (%v,%v,%v,%v)", x0, my0, w0, h0, x1, my1, w1, h1)
+	}
+	h.snapshot("git-panel-open")
+
+	h.click("Close")
+	if gp.open {
+		t.Fatal("git popover did not close from its close button")
+	}
+}
