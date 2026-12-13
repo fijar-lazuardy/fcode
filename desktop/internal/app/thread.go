@@ -25,6 +25,34 @@ func (a *App) listState(key string) *ui.ListState {
 	return l
 }
 
+// panelWidthFromPercent converts a chat-pane percentage of winW back to the
+// panel's width in DIPs.
+func panelWidthFromPercent(winW, chatPct float32) float32 {
+	if winW <= 0 {
+		return 420
+	}
+	w := winW * (100 - chatPct) / 100
+	if w < 40 {
+		return 40
+	}
+	return w
+}
+
+// chatResetPercent is the chat percentage for the default 420 DIP panel.
+func chatResetPercent(winW float32) float32 {
+	if winW <= 0 {
+		return 50
+	}
+	p := 100 * (winW - 420) / winW
+	if p < 0 {
+		return 0
+	}
+	if p > 100 {
+		return 100
+	}
+	return p
+}
+
 func (a *App) threadView(c *ui.Context, e *Env) {
 	t := c.Theme()
 	e.mu.Lock()
@@ -113,6 +141,16 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		if cwd != "" && a.page == pageThread {
 			a.gitActionPanel(c, e, cwd)
 		}
+		composerRow := func() {
+			ui.Column(c).Padding(0, 20).Children(func() {
+				centered(c, func() {
+					if th != nil && th.HasSnapshot {
+						a.requestCards(c, e, th)
+					}
+					a.composer(c, e, th)
+				})
+			})
+		}
 		panelOpen := cwd != "" && a.page == pageThread && a.rightPanelOpen[a.gitPanelKey(e)]
 		chat := func() {
 			switch {
@@ -147,31 +185,35 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		}
 		if panelOpen {
 			// Grow (not Fill): the split takes the leftover height and can
-			// shrink below the panel's content, so the composer below it
-			// keeps its room. Fill sized it to the full column height plus
-			// the panel's unbounded content, pushing the composer out of
-			// the window. RightToLeft puts the first pane (the panel) on
-			// the right, but it also flips text direction for everything
-			// inside the panes, so both panes reset to LeftToRight: the
-			// panel's rows and segmented controls would otherwise mirror.
-			panel := func() {
-				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Direction(ui.LeftToRight).Children(func() { a.changesPanel(c, e, cwd) })
-			}
+			// shrink below the panel's content. Fill sized it to the full
+			// column height plus the panel's unbounded content, pushing the
+			// composer out of the window.
+			// Chat first, panel second: *a.rightPanelW is the CHAT width, so a
+			// drag right narrows the panel and a drag left widens it, and the
+			// percentage keeps the panel a sane share at any window width.
+			// The composer lives inside the chat pane, so resizing the panel
+			// moves the text and the input together.
 			chatPane := func() {
-				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Direction(ui.LeftToRight).Children(chat)
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+					chat()
+					composerRow()
+				})
 			}
-			ui.Split(c, &a.rightPanelW, panel, chatPane).Direction(ui.RightToLeft).SplitReset(420).Grow(1).Shrink(1).MinHeight(0)
+			panel := func() { a.changesPanel(c, e, cwd) }
+			_, winW := c.Size()
+			chatPct := float32(100)
+			if winW > 0 {
+				chatPct = 100 * (winW - a.rightPanelW) / winW
+			}
+			if a.rightPanelW <= 0 {
+				chatPct = 100 * (winW - 420) / winW
+			}
+			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatResetPercent(winW)).Grow(1).Shrink(1).MinHeight(0)
+			a.rightPanelW = panelWidthFromPercent(winW, chatPct)
 		} else {
 			chat()
+			composerRow()
 		}
-		ui.Column(c).Padding(0, 20).Children(func() {
-			centered(c, func() {
-				if th != nil && th.HasSnapshot {
-					a.requestCards(c, e, th)
-				}
-				a.composer(c, e, th)
-			})
-		})
 	})
 }
 
