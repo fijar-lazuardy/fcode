@@ -17,13 +17,13 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 1. Threads and chat timeline
 
-- [ ] **K** Answer an agent's question (`user_input`). Today you can only dismiss it.
+- [x] **K** Answer an agent's question (`user_input`)
 - [ ] **K** Work log / tool-call rows, collapsed "background work" details
 - [ ] **K** Proposed-plan cards (plan mode)
 - [ ] **K** Queued messages: queue while a turn runs, edit or "steer" a queued message
 - [ ] **M** Find in thread (Cmd+F)
 - [ ] **M** Timeline minimap, "unread since last visit" marker
-- [ ] **M** Mermaid diagrams, tables, zoomable images in messages
+- [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [ ] **M** HTML render dialog (`html_render` output)
 - [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
 - [ ] **M** Subagent / child-thread bar, child-thread approvals
@@ -35,14 +35,14 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 2. Composer
 
-- [ ] **K** File @-mentions (project file picker)
-- [ ] **K** Skill and model mentions
+- [x] **K** File @-mentions (project file picker)
+- [x] **K** Skill and model mentions
 - [ ] **K** Rich editor: code blocks with a language picker, list continuation
-- [ ] **K** Slash/command menu
+- [x] **K** Slash/command menu
 - [ ] **K** Draft per thread (survives switching threads or a restart)
 - [ ] **M** Stash drafts (stash menu)
 - [ ] **K** Runtime mode / "Full access" toggle
-- [ ] **K** Paste images and drop files
+- [ ] **K** Paste images and drop files (paste lands; drag-and-drop does not)
 - [ ] **M** Send variants: send in background, send and start a new thread
 - [ ] **M** Usage-limit banners, prompt length check
 - [ ] **M** Favorite models (star) and "Show more" in the model picker
@@ -57,23 +57,23 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Back/forward history, reopen closed view
 - [ ] **M** Saved views
 - [ ] **M** Search across project contents
-- [ ] **M** Thread status indicators (running, needs input, unread)
+- [ ] **M** Thread status indicators (running, needs input, unread) — running/needs-you pills land; unread does not
 
 ## 4. Diffs and checkpoints
 
-- [ ] **K** Diff panel per turn or per thread, with a file tree
+- [x] **K** Diff panel per turn or per thread, with a file tree
 - [ ] **K** Revert / undo to a checkpoint
 
 ## 5. Git and source control
 
-- [ ] **M** Git actions: commit, push, create PR from a thread
-- [ ] **M** Branch picker in the thread toolbar (only partly done now)
+- [x] **M** Git actions: commit, push, create PR from a thread
+- [ ] **M** Branch picker in the thread toolbar (branch badge + compare base picker; no checkout/switch)
 - [ ] **M** Source-control accounts (GitHub only, if any)
 - [ ] **D** Other forges (GitLab, Bitbucket, Forgejo, Azure, etc.)
 
 ## 6. Pull requests page
 
-- [ ] **M** Link a PR to a thread / show it on the thread
+- [ ] **M** Link a PR to a thread / show it on the thread (`PR #N` shown in the git popover after creation)
 - [ ] **D** Full PR page: list, filters, detail tabs, review comments, checks, labels, reviewers, stacks
 
 ## 7. Issues page
@@ -88,8 +88,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 9. Files
 
-- [ ] **M** File browser / explorer pane
-- [ ] **M** Read-only source preview with syntax highlighting
+- [x] **M** File browser / explorer pane
+- [x] **M** Read-only source preview with syntax highlighting
 - [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files
 
 ## 10. Preview browser
@@ -113,16 +113,16 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 14. Settings
 
-- [ ] **K** Providers: show installed provider instances and models (read-only)
+- [x] **K** Providers: show installed provider instances and models (read-only)
 - [ ] **M** Providers: add/configure instances, auth from the client
 - [ ] **K** Chat/thread defaults (default model, runtime mode, etc.)
 - [ ] **K** Notification settings (which events notify)
-- [ ] **K** Archived threads page (with unarchive)
+- [x] **K** Archived threads page (with unarchive)
 - [ ] **M** Worktrees layout + branch naming
 - [ ] **M** Keybindings editor
 - [ ] **M** Project settings: scripts, icon, repositories
 - [ ] **M** Snooze presets
-- [ ] **M** Thread title instructions / text generators
+- [ ] **M** Thread title instructions / text generators (source-control writer model only)
 - [ ] **M** Secrets (1Password etc.)
 - [ ] **M** Storage / maintenance / diagnostics pages
 - [ ] **M** About page (version, open-source licenses)
