@@ -104,13 +104,12 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), o
 				notes = shellNotices(before, e.shell.Threads)
 			}
 			pending := pendingCount(e.shell.Threads)
-			changed := pending != e.pending
 			e.pending = pending
 			e.mu.Unlock()
 			e.redraw()
-			if len(notes) > 0 || changed {
-				e.onShell(notes)
-			}
+			// Every change, not only the notice-worthy ones: shellChanged
+			// also closes an open thread the server dropped.
+			e.onShell(notes)
 			return err
 		})
 	return e

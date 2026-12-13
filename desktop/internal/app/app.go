@@ -34,10 +34,12 @@ type Options struct {
 	// SetTheme applies "system", "light" or "dark".
 	SetTheme func(theme string)
 	// Notify shows a desktop notification while Focused reports false;
-	// SetBadge shows how many threads wait on the user. Any may be nil.
+	// SetBadge shows how many threads wait on the user; SetTitle names the
+	// window after what it shows. Any may be nil.
 	Notify   func(title, body string, onClick func())
 	Focused  func() bool
 	SetBadge func(n int)
+	SetTitle func(title string)
 	// PickImages asks for image files to attach; nil hides the button.
 	// It is called off the main thread.
 	PickImages func() ([]string, error)
@@ -83,7 +85,8 @@ type App struct {
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
-	turnDiffs      map[string]*turnDiffState       // expanded turn diffs per item id
+	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
+	rightPanelW    float32                         // changes panel width, 420 when unset
 	queued         []func()                        // sidebar actions held until the env locks are released
 	rename         threadEdit                      // sidebar title being edited
 	renameDrawn    bool                            // the rename row was built this frame
@@ -96,15 +99,22 @@ type App struct {
 	composerFocus  ui.Handle
 	prefs          prefs
 	badge          int
+	title          string // last window title set
 	nextAttachment int
 	startLink      string // the pairing link the app was started with
 
 	theme    *ui.Theme // fcode's version of the system's theme
 	themeKey themeKey  // what it was made from
 
+	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
+	// main.go sets it, nil in tests.
+	setThreadMenuEnabled func(bool)
+	threadMenuOn         bool
+
 	pair     pairForm
 	project  projectForm
 	settings settingsForm
+	toast    string // message waiting for c.Toast in View
 }
 
 func New(opts Options) *App {
@@ -127,6 +137,7 @@ func New(opts Options) *App {
 	a := &App{
 		opts:           opts,
 		sidebarWidth:   260,
+		rightPanelW:    420,
 		lists:          map[string]*ui.ListState{},
 		drafts:         map[string]string{},
 		responding:     map[string]bool{},
@@ -136,6 +147,7 @@ func New(opts Options) *App {
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
 		images:         map[string]*imageState{},
+		rightPanelOpen: map[string]bool{},
 		prefs:          loadPrefs(opts.PrefsPath),
 	}
 	a.md.Extensions = parser.Default | parser.ExtDollarMath
@@ -210,7 +222,21 @@ func (a *App) View(c *ui.Context) {
 		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)
 	}
 	c.SetTheme(a.theme)
+	if t := a.windowTitle(); t != a.title && a.opts.SetTitle != nil {
+		a.title = t
+		a.opts.SetTitle(t)
+	}
 	a.shortcuts(c)
+	if open := a.HasOpenThread(); open != a.threadMenuOn {
+		a.threadMenuOn = open
+		if a.setThreadMenuEnabled != nil {
+			a.setThreadMenuEnabled(open)
+		}
+	}
+	if a.toast != "" {
+		c.Toast(a.toast)
+		a.toast = ""
+	}
 	if a.page == pagePair && len(a.envs) == 0 {
 		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
 		return
@@ -287,6 +313,69 @@ func (a *App) choose(id string) {
 	}
 }
 
+// toggleChangesPanel shows or hides the changes panel of the thread's env.
+func (a *App) toggleChangesPanel(e *Env, cwd string) {
+	key := a.gitPanelKey(e)
+	if a.rightPanelOpen[key] {
+		delete(a.rightPanelOpen, key)
+		return
+	}
+	a.rightPanelOpen[key] = true
+	a.loadChangesSource(e, cwd)
+}
+
+// loadChangesSource loads the selected source's diff when the panel opens.
+// Render never loads; the loaders guard themselves against repeats.
+func (a *App) loadChangesSource(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	switch gp.source {
+	case "thread":
+		a.loadThreadDiff(e, a.threadID)
+		return
+	case "branch":
+		a.loadBranchRefs(e, cwd)
+		a.loadBranchDiff(e, cwd)
+		return
+	}
+	a.loadGitStatus(e, cwd)
+	a.loadDiffPreview(e, cwd)
+}
+
+// threadCwd is the workspace root of the project a thread runs in, "" when
+// the shell does not know it yet.
+func (a *App) threadCwd(e *Env, projectID string) string {
+	if e == nil {
+		return ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.shell.Projects {
+		if e.shell.Projects[i].ID == projectID {
+			return e.shell.Projects[i].WorkspaceRoot
+		}
+	}
+	return ""
+}
+
+// toggleChangesPanelShortcut toggles the panel of the env in view, for the
+// menu bar and the shortcut; the panel only exists on a thread page.
+func (a *App) toggleChangesPanelShortcut() {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return
+	}
+	projectID := ""
+	e.mu.Lock()
+	for _, s := range e.shell.Threads {
+		if s.ID == a.threadID {
+			projectID = s.ProjectID
+			break
+		}
+	}
+	e.mu.Unlock()
+	a.toggleChangesPanel(e, a.threadCwd(e, projectID))
+}
+
 // leavePage ends the live streams only the current page needed.
 func (a *App) leavePage() {
 	switch a.page {
@@ -300,6 +389,7 @@ func (a *App) leavePage() {
 			e.unwatchAccess()
 		}
 	}
+	a.rename = threadEdit{}
 	a.sendErr = ""
 }
 

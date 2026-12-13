@@ -140,6 +140,7 @@ type harness struct {
 	notes   []string // "title: body" of each notification shown
 	clicks  []func() // their click handlers
 	badges  []int    // every badge count set
+	titles  []string // every window title set
 	link    string   // the pairing link the next start opens with
 	picked  []string // files the image picker returns
 }
@@ -184,6 +185,7 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 		},
 		Focused:    func() bool { return h.focused },
 		SetBadge:   func(n int) { h.badges = append(h.badges, n) },
+		SetTitle:   func(t string) { h.titles = append(h.titles, t) },
 		PickImages: func() ([]string, error) { return h.picked, nil },
 	})
 	if h.link != "" {

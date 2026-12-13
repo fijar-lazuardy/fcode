@@ -20,10 +20,32 @@ const (
 	CmdRenameThread
 	CmdPinThread
 	CmdArchiveThread
+	CmdToggleChangesPanel
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
 func (a *App) RunCommand(cmd Command) { a.win.Update(func() { a.run(cmd) }) }
+
+// HasOpenThread reports whether a thread is open, so the menu bar can grey
+// the Thread actions out. Called on the main thread.
+func (a *App) HasOpenThread() bool {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.shell.Threads {
+		if s.ID == a.threadID {
+			return true
+		}
+	}
+	return false
+}
+
+// SetThreadMenuEnabled sets how the menu bar greys the Thread actions in or
+// out; main.go wires it to the app menu.
+func (a *App) SetThreadMenuEnabled(fn func(bool)) { a.setThreadMenuEnabled = fn }
 
 func (a *App) run(cmd Command) {
 	if len(a.envs) == 0 {
@@ -44,6 +66,8 @@ func (a *App) run(cmd Command) {
 		a.stepThread(-1)
 	case CmdSettings:
 		a.openSettings()
+	case CmdToggleChangesPanel:
+		a.toggleChangesPanelShortcut()
 	case CmdRenameThread, CmdPinThread, CmdArchiveThread:
 		e, th, ok := a.currentThread()
 		switch {
@@ -89,6 +113,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
 	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
 	bind(ui.Cmd, ui.KeyComma, CmdSettings)
+	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the

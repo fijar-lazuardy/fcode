@@ -69,6 +69,10 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary, id string) 
 		do("thread.archive", nil)
 	}
 	m.Separator()
+	if m.Item("Show changes panel").Chosen() {
+		a.queued = append(a.queued, func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) })
+	}
+	m.Separator()
 	if m.Item("Delete…").Danger().Chosen() {
 		a.confirmDelete = id
 	}

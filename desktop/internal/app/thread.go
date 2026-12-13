@@ -25,6 +25,34 @@ func (a *App) listState(key string) *ui.ListState {
 	return l
 }
 
+// panelWidthFromPercent converts a chat-pane percentage of winW back to the
+// panel's width in DIPs.
+func panelWidthFromPercent(winW, chatPct float32) float32 {
+	if winW <= 0 {
+		return 420
+	}
+	w := winW * (100 - chatPct) / 100
+	if w < 40 {
+		return 40
+	}
+	return w
+}
+
+// chatResetPercent is the chat percentage for the default 420 DIP panel.
+func chatResetPercent(winW float32) float32 {
+	if winW <= 0 {
+		return 50
+	}
+	p := 100 * (winW - 420) / winW
+	if p < 0 {
+		return 0
+	}
+	if p > 100 {
+		return 100
+	}
+	return p
+}
+
 func (a *App) threadView(c *ui.Context, e *Env) {
 	t := c.Theme()
 	e.mu.Lock()
@@ -66,6 +94,16 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		cwd = project.WorkspaceRoot
 	}
 
+	var summary *state.ThreadSummary
+	if a.page == pageThread {
+		for _, s := range e.shell.Threads {
+			if s.ID == a.threadID {
+				summary = &s
+				break
+			}
+		}
+	}
+
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
@@ -81,47 +119,98 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
+			if cwd != "" && a.page == pageThread {
+				label := "Show changes panel"
+				if a.rightPanelOpen[a.gitPanelKey(e)] {
+					label = "Hide changes panel"
+				}
+				btn := toggleIconButton(c, iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
+				if btn.Clicked() {
+					a.toggleChangesPanel(e, cwd)
+				}
+			}
+			if summary != nil {
+				more := ui.ButtonBase(c).Label("Thread actions").Tooltip("Thread actions").Padding(5).Radius(6)
+				if more.Hovered() {
+					more.Background(t.SurfaceHover)
+				}
+				more.Children(func() { ui.Icon(c, iconMore).FontSize(15).TextColor(t.TextMuted) })
+				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary, itemID("thread", e.ID(), summary.ID)) })
+			}
 		})
-		if cwd != "" && a.page == pageThread {
-			a.gitActionPanel(c, e, cwd)
-		}
-		switch {
-		case a.page == pageNewThread:
-			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-				ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-				ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
-			})
-		case th == nil || !th.HasSnapshot:
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
-		default:
-			rows := th.Visible
-			list := a.listState(e.ID() + "/" + th.ID)
-			list.Key = func(i int) any { return rows[i].SourceItemID }
-			ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-				centered(c, func() { a.turnItem(c, e, rows[i].Item) })
-			}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
-			if !list.AtEnd() {
-				ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
-					b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
-						Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
-					b.Children(func() {
-						ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
-						ui.Text(c, "Jump to latest").FontSize(12)
-					})
-					if b.Clicked() {
-						list.ScrollToEnd()
+		composerRow := func() {
+			ui.Column(c).Padding(0, 20).Children(func() {
+				centered(c, func() {
+					if th != nil && th.HasSnapshot {
+						a.requestCards(c, e, th)
 					}
+					a.composer(c, e, th)
 				})
+			})
+		}
+		panelOpen := cwd != "" && a.page == pageThread && a.rightPanelOpen[a.gitPanelKey(e)]
+		chat := func() {
+			switch {
+			case a.page == pageNewThread:
+				ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+					ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
+					ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
+				})
+			case th == nil || !th.HasSnapshot:
+				ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+			default:
+				rows := th.Visible
+				list := a.listState(e.ID() + "/" + th.ID)
+				list.Key = func(i int) any { return rows[i].SourceItemID }
+				ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
+					centered(c, func() { a.turnItem(c, e, rows[i].Item) })
+				}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
+				if !list.AtEnd() {
+					ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
+						b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
+							Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
+						b.Children(func() {
+							ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
+							ui.Text(c, "Jump to latest").FontSize(12)
+						})
+						if b.Clicked() {
+							list.ScrollToEnd()
+						}
+					})
+				}
 			}
 		}
-		ui.Column(c).Padding(0, 20).Children(func() {
-			centered(c, func() {
-				if th != nil && th.HasSnapshot {
-					a.requestCards(c, e, th)
-				}
-				a.composer(c, e, th)
-			})
-		})
+		if panelOpen {
+			// Grow (not Fill): the split takes the leftover height and can
+			// shrink below the panel's content. Fill sized it to the full
+			// column height plus the panel's unbounded content, pushing the
+			// composer out of the window.
+			// Chat first, panel second: *a.rightPanelW is the CHAT width, so a
+			// drag right narrows the panel and a drag left widens it, and the
+			// percentage keeps the panel a sane share at any window width.
+			// The composer lives inside the chat pane, so resizing the panel
+			// moves the text and the input together.
+			chatPane := func() {
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+					chat()
+					composerRow()
+				})
+			}
+			panel := func() { a.changesPanel(c, e, cwd) }
+			_, winW := c.Size()
+			chatPct := float32(100)
+			if winW > 0 {
+				chatPct = 100 * (winW - a.rightPanelW) / winW
+			}
+			if a.rightPanelW <= 0 {
+				chatPct = 100 * (winW - 420) / winW
+			}
+			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatResetPercent(winW)).Grow(1).Shrink(1).MinHeight(0)
+			a.rightPanelW = panelWidthFromPercent(winW, chatPct)
+		} else {
+			chat()
+			composerRow()
+		}
 	})
 }
 

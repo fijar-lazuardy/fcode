@@ -5,19 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
-)
-
-const (
-	gitTabActions = iota
-	gitTabFiles
-	gitTabDiff
-	gitTabBrowse
 )
 
 // gitPanel holds the git operations state for a thread's workspace.
@@ -27,7 +22,6 @@ type gitPanel struct {
 	running bool
 	err     string
 	result  string
-	tab     int
 
 	// vcs status fields
 	isRepo         bool
@@ -45,14 +39,41 @@ type gitPanel struct {
 
 	// diff viewer
 	diffText    string
-	diffFiles   []diffFileStat
 	diffLoading bool
 	diffErr     string
 
-	// diff options
-	hideWhitespace   bool
-	collapsedFiles   map[string]bool // file path -> collapsed state
-	diffExpanded     bool            // show full height diff
+	// changes view of the right panel
+	source          string        // "working", "thread" or "branch": which diff the panel shows
+	sourceIdx       int           // the segmented control's index: 0 working, 1 thread, 2 branch
+	viewIdx         int           // the segmented control's index: 0 changes, 1 files
+	threadDiffFiles []changedFile // the thread's diff's files, parsed once on load
+	branchDiffFiles []changedFile // the branch comparison's files, parsed once on load
+	branchDiffText  string
+	branchDiffErr   string
+	baseRef         string   // chosen comparison branch; "" = server default
+	branchRefs      []string // local branches offered by the picker
+	branchRefsLoad  bool
+	branchRefsErr   string
+	branchRefsRepo  bool
+	diffViewer      *editor.DiffState
+	diffViewerKey   string
+	fileEditor      *editor.State
+	fileEditorPath  string
+	fileEditorText  string
+
+	// files view of the right panel
+	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
+	treeOpen      map[string]*bool       // key = relative dir, open state (pointer for ui.Tree)
+	treeLoading   map[string]bool        // key = relative dir, loading state
+	treeErr       map[string]string      // key = relative dir, error message
+	treeTruncated map[string]bool        // key = relative dir, listing was truncated
+	fileView      struct {
+		Path      string // workspace-relative path of the file being viewed
+		Contents  string // file contents
+		Truncated bool   // whether the file was truncated
+		Loading   bool   // whether the file is loading
+		Err       string // error message if loading failed
+	}
 
 	// turn diff (full thread diff)
 	turnDiffText    string
@@ -68,12 +89,6 @@ type gitPanel struct {
 	textGenModelLoaded bool
 	textGenModelOpen   bool // popover open
 
-	// file browser
-	fileBrowserOpen bool
-	fileBrowserPath string   // current directory
-	fileBrowserFiles []fileEntry
-	fileBrowserLoading bool
-	fileBrowserErr   string
 }
 
 type changedFile struct {
@@ -82,12 +97,16 @@ type changedFile struct {
 	Deletions  int    `json:"deletions"`
 }
 
+// fileEntry is one ProjectEntry from projects.listEntries; Path is
+// workspace-relative.
 type fileEntry struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	IsDir bool   `json:"isDir"`
-	Size  int64  `json:"size"`
+	Path    string `json:"path"`
+	Kind    string `json:"kind"`
+	Ignored bool   `json:"ignored"`
 }
+
+func (f fileEntry) IsDir() bool  { return f.Kind == "directory" }
+func (f fileEntry) Name() string { return filepath.Base(f.Path) }
 
 type diffFileStat struct {
 	Path         string  `json:"path"`
@@ -108,9 +127,9 @@ type vcsStatusResult struct {
 		Insertions int           `json:"insertions"`
 		Deletions  int           `json:"deletions"`
 	} `json:"workingTree"`
-	HasUpstream    bool `json:"hasUpstream"`
-	AheadCount     int  `json:"aheadCount"`
-	BehindCount    int  `json:"behindCount"`
+	HasUpstream           bool `json:"hasUpstream"`
+	AheadCount            int  `json:"aheadCount"`
+	BehindCount           int  `json:"behindCount"`
 	SourceControlProvider *struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
@@ -128,6 +147,7 @@ type diffPreviewResult struct {
 	Sources []struct {
 		Kind    string         `json:"kind"`
 		Title   string         `json:"title"`
+		BaseRef *string        `json:"baseRef"`
 		Diff    string         `json:"diff"`
 		Files   []diffFileStat `json:"files"`
 	} `json:"sources"`
@@ -183,7 +203,14 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 	}
 	gp := a.gitPanels[key]
 	if gp == nil {
-		gp = &gitPanel{}
+		gp = &gitPanel{
+			source:        "working",
+			treeChildren:  map[string][]fileEntry{},
+			treeOpen:      map[string]*bool{},
+			treeLoading:   map[string]bool{},
+			treeErr:       map[string]string{},
+			treeTruncated: map[string]bool{},
+		}
 		a.gitPanels[key] = gp
 	}
 	return gp
@@ -191,7 +218,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 
 // serverSettingsResult is the subset of server.getSettings we care about.
 type serverSettingsResult struct {
-	TextGenerationModelSelection *state.ModelSelection `json:"textGenerationModelSelection"`
+	TextGenerationModelSelection      *state.ModelSelection `json:"textGenerationModelSelection"`
 	SourceControlWriterModelSelection *state.ModelSelection `json:"sourceControlWriterModelSelection"`
 }
 
@@ -306,15 +333,12 @@ func (a *App) loadDiffPreview(e *Env, cwd string) {
 			return
 		}
 		var allDiff strings.Builder
-		var allFiles []diffFileStat
 		for _, src := range res.Sources {
 			if src.Diff != "" {
 				allDiff.WriteString(src.Diff)
 			}
-			allFiles = append(allFiles, src.Files...)
 		}
 		gp.diffText = allDiff.String()
-		gp.diffFiles = allFiles
 	})
 }
 
@@ -323,13 +347,20 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 	if gp.turnDiffLoading {
 		return
 	}
+	toTurnCount := a.threadTurnCount(e, threadID)
+	if toTurnCount == 0 {
+		gp.turnDiffText = ""
+		gp.threadDiffFiles = nil
+		gp.turnDiffErr = ""
+		return
+	}
 	gp.turnDiffLoading = true
 	gp.turnDiffErr = ""
 	later(a, func(ctx context.Context) (threadDiffResult, error) {
 		var res threadDiffResult
 		raw, err := e.backend.Call(ctx, "orchestration.getFullThreadDiff", map[string]any{
 			"threadId":    threadID,
-			"toTurnCount": 999999,
+			"toTurnCount": toTurnCount,
 		})
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
@@ -352,7 +383,160 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 			}
 		}
 		gp.turnDiffText = buf.String()
+		a.parseThreadDiffFiles(gp)
 	})
+}
+
+// threadTurnCount is the newest completed run's ordinal in the thread
+// projection, which the server stamps onto checkpoints as appRunOrdinal.
+// orchestration.getFullThreadDiff rejects a toTurnCount past the last
+// checkpointed turn, so 999999 always failed and the panel showed an empty
+// thread diff. Called with e.mu held, like projectRoot.
+func (a *App) threadTurnCount(e *Env, threadID string) int {
+	entry := e.threads[threadID]
+	if entry == nil || entry.data == nil {
+		return 0
+	}
+	max := 0
+	for _, run := range entry.data.Runs {
+		if run.Status == "completed" && run.Ordinal > max {
+			max = run.Ordinal
+		}
+	}
+	return max
+}
+
+// loadBranchRefs lists local branches for the branch comparison picker.
+func (a *App) loadBranchRefs(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if cwd == "" || gp.branchRefsLoad || gp.branchRefs != nil {
+		return
+	}
+	gp.branchRefsLoad = true
+	gp.branchRefsErr = ""
+	later(a, func(ctx context.Context) (refsResult, error) {
+		var res refsResult
+		raw, err := e.backend.Call(ctx, "vcs.listRefs", map[string]any{
+			"cwd": cwd, "refKind": "local", "limit": 200,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res refsResult, err error) {
+		gp.branchRefsLoad = false
+		if err != nil {
+			gp.branchRefsErr = "Could not list branches: " + friendly(err)
+			return
+		}
+		gp.branchRefsRepo = res.IsRepo
+		def, current := "", ""
+		refs := make([]string, 0, len(res.Refs))
+		for _, r := range res.Refs {
+			refs = append(refs, r.Name)
+			if r.IsDefault && def == "" {
+				def = r.Name
+			}
+			if r.Current {
+				current = r.Name
+			}
+		}
+		slices.Sort(refs)
+		gp.branchRefs = refs
+		if gp.baseRef == "" {
+			// The server resolves the default base when baseRef is omitted;
+			// preselect that branch here so the picker reads truthfully.
+			gp.baseRef = firstNonEmpty(def, firstOf(refs))
+			_ = current
+		}
+	})
+}
+
+// loadBranchDiff loads the committed branch-range diff: merge-base of the
+// chosen base and HEAD through HEAD, via review.getDiffPreview. The server
+// resolves a remote-tracking ref when the picker holds a short name.
+func (a *App) loadBranchDiff(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	if gp.diffLoading || cwd == "" {
+		return
+	}
+	gp.diffLoading = true
+	gp.branchDiffErr = ""
+	baseRef := gp.baseRef
+	later(a, func(ctx context.Context) (diffPreviewResult, error) {
+		var res diffPreviewResult
+		payload := map[string]any{
+			"cwd":        cwd,
+			"sourceKind": "branch-range",
+		}
+		if baseRef != "" {
+			payload["baseRef"] = baseRef
+		}
+		raw, err := e.backend.Call(ctx, "review.getDiffPreview", payload)
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res diffPreviewResult, err error) {
+		gp.diffLoading = false
+		if err != nil {
+			gp.branchDiffErr = friendly(err)
+			return
+		}
+		gp.branchDiffText = ""
+		gp.branchDiffFiles = nil
+		for _, src := range res.Sources {
+			if src.Kind != "branch-range" {
+				continue
+			}
+			if src.BaseRef != nil && *src.BaseRef != "" {
+				gp.baseRef = *src.BaseRef
+			}
+			gp.branchDiffText = src.Diff
+			for _, f := range src.Files {
+				gp.branchDiffFiles = append(gp.branchDiffFiles, changedFile{
+					Path: f.Path, Insertions: f.Additions, Deletions: f.Deletions,
+				})
+			}
+			if len(src.Files) == 0 && src.Diff != "" {
+				for _, f := range parseUnifiedDiff(src.Diff) {
+					add, del := 0, 0
+					for _, l := range f.Lines {
+						if l.Kind == '+' {
+							add++
+						} else if l.Kind == '-' {
+							del++
+						}
+					}
+					gp.branchDiffFiles = append(gp.branchDiffFiles, changedFile{
+						Path: f.Path(), Insertions: add, Deletions: del,
+					})
+				}
+			}
+		}
+	})
+}
+
+// parseThreadDiffFiles lists the files a thread diff covers, parsed once on
+// load so the panel's file list is not re-parsed every frame.
+func (a *App) parseThreadDiffFiles(gp *gitPanel) {
+	if gp.turnDiffText == "" {
+		gp.threadDiffFiles = nil
+		return
+	}
+	var files []changedFile
+	for _, f := range parseUnifiedDiff(gp.turnDiffText) {
+		add, del := 0, 0
+		for _, l := range f.Lines {
+			if l.Kind == '+' {
+				add++
+			} else if l.Kind == '-' {
+				del++
+			}
+		}
+		files = append(files, changedFile{Path: f.Path(), Insertions: add, Deletions: del})
+	}
+	gp.threadDiffFiles = files
 }
 
 func (a *App) runGitAction(e *Env, cwd, action string) {
@@ -435,59 +619,41 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 			a.loadTextGenModel(e)
 		}
 	}
+	a.gitActionPopover(c, e, gp, cwd, b)
 }
 
-// gitActionPanel renders the expanded git operations card below the header.
-func (a *App) gitActionPanel(c *ui.Context, e *Env, cwd string) {
-	gp := a.getGitPanel(e)
-	if !gp.open || !gp.isRepo {
+// gitActionPopover renders the git operations card as a popover anchored to
+// the branch badge: it floats above the chat instead of pushing it down.
+// Clicking outside it, pressing Escape, or the close button sets *open to
+// false. Files, Diff and Browse live in the right-side changes panel.
+func (a *App) gitActionPopover(c *ui.Context, e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
+	if !gp.isRepo {
 		return
 	}
 	t := c.Theme()
-
-	centered(c, func() {
-		card(c.Key("git-panel")).Gap(10).Padding(12, 14).Margin(0, 20, 0, 20).Children(func() {
-			// Header
+	p := ui.PopoverBase(c.Key("git-panel"), anchor, &gp.open, func(panel ui.Element) {
+		panel.Margin(6, 0, 0, 0).Width(560).MaxWidth(760)
+		card(c.Key("git-panel-card")).Gap(10).Padding(12, 14).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconGitBranch).FontSize(14).TextColor(t.TextMuted)
 				ui.Text(c, gp.refName).FontWeight(600).FontSize(13)
 				ui.Spacer(c)
-				if gp.loading || gp.diffLoading || gp.turnDiffLoading {
+				if gp.loading {
 					ui.Spinner(c)
 				}
 				if iconButton(c, iconRefresh, "Refresh").Clicked() {
 					a.loadGitStatus(e, cwd)
-					if gp.tab == gitTabDiff {
-						a.loadDiffPreview(e, cwd)
-					}
 				}
 				if iconButton(c, iconX, "Close").Clicked() {
 					gp.open = false
 				}
 			})
-
-			// Tabs
-			if segmented(c.Key("git-tab"), &gp.tab, "Actions", "Files", "Diff", "Browse").Changed() {
-				if gp.tab == gitTabDiff && gp.diffText == "" && !gp.diffLoading {
-					a.loadDiffPreview(e, cwd)
-				}
-				if gp.tab == gitTabBrowse && len(gp.fileBrowserFiles) == 0 && !gp.fileBrowserLoading {
-					a.loadFileBrowser(e, cwd, cwd)
-				}
-			}
-
-			switch gp.tab {
-			case gitTabActions:
-				a.gitActionsTab(c, e, gp, cwd)
-			case gitTabFiles:
-				a.gitFilesTab(c, e, gp, cwd)
-			case gitTabDiff:
-				a.gitDiffTab(c, e, gp, cwd)
-			case gitTabBrowse:
-				a.gitBrowseTab(c, e, gp, cwd)
-			}
+			a.gitActionsTab(c, e, gp, cwd)
 		})
 	})
+	if p.Dismissed() {
+		gp.open = false
+	}
 }
 
 // gitActionsTab renders the commit/push/PR controls.
@@ -570,38 +736,6 @@ func (a *App) gitActionsTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 	}
 }
 
-// gitFilesTab renders the file tree of changed files.
-func (a *App) gitFilesTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
-	t := c.Theme()
-
-	if !gp.hasChanges || len(gp.files) == 0 {
-		ui.Text(c, "No changed files").FontSize(12).TextColor(t.TextMuted)
-		return
-	}
-
-	// Summary line
-	ui.Text(c, fmt.Sprintf("%d file%s changed  (+%d / -%d)",
-		len(gp.files), plural(len(gp.files)), gp.insertions, gp.deletions)).
-		FontSize(12).TextColor(t.TextMuted)
-
-	// Thread diff button
-	if gp.turnDiffText == "" && !gp.turnDiffLoading && a.threadID != "" {
-		if ui.Button(c, "Load thread diff").Clicked() {
-			a.loadThreadDiff(e, a.threadID)
-		}
-	}
-	if gp.turnDiffErr != "" {
-		ui.Text(c, gp.turnDiffErr).Wrap().FontSize(12).TextColor(t.Danger)
-	}
-
-	// File list
-	ui.Column(c).Gap(2).Children(func() {
-		for _, f := range gp.files {
-			a.fileRow(c, e, gp, f)
-		}
-	})
-}
-
 // fileRow renders one changed file with stats and a comment button.
 func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 	t := c.Theme()
@@ -614,7 +748,13 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		b.Background(t.SurfaceHover)
 	}
 	b.Children(func() {
-		ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
+		fIcon, fColor := fileIconFor(f.Path)
+		ic := ui.Icon(c, fIcon).FontSize(13)
+		if fColor != (ui.Color{}) {
+			ic.TextColor(fColor)
+		} else {
+			ic.TextColor(t.TextMuted)
+		}
 		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
 
 		dir := filepath.Dir(f.Path)
@@ -639,187 +779,6 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		} else {
 			gp.selectedFile = f.Path
 		}
-	}
-}
-
-// gitDiffTab renders the unified diff text.
-func (a *App) gitDiffTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
-	t := c.Theme()
-
-	if gp.diffErr != "" {
-		ui.Text(c, gp.diffErr).Wrap().FontSize(12).TextColor(t.Danger)
-		return
-	}
-	if gp.diffLoading {
-		return
-	}
-
-	// Diff options toolbar
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		// Whitespace toggle
-		wsLabel := "Show whitespace"
-		if gp.hideWhitespace {
-			wsLabel = "Whitespace hidden"
-		}
-		if toggleButton(c, iconEye, wsLabel, !gp.hideWhitespace).Clicked() {
-			gp.hideWhitespace = !gp.hideWhitespace
-		}
-
-		// Expand/collapse toggle
-		expandLabel := "Expand"
-		if gp.diffExpanded {
-			expandLabel = "Collapse"
-		}
-		if toggleButton(c, iconChevron, expandLabel, gp.diffExpanded).Clicked() {
-			gp.diffExpanded = !gp.diffExpanded
-		}
-
-		ui.Spacer(c)
-
-		// File count summary
-		if len(gp.diffFiles) > 0 {
-			ui.Text(c, fmt.Sprintf("%d file%s", len(gp.diffFiles), plural(len(gp.diffFiles)))).
-				FontSize(11).TextColor(t.TextMuted)
-		}
-	})
-
-	// Diff file stats with collapsible sections
-	if len(gp.diffFiles) > 0 {
-		ui.Column(c).Gap(2).Children(func() {
-			for _, f := range gp.diffFiles {
-				collapsed := gp.collapsedFiles != nil && gp.collapsedFiles[f.Path]
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					// Collapse toggle
-					chevron := "▸"
-					if !collapsed {
-						chevron = "▾"
-					}
-					cb := ui.ButtonBase(c).Label("Toggle").Padding(2).Radius(4)
-					if cb.Hovered() {
-						cb.Background(t.SurfaceHover)
-					}
-					cb.Children(func() {
-						ui.Text(c, chevron).FontSize(10).TextColor(t.TextMuted)
-					})
-					if cb.Clicked() {
-						if gp.collapsedFiles == nil {
-							gp.collapsedFiles = map[string]bool{}
-						}
-						gp.collapsedFiles[f.Path] = !collapsed
-					}
-
-					label := changeLabel(f.ChangeType)
-					fg := changeColor(t, f.ChangeType)
-					ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg).MinWidth(12)
-					ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
-					if f.Additions > 0 {
-						ui.Text(c, fmt.Sprintf("+%d", f.Additions)).FontSize(10).TextColor(t.Success)
-					}
-					if f.Deletions > 0 {
-						ui.Text(c, fmt.Sprintf("-%d", f.Deletions)).FontSize(10).TextColor(t.Danger)
-					}
-				})
-			}
-		})
-	}
-
-	// Unified diff
-	if gp.diffText == "" {
-		ui.Text(c, "No diff to show").FontSize(12).TextColor(t.TextMuted)
-		return
-	}
-
-	diffText := gp.diffText
-	if gp.hideWhitespace {
-		diffText = filterWhitespaceChanges(diffText)
-	}
-
-	maxHeight := float32(400)
-	if gp.diffExpanded {
-		maxHeight = 800
-	}
-	a.diffBlockWithOptions(c, e, diffText, gp.collapsedFiles, maxHeight)
-
-	// Thread diff section
-	if gp.turnDiffText != "" {
-		ui.Column(c).Gap(4).Margin(8, 0, 0, 0).Children(func() {
-			sectionLabel(c, "Thread changes")
-			a.diffBlockWithComments(c, e, gp.turnDiffText)
-		})
-	}
-}
-
-// gitBrowseTab renders the workspace file browser.
-func (a *App) gitBrowseTab(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
-	t := c.Theme()
-
-	// Path breadcrumb and navigation
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		path := gp.fileBrowserPath
-		if path == "" {
-			path = cwd
-		}
-		// Parent button
-		if path != cwd && path != "/" {
-			pb := ui.ButtonBase(c).Label("Parent").Tooltip("Go to parent directory").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
-			if pb.Hovered() {
-				pb.Background(t.SurfaceHover)
-			}
-			pb.Children(func() {
-				ui.Icon(c, iconArrowUp).FontSize(12).TextColor(t.TextMuted)
-				ui.Text(c, "Up").FontSize(11)
-			})
-			if pb.Clicked() {
-				parent := filepath.Dir(path)
-				a.loadFileBrowser(e, cwd, parent)
-			}
-		}
-		// Home button (project root)
-		if path != cwd {
-			hb := ui.ButtonBase(c).Label("Home").Tooltip("Go to project root").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
-			if hb.Hovered() {
-				hb.Background(t.SurfaceHover)
-			}
-			hb.Children(func() {
-				ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-				ui.Text(c, "Root").FontSize(11)
-			})
-			if hb.Clicked() {
-				a.loadFileBrowser(e, cwd, cwd)
-			}
-		}
-		ui.Spacer(c)
-		if gp.fileBrowserLoading {
-			ui.Spinner(c)
-		}
-		if iconButton(c, iconRefresh, "Refresh").Clicked() {
-			a.loadFileBrowser(e, cwd, gp.fileBrowserPath)
-		}
-	})
-
-	// Current path
-	ui.Row(c).Gap(4).Padding(4, 0).Children(func() {
-		ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-		path := gp.fileBrowserPath
-		if path == "" {
-			path = cwd
-		}
-		ui.Text(c, shortenPath(path)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
-	})
-
-	if gp.fileBrowserErr != "" {
-		ui.Text(c, gp.fileBrowserErr).Wrap().FontSize(12).TextColor(t.Danger)
-	}
-
-	// File list
-	if len(gp.fileBrowserFiles) > 0 {
-		ui.Column(c).Gap(2).Children(func() {
-			for _, f := range gp.fileBrowserFiles {
-				a.fileEntryRow(c, e, gp, cwd, f)
-			}
-		})
-	} else if !gp.fileBrowserLoading && gp.fileBrowserErr == "" {
-		ui.Text(c, "Empty directory").FontSize(12).TextColor(t.TextMuted)
 	}
 }
 
@@ -922,7 +881,7 @@ func (a *App) diffBlockWithComments(c *ui.Context, e *Env, diff string) {
 	lines := strings.Split(diff, "\n")
 	lineCtx := parseDiffContext(diff)
 
-	addBg := ui.RGBA(34, 197, 94, 0.08)  // green tint
+	addBg := ui.RGBA(34, 197, 94, 0.08)   // green tint
 	delBg := ui.RGBA(239, 68, 68, 0.08)   // red tint
 	hunkBg := ui.RGBA(96, 165, 250, 0.08) // blue tint
 	if !t.Dark {
@@ -1186,231 +1145,114 @@ func toggleButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Ele
 	return b
 }
 
-// filterWhitespaceChanges removes whitespace-only changes from a unified diff.
-func filterWhitespaceChanges(diff string) string {
-	lines := strings.Split(diff, "\n")
-	var result []string
-	var pendingAdd, pendingDel []string
-
-	flushPending := func() {
-		// Check if pending changes are whitespace-only
-		if len(pendingAdd) > 0 || len(pendingDel) > 0 {
-			// Compare non-whitespace content
-			addContent := ""
-			delContent := ""
-			for _, l := range pendingAdd {
-				addContent += strings.TrimSpace(strings.TrimPrefix(l, "+"))
-			}
-			for _, l := range pendingDel {
-				delContent += strings.TrimSpace(strings.TrimPrefix(l, "-"))
-			}
-			// Only keep if content differs (not just whitespace)
-			if addContent != delContent {
-				result = append(result, pendingDel...)
-				result = append(result, pendingAdd...)
-			}
-		}
-		pendingAdd, pendingDel = nil, nil
-	}
-
-	for _, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-			pendingAdd = append(pendingAdd, line)
-		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
-			pendingDel = append(pendingDel, line)
-		default:
-			flushPending()
-			result = append(result, line)
-		}
-	}
-	flushPending()
-	return strings.Join(result, "\n")
-}
-
-// diffBlockWithOptions renders a diff with collapsed files and configurable max height.
-func (a *App) diffBlockWithOptions(c *ui.Context, e *Env, diff string, collapsed map[string]bool, maxHeight float32) {
-	t := c.Theme()
-	lines := strings.Split(diff, "\n")
-	lineCtx := parseDiffContext(diff)
-
-	addBg := ui.RGBA(34, 197, 94, 0.08)
-	delBg := ui.RGBA(239, 68, 68, 0.08)
-	hunkBg := ui.RGBA(96, 165, 250, 0.08)
-	if !t.Dark {
-		addBg = ui.RGBA(34, 197, 94, 0.12)
-		delBg = ui.RGBA(239, 68, 68, 0.12)
-		hunkBg = ui.RGBA(96, 165, 250, 0.12)
-	}
-
-	// Build visible line indices based on collapsed state
-	var visibleLines []int
-	var currentFile string
-	for i, ctx := range lineCtx {
-		if ctx.FilePath != "" && ctx.FilePath != currentFile {
-			currentFile = ctx.FilePath
-		}
-		if collapsed != nil && collapsed[currentFile] {
-			// Skip lines for collapsed files, but show file header
-			line := lines[i]
-			if strings.HasPrefix(line, "diff --git") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+++") {
-				visibleLines = append(visibleLines, i)
-			}
-			continue
-		}
-		visibleLines = append(visibleLines, i)
-	}
-
-	list := a.listState("diff-block-opts")
-	list.FollowEnd = false
-	ui.List(c.Key("diff-lines-opts"), list, len(visibleLines), func(vi int) {
-		i := visibleLines[vi]
-		line := lines[i]
-		ctx := diffLineContext{}
-		if i < len(lineCtx) {
-			ctx = lineCtx[i]
-		}
-
-		var bg ui.Color
-		var fg ui.Color
-		switch {
-		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
-			fg = t.TextMuted
-		case strings.HasPrefix(line, "@@"):
-			bg, fg = hunkBg, t.Accent
-		case strings.HasPrefix(line, "+"):
-			bg, fg = addBg, t.Success
-		case strings.HasPrefix(line, "-"):
-			bg, fg = delBg, t.Danger
-		default:
-			fg = t.Text
-		}
-
-		b := ui.ButtonBase(c).Label("Diff line").Padding(0, 4).Radius(0).Gap(0).AlignItems(ui.Start).Justify(ui.Start)
-		if bg != (ui.Color{}) {
-			b.Background(bg)
-		}
-		showComment := e != nil && ctx.FilePath != "" && ctx.LineNumber > 0 && b.Hovered()
-		b.Children(func() {
-			ui.Text(c, fmt.Sprintf("%4d", i+1)).FontSize(11).Font("monospace").TextColor(pal(c).subtle).MinWidth(36)
-			el := ui.Text(c, line).FontSize(11).Font("monospace").Selectable().Wrap().Grow(1)
-			if fg != (ui.Color{}) {
-				el.TextColor(fg)
-			}
-			if showComment {
-				if iconButton(c, iconMessageCircle, "Comment on this line").Clicked() {
-					a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
-				}
-			}
-		})
-		if showComment && b.Clicked() {
-			a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
-		}
-	}).MaxHeight(maxHeight).Radius(8).Background(t.SurfaceHover).Padding(4, 0)
-}
-
-// loadFileBrowser loads the file list for a directory.
-func (a *App) loadFileBrowser(e *Env, cwd, path string) {
+// loadTreeFolder loads the children of a directory in the tree, if not already loaded.
+func (a *App) loadTreeFolder(e *Env, cwd, dir string) {
 	gp := a.getGitPanel(e)
-	if gp.fileBrowserLoading {
+	if gp.treeLoading[dir] || gp.treeChildren[dir] != nil {
 		return
 	}
-	gp.fileBrowserLoading = true
-	gp.fileBrowserErr = ""
+	gp.treeLoading[dir] = true
+	gp.treeErr[dir] = ""
 
-	if path == "" {
-		path = cwd
-	}
-	gp.fileBrowserPath = path
-
-	later(a, func(ctx context.Context) ([]fileEntry, error) {
+	later(a, func(ctx context.Context) (struct {
+		Entries   []fileEntry `json:"entries"`
+		Truncated bool        `json:"truncated"`
+	}, error) {
 		var res struct {
-			Files []fileEntry `json:"files"`
+			Entries   []fileEntry `json:"entries"`
+			Truncated bool        `json:"truncated"`
 		}
-		raw, err := e.backend.Call(ctx, "filesystem.listDirectory", map[string]any{
-			"path": path,
+		raw, err := e.backend.Call(ctx, "projects.listEntries", map[string]any{
+			"cwd":           cwd,
+			"directoryPath": dir,
 		})
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
 		}
-		return res.Files, err
-	}, func(files []fileEntry, err error) {
-		gp.fileBrowserLoading = false
+		return res, err
+	}, func(res struct {
+		Entries   []fileEntry `json:"entries"`
+		Truncated bool        `json:"truncated"`
+	}, err error) {
+		gp.treeLoading[dir] = false
 		if err != nil {
-			gp.fileBrowserErr = friendly(err)
+			gp.treeErr[dir] = friendly(err)
 			return
 		}
-		gp.fileBrowserFiles = files
+		sortTree(res.Entries)
+		gp.treeChildren[dir] = res.Entries
+		gp.treeTruncated[dir] = res.Truncated
 	})
 }
 
-// openInEditor opens a file in an external editor.
-func (a *App) openInEditor(e *Env, filePath string) {
+// loadFileViewer loads a file's contents for the read-only viewer.
+func (a *App) loadFileViewer(e *Env, cwd, path string) {
+	gp := a.getGitPanel(e)
+	gp.fileView.Path = path
+	gp.fileView.Loading = true
+	gp.fileView.Err = ""
+	gp.fileView.Contents = ""
+	gp.fileView.Truncated = false
+
+	later(a, func(ctx context.Context) (struct {
+		Contents  string `json:"contents"`
+		Truncated bool   `json:"truncated"`
+	}, error) {
+		var res struct {
+			Contents  string `json:"contents"`
+			Truncated bool   `json:"truncated"`
+		}
+		raw, err := e.backend.Call(ctx, "projects.readFile", map[string]any{
+			"cwd":          cwd,
+			"relativePath": path,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res struct {
+		Contents  string `json:"contents"`
+		Truncated bool   `json:"truncated"`
+	}, err error) {
+		gp.fileView.Loading = false
+		if err != nil {
+			gp.fileView.Err = friendly(err)
+			return
+		}
+		gp.fileView.Contents = res.Contents
+		gp.fileView.Truncated = res.Truncated
+	})
+}
+
+// serverEditor is the first editor the server can launch, or "" for none.
+// The file manager is skipped: it reveals a folder rather than opening a file.
+func serverEditor(e *Env) string {
+	for _, id := range e.config.Editors {
+		if id != "file-manager" {
+			return id
+		}
+	}
+	return ""
+}
+
+// openOnServer opens a workspace file in an editor on the server's machine,
+// which over a remote connection is not the screen in front of the user.
+func (a *App) openOnServer(e *Env, cwd, rel string) {
+	editor := serverEditor(e)
+	if editor == "" {
+		return
+	}
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
-		return e.backend.Call(ctx, "filesystem.openInEditor", map[string]any{
-			"path": filePath,
+		return e.backend.Call(ctx, "shell.openInEditor", map[string]any{
+			"cwd":         filepath.Join(cwd, rel),
+			"editor":      editor,
+			"position":    map[string]any{},
+			"projectRoot": cwd,
 		})
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
 			gp := a.getGitPanel(e)
-			gp.fileBrowserErr = "Could not open: " + friendly(err)
+			gp.treeErr[""] = "Could not open: " + friendly(err)
 		}
 	})
-}
-
-// fileEntryRow renders a single file entry in the browser.
-func (a *App) fileEntryRow(c *ui.Context, e *Env, gp *gitPanel, cwd string, f fileEntry) {
-	t := c.Theme()
-
-	b := ui.ButtonBase(c).Label(f.Name).Padding(4, 8).Radius(6).Gap(8).AlignItems(ui.Center).Justify(ui.Start)
-	if b.Hovered() {
-		b.Background(t.SurfaceHover)
-	}
-	b.Children(func() {
-		if f.IsDir {
-			ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-		} else {
-			ui.Icon(c, iconFile).FontSize(12).TextColor(t.TextMuted)
-		}
-		ui.Text(c, f.Name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
-
-		if !f.IsDir {
-			// Size
-			ui.Text(c, formatSize(f.Size)).FontSize(10).TextColor(pal(c).subtle)
-			// Open in editor button
-			if iconButton(c, iconCode, "Open in editor").Clicked() {
-				a.openInEditor(e, f.Path)
-			}
-			// Comment button
-			if iconButton(c, iconMessageCircle, "Comment on "+f.Name).Clicked() {
-				a.prefillComposer(e, f.Path)
-			}
-		}
-	})
-	if b.Clicked() {
-		if f.IsDir {
-			a.loadFileBrowser(e, cwd, f.Path)
-		} else {
-			a.openInEditor(e, f.Path)
-		}
-	}
-}
-
-// formatSize formats a file size in human-readable form.
-func formatSize(size int64) string {
-	const (
-		KB = 1024
-		MB = KB * 1024
-		GB = MB * 1024
-	)
-	switch {
-	case size >= GB:
-		return fmt.Sprintf("%.1f GB", float64(size)/GB)
-	case size >= MB:
-		return fmt.Sprintf("%.1f MB", float64(size)/MB)
-	case size >= KB:
-		return fmt.Sprintf("%.1f KB", float64(size)/KB)
-	default:
-		return fmt.Sprintf("%d B", size)
-	}
 }

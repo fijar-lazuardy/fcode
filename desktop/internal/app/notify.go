@@ -51,9 +51,24 @@ func pendingCount(threads []state.ThreadSummary) int {
 	return n
 }
 
-// shellChanged runs on the main thread after an env's thread list changed
-// what the user should hear about.
+// shellChanged runs on the main thread after an env's thread list changed.
 func (a *App) shellChanged(envID string, notes []notice) {
+	// An open thread the server dropped, as one archived elsewhere, closes.
+	if e := a.env(envID); e != nil && a.page == pageThread && a.envID == envID {
+		e.mu.Lock()
+		still := false
+		for _, s := range e.shell.Threads {
+			if s.ID == a.threadID {
+				still = true
+				break
+			}
+		}
+		e.mu.Unlock()
+		if !still {
+			a.leavePage()
+			a.page, a.selected = pageNone, ""
+		}
+	}
 	if a.opts.SetBadge != nil {
 		n := 0
 		for _, e := range a.envs {

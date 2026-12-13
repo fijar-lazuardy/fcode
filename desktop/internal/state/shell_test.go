@@ -31,3 +31,28 @@ func TestEnrichmentSnapshotKeepsThreads(t *testing.T) {
 		t.Fatalf("full snapshot did not replace: %+v", s)
 	}
 }
+
+// A thread the server pins carries pinnedAt; the shell stream moves an
+// archived thread with location "archive".
+func TestPinAndArchiveFieldsDecode(t *testing.T) {
+	var s Shell
+	if err := s.Apply(json.RawMessage(`{"kind":"snapshot","snapshot":{"snapshotSequence":1,"projects":[{"id":"p1","title":"App","workspaceRoot":"/w"}],
+		"threads":[{"id":"t1","projectId":"p1","title":"Fix","status":"idle","updatedAt":"2026-12-01T10:00:00.000Z","pinnedAt":"2026-12-02T09:00:00.000Z"},
+		{"id":"t2","projectId":"p1","title":"Older","status":"idle","updatedAt":"2026-11-28T10:00:00.000Z"}]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if s.Threads[0].PinnedAt == nil || *s.Threads[0].PinnedAt != "2026-12-02T09:00:00.000Z" {
+		t.Fatalf("pinnedAt %v", s.Threads[0].PinnedAt)
+	}
+	if s.Threads[1].PinnedAt != nil {
+		t.Fatalf("unpinned thread has pinnedAt %v", *s.Threads[1].PinnedAt)
+	}
+	err := s.Apply(json.RawMessage(`{"kind":"thread.updated","sequence":2,"location":"archive",
+		"thread":{"id":"t2","projectId":"p1","title":"Older","status":"idle","updatedAt":"2026-11-28T10:00:00.000Z"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Threads) != 1 || s.Threads[0].ID != "t1" {
+		t.Fatalf("archive did not drop the thread: %+v", s.Threads)
+	}
+}
