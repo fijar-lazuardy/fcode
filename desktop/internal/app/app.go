@@ -85,6 +85,9 @@ type App struct {
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
+	prPanels       map[string]*prPanel             // pull request browser state per project
+	issuePanels    map[string]*issuePanel          // issue browser state per project
+	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
 	rightPanelW    float32                         // changes panel width, 420 when unset
 	queued         []func()                        // sidebar actions held until the env locks are released

@@ -108,6 +108,7 @@ func (a *App) settingsView(c *ui.Context) {
 
 				a.appearanceSection(c)
 				a.serversSection(c)
+				a.issueTrackersSection(c)
 				a.shortcutsSection(c)
 				// Future sections (notifications I, appearance L, keybindings M) hook in here
 				// as their own methods to keep merge conflicts local to this orchestrator.
