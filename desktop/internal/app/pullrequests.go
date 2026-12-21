@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +29,24 @@ type prPanel struct {
 	detail        *prDetail
 	detailLoading bool
 	detailErr     string
+
+	// Activity (conversation + commits) loaded alongside the detail.
+	activity        *prActivity
+	activityLoading bool
+
+	// Writes, gated on the detail's capabilities + viewerPermissions.
+	commentDraft string
+	writing      bool // a comment/review/action is in flight for the open PR
+	writeErr     string
+
+	// Review composer.
+	reviewOpen       bool
+	reviewVerdictIdx int
+	reviewBody       string
+
+	// Action menu and merge-method picker.
+	actionMenuOpen bool
+	mergeMenuOpen  bool
 }
 
 type prActor struct {
@@ -114,6 +133,63 @@ type prDetail struct {
 	Reviewers    []prActor `json:"reviewers"`
 	Labels       []prLabel `json:"labels"`
 	Checks       []prCheck `json:"checks"`
+
+	HeadSha          string              `json:"headSha"`
+	AutoMergeEnabled bool                `json:"autoMergeEnabled"`
+	Capabilities     prCapabilities      `json:"capabilities"`
+	ViewerPerms      prViewerPermissions `json:"viewerPermissions"`
+	MergeCaps        prMergeCapabilities `json:"mergeCapabilities"`
+}
+
+type prReviewCapabilities struct {
+	InlineComment bool     `json:"inlineComment"`
+	Reply         bool     `json:"reply"`
+	Resolve       bool     `json:"resolve"`
+	Verdicts      []string `json:"verdicts"`
+}
+
+type prCapabilities struct {
+	Comment      bool                 `json:"comment"`
+	Actions      []string             `json:"actions"`
+	MergeMethods []string             `json:"mergeMethods"`
+	Review       prReviewCapabilities `json:"review"`
+}
+
+type prViewerPermissions struct {
+	Actions  []string `json:"actions"`
+	Comment  bool     `json:"comment"`
+	Verdicts []string `json:"verdicts"`
+}
+
+type prMergeCapabilities struct {
+	Merge       bool `json:"merge"`
+	Squash      bool `json:"squash"`
+	Rebase      bool `json:"rebase"`
+	FastForward bool `json:"fast-forward"`
+}
+
+// prComment is one entry of a pull request's conversation (an issue comment, a
+// review summary, or a review's line comment).
+type prComment struct {
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"`
+	Author      *prActor `json:"author"`
+	Body        string   `json:"body"`
+	CreatedAt   string   `json:"createdAt"`
+	URL         *string  `json:"url"`
+	Path        *string  `json:"path"`
+	ReviewState *string  `json:"reviewState"`
+}
+
+type prCommit struct {
+	Oid             string `json:"oid"`
+	MessageHeadline string `json:"messageHeadline"`
+}
+
+type prActivity struct {
+	Comments     []prComment `json:"comments"`
+	CommentCount int         `json:"commentCount"`
+	Commits      []prCommit  `json:"commits"`
 }
 
 var prStateFilters = []string{"open", "all", "closed", "merged"}
@@ -171,13 +247,8 @@ func (a *App) loadPRList(e *Env, projectID string) {
 	})
 }
 
-// loadPRDetail opens one pull request's detail view.
-func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
-	pp := a.getPRPanel(e, projectID)
-	pp.selected = &entry
-	pp.detail = nil
-	pp.detailErr = ""
-	pp.detailLoading = true
+// prRef builds the wire identity of a pull request from a list entry.
+func prRef(entry *prListEntry) map[string]any {
 	ref := map[string]any{
 		"projectId":  entry.ProjectID,
 		"repository": entry.Repository,
@@ -186,6 +257,24 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	if entry.Host != "" {
 		ref["host"] = entry.Host
 	}
+	return ref
+}
+
+// loadPRDetail opens one pull request's detail view and its activity.
+func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
+	pp := a.getPRPanel(e, projectID)
+	pp.selected = &entry
+	pp.detail = nil
+	pp.detailErr = ""
+	pp.detailLoading = true
+	pp.activity = nil
+	pp.writeErr = ""
+	pp.commentDraft = ""
+	pp.reviewOpen = false
+	pp.reviewBody = ""
+	pp.actionMenuOpen = false
+	pp.mergeMenuOpen = false
+	ref := prRef(&entry)
 	later(a, func(ctx context.Context) (prDetail, error) {
 		var res prDetail
 		raw, err := e.backend.Call(ctx, "pullRequests.detail", ref)
@@ -200,6 +289,140 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 			return
 		}
 		pp.detail = &res
+	})
+	a.loadPRActivity(e, projectID, ref)
+}
+
+// loadPRActivity fetches the pull request's conversation and commits.
+func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
+	pp := a.getPRPanel(e, projectID)
+	pp.activityLoading = true
+	later(a, func(ctx context.Context) (prActivity, error) {
+		var res prActivity
+		raw, err := e.backend.Call(ctx, "pullRequests.activity", ref)
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res prActivity, err error) {
+		pp.activityLoading = false
+		if err != nil {
+			return // the detail still renders; activity is supplementary
+		}
+		pp.activity = &res
+	})
+}
+
+// refreshPRDetail re-fetches the open PR and its activity after a write.
+func (a *App) refreshPRDetail(e *Env, projectID string) {
+	pp := a.getPRPanel(e, projectID)
+	if pp.selected == nil {
+		return
+	}
+	ref := prRef(pp.selected)
+	later(a, func(ctx context.Context) (prDetail, error) {
+		var res prDetail
+		raw, err := e.backend.Call(ctx, "pullRequests.detail", ref)
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res, err
+	}, func(res prDetail, err error) {
+		if err != nil {
+			pp.writeErr = friendly(err)
+			return
+		}
+		pp.detail = &res
+	})
+	a.loadPRActivity(e, projectID, ref)
+}
+
+// addPRComment posts a conversation comment on the open PR, then refreshes it.
+func (a *App) addPRComment(e *Env, projectID, body string) {
+	pp := a.getPRPanel(e, projectID)
+	if pp.selected == nil || pp.writing {
+		return
+	}
+	pp.writing = true
+	pp.writeErr = ""
+	payload := prRef(pp.selected)
+	payload["body"] = body
+	later(a, func(ctx context.Context) (struct{}, error) {
+		_, err := e.backend.Call(ctx, "pullRequests.comment", payload)
+		return struct{}{}, err
+	}, func(_ struct{}, err error) {
+		pp.writing = false
+		if err != nil {
+			pp.writeErr = friendly(err)
+			return
+		}
+		pp.commentDraft = ""
+		a.refreshPRDetail(e, projectID)
+	})
+}
+
+// submitPRReview posts a review (approve / request-changes / comment) with an
+// optional body, then refreshes the PR.
+func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
+	pp := a.getPRPanel(e, projectID)
+	if pp.selected == nil || pp.writing {
+		return
+	}
+	pp.writing = true
+	pp.writeErr = ""
+	payload := prRef(pp.selected)
+	payload["verdict"] = verdict
+	payload["body"] = body
+	payload["comments"] = []any{}
+	if pp.detail != nil && pp.detail.HeadSha != "" {
+		payload["expectedHeadSha"] = pp.detail.HeadSha
+	}
+	later(a, func(ctx context.Context) (struct{}, error) {
+		_, err := e.backend.Call(ctx, "pullRequests.submitReview", payload)
+		return struct{}{}, err
+	}, func(_ struct{}, err error) {
+		pp.writing = false
+		if err != nil {
+			pp.writeErr = friendly(err)
+			return
+		}
+		pp.reviewOpen = false
+		pp.reviewBody = ""
+		a.refreshPRDetail(e, projectID)
+	})
+}
+
+// runPRAction performs a pull-request action (merge/close/reopen/ready/draft),
+// then refreshes the PR. mergeMethod is sent only for a merge.
+func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
+	pp := a.getPRPanel(e, projectID)
+	if pp.selected == nil || pp.writing {
+		return
+	}
+	pp.writing = true
+	pp.writeErr = ""
+	payload := prRef(pp.selected)
+	payload["action"] = action
+	if action == "merge" {
+		if mergeMethod != "" {
+			payload["mergeMethod"] = mergeMethod
+		}
+		if pp.detail != nil && pp.detail.HeadSha != "" {
+			payload["expectedHeadSha"] = pp.detail.HeadSha
+		}
+	}
+	later(a, func(ctx context.Context) (struct{}, error) {
+		_, err := e.backend.Call(ctx, "pullRequests.runAction", payload)
+		return struct{}{}, err
+	}, func(_ struct{}, err error) {
+		pp.writing = false
+		if err != nil {
+			pp.writeErr = friendly(err)
+			return
+		}
+		pp.actionMenuOpen = false
+		pp.mergeMenuOpen = false
+		a.refreshPRDetail(e, projectID)
 	})
 }
 
@@ -418,7 +641,12 @@ func (a *App) prDetailView(c *ui.Context, e *Env, pp *prPanel, projectID string)
 				if m := mergeabilityLabel(d.Mergeability); m != "" {
 					ui.Text(c, m).FontSize(11).TextColor(mergeabilityColor(t, d.Mergeability)).NoWrap()
 				}
+				if pp.writing {
+					ui.Spinner(c)
+				}
 			})
+
+			a.prActionControls(c, e, pp, projectID, d)
 
 			if len(d.Labels) > 0 {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
@@ -456,8 +684,306 @@ func (a *App) prDetailView(c *ui.Context, e *Env, pp *prPanel, projectID string)
 					})
 				})
 			}
+
+			a.prConversation(c, pp, d)
+
+			if pp.writeErr != "" {
+				ui.Text(c, pp.writeErr).Wrap().FontSize(12).TextColor(t.Danger)
+			}
+
+			a.prReviewComposer(c, e, pp, projectID, d)
+			a.prCommentBox(c, e, pp, projectID, d)
 		})
 	})
+}
+
+// prActionControls renders the pull-request actions the viewer may run (merge,
+// close, reopen, mark ready/draft). Merge gets a method picker.
+func (a *App) prActionControls(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+	merge := d.canAct("merge")
+	var others []string
+	for _, action := range []string{"ready", "draft", "close", "reopen"} {
+		if d.canAct(action) {
+			others = append(others, action)
+		}
+	}
+	if !merge && len(others) == 0 {
+		return
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		if merge {
+			a.prMergeControl(c, e, pp, projectID, d)
+		}
+		for _, action := range others {
+			act := action
+			if ui.Button(c, actionLabel(act)).Disabled(pp.writing).Clicked() {
+				a.runPRAction(e, projectID, act, "")
+			}
+		}
+	})
+}
+
+// prMergeControl is the merge button; with more than one method it opens a
+// picker, otherwise it merges with the only method.
+func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+	methods := d.mergeMethods()
+	if len(methods) == 1 {
+		if ui.PrimaryButton(c, "Merge").Disabled(pp.writing).Clicked() {
+			a.runPRAction(e, projectID, "merge", methods[0])
+		}
+		return
+	}
+	anchor := ui.PrimaryButton(c, "Merge…").Disabled(pp.writing)
+	if anchor.Clicked() {
+		pp.mergeMenuOpen = !pp.mergeMenuOpen
+	}
+	open := pp.mergeMenuOpen
+	p := ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &open, func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0).Width(240)
+		card(c.Key("pr-merge-card")).Gap(2).Padding(6).Children(func() {
+			for _, m := range methods {
+				method := m
+				if menuRow(c, "mm-"+method, mergeMethodLabel(method)).Clicked() {
+					pp.mergeMenuOpen = false
+					a.runPRAction(e, projectID, "merge", method)
+				}
+			}
+		})
+	})
+	pp.mergeMenuOpen = open
+	if p.Dismissed() {
+		pp.mergeMenuOpen = false
+	}
+}
+
+// prReviewComposer offers the review verdicts the viewer may submit, with an
+// optional body.
+func (a *App) prReviewComposer(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+	verdicts := d.offeredVerdicts()
+	if len(verdicts) == 0 {
+		return
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			sectionLabel(c, "Review")
+			ui.Spacer(c)
+			if !pp.reviewOpen {
+				if ui.Button(c, "Add a review").Disabled(pp.writing).Clicked() {
+					pp.reviewOpen = true
+					if pp.reviewVerdictIdx >= len(verdicts) {
+						pp.reviewVerdictIdx = 0
+					}
+				}
+			}
+		})
+		if !pp.reviewOpen {
+			return
+		}
+		ui.TextAreaBase(c.Key("pr-review-body"), &pp.reviewBody).
+			Placeholder("Leave a review comment (optional)…").Lines(2, 8).Disabled(pp.writing)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Spacer(c)
+			if ui.Button(c, "Cancel").Disabled(pp.writing).Clicked() {
+				pp.reviewOpen = false
+			}
+			for _, v := range verdicts {
+				verdict := v
+				label := verdictLabel(verdict)
+				disabled := pp.writing
+				if verdict == "comment" && strings.TrimSpace(pp.reviewBody) == "" {
+					disabled = true // a plain comment review needs a body
+				}
+				var btn ui.Element
+				if verdict == "approve" {
+					btn = ui.PrimaryButton(c, label)
+				} else {
+					btn = ui.Button(c, label)
+				}
+				if btn.Disabled(disabled).Clicked() {
+					a.submitPRReview(e, projectID, verdict, pp.reviewBody)
+				}
+			}
+		})
+	})
+}
+
+// prCommentBox posts a conversation comment on the pull request.
+func (a *App) prCommentBox(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+	if !d.canComment() {
+		return
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		sectionLabel(c, "Add a comment")
+		ui.TextAreaBase(c.Key("pr-comment-draft"), &pp.commentDraft).
+			Placeholder("Write a comment…").Lines(2, 8).Disabled(pp.writing)
+		ui.Row(c).Children(func() {
+			ui.Spacer(c)
+			if ui.PrimaryButton(c, "Comment").
+				Disabled(pp.writing || strings.TrimSpace(pp.commentDraft) == "").Clicked() {
+				a.addPRComment(e, projectID, strings.TrimSpace(pp.commentDraft))
+			}
+		})
+	})
+}
+
+// prConversation renders the pull request's comments timeline from its activity.
+func (a *App) prConversation(c *ui.Context, pp *prPanel, d *prDetail) {
+	act := pp.activity
+	if act == nil || len(act.Comments) == 0 {
+		return
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		sectionLabel(c, fmt.Sprintf("Conversation (%d)", len(act.Comments)))
+		for i := range act.Comments {
+			a.prCommentRow(c, act.Comments[i])
+		}
+	})
+}
+
+func (a *App) prCommentRow(c *ui.Context, cm prComment) {
+	t := c.Theme()
+	ui.Column(c.Key("pr-cmt-"+cm.ID)).Gap(3).Padding(8, 10).Radius(8).Background(t.SurfaceHover).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+			if author := cm.Author.label(); author != "" {
+				ui.Text(c, author).FontSize(11).FontWeight(600).TextColor(t.Text)
+			}
+			if label := prCommentKindLabel(cm); label != "" {
+				ui.Text(c, label).FontSize(10).TextColor(t.TextMuted).NoWrap()
+			}
+			if cm.Path != nil && *cm.Path != "" {
+				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(240)
+			}
+		})
+		if strings.TrimSpace(cm.Body) != "" {
+			markdown.View(c, cm.Body, &a.md)
+		}
+	})
+}
+
+// prCommentKindLabel describes a non-conversation comment (a review verdict or
+// a line comment); a plain issue comment gets no tag.
+func prCommentKindLabel(cm prComment) string {
+	switch cm.Kind {
+	case "review":
+		if cm.ReviewState != nil {
+			switch *cm.ReviewState {
+			case "approved":
+				return "approved"
+			case "changes-requested", "changes_requested":
+				return "requested changes"
+			case "commented":
+				return "reviewed"
+			}
+		}
+		return "reviewed"
+	case "review-comment":
+		return "line comment"
+	}
+	return ""
+}
+
+// --- write gating (mirrors the mobile client's permission logic) ------------
+
+func (d *prDetail) canComment() bool {
+	return d.Capabilities.Comment && d.ViewerPerms.Comment
+}
+
+// offeredVerdicts is the review verdicts the viewer may submit on an open PR,
+// in the host's advertised order.
+func (d *prDetail) offeredVerdicts() []string {
+	if d.State != "open" {
+		return nil
+	}
+	var out []string
+	for _, v := range d.Capabilities.Review.Verdicts {
+		if slices.Contains(d.ViewerPerms.Verdicts, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// mergeMethods is the merge methods the host offers and the repository allows.
+func (d *prDetail) mergeMethods() []string {
+	var out []string
+	for _, m := range d.Capabilities.MergeMethods {
+		allowed := false
+		switch m {
+		case "merge":
+			allowed = d.MergeCaps.Merge
+		case "squash":
+			allowed = d.MergeCaps.Squash
+		case "rebase":
+			allowed = d.MergeCaps.Rebase
+		case "fast-forward":
+			allowed = d.MergeCaps.FastForward
+		}
+		if allowed {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// canAct reports whether the viewer may run action on the open PR right now.
+func (d *prDetail) canAct(action string) bool {
+	if !slices.Contains(d.Capabilities.Actions, action) ||
+		!slices.Contains(d.ViewerPerms.Actions, action) {
+		return false
+	}
+	switch action {
+	case "reopen":
+		return d.State == "closed"
+	case "close":
+		return d.State == "open"
+	case "ready":
+		return d.State == "open" && d.IsDraft
+	case "draft":
+		return d.State == "open" && !d.IsDraft
+	case "merge":
+		return d.State == "open" && !d.IsDraft && d.Mergeability != "conflicting" && len(d.mergeMethods()) > 0
+	}
+	return false
+}
+
+func verdictLabel(v string) string {
+	switch v {
+	case "approve":
+		return "Approve"
+	case "request-changes":
+		return "Request changes"
+	case "comment":
+		return "Comment"
+	}
+	return v
+}
+
+func mergeMethodLabel(m string) string {
+	switch m {
+	case "merge":
+		return "Create a merge commit"
+	case "squash":
+		return "Squash and merge"
+	case "rebase":
+		return "Rebase and merge"
+	case "fast-forward":
+		return "Fast-forward"
+	}
+	return m
+}
+
+func actionLabel(action string) string {
+	switch action {
+	case "close":
+		return "Close"
+	case "reopen":
+		return "Reopen"
+	case "ready":
+		return "Mark ready for review"
+	case "draft":
+		return "Convert to draft"
+	}
+	return action
 }
 
 func (a *App) prCheckRow(c *ui.Context, ck prCheck) {

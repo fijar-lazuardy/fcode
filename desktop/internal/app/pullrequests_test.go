@@ -110,3 +110,128 @@ func TestPullRequestFilterRequeries(t *testing.T) {
 		t.Fatalf("filter did not requery merged: %v", got)
 	}
 }
+
+// A fully-writable detail renders the conversation, comment box, review
+// composer and the actions the viewer may run. The activity call feeds the
+// conversation alongside the detail.
+const prWritableDetail = `{
+	"provider":"github",
+	"capabilities":{"comment":true,"actions":["merge","close"],"mergeMethods":["squash","merge"],
+		"review":{"inlineComment":true,"reply":true,"resolve":true,"verdicts":["approve","request-changes","comment"]}},
+	"viewerPermissions":{"actions":["merge","close"],"comment":true,"verdicts":["approve","request-changes","comment"]},
+	"projectId":"p1","projectTitle":"App","workspaceRoot":"/home/u/app","repository":"acme/app",
+	"number":42,"title":"Add dark mode","body":"Adds a dark theme.","url":"https://github.com/acme/app/pull/42",
+	"author":{"login":"ada","name":"Ada","avatarUrl":null},"state":"open","isDraft":false,
+	"mergeability":"mergeable","additions":120,"deletions":12,"changedFiles":4,
+	"headBranch":"feat/dark","baseBranch":"main","headSha":"abc1234",
+	"createdAt":"2026-12-01T00:00:00.000Z","updatedAt":"2026-12-02T00:00:00.000Z","mergedAt":null,"closedAt":null,
+	"reviewers":[{"login":"linus","name":"Linus","avatarUrl":null}],"labels":[],"checks":[],
+	"mergeCapabilities":{"merge":true,"squash":true,"rebase":false}
+}`
+
+func TestPullRequestDetailWriteControls(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	e := h.a.env(h.a.envID)
+
+	h.b.reply["pullRequests.list"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"viewers":{},"providers":[{"host":"github.com","kind":"github","configured":true,"projectCount":1,"detail":null,"searchesOnHost":true}],
+			"entries":[{"provider":"github","host":"github.com","projectId":"p1","repository":"acme/app","number":42,"title":"Add dark mode",
+			"url":"https://github.com/acme/app/pull/42","author":{"login":"ada","name":"Ada"},"headBranch":"feat/dark","baseBranch":"main",
+			"state":"open","isDraft":false,"additions":120,"deletions":12,"labels":[],"createdAt":"2026-12-01T00:00:00.000Z",
+			"updatedAt":"2026-12-02T00:00:00.000Z","viewerReviewRequested":false,"reviewDecision":"review-required","checksState":"passing"}],
+			"errors":[],"truncated":false,"nextCursors":{}}`), nil
+	}
+	h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
+	h.b.reply["pullRequests.activity"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"commentCount":2,"commentsTruncated":false,"reviewThreads":[],"commits":[{"oid":"abc1234","messageHeadline":"Add theme","committedDate":"2026-12-01T00:00:00.000Z"}],
+			"comments":[
+				{"id":"c1","kind":"issue-comment","author":{"login":"ada","name":"Ada","avatarUrl":null},"body":"Thanks for the review!","createdAt":"2026-12-02T00:00:00.000Z","url":null,"path":null,"reviewState":null},
+				{"id":"c2","kind":"review","author":{"login":"linus","name":"Linus","avatarUrl":null},"body":"LGTM","createdAt":"2026-12-02T01:00:00.000Z","url":null,"path":null,"reviewState":"approved"}
+			]}`), nil
+	}
+
+	h.click("Pull requests")
+	h.settle()
+	h.click("Add dark mode")
+	h.settle()
+
+	pp := h.a.getPRPanel(e, "p1")
+	if pp.activity == nil || len(pp.activity.Comments) != 2 {
+		t.Fatalf("activity not loaded: %+v", pp.activity)
+	}
+	if got := h.b.last("pullRequests.activity"); got == nil || got["number"] != float64(42) {
+		t.Fatalf("activity payload %v", got)
+	}
+	for _, want := range []string{"Conversation (2)", "Thanks for the review!", "LGTM", "approved", "Add a comment", "Comment", "Review", "Add a review", "Merge…", "Close"} {
+		if !h.tt.HasText(want) {
+			t.Fatalf("detail missing %q; texts %q", want, h.tt.Texts())
+		}
+	}
+	h.snapshot("pr-detail-writable")
+
+	// Opening the review composer reveals the offered verdicts.
+	pp.reviewOpen = true
+	h.settle()
+	for _, want := range []string{"Approve", "Request changes"} {
+		if !h.tt.HasText(want) {
+			t.Fatalf("review composer missing %q; texts %q", want, h.tt.Texts())
+		}
+	}
+}
+
+// Comment, review and action writes send the PR's identity, the viewer's input
+// and (for review/merge) the expected head SHA, then refresh the detail.
+func TestPullRequestCommentReviewAndActions(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	e := h.a.env(h.a.envID)
+	pp := h.a.getPRPanel(e, "p1")
+	pp.selected = &prListEntry{Host: "github.com", ProjectID: "p1", Repository: "acme/app", Number: 42}
+	pp.detail = &prDetail{State: "open", HeadSha: "abc1234"}
+
+	h.b.reply["pullRequests.comment"] = func(map[string]any) (any, error) { return json.RawMessage(`{}`), nil }
+	h.b.reply["pullRequests.submitReview"] = func(map[string]any) (any, error) { return json.RawMessage(`{}`), nil }
+	h.b.reply["pullRequests.runAction"] = func(map[string]any) (any, error) { return json.RawMessage(`{}`), nil }
+	h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
+	h.b.reply["pullRequests.activity"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"commentCount":0,"commentsTruncated":false,"reviewThreads":[],"commits":[],"comments":[]}`), nil
+	}
+
+	pp.commentDraft = "Nice work."
+	h.a.addPRComment(e, "p1", "Nice work.")
+	h.settle()
+	if got := h.b.last("pullRequests.comment"); got == nil || got["repository"] != "acme/app" || got["number"] != float64(42) || got["body"] != "Nice work." {
+		t.Fatalf("comment payload %v", got)
+	}
+	if pp.commentDraft != "" {
+		t.Fatalf("comment draft should clear, got %q", pp.commentDraft)
+	}
+	if h.b.last("pullRequests.detail") == nil {
+		t.Fatal("comment should refresh the detail")
+	}
+
+	h.a.submitPRReview(e, "p1", "approve", "LGTM")
+	h.settle()
+	got := h.b.last("pullRequests.submitReview")
+	if got == nil || got["verdict"] != "approve" || got["body"] != "LGTM" || got["expectedHeadSha"] != "abc1234" {
+		t.Fatalf("submitReview payload %v", got)
+	}
+	if cs, ok := got["comments"].([]any); !ok || len(cs) != 0 {
+		t.Fatalf("submitReview comments should be empty: %v", got["comments"])
+	}
+
+	h.a.runPRAction(e, "p1", "merge", "squash")
+	h.settle()
+	if got := h.b.last("pullRequests.runAction"); got == nil || got["action"] != "merge" || got["mergeMethod"] != "squash" || got["expectedHeadSha"] != "abc1234" {
+		t.Fatalf("merge payload %v", got)
+	}
+
+	h.a.runPRAction(e, "p1", "close", "")
+	h.settle()
+	got = h.b.last("pullRequests.runAction")
+	if got == nil || got["action"] != "close" {
+		t.Fatalf("close payload %v", got)
+	}
+	if _, has := got["mergeMethod"]; has {
+		t.Fatalf("close should not send a merge method: %v", got)
+	}
+}
