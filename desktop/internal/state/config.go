@@ -58,6 +58,17 @@ func (p Provider) Name() string {
 	return p.InstanceID
 }
 
+// Provider finds a provider by its instance id. ok is false when none matches,
+// as for a thread whose provider is no longer configured.
+func (c *Config) Provider(instanceID string) (Provider, bool) {
+	for _, p := range c.Providers {
+		if p.InstanceID == instanceID {
+			return p, true
+		}
+	}
+	return Provider{}, false
+}
+
 // Usable reports a provider a new turn can run on.
 func (p Provider) Usable() bool {
 	return p.Enabled && p.Availability != "unavailable" && (p.Status == "ready" || p.Status == "warning") && len(p.Models) > 0

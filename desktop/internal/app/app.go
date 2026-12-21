@@ -96,6 +96,7 @@ type App struct {
 	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
 	archivedTotal  int                             // archived threads counted while drawing the sidebar
 	showArchived   bool
+	groupCollapse  map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr     string
 	picker         pickerState
 	mention        mentionState
