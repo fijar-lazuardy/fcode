@@ -24,6 +24,15 @@ type prPanel struct {
 	providers []prProvider
 	loadState string // the list state the current entries were fetched for
 
+	// Author filter: "" = anyone, "@me" = the signed-in viewer, else a login.
+	// Options are fetched lazily the first time the picker opens.
+	authorLogin      string
+	authorLabel      string // display label for a selected login
+	authors          []prActor
+	authorsLoaded    bool
+	authorsLoading   bool
+	authorPickerOpen bool
+
 	// detail view: non-empty selected opens the detail of entries[selected-1-equivalent]
 	selected      *prListEntry
 	detail        *prDetail
@@ -216,6 +225,7 @@ func (a *App) getPRPanel(e *Env, projectID string) *prPanel {
 func (a *App) loadPRList(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
 	wantState := prStateFilters[pp.stateIdx]
+	wantAuthor := pp.authorLogin
 	if pp.loading || (pp.loadState == wantState && pp.entries != nil) {
 		return
 	}
@@ -223,11 +233,15 @@ func (a *App) loadPRList(e *Env, projectID string) {
 	pp.err = ""
 	later(a, func(ctx context.Context) (prListResult, error) {
 		var res prListResult
-		raw, err := e.backend.Call(ctx, "pullRequests.list", map[string]any{
+		payload := map[string]any{
 			"state":     wantState,
 			"projectId": projectID,
 			"limit":     100,
-		})
+		}
+		if wantAuthor != "" {
+			payload["filters"] = map[string]any{"author": wantAuthor}
+		}
+		raw, err := e.backend.Call(ctx, "pullRequests.list", payload)
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
 		}
@@ -244,6 +258,37 @@ func (a *App) loadPRList(e *Env, projectID string) {
 		if len(res.Errors) > 0 && len(res.Entries) == 0 {
 			pp.err = res.Errors[0].Message
 		}
+	})
+}
+
+// loadPRAuthors fetches the authors who have opened pull requests in the
+// project, to populate the author filter. Non-fatal: on failure the picker
+// still offers Anyone and Mine. Never takes e.mu.
+func (a *App) loadPRAuthors(e *Env, projectID string) {
+	pp := a.getPRPanel(e, projectID)
+	if pp.authorsLoading || pp.authorsLoaded {
+		return
+	}
+	pp.authorsLoading = true
+	later(a, func(ctx context.Context) ([]prActor, error) {
+		var res struct {
+			Authors []prActor `json:"authors"`
+		}
+		raw, err := e.backend.Call(ctx, "pullRequests.filterOptions", map[string]any{
+			"kind":      "authors",
+			"projectId": projectID,
+		})
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		return res.Authors, err
+	}, func(authors []prActor, err error) {
+		pp.authorsLoading = false
+		if err != nil {
+			return
+		}
+		pp.authors = authors
+		pp.authorsLoaded = true
 	})
 }
 
@@ -494,6 +539,8 @@ func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
 		a.loadPRList(e, projectID)
 	}
 
+	a.prAuthorFilter(c, e, pp, projectID)
+
 	if pp.err != "" {
 		ui.Text(c, pp.err).Wrap().FontSize(12).TextColor(t.Danger)
 		return
@@ -520,6 +567,96 @@ func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
 	ui.List(c.Key("pr-entries"), list, len(pp.entries), func(i int) {
 		a.prEntryRow(c, e, pp, projectID, pp.entries[i])
 	}).MaxHeight(420).Gap(2)
+}
+
+// prAuthorFilter renders the "who opened the PR" control in the top bar: an
+// anchored button showing the current choice, opening a picker of Anyone, Mine
+// and every author who has opened a PR in the project.
+func (a *App) prAuthorFilter(c *ui.Context, e *Env, pp *prPanel, projectID string) {
+	t := c.Theme()
+	label := "Anyone"
+	if pp.authorLogin == "@me" {
+		label = "Mine"
+	} else if pp.authorLogin != "" {
+		label = pp.authorLabel
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "Author").FontSize(12).TextColor(t.TextMuted)
+		anchor := ui.ButtonBase(c.Key("pr-author-anchor")).Label(label).
+			Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center)
+		if anchor.Hovered() {
+			anchor.Background(t.SurfaceHover)
+		}
+		anchor.Children(func() {
+			ui.Text(c, label).FontSize(12).NoWrap()
+			ui.Icon(c, iconChevron).FontSize(12).TextColor(t.TextMuted)
+		})
+		if anchor.Clicked() {
+			pp.authorPickerOpen = !pp.authorPickerOpen
+			if pp.authorPickerOpen {
+				a.loadPRAuthors(e, projectID)
+			}
+		}
+		a.prAuthorPicker(c, e, pp, projectID, anchor)
+	})
+}
+
+func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID string, anchor ui.Element) {
+	if !pp.authorPickerOpen {
+		return
+	}
+	t := c.Theme()
+	open := pp.authorPickerOpen
+	choose := func(login, lbl string) {
+		pp.authorPickerOpen = false
+		if pp.authorLogin == login {
+			return
+		}
+		pp.authorLogin = login
+		pp.authorLabel = lbl
+		pp.entries = nil
+		pp.loadState = ""
+		a.loadPRList(e, projectID)
+	}
+	row := func(key, login, lbl string) {
+		r := menuRow(c, key, lbl)
+		r.Children(func() {
+			ui.Text(c, lbl).FontSize(12).NoWrap().Grow(1)
+			if pp.authorLogin == login {
+				ui.Icon(c, iconCheck).FontSize(14)
+			}
+		})
+		if r.Clicked() {
+			choose(login, lbl)
+		}
+	}
+	p := ui.PopoverBase(c.Key("pr-author-pop"), anchor, &open, func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0).Width(240)
+		card(c.Key("pr-author-card")).Gap(2).Padding(6).Children(func() {
+			row("pr-author-any", "", "Anyone")
+			row("pr-author-me", "@me", "Mine")
+			if pp.authorsLoading {
+				ui.Row(c).Gap(6).Padding(6).AlignItems(ui.Center).Children(func() {
+					ui.Spinner(c)
+					ui.Text(c, "Loading…").FontSize(12).TextColor(t.TextMuted)
+				})
+			}
+			if len(pp.authors) > 0 {
+				sc := ui.Scroll(c)
+				sc.MaxHeight(260)
+				sc.Children(func() {
+					for i := range pp.authors {
+						ac := pp.authors[i]
+						row("pr-author-"+ac.Login, ac.Login, ac.label())
+					}
+				})
+			}
+		})
+	})
+	pp.authorPickerOpen = open
+	if p.Dismissed() {
+		pp.authorPickerOpen = false
+	}
 }
 
 func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, entry prListEntry) {
