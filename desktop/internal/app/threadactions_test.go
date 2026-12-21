@@ -106,6 +106,11 @@ func TestSettledAndArchivedThreadsOfferTheWayBack(t *testing.T) {
 			SnoozedUntil: ptr("2999-01-01T00:00:00Z")},
 		{ID: "t2", ProjectID: "p1", Title: "Shelved", UpdatedAt: "2026-11-27T10:00:00Z", ArchivedAt: ptr("2026-11-27T11:00:00Z")},
 	}, 1)
+	// Settled threads live in a collapsed group; expand it to reach "Done".
+	if h.tt.HasText("Done") {
+		t.Fatal("settled thread shown before expanding the Settled group")
+	}
+	h.click("Settled")
 	if err := h.tt.RightClick("Done"); err != nil {
 		t.Fatal(err)
 	}

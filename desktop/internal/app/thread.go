@@ -115,6 +115,10 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			}
 			if cwd != "" && a.page == pageThread {
 				a.gitBranchBadge(c, e, cwd)
+				if project != nil {
+					a.prBadge(c, e, project.ID)
+					a.issueBadge(c, e, project.ID)
+				}
 			}
 			if status != "" && status != "idle" {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)

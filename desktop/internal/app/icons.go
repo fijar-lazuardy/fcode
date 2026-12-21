@@ -55,6 +55,7 @@ var (
 	iconGitBranch      = mustIcon("git-branch")
 	iconGitCommit      = mustIcon("git-commit")
 	iconGitPullRequest = mustIcon("git-pull-request")
+	iconCircleDot      = mustIcon("circle-dot")
 	iconUpload         = mustIcon("upload")
 	iconFileDiff       = mustIcon("file-diff")
 	iconMessageCircle  = mustIcon("message-circle")

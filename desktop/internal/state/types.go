@@ -46,12 +46,63 @@ type ThreadSummary struct {
 	LastVisitedAt   *string `json:"lastVisitedAt"`
 	// When the latest run ended; null while one runs or before the first.
 	LatestRunCompletedAt *string `json:"latestRunCompletedAt"`
-	PinOrderKey     *string `json:"pinOrderKey"`
-	ActiveOrderKey  *string `json:"activeOrderKey"`
+	PinOrderKey          *string `json:"pinOrderKey"`
+	ActiveOrderKey       *string `json:"activeOrderKey"`
+
+	// Context the sidebar shows per row. All optional so older servers decode.
+	ProviderInstanceID string     `json:"providerInstanceId"`
+	Branch             *string    `json:"branch"`
+	BranchPullRequest  *LinkedPR  `json:"branchPullRequest"`
+	PullRequests       []LinkedPR `json:"pullRequests"`
+}
+
+// LinkedPR is a pull request linked to a thread, as the shell carries it. The
+// branch PR has no snapshot; a link in PullRequests does.
+type LinkedPR struct {
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	URL        string `json:"url"`
+	Snapshot   *struct {
+		State string `json:"state"`
+	} `json:"snapshot"`
+}
+
+// State is the PR's state (open/closed/merged), or "" when unknown.
+func (p LinkedPR) State() string {
+	if p.Snapshot == nil {
+		return ""
+	}
+	return p.Snapshot.State
 }
 
 // IsPinned reports the server marked this thread pinned.
 func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
+
+// IsWorking reports a thread with a live run or one waiting on the user.
+func (t ThreadSummary) IsWorking() bool {
+	return t.ActiveRunID != nil || t.PendingRuntimeRequest != nil
+}
+
+// LinkedPullRequest returns the PR to show in the sidebar: the branch's PR if
+// there is one, else the first linked PR. ok is false when the thread has none.
+func (t ThreadSummary) LinkedPullRequest() (LinkedPR, bool) {
+	if t.BranchPullRequest != nil {
+		pr := *t.BranchPullRequest
+		if pr.Snapshot == nil {
+			for _, l := range t.PullRequests {
+				if l.Number == pr.Number {
+					pr.Snapshot = l.Snapshot
+					break
+				}
+			}
+		}
+		return pr, true
+	}
+	if len(t.PullRequests) > 0 {
+		return t.PullRequests[0], true
+	}
+	return LinkedPR{}, false
+}
 
 // IsArchived reports the server marked this thread archived.
 func (t ThreadSummary) IsArchived() bool { return t.ArchivedAt != nil }
