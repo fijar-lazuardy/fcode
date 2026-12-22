@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -250,7 +251,7 @@ func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 			}
 		})
 	case "error":
-		ui.Text(c, firstLine(it.Text, rawString(it.Raw, "message"), "Error")).Wrap().TextColor(t.Danger)
+		ui.Text(c, failureText(it.Raw)).Wrap().Selectable().TextColor(t.Danger)
 	case "file_change", "checkpoint":
 		a.turnItemExpanded(c, e, it)
 	case "proposed_plan":
@@ -296,6 +297,22 @@ func firstLine(candidates ...string) string {
 		}
 	}
 	return ""
+}
+
+// failureText is why an error item failed, and when a usage limit ends.
+func failureText(raw json.RawMessage) string {
+	var item struct {
+		Failure struct {
+			Message string `json:"message"`
+			ResetAt string `json:"resetAt"`
+		} `json:"failure"`
+	}
+	_ = json.Unmarshal(raw, &item)
+	text := firstNonEmpty(strings.TrimSpace(item.Failure.Message), "Error")
+	if at, err := time.Parse(time.RFC3339, item.Failure.ResetAt); err == nil {
+		text += "\nRetry after " + at.Local().Format("Jan 2, 15:04") + "."
+	}
+	return text
 }
 
 func rawString(raw json.RawMessage, field string) string {

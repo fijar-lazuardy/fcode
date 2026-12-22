@@ -39,6 +39,16 @@ func (h *harness) inOrder(edge float32, texts ...string) {
 	}
 }
 
+// withinWindow fails for every element that is drawn past the window's sides.
+func (h *harness) withinWindow(width float32) {
+	h.t.Helper()
+	for _, info := range h.tt.AccessAll() {
+		if b := info.Bounds; b.W > 0 && (b.X < 0 || b.X+b.W > width) {
+			h.t.Errorf("%q (role %v) spans %v to %v in a window %v wide", info.Name, info.Role, b.X, b.X+b.W, width)
+		}
+	}
+}
+
 // Names of any length give way to the counts and buttons beside them. The
 // narrow window is only drawn, for looking at.
 func TestLongNamesFitTheirRows(t *testing.T) {
