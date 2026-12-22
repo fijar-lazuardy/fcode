@@ -108,7 +108,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 13. Usage
 
-- [ ] **M** Small usage-limits readout (per provider)
+- [x] **M** Usage limits page (per provider) — see [07](07-usage-limits.md)
 - [ ] **D** Full usage page: tokens/cost charts by day/week/month, price overrides
 
 ## 14. Settings

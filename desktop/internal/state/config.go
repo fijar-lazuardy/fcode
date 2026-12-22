@@ -23,6 +23,15 @@ type Provider struct {
 	Models        []Model        `json:"models"`
 	SlashCommands []SlashCommand `json:"slashCommands"`
 	Skills        []Skill        `json:"skills"`
+	Installed     bool           `json:"installed"`
+	Auth          ProviderAuth   `json:"auth"`
+	UsageLimits   *UsageLimits   `json:"usageLimits"`
+}
+
+// ProviderAuth is the part of a provider's sign-in that names its account.
+type ProviderAuth struct {
+	Email       string `json:"email"`
+	WorkspaceID string `json:"workspaceId"`
 }
 
 // SlashCommand is one entry of a provider's machine catalog, as the composer's

@@ -62,6 +62,10 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.
 
+## Usage limits
+
+**Usage** in the sidebar shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once.
+
 ## Measure memory
 
 The target is under 50 MB of private memory. On Linux, RSS is the wrong number, because most of it is GPU driver code shared with every other GL process.

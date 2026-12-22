@@ -63,7 +63,24 @@ var (
 	iconPin            = mustIcon("pin")
 	iconMore           = mustIcon("more-vertical")
 	iconArchive        = mustIcon("archive")
+	iconGauge          = mustIcon("gauge")
+	iconTicket         = mustIcon("ticket")
+	iconTrendingUp     = mustIcon("trending-up")
+	iconTrendingDown   = mustIcon("trending-down")
 )
+
+// antigravityLogo is a bitmap: its soft color blend has no SVG.
+//
+//go:embed icons/antigravity.png
+var antigravityPNG []byte
+
+var antigravityLogo = func() *ui.Bitmap {
+	b, err := ui.DecodeBitmap(antigravityPNG)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
 
 var claudeOrange = ui.Hex("#D97757")
 
@@ -96,6 +113,8 @@ func providerIcon(c *ui.Context, driver, name string, size float32) ui.Element {
 		return ui.Icon(c, iconClaude).FontSize(size).TextColor(claudeOrange)
 	case "codex":
 		return ui.Icon(c, iconOpenAI).FontSize(size)
+	case "antigravity":
+		return ui.Image(c, antigravityLogo).Size(size, size)
 	}
 	initials := ""
 	for _, w := range strings.Fields(name) {
