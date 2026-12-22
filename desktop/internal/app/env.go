@@ -44,6 +44,7 @@ type Env struct {
 	redraw  func()
 	onShell func(notes []notice) // after a change to notices or pending requests
 
+	held    int // times the main thread holds mu; its own
 	mu      sync.Mutex
 	conn    session.State
 	shell   state.Shell
@@ -115,6 +116,23 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), o
 	return e
 }
 
+// lock is mu for the main thread, which may take it again while it holds it:
+// a binding that runs as its element is made can be inside one that locks.
+// Stream goroutines take mu itself.
+func (e *Env) lock() {
+	if e.held == 0 {
+		e.mu.Lock()
+	}
+	e.held++
+}
+
+func (e *Env) unlock() {
+	e.held--
+	if e.held == 0 {
+		e.mu.Unlock()
+	}
+}
+
 func (e *Env) ID() string { return e.cred.EnvironmentID }
 
 func (e *Env) Label() string {
@@ -124,8 +142,18 @@ func (e *Env) Label() string {
 	return e.cred.HTTPBase
 }
 
+// summary is the shell's entry of a thread. Called with e locked.
+func (e *Env) summary(threadID string) (state.ThreadSummary, bool) {
+	for i := range e.shell.Threads {
+		if e.shell.Threads[i].ID == threadID {
+			return e.shell.Threads[i], true
+		}
+	}
+	return state.ThreadSummary{}, false
+}
+
 func (e *Env) stop() {
-	e.mu.Lock()
+	e.lock()
 	for _, t := range e.threads {
 		if t.sub != nil {
 			t.sub.Close()
@@ -134,15 +162,15 @@ func (e *Env) stop() {
 	if e.access.sub != nil {
 		e.access.sub.Close()
 	}
-	e.mu.Unlock()
+	e.unlock()
 	e.backend.Stop()
 }
 
 // openThread keeps one live subscription per thread the user is looking at,
 // and the projections of the last few for when they come back.
 func (e *Env) openThread(id string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	entry := e.threads[id]
 	if entry == nil {
 		entry = &threadEntry{data: state.NewThread(id)}
@@ -172,8 +200,8 @@ func (e *Env) openThread(id string) {
 
 // closeThread ends the live stream but keeps the projection and its cursor cached.
 func (e *Env) closeThread(id string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	if entry := e.threads[id]; entry != nil && entry.sub != nil {
 		entry.sub.Close()
 		entry.sub = nil

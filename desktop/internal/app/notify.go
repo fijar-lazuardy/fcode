@@ -55,7 +55,7 @@ func pendingCount(threads []state.ThreadSummary) int {
 func (a *App) shellChanged(envID string, notes []notice) {
 	// An open thread the server dropped, as one archived elsewhere, closes.
 	if e := a.env(envID); e != nil && a.page == pageThread && a.envID == envID {
-		e.mu.Lock()
+		e.lock()
 		still := false
 		for _, s := range e.shell.Threads {
 			if s.ID == a.threadID {
@@ -63,7 +63,7 @@ func (a *App) shellChanged(envID string, notes []notice) {
 				break
 			}
 		}
-		e.mu.Unlock()
+		e.unlock()
 		if !still {
 			a.leavePage()
 			a.page, a.selected = pageNone, ""
@@ -72,9 +72,9 @@ func (a *App) shellChanged(envID string, notes []notice) {
 	if a.opts.SetBadge != nil {
 		n := 0
 		for _, e := range a.envs {
-			e.mu.Lock()
+			e.lock()
 			n += e.pending
-			e.mu.Unlock()
+			e.unlock()
 		}
 		if n != a.badge {
 			a.badge = n

@@ -67,9 +67,9 @@ func TestQueueShowsDeliveryOrderAndSendsCommands(t *testing.T) {
 		t.Fatal("Resume shown for a queue that is not held")
 	}
 	h.snapshot("queue")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 
 	h.click("Move up message 3")
@@ -124,9 +124,9 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 		t.Fatal("the composer still acts as if a turn runs")
 	}
 	h.snapshot("queue-held")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-held-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 
 	h.click("Send now: message 2")
@@ -169,9 +169,9 @@ func TestEditKeepsAttachmentsByLeavingThemOut(t *testing.T) {
 	h := openThread(t, queueSnap(activeRun, queuedRun("qb", 1, false)))
 	h.startEdit("Shorter changelog")
 	h.snapshot("queue-edit")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-edit-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()

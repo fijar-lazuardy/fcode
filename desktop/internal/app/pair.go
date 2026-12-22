@@ -12,9 +12,21 @@ import (
 )
 
 type pairForm struct {
-	link, host, code string
+	link, host, code *ui.Signal[string]
 	err              string
 	busy             bool
+}
+
+func newPairForm() pairForm {
+	return pairForm{link: ui.NewSignal(""), host: ui.NewSignal(""), code: ui.NewSignal("")}
+}
+
+// clear empties the form, keeping the signals its fields show.
+func (f *pairForm) clear() {
+	f.link.Set("")
+	f.host.Set("")
+	f.code.Set("")
+	f.err, f.busy = "", false
 }
 
 // OpenLink shows a pairing link the system opened the app with, filled in
@@ -25,7 +37,7 @@ func (a *App) OpenLink(link string) {
 		a.startLink = link
 		return
 	}
-	a.win.Update(func() { a.showLink(link) })
+	a.post(func() { a.showLink(link) })
 }
 
 func (a *App) showLink(link string) {
@@ -33,64 +45,53 @@ func (a *App) showLink(link string) {
 		return
 	}
 	a.openPair("")
-	a.pair.link = link
+	a.pair.link.Set(link)
 }
 
 func (a *App) pairView() {
 	f := &a.pair
+	busy := live(a, func() bool { return f.busy })
+	failure := live(a, func() string { return f.err })
 	ui.Column().Style(s.Width(420), s.Gap(14), s.Padding(24)).Children(func() {
 		ui.Text("Pair with an fcode server").Style(s.FontSize(20), s.FontWeight(s.Bold))
 		ui.Text("On the server, run `fcode pair` and paste the link it prints. Codes expire after 5 minutes.").
 			Style(s.TextColor(s.Palette.TextMuted))
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.link in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-		submitted := ui.TextInput(&f.link).
-			Placeholder("http://100.64.0.1:3773/pair#token=…").Key("link").Label("Pairing link").
-			Disabled(f.busy).Submitted()
+		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(a.do(a.startPairing)).
+			Label("Pairing link").Disabled(busy)
 		ui.Text("Or enter the server's address and the code.").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.host in a *ui.Signal and pass it
-			ui.TextInput(&f.host).Placeholder("100.64.0.1:3773").Key("host").Label("Server address").Style(s.Grow(1)).Disabled(f.busy)
-			// TODO(mygo 1.0): this handler changes submitted, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.code in a *ui.Signal and pass it
-			ui.TextInput(&f.code).Placeholder("ABCD1234EFGH").OnSubmit(func() {
-				submitted = true
-			}).Key("code").Label("Code").Style(s.Width(140)).Disabled(f.busy)
-
+			ui.TextInput(f.host).Placeholder("100.64.0.1:3773").Label("Server address").Disabled(busy).Style(s.Grow(1))
+			ui.TextInput(f.code).Placeholder("ABCD1234EFGH").OnSubmit(a.do(a.startPairing)).
+				Label("Code").Disabled(busy).Style(s.Width(140))
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.err != "" {
-			ui.Text(f.err).Style(s.TextColor(s.Palette.Danger))
-		}
+		ui.Show(func() bool { return failure() != "" }, func() {
+			ui.Text(failure).Style(s.TextColor(s.Palette.Danger))
+		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.PrimaryButton("Pair").Disabled(f.busy).OnClick(func() {
-				submitted = true
+			ui.PrimaryButton("Pair").Disabled(busy).OnClick(a.do(a.startPairing))
+			ui.Show(live(a, func() bool { return len(a.envs) > 0 }), func() {
+				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() {
+					f.clear()
+					a.page = pageNone
+				}))
 			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(a.envs) > 0 && ui.Button("Cancel").Disabled(f.busy).Clicked() {
-				a.pair = pairForm{}
-				a.page = pageNone
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if f.busy {
-				ui.Spinner()
-			}
+			ui.Show(busy, func() { ui.Spinner() })
 		})
-		if submitted && !f.busy {
-			a.startPairing()
-		}
 	})
 }
 
 func (a *App) startPairing() {
 	f := &a.pair
+	if f.busy {
+		return
+	}
+	link := f.link.Peek()
 	var target auth.Target
 	var err error
-	if f.link != "" {
-		target, err = auth.ParseLink(f.link)
+	if link != "" {
+		target, err = auth.ParseLink(link)
 	} else {
-		target, err = auth.ParseHostCode(f.host, f.code)
+		target, err = auth.ParseHostCode(f.host.Peek(), f.code.Peek())
 	}
 	if err != nil {
 		f.err = pairError(err)
@@ -109,7 +110,7 @@ func (a *App) startPairing() {
 			f.err = pairError(err)
 			return
 		}
-		a.pair = pairForm{}
+		f.clear()
 		a.addEnv(cred)
 		a.page, a.envID = pageNone, cred.EnvironmentID
 	})

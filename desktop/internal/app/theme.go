@@ -3,10 +3,10 @@ package app
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	// palette holds the T3 web tokens (apps/web/src/index.css before the web app
-	// was deleted) that ui.Theme has no field for.
 )
 
+// palette holds the T3 web tokens (apps/web/src/index.css before the web app
+// was deleted) that ui.Theme has no field for. They follow light and dark.
 type palette struct {
 	sidebar      style.Color // sidebar background
 	sidebarHover style.Color
@@ -17,39 +17,17 @@ type palette struct {
 	subtle       style.Color // third-level text: hints, timestamps
 }
 
-var (
-	lightPalette = palette{
-		sidebar:      style.Hex("#fafafa"),
-		sidebarHover: style.Hex("#f4f4f5"),
-		sidebarPick:  style.Hex("#ffffff"),
-		card:         style.Hex("#ffffff"),
-		message:      style.Hex("#ebebed"),
-		input:        style.Hex("#d4d4d8"),
-		subtle:       style.Hex("#a1a1aa"),
-	}
-	darkPalette = palette{
-		sidebar:      style.Hex("#111111"),
-		sidebarHover: style.RGBA(255, 255, 255, 0.04),
-		sidebarPick:  style.RGBA(255, 255, 255, 0.07),
-		card:         style.Hex("#111111"),
-		message:      style.Hex("#1e1e1e"),
-		input:        style.RGBA(255, 255, 255, 0.11),
-		subtle:       style.Hex("#737373"),
-	}
-)
-
-type themeKey struct {
-	dark     bool
-	fontSize float32
+var pal = palette{
+	sidebar:      style.LightDark(style.Hex("#fafafa"), style.Hex("#111111")),
+	sidebarHover: style.LightDark(style.Hex("#f4f4f5"), style.RGBA(255, 255, 255, 0.04)),
+	sidebarPick:  style.LightDark(style.Hex("#ffffff"), style.RGBA(255, 255, 255, 0.07)),
+	card:         style.LightDark(style.Hex("#ffffff"), style.Hex("#111111")),
+	message:      style.LightDark(style.Hex("#ebebed"), style.Hex("#1e1e1e")),
+	input:        style.LightDark(style.Hex("#d4d4d8"), style.RGBA(255, 255, 255, 0.11)),
+	subtle:       style.LightDark(style.Hex("#a1a1aa"), style.Hex("#737373")),
 }
 
-func pal() *palette {
-	c := ui.Current()
-	if c.Theme().Dark {
-		return &darkPalette
-	}
-	return &lightPalette
-}
+const themeRadius = 8
 
 // fcodeTheme turns the system's light or dark theme into T3's zinc look,
 // keeping the desktop's text scale.
@@ -83,41 +61,44 @@ func fcodeTheme(base *ui.Theme) *ui.Theme {
 		t.Scrollbar = style.RGBA(0, 0, 0, 0.18)
 		t = *t.WithAccent(style.Oklch(0.488, 0.217, 264))
 	}
-	t.Radius = 8
+	t.Radius = themeRadius
 	t.ScrollbarWidth = 6
 	return &t
 }
 
 // ghostRow is a full-width sidebar action: icon and label, a background only
-// on hover.
-func ghostRow(icon *ui.SVG, label string, active bool) ui.Element {
-	c := ui.Current()
-	t, p := c.Theme(), pal()
-	b := ui.ButtonBase().Label(label).Style(style.Padding(6, 10), style.Radius(t.Radius), style.Gap(8), style.Align(style.Center), style.Justify(style.Start))
-	fg := style.Palette.TextMuted
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case active:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(p.sidebarPick)
-		fg = style.Palette.Text
-	case b.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(p.sidebarHover)
+// on hover or while active, which it follows.
+func ghostRow(icon *ui.SVG, label string, active func() bool) ui.Element {
+	fg := func() style.Color {
+		if active() {
+			return style.Palette.Text
+		}
+		return style.Palette.TextMuted
 	}
-	b.Children(func() {
-		ui.Icon(icon).Style(style.FontSize(15), style.TextColor(fg))
-		ui.Text(label).Style(style.TextColor(fg))
+	return ui.ButtonBase().Label(label).
+		Style(style.Padding(6, 10), style.Radius(themeRadius), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), lit(active, pal.sidebarPick, pal.sidebarHover)).
+		Children(func() {
+			ui.Icon(icon).Style(style.FontSize(15), style.TextColor(fg))
+			ui.Text(label).Style(style.TextColor(fg))
+		})
+}
+
+// never is ghostRow's active for a row that is never lit.
+func never() bool { return false }
+
+// lit paints an element's background while on holds, else while hovered.
+func lit(on func() bool, active, hover style.Color) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if on() {
+			return style.Background(active)
+		}
+		return style.Hover(style.Background(hover))
 	})
-	return b
 }
 
 // card is a raised box: composer, approval and settings groups.
 func card() ui.Element {
-	c := ui.Current()
-	t, p := c.Theme(), pal()
-	// TODO(mygo 1.0): .Background(p.card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Column().Style(style.Radius(12), style.Background(p.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, 0.05)}))
+	return ui.Column().Style(style.Radius(12), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.05)}))
 }
 
 // sectionLabel heads a group of settings, below a page title.
@@ -137,22 +118,59 @@ func centered(children func()) ui.Element {
 
 // fitWindow is the width of a popover meant to be w wide: a window too narrow
 // for it gets one between the margins of 4 that MyGo keeps around popovers.
-func fitWindow(w float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
-	return min(w, winW-8)
+func fitWindow(w float32) func() style.Length {
+	size := ui.Current().Size()
+	return func() style.Length { return style.Length(min(w, size.Get().Width-8)) }
 }
 
 // segmented is ui.Segmented on a zinc track, so the white chosen segment
 // stands out from it as T3's tabs do. Segments that do not fit go on a next line.
-func segmented(selected *int, labels ...string) ui.Element {
-	c := ui.Current()
-	t := c.Theme()
-	s := ui.Segmented(selected, labels...).Style(style.Wrap(true), style.Shrink(1))
-	if !t.Dark {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		s.Background(style.Palette.SurfaceHover)
-	}
+func segmented(selected *ui.Signal[int], labels ...string) *ui.ChoiceElement {
+	s := ui.Segmented(selected, labels...)
+	s.Style(style.Wrap(true), style.Shrink(1), style.Dynamic(func() style.Attr {
+		if ui.Current().Theme().Dark {
+			return style.Attr{}
+		}
+		return style.Background(style.Palette.SurfaceHover)
+	}))
 	return s
+}
+
+// iconButton is a quiet square button showing only an icon.
+func iconButton(icon *ui.SVG, label string) ui.Element {
+	return toggleIconButton(icon, label, never)
+}
+
+// toggleIconButton is a quiet icon button that stays lit while active.
+func toggleIconButton(icon *ui.SVG, label string, active func() bool) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).
+		Style(style.Padding(6), style.Radius(8), lit(active, style.Palette.SurfacePressed, style.Palette.SurfacePressed)).
+		Children(func() {
+			ui.Icon(icon).Style(style.FontSize(16), style.TextColor(func() style.Color {
+				if active() {
+					return style.Palette.Text
+				}
+				return style.Palette.TextMuted
+			}))
+		})
+}
+
+// roundButton is the composer's send or stop button.
+func roundButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Element {
+	pick := func(on, off style.Color) func() style.Color {
+		return func() style.Color {
+			if enabled() {
+				return on
+			}
+			return off
+		}
+	}
+	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).DimDisabled(false).
+		Style(style.Width(32), style.Height(32), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
+			style.Background(pick(style.Palette.Text, style.Palette.SurfacePressed))).
+		Children(func() {
+			ui.Show(busy, func() { ui.Spinner() }, func() {
+				ui.Icon(icon).Style(style.FontSize(16), style.TextColor(pick(style.Palette.Background, style.Palette.TextMuted)))
+			})
+		})
 }

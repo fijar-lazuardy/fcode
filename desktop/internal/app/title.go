@@ -13,8 +13,8 @@ func (a *App) windowTitle() string {
 		if e == nil {
 			return base
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
+		e.lock()
+		defer e.unlock()
 		name, known := "", false
 		for _, s := range e.shell.Threads {
 			if s.ID == a.threadID {
@@ -40,8 +40,8 @@ func (a *App) windowTitle() string {
 		if e == nil {
 			return base
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
+		e.lock()
+		defer e.unlock()
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
 				return "New thread in " + p.Title + windowSep + base

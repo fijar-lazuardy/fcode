@@ -126,8 +126,8 @@ func TestPairAgainPrefillsTheServer(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.openSettingsPage("Servers")
 	h.click("Pair again")
-	if h.a.page != pagePair || h.a.pair.host != "http://box:3773" {
-		t.Fatalf("page %d host %q", h.a.page, h.a.pair.host)
+	if h.a.page != pagePair || h.a.pair.host.Peek() != "http://box:3773" {
+		t.Fatalf("page %d host %q", h.a.page, h.a.pair.host.Peek())
 	}
 }
 
@@ -141,8 +141,8 @@ func TestPairingLinkOpensTheFilledForm(t *testing.T) {
 	h := newHarness(t, true, pair)
 	h.a.OpenLink(link)
 	h.settle()
-	if h.a.page != pagePair || h.a.pair.link != link || len(got) != 0 {
-		t.Fatalf("page %d link %q, paired %v before the user confirmed", h.a.page, h.a.pair.link, got)
+	if h.a.page != pagePair || h.a.pair.link.Peek() != link || len(got) != 0 {
+		t.Fatalf("page %d link %q, paired %v before the user confirmed", h.a.page, h.a.pair.link.Peek(), got)
 	}
 	h.click("Pair")
 	if len(got) != 1 || got[0].HTTPBase != "http://box2:3773/" || got[0].Credential != "tok" {
@@ -153,8 +153,8 @@ func TestPairingLinkOpensTheFilledForm(t *testing.T) {
 	h.link = link
 	h.start(pair)
 	h.settle()
-	if h.a.page != pagePair || h.a.pair.link != link {
-		t.Fatalf("at start: page %d link %q", h.a.page, h.a.pair.link)
+	if h.a.page != pagePair || h.a.pair.link.Peek() != link {
+		t.Fatalf("at start: page %d link %q", h.a.page, h.a.pair.link.Peek())
 	}
 }
 

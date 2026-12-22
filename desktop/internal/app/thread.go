@@ -18,16 +18,6 @@ import (
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (a *App) listState(key string) *ui.ListState {
-	l := a.lists[key]
-	if l == nil {
-		l = &ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
-		a.lists[key] = l
-	}
-	return l
-}
-
 // The changes panel's width in DIPs: where it starts, and the least it and the
 // chat beside it keep.
 const (
@@ -36,243 +26,238 @@ const (
 	panelMinChatW = 238
 )
 
-// fitPanel limits a remembered panel width to what room, the width the chat and
-// the panel share, has to give.
-func fitPanel(room, panelW float32) float32 {
-	return max(min(panelW, room-panelMinChatW), panelMinW)
-}
-
-// panelWidthFromPercent converts the chat's percentage of room to the panel's
-// width.
-func panelWidthFromPercent(room, chatPct float32) float32 {
-	return room * (100 - chatPct) / 100
-}
-
-// chatPercent is the chat's percentage of room beside a panel panelW wide.
-func chatPercent(room, panelW float32) float32 {
-	if room <= 0 {
-		return 50
+// loaded is the page's thread once the server sent it, else nil. Called with e locked.
+func (a *App) loaded(e *Env) *state.Thread {
+	if a.page == pageThread {
+		if entry := e.threads[a.threadID]; entry != nil && entry.data.HasSnapshot {
+			return entry.data
+		}
 	}
-	return min(max(100*(room-panelW)/room, 0), 100)
+	return nil
 }
+
+// pageProject is the project of the page's thread, else nil. Called with e locked.
+func (a *App) pageProject(e *Env) *state.Project {
+	id := a.projectID
+	if a.page == pageThread {
+		th, _ := e.summary(a.threadID)
+		id = th.ProjectID
+	}
+	for i := range e.shell.Projects {
+		if e.shell.Projects[i].ID == id {
+			return &e.shell.Projects[i]
+		}
+	}
+	return nil
+}
+
+// workplace is where the page's thread works; a change of it makes what works
+// there anew.
+type workplace struct{ cwd, projectID string }
 
 func (a *App) threadView(e *Env) {
-	c := ui.Current()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	var th *state.Thread
-	var project *state.Project
-	title, status := "New thread", ""
-	if a.page == pageThread {
-		if entry := e.threads[a.threadID]; entry != nil {
-			th = entry.data
+	inThread := a.page == pageThread
+	at := live(a, func() workplace {
+		if p := a.pageProject(e); p != nil {
+			return workplace{p.WorkspaceRoot, p.ID}
 		}
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				title, status = s.Title, s.Status
-				// Find the project for this thread
-				for i := range e.shell.Projects {
-					if e.shell.Projects[i].ID == s.ProjectID {
-						project = &e.shell.Projects[i]
-						break
+		return workplace{}
+	})
+	size := ui.Current().Size()
+	mainW := func() float32 { return size.Get().Width - a.sidebarWidth.Get() }
+	narrow := func() bool { return mainW() < 480 }
+	pick := func(wide, slim float32) func() float32 {
+		return func() float32 {
+			if narrow() {
+				return slim
+			}
+			return wide
+		}
+	}
+	pad := style.PaddingX(pick(20, 12))
+
+	// Less the sidebar's divider and the panel's. Without room for both, the
+	// panel takes the timeline's place until the header's toggle closes it.
+	tight := func() bool { return mainW()-2 < panelMinW+panelMinChatW }
+	panelOpen := live(a, func() bool {
+		return inThread && at().cwd != "" && a.rightPanelOpen[a.gitPanelKey(e)]
+	})
+	panel := func() {
+		ui.DynamicOn(at, func(w workplace) { a.changesPanel(e, w.cwd) })
+	}
+
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.Height(48), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(live(a, func() string { return a.threadHeading(e) })).
+				Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(pick(80, 0)))
+			ui.DynamicOn(at, func(w workplace) {
+				if w.cwd == "" {
+					return
+				}
+				ui.Show(narrow, func() {}, func() {
+					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
+						ui.Icon(iconFolder).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text(shortenPath(w.cwd)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					})
+				})
+				if inThread {
+					a.gitBranchBadge(e, w.cwd, narrow)
+					a.prBadge(e, w.projectID)
+					a.issueBadge(e, w.projectID)
+				}
+			})
+			if !inThread {
+				return
+			}
+			summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
+			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
+				ui.Text(func() string { return summary().Status }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Show(func() bool { return at().cwd != "" }, func() {
+				ui.DynamicOn(panelOpen, func(open bool) {
+					label := "Show changes panel"
+					if open {
+						label = "Hide changes panel"
 					}
-				}
-			}
-		}
-		if th != nil && th.HasSnapshot && th.Info.Title != "" {
-			title = th.Info.Title
-		}
-	} else {
-		for i := range e.shell.Projects {
-			if e.shell.Projects[i].ID == a.projectID {
-				project = &e.shell.Projects[i]
-				title = "New thread in " + project.Title
-			}
-		}
-	}
-
-	cwd := ""
-	if project != nil {
-		cwd = project.WorkspaceRoot
-	}
-
-	var summary *state.ThreadSummary
-	if a.page == pageThread {
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				summary = &s
-				break
-			}
-		}
-	}
-
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
-	narrow := winW-a.sidebarWidth < 480
-	gap, pad, minTitle := float32(10), float32(20), float32(80)
-	if narrow {
-		gap, pad, minTitle = 4, 12, 0
-	}
-	ui.Column().Style(style.Grow(1)).Children(func() {
-		ui.Row().Style(style.Gap(gap), style.Padding(0, pad), style.Height(48), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(title).Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(minTitle))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if cwd != "" && !narrow {
-				ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
-					ui.Icon(iconFolder).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					ui.Text(shortenPath(cwd)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					toggleIconButton(iconPanelRight, label, func() bool { return open }).
+						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.pageProjectID(e))) }))
 				})
-			}
-			if cwd != "" && a.page == pageThread {
-				a.gitBranchBadge(e, cwd, narrow)
-				if project != nil {
-					a.prBadge(e, project.ID)
-					a.issueBadge(e, project.ID)
-				}
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if status != "" && status != "idle" && !narrow {
-				ui.Text(status).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			}
-			if cwd != "" && a.page == pageThread {
-				label := "Show changes panel"
-				if a.rightPanelOpen[a.gitPanelKey(e)] {
-					label = "Hide changes panel"
-				}
-				btn := toggleIconButton(iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
-				btn.OnClick(func() {
-					a.toggleChangesPanel(e, cwd)
-				})
-			}
-			if summary != nil {
-				more := ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").Style(style.Padding(5), style.Radius(6))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if more.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					more.Background(style.Palette.SurfaceHover)
-				}
-				more.Children(func() { ui.Icon(iconMore).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted)) })
-				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary, itemID("thread", e.ID(), summary.ID)) })
-			}
+			})
+			threadID := a.threadID
+			ui.Show(func() bool { return summary().ID != "" }, func() {
+				ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").
+					Style(style.Padding(5), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
+					Children(func() { ui.Icon(iconMore).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted)) }).
+					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
+			})
 		})
-		composerRow := func() {
-			ui.Column().Style(style.Padding(0, pad)).Children(func() {
-				centered(func() {
-					if th != nil && th.HasSnapshot {
-						a.requestCards(e, th)
-						a.queueView(e, th)
-					}
-					a.composer(e, th)
+		chat := func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				ui.Show(func() bool { return panelOpen() && tight() }, panel, func() { a.timeline(e) })
+				ui.Column().Style(pad).Children(func() {
+					centered(func() {
+						a.requestCards(e)
+						a.queueView(e)
+						a.composer(e)
+					})
 				})
 			})
 		}
-		panelOpen := cwd != "" && a.page == pageThread && a.rightPanelOpen[a.gitPanelKey(e)]
-		chat := func() {
-			switch {
-			case a.page == pageNewThread:
-				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal().subtle))
-					ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
-				})
-			case th == nil || !th.HasSnapshot:
-				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
-			default:
-				rows := th.Visible
-				list := a.listState(e.ID() + "/" + th.ID)
-				list.Key = func(i int) any { return rows[i].SourceItemID }
-				ui.List(list, len(rows), func(i int) {
-					centered(func() { a.turnItem(e, rows[i].Item) })
-				}).Key(e.ID()+"/"+th.ID).
-					Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
-				if !list.AtEnd() {
-					ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
-						// TODO(mygo 1.0): .Background(pal().card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						b := ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal().card), style.BorderWidth(1), style.BorderColor(style.Palette.
-							Border), style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: style.RGBA(0, 0, 0, 0.08)}))
-						b.Children(func() {
-							ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
-							ui.Text("Jump to latest").Style(style.FontSize(12))
-						})
-						b.OnClick(func() {
-							list.ScrollToEnd()
-						})
-					})
-				}
-			}
-		}
-		room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case panelOpen && room < panelMinW+panelMinChatW:
-			// No room for both: the panel takes the chat's place until the
-			// header's toggle closes it.
-			a.changesPanel(e, cwd)
-			composerRow()
-		case panelOpen:
-			// Grow (not Fill): the split takes the leftover height and can
-			// shrink below the panel's content. Fill sized it to the full
-			// column height plus the panel's unbounded content, pushing the
-			// composer out of the window.
-			// Chat first, panel second: the split's percentage is the CHAT's, so
-			// a drag right narrows the panel and a drag left widens it.
-			// The composer lives inside the chat pane, so resizing the panel
-			// moves the text and the input together.
-			chatPane := func() {
-				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
-					chat()
-					composerRow()
-				})
-			}
-			panel := func() { a.changesPanel(e, cwd) }
-			chatPct := chatPercent(room, fitPanel(room, a.rightPanelW))
-			shown := chatPct
-			// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep chatPct in a *ui.Signal and pass it
-			// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
-			ui.SplitPercent(&chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
-			if chatPct != shown { // moved by the user; a window too small for the width does not change it
-				a.rightPanelW = fitPanel(room, panelWidthFromPercent(room, chatPct))
-			}
-		default:
-			chat()
-			composerRow()
-		}
+		ui.Split(a.rightPanelW, chat, func() {
+			ui.Show(func() bool { return panelOpen() && !tight() }, panel)
+		}).Second().Collapsed(func() bool { return !panelOpen() || tight() }).Reset(panelDefaultW).
+			Limits(ui.SplitLimits{FirstMin: panelMinChatW, SecondMin: panelMinW}).
+			Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
 	})
 }
 
-func (a *App) turnItem(e *Env, it state.TurnItem) {
-	switch it.Type {
+func (a *App) pageProjectID(e *Env) string {
+	e.lock()
+	defer e.unlock()
+	if p := a.pageProject(e); p != nil {
+		return p.ID
+	}
+	return ""
+}
+
+// threadHeading is the page's title. Called with e locked.
+func (a *App) threadHeading(e *Env) string {
+	if a.page == pageThread {
+		if th := a.loaded(e); th != nil && th.Info.Title != "" {
+			return th.Info.Title
+		}
+		if s, ok := e.summary(a.threadID); ok {
+			return s.Title
+		}
+	} else if p := a.pageProject(e); p != nil {
+		return "New thread in " + p.Title
+	}
+	return "New thread"
+}
+
+// timeline is what the thread did so far.
+func (a *App) timeline(e *Env) {
+	if a.page == pageNewThread {
+		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+			ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal.subtle))
+			ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
+		})
+		return
+	}
+	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
+		// Rows are ids, so an item that changes updates its row rather than
+		// making it anew: a reply being written keeps what it shows.
+		ids := live(a, func() []string {
+			th := a.loaded(e)
+			if th == nil {
+				return nil
+			}
+			ids := make([]string, len(th.Visible))
+			for i, r := range th.Visible {
+				ids[i] = r.SourceItemID
+			}
+			return ids
+		})
+		list := ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			var last state.TurnItem // shown until a row that lost its item goes
+			item := live(a, func() state.TurnItem {
+				if th := a.loaded(e); th != nil {
+					for i := range th.Visible {
+						if th.Visible[i].SourceItemID == id {
+							last = th.Visible[i].Item
+							break
+						}
+					}
+				}
+				return last
+			})
+			centered(func() {
+				ui.DynamicOn(func() string { return item().Type }, func(typ string) { a.turnItem(e, typ, item) })
+			})
+		}).FollowEnd().FollowAnimation(ui.Smooth).
+			Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
+		ui.Show(func() bool { return !list.AtEnd() }, func() {
+			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
+				ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.
+					Border), style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: style.RGBA(0, 0, 0, 0.08)})).
+					Children(func() {
+						ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+						ui.Text("Jump to latest").Style(style.FontSize(12))
+					}).
+					OnClick(list.ScrollToEnd)
+			})
+		})
+	}, func() {
+		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+	})
+}
+
+// turnItem shows an item of the timeline; item is a binding, as an item
+// changes while its row stays.
+func (a *App) turnItem(e *Env, typ string, item func() state.TurnItem) {
+	text := func() string { return item().Text }
+	switch typ {
 	case "user_message":
-		images := messageImages(it)
 		ui.Row().Children(func() {
 			ui.Spacer()
-			// TODO(mygo 1.0): .Background(pal().message) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal().message), style.MaxWidth(560)).Children(func() {
-				for _, at := range images {
-					a.messageImage(e, at)
-				}
-				if strings.TrimSpace(it.Text) != "" {
-					markdown.View(it.Text, &a.md)
-				}
+			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+				ui.For(func() []chatAttachment { return messageImages(item()) }, func(at chatAttachment) string { return at.ID },
+					func(at chatAttachment) { a.messageImage(e, at) })
+				ui.Show(func() bool { return strings.TrimSpace(text()) != "" }, func() { markdown.View(text, &a.md) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			if it.Streaming {
-				markdown.Stream(it.Text, &a.md)
-			} else {
-				markdown.View(it.Text, &a.md)
-			}
+			markdown.Stream(text, func() bool { return !item().Streaming }, &a.md)
 		})
 	case "error":
-		ui.Text(failureText(it.Raw)).Selectable().Style(style.TextColor(style.Palette.Danger))
+		ui.Text(func() string { return failureText(item().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
 	case "file_change", "checkpoint":
-		a.turnItemExpanded(e, it)
+		a.turnItemExpanded(e, item)
 	case "proposed_plan":
-		a.planCard(e, it)
+		a.planCard(e, item)
 	default:
-		a.workItem(e, it)
+		a.workItem(e, item)
 	}
 }
 
@@ -401,7 +386,7 @@ func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, don
 }
 
 func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
-	e.mu.Lock()
+	e.lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
 		if e.shell.Projects[i].ID == a.projectID {
@@ -410,7 +395,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	}
 	model, ok := a.currentModel(e, nil)
 	modes, _, _ := a.currentModes(e, nil)
-	e.mu.Unlock()
+	e.unlock()
 	strategy, err := a.workspaceStrategy(a.draftKey(e))
 	switch {
 	case project == nil:

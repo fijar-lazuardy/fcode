@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -143,61 +142,7 @@ func detectPathTrigger(runes []rune, caret int) (query string, start int, ok boo
 // mentionMenu runs the composer's trigger menus below (above) the message box.
 // cwd is where @-files are searched; inst is the current provider instance.
 func (a *App) mentionMenu(e *Env, ta ui.Element, key, cwd, inst string, draft *string) {
-	m := &a.mention
-	if m.key != key {
-		*m = mentionState{key: key}
-	}
-
-	start, end := ta.TextSelection()
-	kind, query, tokenStart := trigNone, "", 0
-	if start == end { // a caret, not a selection
-		kind, query, tokenStart = detectTrigger([]rune(*draft), start)
-	}
-	if kind == trigPath && cwd == "" {
-		kind = trigNone // nothing to search without a project root
-	}
-	if kind == trigSkill && !a.hasInvocableSkills(e, inst) {
-		kind = trigNone
-	}
-
-	if kind != trigNone {
-		if m.dismissed && query != m.dismissedFor {
-			m.dismissed = false
-		}
-		m.kind, m.query, m.start, m.end = kind, query, tokenStart, end
-	} else {
-		m.kind, m.query, m.dismissed, m.items = trigNone, "", false, nil
-		m.files, m.searched, m.queried, m.err, m.index, m.loading = nil, "", false, "", 0, false
-	}
-
-	if m.kind == trigPath && !m.dismissed && (!m.queried || m.query != m.searched) {
-		a.mentionSearch(e, key, cwd, m.query)
-	}
-	m.items = a.buildMenuItems(e, inst)
-	if m.index >= len(m.items) {
-		m.index = 0
-	}
-
-	m.popOpen = a.mentionVisible()
-	wasVisible := m.popOpen
-	a.mentionPopover(ta)
-	if wasVisible && !m.popOpen { // a press outside closed it
-		m.dismissed, m.dismissedFor = true, m.query
-	}
-
-	if m.accept {
-		m.accept = false
-		if a.mentionOpen() {
-			item := m.items[min(m.index, len(m.items)-1)]
-			if item.picker != nil {
-				ta.ReplaceText(m.start, m.end, "")
-				a.picker.open, a.picker.provider, a.picker.query = true, item.picker.InstanceID, ""
-			} else {
-				ta.ReplaceText(m.start, m.end, item.insert+" ")
-			}
-			m.kind, m.items, m.files, m.searched, m.queried, m.err, m.index = trigNone, nil, nil, "", false, "", 0
-		}
-	}
+	// PORT: mentionMenu waits for its port to MyGo 1.0.
 }
 
 // buildMenuItems lists the rows for the active trigger. Only the path trigger's
@@ -351,45 +296,7 @@ func (a *App) mentionSearch(e *Env, key, cwd, query string) {
 }
 
 func (a *App) mentionPopover(ta ui.Element) {
-	m := &a.mention
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep m.popOpen in a *ui.Signal and pass it
-	ui.PopoverBase(ta, &m.popOpen, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		panel.AttachTo(ta, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 6, 0).
-			MinWidth(340).MaxWidth(fitWindow(560)).Radius(12).Background(style.Palette.Background).Border(1, style.Palette.Border).
-			Shadow(0, 12, 32, 0, style.RGBA(0, 0, 0, 0.3)).Clip()
-		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(6)).Children(func() {
-				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				switch {
-				case m.err != "":
-					ui.Text(m.err).Style(style.TextColor(style.Palette.Danger), style.Padding(8))
-				case len(m.items) == 0 && m.loading:
-					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(8)).Children(func() {
-						ui.Spinner()
-						ui.Text("Searching files…").Style(style.TextColor(style.Palette.TextMuted))
-					})
-				case len(m.items) == 0:
-					ui.Text(m.emptyLabel()).Style(style.TextColor(style.Palette.TextMuted), style.Padding(8))
-				default:
-					for i, item := range m.items {
-						// TODO(mygo 1.0): this handler changes m.index, m.accept, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						a.mentionRow(i, item).OnClick(func() {
-							m.index, m.accept = i, true
-						})
-					}
-				}
-			})
-		})
-	})
+	// PORT: mentionPopover waits for its port to MyGo 1.0.
 }
 
 func (m *mentionState) emptyLabel() string {
@@ -404,31 +311,8 @@ func (m *mentionState) emptyLabel() string {
 }
 
 func (a *App) mentionRow(i int, item menuItem) ui.Element {
-	m := &a.mention
-	r := ui.ButtonBase().Key("menu-"+item.label+"|"+item.insert).Label(item.label).Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if i == m.index || r.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		r.Background(style.Palette.SurfaceHover)
-	}
-	r.Children(func() {
-		if item.icon != nil {
-			ui.Icon(item.icon).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
-		} else {
-			providerIcon(item.driver, item.provider, 14)
-		}
-		// Files often differ only in their ending or their nearest folder, so
-		// both are cut in the middle, and the name leaves the folder some room.
-		ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(fitWindow(560)-200)).TruncateMiddle()
-		if item.sub != "" {
-			sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.SingleLine(true), style.Shrink(1))
-			if item.icon == iconFile {
-				sub.TruncateMiddle()
-			}
-		}
-		ui.Spacer()
-	})
-	return r
+	// PORT: mentionRow waits for its port to MyGo 1.0.
+	return ui.Box()
 }
 
 // mentionKey lets the text area's OnTextKey drive the menu while it is open.

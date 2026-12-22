@@ -13,7 +13,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -502,50 +501,8 @@ func (a *App) fetchWork(e *Env, it state.TurnItem, r *workRow) {
 
 // workItem renders a command, tool call, search, thought or other work item:
 // one line that opens to its details when it has any.
-func (a *App) workItem(e *Env, it state.TurnItem) {
-	r := a.workRowFor(e, it)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !r.expandable() {
-		ui.Row().Style(style.Padding(2, 4), style.Gap(6)).Children(func() {
-			workIcon(it.Type, r)
-			ui.Text(r.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.FontSize(12))
-			workStatus(r)
-		})
-		return
-	}
-	row := ui.Column().Style(style.Gap(6)).Children(func() {
-		b := ui.ButtonBase().Label(r.label).Expanded(r.open).Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(style.Palette.SurfaceHover)
-		}
-		b.Children(func() {
-			workIcon(it.Type, r)
-			ui.Text(r.label).Style(style.Shrink(1), style.MinWidth(0), style.MaxLines(1), style.TextColor(style.Palette.TextMuted), style.FontSize(12))
-			workStatus(r)
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Rotate(chevronRotation(!r.open))
-		})
-		// TODO(mygo 1.0): this handler changes r.open, r.reveal, r.fetched, r.fetchedRev, r.err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		b.OnClick(func() {
-			r.open = !r.open
-			r.reveal = r.open
-			if !r.open { // opening again asks afresh
-				r.fetched, r.fetchedRev, r.err = nil, "", ""
-			}
-			a.listState(e.ID() + "/" + a.threadID).HoldPlace()
-		})
-		if r.open {
-			a.fetchWork(e, it, r)
-			a.workDetails(r)
-		}
-	})
-	if r.reveal {
-		r.reveal = false
-		// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-		row.ScrollIntoView()
-	}
+func (a *App) workItem(e *Env, item func() state.TurnItem) {
+	// PORT: workItem waits for its port to MyGo 1.0.
 }
 
 func workIcon(typ string, r *workRow) {
@@ -620,39 +577,5 @@ func (a *App) workDetails(r *workRow) {
 }
 
 func (a *App) workBlock(s workSection) {
-	c := ui.Current()
-	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Text(s.title).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
-		ui.Spacer()
-		b := ui.ButtonBase().Label("Copy "+strings.ToLower(s.title)).Style(style.Padding(1, 6), style.Radius(4))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(style.Palette.SurfacePressed)
-		}
-		b.Children(func() { ui.Text("Copy").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)) })
-		b.OnClick(func() {
-			c.WriteClipboard(s.text)
-			c.Toast("Copied")
-		})
-	})
-	part := func(text string) {
-		if s.prose {
-			markdown.View(text, &a.md)
-			return
-		}
-		ui.Text(text).Style(style.Font("monospace"), style.FontSize(11))
-	}
-	ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-		ui.Column().Style(style.Gap(6)).Selectable().Children(func() {
-			part(s.head)
-			if s.hidden != "" {
-				ui.Text("… "+s.hidden+". Copy has all of it. …").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
-				part(s.tail)
-			}
-		})
-	})
-	if s.cut {
-		ui.Text("The server cut this short; the rest is not available here.").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
-	}
+	// PORT: workBlock waits for its port to MyGo 1.0.
 }

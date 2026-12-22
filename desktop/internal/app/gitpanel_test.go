@@ -92,7 +92,7 @@ func TestGitPanelFloatsOverChatWithoutDisplacingIt(t *testing.T) {
 		return -1
 	}
 	msgBounds := func() (x, y, w, hh float32, ok bool) {
-		info, ok := h.tt.Access("Message")
+		info, ok := h.tt.AccessNamed("Message")
 		return info.Bounds.X, info.Bounds.Y, info.Bounds.W, info.Bounds.H, ok
 	}
 	y0 := chatY()

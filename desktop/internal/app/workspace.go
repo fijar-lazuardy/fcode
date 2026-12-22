@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 )
 
 // workspaceChoice is where a new thread runs: the project folder, or a fresh
@@ -46,9 +43,9 @@ func (a *App) refreshRefs() {
 		return
 	}
 	if w := a.workspaces[a.draftKey(e)]; w != nil && w.worktree {
-		e.mu.Lock()
+		e.lock()
 		root := a.projectRoot(e)
-		e.mu.Unlock()
+		e.unlock()
 		a.loadRefs(e, root)
 	}
 }
@@ -105,38 +102,7 @@ func (a *App) loadRefs(e *Env, root string) {
 // workspacePicker sits in the composer toolbar of the new-thread page.
 // Called with e.mu held.
 func (a *App) workspacePicker(e *Env) {
-	w := a.workspace(a.draftKey(e))
-	where := 0
-	if w.worktree {
-		where = 1
-	}
-	// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if segmented(&where, "Project folder", "New worktree").Label("Run in").Changed() {
-		w.worktree = where == 1
-		if w.worktree {
-			a.loadRefs(e, a.projectRoot(e))
-		}
-		a.composerFocus.Focus()
-	}
-	if !w.worktree {
-		return
-	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case w.loading:
-		ui.Spinner()
-	case w.err != "":
-		ui.Text(w.err).Style(s.TextColor(s.Palette.Danger))
-	case w.notRepo:
-		ui.Text("Not a Git repository").Style(s.TextColor(s.Palette.TextMuted))
-	case len(w.refs) > 0:
-		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep w.base in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if ui.Select(&w.base, w.refs).Key("base").Label("Branch from").Changed() {
-			a.composerFocus.Focus()
-		}
-	}
+	// PORT: workspacePicker waits for its port to MyGo 1.0.
 }
 
 // workspaceStrategy is the launch's workspaceStrategy for the page's choice.

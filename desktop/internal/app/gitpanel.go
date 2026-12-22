@@ -587,48 +587,8 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 
 // gitBranchBadge renders the git branch indicator in the thread header. When
 // narrow it leaves out the branch and count, which its popover shows too.
-func (a *App) gitBranchBadge(e *Env, cwd string, narrow bool) {
-	gp := a.getGitPanel(e)
-	if !gp.isRepo && !gp.loading {
-		return
-	}
-	label := gp.refName
-	if label == "" {
-		label = "git"
-	}
-
-	b := ui.ButtonBase().Label("Git operations").Tooltip("Git operations").Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Shrink(1))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if gp.open {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
-	b.Children(func() {
-		ui.Icon(iconGitBranch).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		if !narrow {
-			ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if gp.hasChanges {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if gp.aheadCount > 0 && !narrow {
-			ui.Textf("↑%d", gp.aheadCount).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-		}
-	})
-	// TODO(mygo 1.0): this handler changes gp.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
-		gp.open = !gp.open
-		if gp.open {
-			a.loadGitStatus(e, cwd)
-			a.loadTextGenModel(e)
-		}
-	})
-	a.gitActionPopover(e, gp, cwd, b)
+func (a *App) gitBranchBadge(e *Env, cwd string, narrow func() bool) {
+	// PORT: gitBranchBadge waits for its port to MyGo 1.0.
 }
 
 // gitActionPopover renders the git operations card as a popover anchored to
@@ -636,179 +596,17 @@ func (a *App) gitBranchBadge(e *Env, cwd string, narrow bool) {
 // Clicking outside it, pressing Escape, or the close button sets *open to
 // false. Files, Diff and Browse live in the right-side changes panel.
 func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
-	if !gp.isRepo {
-		return
-	}
-
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep gp.open in a *ui.Signal and pass it
-	p := ui.PopoverBase(anchor, &gp.open, func(panel ui.Element) {
-		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		panel.Margin(6, 0, 0, 0).Width(fitWindow(560)).MaxWidth(760)
-		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
-		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconGitBranch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
-				ui.Text(gp.refName).Style(s.FontWeight(600), s.FontSize(13))
-				ui.Spacer()
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if gp.loading {
-					ui.Spinner()
-				}
-				iconButton(iconRefresh, "Refresh").OnClick(func() {
-					a.loadGitStatus(e, cwd)
-				})
-				// TODO(mygo 1.0): this handler changes gp.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				iconButton(iconX, "Close").OnClick(func() {
-					gp.open = false
-				})
-			})
-			a.gitActionsTab(e, gp, cwd)
-		})
-	}).Key("git-panel")
-
-	if p.Dismissed() {
-		gp.open = false
-	}
+	// PORT: gitActionPopover waits for its port to MyGo 1.0.
 }
 
 // gitActionsTab renders the commit/push/PR controls.
 func (a *App) gitActionsTab(e *Env, gp *gitPanel, cwd string) {
-	ready := e.conn.Kind == session.Ready && !gp.running
-
-	// Status summary
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if gp.hasChanges {
-		summary := fmt.Sprintf("%d changed file", len(gp.files))
-		if len(gp.files) != 1 {
-			summary += "s"
-		}
-		if gp.insertions > 0 || gp.deletions > 0 {
-			summary += fmt.Sprintf("  (+%d / -%d)", gp.insertions, gp.deletions)
-		}
-		ui.Text(summary).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	} else {
-		ui.Text("Working tree clean").Style(s.FontSize(12), s.TextColor(s.Palette.Success))
-	}
-
-	// Remote status
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if gp.hasUpstream {
-		var parts []string
-		if gp.aheadCount > 0 {
-			parts = append(parts, fmt.Sprintf("%d ahead", gp.aheadCount))
-		}
-		if gp.behindCount > 0 {
-			parts = append(parts, fmt.Sprintf("%d behind", gp.behindCount))
-		}
-		if len(parts) > 0 {
-			ui.Text(strings.Join(parts, ", ")+" of remote").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		}
-	}
-
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if gp.prURL != "" {
-		ui.Textf("PR #%d", gp.prNumber).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
-	}
-
-	// Text generation model
-	a.textGenModelRow(e, gp)
-
-	// Commit message
-	ui.Column().Style(s.Gap(4)).Children(func() {
-		sectionLabel("Commit message")
-		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep gp.commitMsg in a *ui.Signal and pass it
-		ui.TextAreaBase(&gp.commitMsg).
-			Placeholder("Leave empty for auto-generated message").
-			Lines(2, 4).Key("git-commit-msg").
-			Label("Commit message")
-	})
-
-	// Action buttons
-	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		canCommit := ready && gp.hasChanges
-		canPush := ready
-		canPR := ready && gp.sourceProvider != ""
-
-		gitActionButton(iconGitCommit, "Commit", canCommit, gp.running).OnClick(func() {
-			a.runGitAction(e, cwd, "commit")
-		})
-		gitActionButton(iconUpload, "Push", canPush, gp.running).OnClick(func() {
-			a.runGitAction(e, cwd, "push")
-		})
-		gitActionButton(iconGitPullRequest, "Create PR", canPR, gp.running).OnClick(func() {
-			a.runGitAction(e, cwd, "create_pr")
-		})
-		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border))
-		gitActionButton(iconArrowUp, "Commit & Push", canCommit, gp.running).OnClick(func() {
-			a.runGitAction(e, cwd, "commit_push")
-		})
-		gitActionButton(iconGitPullRequest, "Commit, Push & PR", canCommit && gp.sourceProvider != "", gp.running).OnClick(func() {
-			a.runGitAction(e, cwd, "commit_push_pr")
-		})
-	})
-
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if gp.err != "" {
-		ui.Text(gp.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if gp.result != "" {
-		ui.Text(gp.result).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
-	}
+	// PORT: gitActionsTab waits for its port to MyGo 1.0.
 }
 
 // fileRow renders one changed file with stats and a comment button.
 func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
-	selected := gp.selectedFile == f.Path
-
-	b := ui.ButtonBase().Label(f.Path).Style(s.Padding(4, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
-	b.Children(func() {
-		fIcon, fColor := fileIconFor(f.Path)
-		ic := ui.Icon(fIcon).Style(s.FontSize(13))
-		if fColor != (s.Color{}) {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			ic.TextColor(fColor)
-		} else {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			ic.TextColor(s.Palette.TextMuted)
-		}
-		ui.Text(filepath.Base(f.Path)).Style(s.FontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
-
-		dir := filepath.Dir(f.Path)
-		if dir != "." && dir != "" {
-			// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(dir).Style(s.FontSize(10), s.TextColor(pal().subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))
-		}
-
-		if f.Insertions > 0 {
-			ui.Textf("+%d", f.Insertions).Style(s.FontSize(10), s.TextColor(s.Palette.Success))
-		}
-		if f.Deletions > 0 {
-			ui.Textf("-%d", f.Deletions).Style(s.FontSize(10), s.TextColor(s.Palette.Danger))
-		}
-
-		iconButton(iconMessageCircle, "Comment on "+filepath.Base(f.Path)).OnClick(func() {
-			a.prefillComposer(e, f.Path)
-		})
-	})
-	// TODO(mygo 1.0): this handler changes gp.selectedFile, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
-		if selected {
-			gp.selectedFile = ""
-		} else {
-			gp.selectedFile = f.Path
-		}
-	})
+	// PORT: fileRow waits for its port to MyGo 1.0.
 }
 
 // diffLineContext tracks file and line info for a diff line.
@@ -906,72 +704,7 @@ func (a *App) diffBlock(diff string) {
 
 // diffBlockWithComments renders a unified diff with optional line-level commenting.
 func (a *App) diffBlockWithComments(e *Env, diff string) {
-	c := ui.Current()
-	t := c.Theme()
-	lines := strings.Split(diff, "\n")
-	lineCtx := parseDiffContext(diff)
-
-	addBg := s.RGBA(34, 197, 94, 0.08)   // green tint
-	delBg := s.RGBA(239, 68, 68, 0.08)   // red tint
-	hunkBg := s.RGBA(96, 165, 250, 0.08) // blue tint
-	if !t.Dark {
-		addBg = s.RGBA(34, 197, 94, 0.12)
-		delBg = s.RGBA(239, 68, 68, 0.12)
-		hunkBg = s.RGBA(96, 165, 250, 0.12)
-	}
-
-	list := a.listState("diff-block")
-	list.FollowEnd = false
-	ui.List(list, len(lines), func(i int) {
-		line := lines[i]
-		ctx := diffLineContext{}
-		if i < len(lineCtx) {
-			ctx = lineCtx[i]
-		}
-
-		var bg s.Color
-		var fg s.Color
-		switch {
-		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
-			fg = s.Palette.TextMuted
-		case strings.HasPrefix(line, "@@"):
-			bg, fg = hunkBg, s.Palette.Accent
-		case strings.HasPrefix(line, "+"):
-			bg, fg = addBg, s.Palette.Success
-		case strings.HasPrefix(line, "-"):
-			bg, fg = delBg, s.Palette.Danger
-		default:
-			fg = s.Palette.Text
-		}
-
-		// Row with hover for comment action
-		b := ui.ButtonBase().Label("Diff line").Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start))
-		if bg != (s.Color{}) {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(bg)
-		}
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		showComment := e != nil && ctx.FilePath != "" && ctx.LineNumber > 0 && b.Hovered()
-		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("%4d", i+1).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(pal().subtle), s.MinWidth(36))
-			el := ui.Text(line).Style(s.FontSize(11), s.Font("monospace"), s.Grow(1)).Selectable()
-			if fg != (s.Color{}) {
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-				el.TextColor(fg)
-			}
-			if showComment {
-				iconButton(iconMessageCircle, "Comment on this line").OnClick(func() {
-					a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
-				})
-			}
-		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if showComment && b.Clicked() {
-			a.prefillComposerWithLine(e, ctx.FilePath, ctx.LineNumber, line)
-		}
-	}).Key("diff-lines").
-		Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
+	// PORT: diffBlockWithComments waits for its port to MyGo 1.0.
 }
 
 // prefillComposerWithLine sets the composer draft to reference a specific line in a file.
@@ -995,7 +728,7 @@ func (a *App) prefillComposerWithLine(e *Env, filePath string, lineNum int, line
 	} else if !strings.Contains(existing, fmt.Sprintf("%s:%d", filePath, lineNum)) {
 		a.drafts[key] = existing + "\n" + ref
 	}
-	a.composerFocus.Focus()
+	a.refs.composer.Focus()
 }
 
 // prefillComposer sets the composer draft to reference a file path.
@@ -1008,7 +741,7 @@ func (a *App) prefillComposer(e *Env, filePath string) {
 	} else if !strings.Contains(existing, filePath) {
 		a.drafts[key] = existing + "\n" + ref
 	}
-	a.composerFocus.Focus()
+	a.refs.composer.Focus()
 }
 
 func plural(n int) string {
@@ -1047,154 +780,24 @@ func changeColor(t *ui.Theme, ct string) s.Color {
 // textGenModelRow renders the text generation model selector in the actions tab.
 // Called with e.mu held.
 func (a *App) textGenModelRow(e *Env, gp *gitPanel) {
-	providers := usableProviders(&e.config)
-
-	label := "Auto-generate model"
-	modelLabel := "Loading…"
-	if gp.textGenModelLoaded {
-		modelLabel = "Not set"
-		if gp.textGenModel != nil {
-			for _, p := range providers {
-				if p.InstanceID == gp.textGenModel.InstanceID {
-					for _, m := range p.Models {
-						if m.Slug == gp.textGenModel.Model {
-							modelLabel = p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
-							break
-						}
-					}
-					if modelLabel == "Not set" {
-						modelLabel = p.Name() + " — " + gp.textGenModel.Model
-					}
-					break
-				}
-			}
-			if modelLabel == "Not set" {
-				modelLabel = gp.textGenModel.InstanceID + "/" + gp.textGenModel.Model
-			}
-		}
-	}
-
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Icon(iconSparkles).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		ui.Spacer()
-		b := ui.ButtonBase().Label("Change model").Style(s.Padding(3, 8), s.Radius(6), s.Gap(4), s.Align(s.Center))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if gp.textGenModelOpen || b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(s.Palette.SurfaceHover)
-		}
-		b.Children(func() {
-			ui.Text(modelLabel).Style(s.FontSize(11), s.SingleLine(true), s.MaxWidth(200))
-			ui.Icon(iconChevron).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-		})
-		// TODO(mygo 1.0): this handler changes gp.textGenModelOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		b.OnClick(func() {
-			gp.textGenModelOpen = !gp.textGenModelOpen
-		})
-		a.textGenModelPopover(e, gp, b, providers)
-	})
+	// PORT: textGenModelRow waits for its port to MyGo 1.0.
 }
 
 // textGenModelPopover renders the model selection dropdown.
 func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element, providers []state.Provider) {
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep gp.textGenModelOpen in a *ui.Signal and pass it
-	ui.PopoverBase(anchor, &gp.textGenModelOpen, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		panel.Margin(6, 0, 0, 0).Radius(10).Background(s.Palette.Background).Border(1, s.Palette.Border).
-			Shadow(0, 8, 24, 0, s.RGBA(0, 0, 0, 0.2)).Width(280).Clip()
-		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
-			ui.Column().Style(s.Gap(2), s.Padding(6)).Children(func() {
-				for _, p := range providers {
-					if !p.Usable() {
-						continue
-					}
-					for _, m := range p.Models {
-						current := gp.textGenModel != nil &&
-							gp.textGenModel.InstanceID == p.InstanceID &&
-							gp.textGenModel.Model == m.Slug
-						name := firstNonEmpty(m.Name, m.Slug)
-						r := ui.ButtonBase().Key("tg-"+p.InstanceID+"/"+m.Slug).
-							Label(name).Style(s.Padding(6, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if r.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							r.Background(s.Palette.SurfaceHover)
-						}
-						r.Children(func() {
-							providerIcon(p.Driver, p.Name(), 14)
-							ui.Column().Style(s.Grow(1)).Children(func() {
-								ui.Text(name).Style(s.FontSize(12), s.SingleLine(true))
-								ui.Text(p.Name()).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-							})
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-							if current {
-								ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(s.Palette.Accent))
-							}
-						})
-						// TODO(mygo 1.0): this handler changes gp.textGenModelOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						r.OnClick(func() {
-							sel := state.ModelSelection{InstanceID: p.InstanceID, Model: m.Slug}
-							a.setTextGenModel(e, sel)
-							gp.textGenModelOpen = false
-						})
-					}
-				}
-				if len(providers) == 0 {
-					ui.Text("No providers available.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
-				}
-			})
-		})
-	})
+	// PORT: textGenModelPopover waits for its port to MyGo 1.0.
 }
 
 // gitActionButton is a small labeled button for git actions.
 func gitActionButton(icon *ui.SVG, label string, enabled, busy bool) ui.Element {
-	b := ui.ButtonBase().Label(label).Tooltip(label).Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center)).Disabled(!enabled)
-	fg := s.Palette.TextMuted
-	if enabled {
-		fg = s.Palette.Text
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(s.Palette.SurfaceHover)
-		}
-	}
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	b.Border(1, s.Palette.Border)
-	b.Children(func() {
-		if busy {
-			ui.Spinner()
-		} else {
-			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(fg))
-		}
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(fg))
-	})
-	return b
+	// PORT: gitActionButton waits for its port to MyGo 1.0.
+	return ui.Box()
 }
 
 // toggleButton is a small toggle button for diff options.
 func toggleButton(icon *ui.SVG, label string, active bool) ui.Element {
-	b := ui.ButtonBase().Label(label).Tooltip(label).Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if active {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
-	b.Children(func() {
-		ui.Icon(icon).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-	})
-	return b
+	// PORT: toggleButton waits for its port to MyGo 1.0.
+	return ui.Box()
 }
 
 // loadTreeFolder loads the children of a directory in the tree, if not already loaded.

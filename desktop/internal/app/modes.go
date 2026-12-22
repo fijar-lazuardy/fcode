@@ -137,97 +137,12 @@ func (a *App) setPermission(e *Env, th *state.Thread, mode string) {
 // permissionButton shows the mode in force and opens the menu that changes it.
 // Called with e.mu held.
 func (a *App) permissionButton(e *Env, th *state.Thread) {
-	modes, p, ok := a.currentModes(e, th)
-	if !ok {
-		return
-	}
-	current := permission(modes.RuntimeMode)
-	busy := a.changingMode(e, th)
-	fg := s.Palette.TextMuted
-	if modes.RuntimeMode == state.FullAccess {
-		fg = s.Palette.Warning
-	}
-	enabled := e.conn.Kind == session.Ready && !busy && !a.sending
-	label := "Permissions: " + current.label
-	b := ui.ButtonBase().Label(label).Tooltip(label).Expanded(a.permissions).Disabled(!enabled).
-		Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() || a.permissions {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfacePressed)
-	}
-	b.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if busy {
-			ui.Spinner().Style(s.Width(14), s.Height(14))
-		} else {
-			ui.Icon(current.icon).Style(s.FontSize(15), s.TextColor(fg))
-		}
-		ui.Text(current.label).Style(s.TextColor(fg), s.NoWrap(true))
-	})
-	// TODO(mygo 1.0): this handler changes a.permissions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
-		a.permissions = !a.permissions
-	})
-	if !enabled {
-		a.permissions = false
-	}
-	a.permissionMenu(e, th, b, modes.RuntimeMode, p)
+	// PORT: permissionButton waits for its port to MyGo 1.0.
 }
 
 // permissionMenu is called with e.mu held.
 func (a *App) permissionMenu(e *Env, th *state.Thread, anchor ui.Element, current string, p state.Provider) {
-	stops := th != nil && th.RuntimeModeChangeStopsTurn()
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.permissions in a *ui.Signal and pass it
-	ui.PopoverBase(anchor, &a.permissions, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		panel.Margin(6, 0, 0, 0).Width(320).Padding(8).Radius(12).Background(s.Palette.Background).Border(1, s.Palette.Border).Shadow(0, 12, 32, 0, s.RGBA(0, 0, 0, 0.3)).Clip()
-		ui.Column().Style(s.Gap(2)).Children(func() {
-			for _, mode := range p.RuntimeModes() {
-				m, denied := permission(mode), !e.config.Policy.Allows(mode)
-				off := denied || stops
-				description := m.description
-				if denied {
-					description = policyLimit(e.config.Policy)
-				}
-				fg := s.Palette.TextMuted
-				if mode == state.FullAccess {
-					fg = s.Palette.Warning
-				}
-				r := menuRow("permission-"+mode, m.label).Description(description).Disabled(off)
-				r.Children(func() {
-					ui.Icon(m.icon).Style(s.FontSize(16), s.TextColor(fg))
-					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-						ui.Text(m.label)
-						ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-					})
-					if mode == current {
-						ui.Icon(iconCheck).Style(s.FontSize(14))
-					}
-				})
-				// TODO(mygo 1.0): this handler changes a.permissions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				r.OnClick(func() {
-					a.permissions = false
-					a.setPermission(e, th, mode)
-				})
-			}
-			note := "Applies from the next turn, to queued messages too."
-			switch {
-			case stops:
-				note = "Changing this now would end the running turn. Wait for it, or stop it first."
-			case th == nil:
-				note = "Applies to this thread only."
-			}
-			ui.Text(note).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
-		})
-	})
+	// PORT: permissionMenu waits for its port to MyGo 1.0.
 }
 
 func policyLimit(p *state.ManagedPolicy) string {

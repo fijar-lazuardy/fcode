@@ -4,10 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
-
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -68,45 +64,7 @@ func planPreview(body string) string {
 
 // planToggle switches between planning and building. Called with e.mu held.
 func (a *App) planToggle(e *Env, th *state.Thread) {
-	modes, p, ok := a.currentModes(e, th)
-	on := modes.InteractionMode == state.PlanMode
-	// A thread left in plan mode keeps the way out, whatever it runs on now.
-	if !ok || (!on && !p.OffersPlanMode()) {
-		return
-	}
-	label, next, fg := "Turn plan mode on", state.PlanMode, s.Palette.TextMuted
-	tip := "Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn."
-	if on {
-		label, next, fg = "Turn plan mode off", state.BuildMode, s.Palette.Accent
-		tip = "Plan mode is on. Turn it off to build. Applies from the next turn."
-	}
-	enabled := e.conn.Kind == session.Ready && !a.changingMode(e, th) && !a.sending
-	b := ui.ButtonBase().Label(label).Tooltip(tip).Disabled(!enabled).Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if on || b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfacePressed)
-	}
-	b.Children(func() {
-		ui.Icon(iconListTodo).Style(s.FontSize(15), s.TextColor(fg))
-		text := ui.Text("Plan").Style(s.TextColor(fg), s.NoWrap(true))
-		if on {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			text.FontWeight(600)
-		}
-	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if !b.Clicked() {
-		return
-	}
-	if a.page == pageNewThread {
-		key := a.draftKey(e)
-		pick := a.modes[key]
-		pick.InteractionMode = next
-		a.modes[key] = pick
-		return
-	}
-	a.setInteractionMode(e, th.ID, next)
+	// PORT: planToggle waits for its port to MyGo 1.0.
 }
 
 func (a *App) setInteractionMode(e *Env, threadID, mode string) {
@@ -137,83 +95,6 @@ func (a *App) implementPlan(e *Env, th *state.Thread, p state.Plan) {
 }
 
 // planCard is called with e.mu held.
-func (a *App) planCard(e *Env, it state.TurnItem) {
-	c := ui.Current()
-	var th *state.Thread
-	if entry := e.threads[a.threadID]; entry != nil {
-		th = entry.data
-	}
-	title, body := planText(it.Markdown)
-	key := e.ID() + "/" + it.ID
-	long, open := longPlan(it.Markdown) && !it.Streaming, a.planOpen[key]
-	card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(iconListTodo).Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
-			ui.Text(title).Style(s.SingleLine(true), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
-			switch {
-			case it.Streaming:
-				ui.Text("Writing…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-			case th != nil && th.PlanImplemented(it.PlanID):
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
-					ui.Text("Implemented").Style(s.FontSize(12), s.TextColor(s.Palette.Success), s.NoWrap(true))
-				})
-			case th != nil && th.PlanSuperseded(it.PlanID):
-				ui.Text("Replaced").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-			}
-			b := ui.ButtonBase().Label("Copy plan").Style(s.Padding(2, 8), s.Radius(6))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(s.Palette.SurfaceHover)
-			}
-			b.Children(func() { ui.Text("Copy").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
-			b.OnClick(func() {
-				c.WriteClipboard(strings.TrimRight(it.Markdown, " \t\r\n") + "\n")
-				c.Toast("Copied")
-			})
-		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case it.Streaming:
-			markdown.Stream(body, &a.md)
-		case long && !open:
-			// A few very long lines pass the line count, so cap the height too.
-			ui.Column().Style(s.MaxHeight(416), s.Overflow(s.Clip)).Children(func() { markdown.View(planPreview(body), &a.md) })
-		default:
-			markdown.View(body, &a.md)
-		}
-		var plan state.Plan
-		canImplement := false
-		if th != nil {
-			plan, canImplement = th.OpenPlan()
-			canImplement = canImplement && plan.ID == it.PlanID
-		}
-		if !long && !canImplement {
-			return
-		}
-		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if long {
-				label := "Show all"
-				if open {
-					label = "Show less"
-				}
-				// TODO(mygo 1.0): this handler changes a.planOpen[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				ui.Button(label).OnClick(func() {
-					a.planOpen[key] = !open
-					a.listState(e.ID() + "/" + a.threadID).HoldPlace()
-				})
-			}
-			if !canImplement {
-				return
-			}
-			ui.Row().Style(s.Grow(1), s.Basis(110), s.Justify(s.End)).Children(func() {
-				enabled := e.conn.Kind == session.Ready && !a.sending && !a.changingMode(e, th) && !a.implementing[plan.ID]
-				ui.PrimaryButton("Implement").Tooltip("Leave plan mode and build this plan").Disabled(!enabled).OnClick(func() {
-					a.implementPlan(e, th, plan)
-				})
-			})
-		})
-	})
+func (a *App) planCard(e *Env, item func() state.TurnItem) {
+	// PORT: planCard waits for its port to MyGo 1.0.
 }

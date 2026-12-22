@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -67,9 +66,9 @@ func (a *App) closeUsage() {
 // config stream, not in the reply.
 func (a *App) refreshUsage(e *Env) {
 	u, id := &a.usage, e.ID()
-	e.mu.Lock()
+	e.lock()
 	ready := e.conn.Kind == session.Ready
-	e.mu.Unlock()
+	e.unlock()
 	if !ready || u.refreshing[id] {
 		return
 	}
@@ -97,9 +96,9 @@ func (a *App) usageAccounts() []usageAccount {
 		if a.usage.server != allServers && a.usage.server != e.Label() {
 			continue
 		}
-		e.mu.Lock()
+		e.lock()
 		providers := slices.Clone(e.config.Providers)
-		e.mu.Unlock()
+		e.unlock()
 		for _, p := range providers {
 			if !p.ReportsLimits() {
 				continue
@@ -127,126 +126,17 @@ func (a *App) usageAccounts() []usageAccount {
 }
 
 func (a *App) usageView() {
-	c := ui.Current()
-	t, u := c.Theme(), &a.usage
-	now := time.Now()
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(time.Minute) // keep the countdowns current
-
-	servers := []string{allServers}
-	for _, e := range a.envs {
-		servers = append(servers, e.Label())
-	}
-	if !slices.Contains(servers, u.server) {
-		u.server = allServers // it was removed
-	}
-	accounts := a.usageAccounts()
-	names := []string{allProviders}
-	count := map[string]int{}
-	for _, acc := range accounts {
-		name := acc.provider.Name()
-		if count[name]++; count[name] == 1 {
-			names = append(names, name)
-		}
-	}
-	if !slices.Contains(names, u.provider) {
-		u.provider = allProviders
-	}
-
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
-		if len(servers) > 2 {
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep u.server in a *ui.Signal and pass it
-			ui.Select(&u.server, servers).Key("server").Label("Server")
-		}
-		if len(names) > 2 {
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep u.provider in a *ui.Signal and pass it
-			ui.Select(&u.provider, names).Key("provider").Label("Provider")
-		}
-		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(u.refreshing) > 0 {
-				ui.Spinner()
-			} else if usageButton(iconRefresh, "Refresh usage") {
-				for _, e := range a.envs {
-					a.refreshUsage(e)
-				}
-			}
-			if usageButton(iconX, "Close usage") {
-				a.closeUsage()
-			}
-		})
-	})
-	if a.page != pageUsage {
-		return
-	}
-
-	ui.ScrollView().Style(s.Grow(1)).Children(func() {
-		ui.Row().Style(s.Justify(s.Center), s.Padding(24, 12)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MaxWidth(976), s.Gap(28)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, e := range a.envs {
-					if msg := u.failed[e.ID()]; msg != "" {
-						ui.Text("Could not refresh " + e.Label() + ": " + msg).Style(s.TextColor(s.Palette.Danger))
-					}
-				}
-				shown := false
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for i, acc := range accounts {
-					name := acc.provider.Name()
-					if u.provider != allProviders && u.provider != name {
-						continue
-					}
-					shown = true
-					detail := ""
-					if len(a.envs) > 1 {
-						detail = strings.Join(acc.servers, ", ")
-					}
-					if count[name] > 1 { // same name twice: tell them apart by instance
-						detail = strings.TrimPrefix(detail+" · "+acc.provider.InstanceID, " · ")
-					}
-					ui.Column().Key(i).Style(s.Gap(12)).Children(func() { usageSection(acc.provider, detail, now) })
-				}
-				if !shown {
-					ui.Text("No provider reports subscription limits yet.").Style(s.TextColor(s.Palette.TextMuted))
-				}
-			})
-		})
-	})
+	// PORT: usageView waits for its port to MyGo 1.0.
 }
 
 func usageButton(icon *ui.SVG, label string) bool {
-	b := ui.ButtonBase().Key(label).Label(label).Tooltip(label).Style(s.Padding(6), s.Radius(6))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
-	b.Children(func() { ui.Icon(icon).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted)) })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return b.Clicked()
+	// PORT: usageButton waits for its port to MyGo 1.0.
+	var z0 bool
+	return z0
 }
 
 func usageSection(p state.Provider, detail string, now time.Time) {
-	c := ui.Current()
-	t, limits := c.Theme(), p.UsageLimits
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		providerIcon(p.Driver, p.Name(), 17)
-		ui.Text(p.Name()).Style(s.FontWeight(600))
-		if detail != "" {
-			ui.Text(detail).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1))
-		}
-	})
-	if notice := limits.Notice(); notice != "" {
-		ui.Text(notice).Style(s.TextColor(s.Palette.TextMuted))
-	} else {
-		for _, w := range limits.DisplayWindows(p.Driver, now) {
-			usageCard(w, usageColor(p.Driver), limits.Credits(), now)
-		}
-	}
-	if ext := limits.ExternalUsage; ext != nil && strings.HasPrefix(ext.URL, "https://") {
-		ui.Link(ext.Label, ext.URL)
-	}
+	// PORT: usageSection waits for its port to MyGo 1.0.
 }
 
 func usageCard(w state.UsageWindow, color s.Color, credits int, now time.Time) {

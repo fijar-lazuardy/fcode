@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -24,7 +25,6 @@ import (
 // Window is the part of *mygo.Window the app uses.
 type Window interface {
 	Update(fn func())
-	Invalidate()
 }
 
 type Options struct {
@@ -66,22 +66,23 @@ const (
 	pageUsage
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
 	opts Options
 	win  Window
 	envs []*Env
 
+	redrawing atomic.Bool // redraw has posted
+
 	// Everything below is touched only on the main thread.
+	rev            *ui.Signal[int] // see live.go
+	refs           viewRefs
 	selected       string // sidebar item id
 	page           int
 	envID          string // environment of the page
 	threadID       string
 	projectID      string
-	sidebarWidth   float32
+	sidebarWidth   *ui.Signal[float32]
 	md             markdown.Options
-	lists          map[string]*ui.ListState
 	drafts         map[string]string
 	savedDrafts    map[string]savedDraft // drafts as last written to disk
 	draftsSaving   bool                  // a save is waiting or being written
@@ -112,26 +113,20 @@ type App struct {
 	issuePanels    map[string]*issuePanel          // issue browser state per project
 	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
-	rightPanelW    float32                         // changes panel width the user chose
-	queued         []func()                        // sidebar actions held until the env locks are released
+	rightPanelW    *ui.Signal[float32]             // changes panel width the user chose
 	rename         threadEdit                      // sidebar title being edited
-	renameDrawn    bool                            // the rename row was built this frame
 	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
-	archivedTotal  int                             // archived threads counted while drawing the sidebar
+	deleting       *ui.Signal[bool]                // the delete dialog is open
 	showArchived   bool
 	groupCollapse  map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr     string
 	picker         pickerState
 	mention        mentionState
-	composerFocus  ui.Handle
 	prefs          prefs
 	badge          int
 	title          string // last window title set
 	nextAttachment int
 	startLink      string // the pairing link the app was started with
-
-	theme    *ui.Theme // fcode's version of the system's theme
-	themeKey themeKey  // what it was made from
 
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.
@@ -165,12 +160,11 @@ func New(opts Options) *App {
 	if opts.after == nil {
 		opts.after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
 	}
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a := &App{
 		opts:           opts,
-		sidebarWidth:   260,
-		rightPanelW:    panelDefaultW,
-		lists:          map[string]*ui.ListState{},
+		sidebarWidth:   ui.NewSignal[float32](260),
+		rightPanelW:    ui.NewSignal[float32](panelDefaultW),
+		rev:            ui.NewSignal(0),
 		drafts:         map[string]string{},
 		responding:     map[string]bool{},
 		stopping:       map[string]bool{},
@@ -189,6 +183,9 @@ func New(opts Options) *App {
 		images:         map[string]*imageState{},
 		workRows:       map[string]*workRow{},
 		rightPanelOpen: map[string]bool{},
+		rename:         threadEdit{title: ui.NewSignal("")},
+		deleting:       ui.NewSignal(false),
+		pair:           newPairForm(),
 		prefs:          loadPrefs(opts.PrefsPath),
 	}
 	a.md.Extensions = parser.Default | parser.ExtDollarMath
@@ -214,6 +211,7 @@ func (a *App) Start(win Window) error {
 	if a.startLink != "" {
 		a.showLink(a.startLink)
 	}
+	a.changed()
 	return err
 }
 
@@ -233,8 +231,8 @@ func (a *App) addEnv(c auth.Credential) *Env {
 			break
 		}
 	}
-	e := startEnv(c, a.opts.makeBackend, a.win.Invalidate, func(e *Env, notes []notice) {
-		a.win.Update(func() { a.shellChanged(e.ID(), notes) })
+	e := startEnv(c, a.opts.makeBackend, a.redraw, func(e *Env, notes []notice) {
+		a.post(func() { a.shellChanged(e.ID(), notes) })
 	})
 	a.envs = append(a.envs, e)
 	return e
@@ -255,81 +253,74 @@ func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, 
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		v, err := fn(ctx)
-		a.win.Update(func() { done(v, err) })
+		a.post(func() { done(v, err) })
 	})
 }
 
 func (a *App) View() {
 	c := ui.Current()
-	defer a.autosaveDrafts()
-	// The runtime hands back one pointer for every frame, so key on its contents.
-	if base := c.Theme(); a.theme == nil || (themeKey{base.Dark, base.FontSize}) != a.themeKey {
-		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)
-	}
-	c.SetTheme(a.theme)
-	if t := a.windowTitle(); t != a.title && a.opts.SetTitle != nil {
-		a.title = t
-		a.opts.SetTitle(t)
-	}
+	a.refs.window = c
+	ui.Effect(func() {
+		p := c.Preferences() // the desktop's text scale
+		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p)), fcodeTheme(ui.DarkTheme().WithPreferences(p)))
+	})
+	var tick func()
+	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
+	c.After(30*time.Second, tick)
 	a.shortcuts()
-	if open := a.HasOpenThread(); open != a.threadMenuOn {
-		a.threadMenuOn = open
-		if a.setThreadMenuEnabled != nil {
-			a.setThreadMenuEnabled(open)
-		}
-	}
-	if a.toast != "" {
-		c.Toast(a.toast)
-		a.toast = ""
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.page == pagePair && len(a.envs) == 0 {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { a.pairView() })
-		return
-	}
-	side := func() { a.sidebar() }
-	if a.page == pageSettings {
-		side = func() { a.settingsNav() }
-	}
-	// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep a.sidebarWidth in a *ui.Signal and pass it
-	// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
-	ui.Split(&a.sidebarWidth, side, func() { a.content() }).SplitReset(260).Style(style.Width(style.Fill), style.Height(style.Fill))
-	if a.confirmDelete != "" {
-		a.deleteDialog()
-	}
+	ui.Show(live(a, func() bool { return a.page == pagePair && len(a.envs) == 0 }), func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+	}, func() {
+		ui.Split(a.sidebarWidth, func() {
+			ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
+		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill))
+	})
+	a.deleteDialog()
+}
+
+// place is what the content shows. A change of it makes the page anew, so
+// within a page these are constants.
+type place struct {
+	page              int
+	env               *Env // re-pairing makes a new one
+	thread, projectID string
+}
+
+func (a *App) place() place {
+	return place{a.page, a.env(a.envID), a.threadID, a.projectID}
 }
 
 func (a *App) content() {
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		if e := a.env(a.envID); e != nil {
-			a.banner(e)
-		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch a.page {
-		case pagePair:
-			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { a.pairView() })
-		case pageAddProject:
-			a.addProjectView()
-		case pageSettings:
-			a.settingsView()
-		case pageUsage:
-			a.usageView()
-		case pageThread, pageNewThread:
-			if e := a.env(a.envID); e != nil {
-				a.threadView(e)
-				return
+	ui.DynamicOn(live(a, a.place), func(p place) {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			if p.env != nil {
+				a.banner(p.env)
 			}
-			a.emptyView()
-		default:
-			a.emptyView()
-		}
+			switch p.page {
+			case pagePair:
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+			case pageAddProject:
+				a.addProjectView()
+			case pageSettings:
+				a.settingsView()
+			case pageUsage:
+				a.usageView()
+			case pageThread, pageNewThread:
+				if p.env != nil {
+					a.threadView(p.env)
+					return
+				}
+				a.emptyView()
+			default:
+				a.emptyView()
+			}
+		})
 	})
 }
 
 func (a *App) emptyView() {
 	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal().subtle))
+		ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal.subtle))
 		ui.Text("Pick a thread, or start one under a project.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }
@@ -350,7 +341,7 @@ func (a *App) choose(id string) {
 		a.page, a.threadID, a.projectID = pageThread, parts[2], ""
 		if e := a.env(a.envID); e != nil {
 			e.openThread(a.threadID)
-			e.mu.Lock()
+			e.lock()
 			for _, s := range e.shell.Threads {
 				if s.ID == a.threadID {
 					for i := range e.shell.Projects {
@@ -360,7 +351,7 @@ func (a *App) choose(id string) {
 					}
 				}
 			}
-			e.mu.Unlock()
+			e.unlock()
 			a.visit(e, a.threadID, true)
 		}
 	case "new":
@@ -403,8 +394,8 @@ func (a *App) threadCwd(e *Env, projectID string) string {
 	if e == nil {
 		return ""
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	for i := range e.shell.Projects {
 		if e.shell.Projects[i].ID == projectID {
 			return e.shell.Projects[i].WorkspaceRoot
@@ -421,14 +412,14 @@ func (a *App) toggleChangesPanelShortcut() {
 		return
 	}
 	projectID := ""
-	e.mu.Lock()
+	e.lock()
 	for _, s := range e.shell.Threads {
 		if s.ID == a.threadID {
 			projectID = s.ProjectID
 			break
 		}
 	}
-	e.mu.Unlock()
+	e.unlock()
 	a.toggleChangesPanel(e, a.threadCwd(e, projectID))
 }
 
@@ -445,7 +436,7 @@ func (a *App) leavePage() {
 			e.unwatchAccess()
 		}
 	}
-	a.rename = threadEdit{}
+	a.rename.id = ""
 	a.sendErr = ""
 }
 

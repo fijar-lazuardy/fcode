@@ -201,7 +201,7 @@ func TestOnlyTheProvidersPermissionModesAreOffered(t *testing.T) {
 	}
 	// The server runs a mode the provider lacks as Supervised, so that is what it says.
 	h.thread("t1", modeSnap{provider: "muse", runtime: state.Auto}.snap())
-	if _, ok := h.tt.Access("Permissions: Supervised"); !ok {
+	if _, ok := h.tt.AccessNamed("Permissions: Supervised"); !ok {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -301,7 +301,7 @@ func TestNewThreadUsesTheServersDefaultPermissions(t *testing.T) {
 		{"above the policy", ``, acme, "auto-accept-edits"},
 	} {
 		h := openNewThread(t, modeConfig(tc.settings, tc.rest))
-		if _, ok := h.tt.Access("Permissions: " + permission(tc.want).label); !ok {
+		if _, ok := h.tt.AccessNamed("Permissions: " + permission(tc.want).label); !ok {
 			t.Errorf("%s: texts %q", tc.name, h.tt.Texts())
 		}
 		if got := h.launchModes(); got[0] != tc.want {
@@ -316,7 +316,7 @@ func TestPermissionControlFitsANarrowWindow(t *testing.T) {
 		state.TurnItem{ID: "i1", Type: "assistant_message", Text: "Done."},
 	}}})
 	h.snapshot("permissions")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.settle()
 	h.snapshot("permissions-narrow")
 	for _, label := range []string{"Auto-accept edits", "Haiku"} {

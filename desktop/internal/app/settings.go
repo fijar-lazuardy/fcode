@@ -94,7 +94,8 @@ func (a *App) closeSettings() {
 
 func (a *App) openPair(host string) {
 	a.leavePage()
-	a.pair = pairForm{host: host}
+	a.pair.clear()
+	a.pair.host.Set(host)
 	a.page, a.selected = pagePair, ""
 }
 
@@ -142,74 +143,15 @@ var settingsGroups = []settingsGroup{
 
 // settingsNav stands in for the sidebar while settings are open.
 func (a *App) settingsNav() {
-	// TODO(mygo 1.0): .Background(pal().sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal().sidebar)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
-				ghostRow(iconArrowLeft, "Back", false).OnClick(func() {
-					a.closeSettings()
-				})
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, g := range settingsGroups {
-					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
-					if g.heading != "" {
-						gap.Children(func() { sectionLabel(g.heading).Style(style.FontSize(12), style.Padding(0, 10, 4, 10)) })
-					}
-					for _, p := range g.pages {
-						// TODO(mygo 1.0): this handler changes a.settings.page, a.settings.err, a.settings.confirmRemove, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						ghostRow(p.icon, p.title, a.settings.page == p.title).OnClick(func() {
-							a.settings.page, a.settings.err, a.settings.confirmRemove = p.title, "", ""
-						})
-					}
-				}
-			})
-		})
-	})
+	// PORT: settingsNav waits for its port to MyGo 1.0.
 }
 
 func (a *App) settingsView() {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
-	pad := float32(24)
-	if winW-a.sidebarWidth < 480 {
-		pad = 12
-	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, g := range settingsGroups {
-		for _, p := range g.pages {
-			if p.title != a.settings.page {
-				continue
-			}
-			ui.ScrollView().Key("settings|" + p.title).Style(style.Grow(1)).Children(func() {
-				ui.Row().Style(style.Justify(style.Center), style.Padding(32, pad)).Children(func() {
-					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(func() {
-						ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
-						if a.settings.err != "" {
-							ui.Text(a.settings.err).Style(style.TextColor(style.Palette.Danger))
-						}
-						p.view(a)
-					})
-				})
-			})
-		}
-	}
+	// PORT: settingsView waits for its port to MyGo 1.0.
 }
 
 func (a *App) appearanceSettings() {
-	card().Style(style.Padding(12, 16)).Children(func() {
-		ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
-				ui.Text("Theme")
-				ui.Text("Follow the system, or always use one.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			})
-			theme := slices.Index(themes, a.prefs.Theme)
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if segmented(&theme, "System", "Light", "Dark").Label("Theme").Changed() {
-				a.setTheme(themes[theme])
-			}
-		})
-	})
+	// PORT: appearanceSettings waits for its port to MyGo 1.0.
 }
 
 func (a *App) serverSettings() {
@@ -225,21 +167,7 @@ func (a *App) serverSettings() {
 }
 
 func (a *App) keybindingSettings() {
-	card().Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for i, s := range shortcutHelp() {
-			row := ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(4), style.Padding(10, 16), style.Align(style.Center))
-			if i > 0 {
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-				row.BorderWidth(1, 0, 0, 0).BorderColor(style.Palette.Border)
-			}
-			row.Children(func() {
-				ui.Text(s[1]).Style(style.Grow(1), style.Basis(80))
-				keycap(s[0])
-			})
-		}
-	})
+	// PORT: keybindingSettings waits for its port to MyGo 1.0.
 }
 
 // keycap shows a key combination as T3's <kbd>.
@@ -250,9 +178,9 @@ func keycap(keys string) {
 }
 
 func (a *App) envSettings(e *Env) {
-	e.mu.Lock()
+	e.lock()
 	conn := e.conn
-	e.mu.Unlock()
+	e.unlock()
 
 	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
 	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
@@ -296,11 +224,11 @@ func (a *App) deviceSettings() {
 }
 
 func (a *App) envDevices(e *Env) {
-	e.mu.Lock()
+	e.lock()
 	conn := e.conn
 	loaded := e.access.loaded
 	clients := slices.Clone(e.access.clients)
-	e.mu.Unlock()
+	e.unlock()
 	slices.SortStableFunc(clients, func(x, y deviceSession) int {
 		switch {
 		case x.Current != y.Current:
@@ -503,8 +431,8 @@ const subscribeAuthAccessRPC = "subscribeAuthAccess"
 // watchAccess follows the server's paired devices while settings are open.
 // Each stream starts with a snapshot, so a reconnect replaces the list.
 func (e *Env) watchAccess() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	if e.access.sub != nil {
 		return
 	}
@@ -520,8 +448,8 @@ func (e *Env) watchAccess() {
 }
 
 func (e *Env) unwatchAccess() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	if e.access.sub != nil {
 		e.access.sub.Close()
 	}

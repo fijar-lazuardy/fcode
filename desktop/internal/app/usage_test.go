@@ -71,9 +71,9 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 		t.Error("a provider without subscription limits is listed")
 	}
 	h.snapshot("usage-limits")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("usage-limits-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 
 	// A new reading arrives on the config stream while the page is open.

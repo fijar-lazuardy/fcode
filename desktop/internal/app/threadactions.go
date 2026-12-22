@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,75 +15,78 @@ import (
 )
 
 // threadEdit is a rename in progress in the sidebar.
-type threadEdit struct{ id, title string }
+type threadEdit struct {
+	id    string // its sidebar item; empty while none
+	title *ui.Signal[string]
+}
 
-// threadMenu fills a sidebar thread's context menu. It runs under e.mu, so
-// anything that dispatches waits in a.queued until the lock is released.
-func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary, id string) {
-	do := func(typ string, extra map[string]any) {
-		a.queued = append(a.queued, func() { a.threadAction(e, typ, th.ID, extra) })
+func (a *App) startRename(id, title string) {
+	a.rename.id = id
+	a.rename.title.Set(title)
+}
+
+// dropRename ends a rename whose thread left the sidebar mid-edit.
+func (a *App) dropRename() {
+	if a.rename.id == "" {
+		return
 	}
-	// TODO(mygo 1.0): this handler changes a.rename, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	m.Item("Rename").OnClick(func() {
-		a.rename = threadEdit{id, th.Title}
-	})
-	m.Item("Regenerate Title").OnClick(func() {
-		do("thread.metadata.update", map[string]any{"regenerateTitle": true})
-	})
+	for _, e := range a.envs {
+		e.lock()
+		defer e.unlock()
+	}
+	if !slices.ContainsFunc(a.sidebarRows(), func(r sideRow) bool { return r.key == a.rename.id }) {
+		a.rename.id = ""
+	}
+}
+
+// threadMenu fills a thread's context menu.
+func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
+	e.lock()
+	th, ok := e.summary(threadID)
+	e.unlock()
+	if !ok {
+		return
+	}
+	item := func(m *ui.Menu, label, typ string, extra map[string]any) *ui.MenuItem {
+		return m.Item(label).OnClick(a.do(func() { a.threadAction(e, typ, th.ID, extra) }))
+	}
+	id := itemID("thread", e.ID(), th.ID)
+	m.Item("Rename").OnClick(a.do(func() { a.startRename(id, th.Title) }))
+	item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
 	m.Separator()
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if th.IsPinned() {
-		m.Item("Unpin").OnClick(func() {
-			do("thread.unpin", nil)
-		})
-	} else if m.Item("Pin").Chosen() {
-		do("thread.pin", nil)
+		item(m, "Unpin", "thread.unpin", nil)
+	} else {
+		item(m, "Pin", "thread.pin", nil)
 	}
-	m.Item("Mark as Unread").Disabled(th.IsUnread()).OnClick(func() {
-		do("thread.mark-unread", nil)
-	})
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
+	item(m, "Mark as Unread", "thread.mark-unread", nil).Disabled(th.IsUnread())
 	if th.IsSettled() {
-		m.Item("Reopen").OnClick(func() {
-			do("thread.unsettle", map[string]any{"reason": "user"})
-		})
-	} else if m.Item("Settle").Chosen() {
-		do("thread.settle", nil)
+		item(m, "Reopen", "thread.unsettle", map[string]any{"reason": "user"})
+	} else {
+		item(m, "Settle", "thread.settle", nil)
 	}
 	if th.IsSnoozed(time.Now()) {
-		m.Item("Unsnooze").OnClick(func() {
-			do("thread.unsnooze", map[string]any{"reason": "user"})
-		})
+		item(m, "Unsnooze", "thread.unsnooze", map[string]any{"reason": "user"})
 	} else {
 		m.Submenu("Snooze", func(m *ui.Menu) {
 			now := time.Now()
-			m.Item("For 1 Hour").OnClick(func() {
-				do("thread.snooze", map[string]any{"snoozedUntil": isoTime(now.Add(time.Hour))})
-			})
-			m.Item("Until Tomorrow").OnClick(func() {
-				y, mo, d := now.Date()
-				do("thread.snooze", map[string]any{"snoozedUntil": isoTime(time.Date(y, mo, d+1, 9, 0, 0, 0, now.Location()))})
-			})
+			y, mo, d := now.Date()
+			item(m, "For 1 Hour", "thread.snooze", map[string]any{"snoozedUntil": isoTime(now.Add(time.Hour))})
+			item(m, "Until Tomorrow", "thread.snooze", map[string]any{"snoozedUntil": isoTime(time.Date(y, mo, d+1, 9, 0, 0, 0, now.Location()))})
 		})
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if th.IsArchived() {
-		m.Item("Unarchive").OnClick(func() {
-			do("thread.unarchive", nil)
-		})
-	} else if m.Item("Archive").Chosen() {
-		do("thread.archive", nil)
+		item(m, "Unarchive", "thread.unarchive", nil)
+	} else {
+		item(m, "Archive", "thread.archive", nil)
 	}
 	m.Separator()
-	// TODO(mygo 1.0): this handler changes a.queued, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	m.Item("Show changes panel").OnClick(func() {
-		a.queued = append(a.queued, func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) })
-	})
+	m.Item("Show changes panel").OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) }))
 	m.Separator()
-	// TODO(mygo 1.0): this handler changes a.confirmDelete, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	m.Item("Delete…").Danger().OnClick(func() {
+	m.Item("Delete…").Danger().OnClick(a.do(func() {
 		a.confirmDelete = id
-	})
+		a.deleting.Set(true)
+	}))
 }
 
 // threadAction dispatches a thread lifecycle command from the sidebar,
@@ -104,71 +108,66 @@ func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
 }
 
 // renameRow replaces a thread's row while the user edits its title.
-func (a *App) renameRow(e *Env, th state.ThreadSummary) {
-	c := ui.Current()
-	a.renameDrawn = true
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.rename.title in a *ui.Signal and pass it
-	input := ui.TextInput(&a.rename.title).Key(a.rename.id+"|rename").Label("Thread title").AutoFocus().
-		Style(s.FontSize(13), s.Margin(0, 0, 0, 23))
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.rename = threadEdit{} })
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	// TODO(mygo 1.0): FocusLeft() is gone: run the code in .OnFocusLeave(func() { … })
-	switch {
-	case input.Submitted():
-		title := strings.TrimSpace(a.rename.title)
-		a.rename = threadEdit{}
-		if title != "" && title != th.Title {
-			a.queued = append(a.queued, func() {
-				a.threadAction(e, "thread.metadata.update", th.ID, map[string]any{"title": title})
-			})
+func (a *App) renameRow() {
+	id := a.rename.id
+	stop := a.do(func() {
+		if a.rename.id == id {
+			a.rename.id = ""
 		}
-	case input.FocusLeft():
-		a.rename = threadEdit{}
-	}
+	})
+	ui.Shortcut(0, ui.KeyEscape, stop)
+	ui.TextInput(a.rename.title).OnSubmit(a.do(func() {
+		if a.rename.id != id {
+			return
+		}
+		a.rename.id = ""
+		parts := strings.SplitN(id, "|", 3)
+		e, title := a.env(parts[1]), strings.TrimSpace(a.rename.title.Peek())
+		if e == nil {
+			return
+		}
+		e.lock()
+		th, ok := e.summary(parts[2])
+		e.unlock()
+		if ok && title != "" && title != th.Title {
+			a.threadAction(e, "thread.metadata.update", th.ID, map[string]any{"title": title})
+		}
+	})).Label("Thread title").AutoFocus().OnFocusLeave(stop).Style(s.FontSize(13), s.Margin(0, 0, 0, 23))
 }
 
 // deleteDialog asks before a thread is deleted, since the server cannot undo it.
 func (a *App) deleteDialog() {
-	parts := strings.SplitN(a.confirmDelete, "|", 3)
-	var e *Env
-	if len(parts) == 3 {
-		e = a.env(parts[1])
-	}
-	if e == nil {
-		a.confirmDelete = ""
-		return
-	}
-	threadID, title := parts[2], "this thread"
-	e.mu.Lock()
-	for _, t := range e.shell.Threads {
-		if t.ID == threadID && t.Title != "" {
-			title = "“" + t.Title + "”"
+	target := func() (*Env, state.ThreadSummary) {
+		parts := strings.SplitN(a.confirmDelete, "|", 3)
+		if len(parts) == 3 {
+			if e := a.env(parts[1]); e != nil {
+				th, _ := e.summary(parts[2])
+				th.ID = parts[2]
+				return e, th
+			}
 		}
+		return nil, state.ThreadSummary{}
 	}
-	e.mu.Unlock()
-	open := true
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	ui.Modal(&open, func() {
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {
-			ui.Text("Delete thread?").Style(s.FontSize(15), s.FontWeight(600))
-			ui.Text("Delete " + title + "? This can't be undone.").Style(s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				ui.Button("Cancel").OnClick(func() {
-					open = false
-				})
-				ui.PrimaryButton("Delete").OnClick(func() {
-					open = false
-					a.threadAction(e, "thread.delete", threadID, nil)
-				})
-			})
+	ui.Dialog(a.deleting, func(panel ui.Element) {
+		panel.Style(s.Gap(14), s.Padding(18, 20), s.Width(380))
+		ui.Text("Delete thread?").Style(s.FontSize(15), s.FontWeight(600))
+		ui.Text(live(a, func() string {
+			title := "this thread"
+			if _, th := target(); th.Title != "" {
+				title = "“" + th.Title + "”"
+			}
+			return "Delete " + title + "? This can't be undone."
+		})).Style(s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
+			ui.PrimaryButton("Delete").OnClick(a.do(func() {
+				a.deleting.Set(false)
+				if e, th := target(); e != nil {
+					a.threadAction(e, "thread.delete", th.ID, nil)
+				}
+			}))
 		})
 	})
-	if !open {
-		a.confirmDelete = ""
-	}
 }
 
 // visit tells the server the user has seen a thread, which clears its
@@ -177,14 +176,14 @@ func (a *App) deleteDialog() {
 // is the server's own updatedAt, as upstream sends, so a skewed local clock
 // can neither leave the thread unread nor hide later activity.
 func (a *App) visit(e *Env, threadID string, opened bool) {
-	e.mu.Lock()
+	e.lock()
 	visitedAt := ""
 	for _, t := range e.shell.Threads {
 		if t.ID == threadID && (opened || t.IsUnread()) {
 			visitedAt = t.UpdatedAt
 		}
 	}
-	e.mu.Unlock()
+	e.unlock()
 	if visitedAt == "" {
 		return
 	}
@@ -201,8 +200,8 @@ func (a *App) currentThread() (*Env, state.ThreadSummary, bool) {
 	if e == nil || a.page != pageThread {
 		return nil, state.ThreadSummary{}, false
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	for _, t := range e.shell.Threads {
 		if t.ID == a.threadID {
 			return e, t, true

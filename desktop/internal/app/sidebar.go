@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,56 +16,40 @@ import (
 )
 
 func (a *App) sidebar() {
-	p := pal()
-	// TODO(mygo 1.0): .Background(p.sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.sidebar)).Children(func() {
-		picked := "" // chosen after the env locks are released
-		a.renameDrawn, a.archivedTotal = false, 0
-		renaming := a.rename.id
+	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
 			ui.Column().Style(style.Gap(1), style.Padding(10, 8)).Children(func() {
-				for _, e := range a.envs {
-					a.envSections(e, &picked)
-				}
+				ui.For(live(a, a.sidebarRows), func(r sideRow) string { return r.key }, a.sideRow)
 			})
 		})
-		if picked != "" {
-			a.choose(picked)
-		}
-		if renaming != "" && a.rename.id == renaming && !a.renameDrawn {
-			a.rename = threadEdit{} // its thread went away mid-edit
-		}
-		queued := a.queued
-		a.queued = nil
-		for _, fn := range queued {
-			fn()
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.sidebarErr != "" {
-			ui.Text(a.sidebarErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Padding(6, 16))
-		}
+		ui.Show(live(a, func() bool { return a.sidebarErr != "" }), func() {
+			ui.Text(live(a, func() string { return a.sidebarErr })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Padding(6, 16))
+		})
 		ui.Column().Style(style.Gap(2), style.Padding(8), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-			ghostRow(iconFolderAdd, "Add project", a.page == pageAddProject).OnClick(func() {
-				a.openAddProject()
-			})
-			if a.archivedTotal > 0 {
-				label := "Show archived"
-				if a.showArchived {
-					label = "Hide archived"
-				}
-				// TODO(mygo 1.0): this handler changes a.showArchived, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				ghostRow(iconArchive, label, a.showArchived).OnClick(func() {
-					a.showArchived = !a.showArchived
+			ghostRow(iconFolderAdd, "Add project", on(pageAddProject)).OnClick(a.do(a.openAddProject))
+			ui.Show(live(a, a.hasArchived), func() {
+				ui.DynamicOn(live(a, func() bool { return a.showArchived }), func(shown bool) {
+					label := "Show archived"
+					if shown {
+						label = "Hide archived"
+					}
+					ghostRow(iconArchive, label, func() bool { return shown }).OnClick(a.do(func() { a.showArchived = !shown }))
 				})
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if ghostRow(iconGauge, "Usage", a.page == pageUsage).Clicked() && a.page != pageUsage {
-				a.openUsage()
-			}
-			ghostRow(iconSettings, "Settings", a.page == pageSettings).OnClick(func() {
-				a.openSettings()
 			})
+			ghostRow(iconGauge, "Usage", on(pageUsage)).OnClick(a.do(func() {
+				if a.page != pageUsage {
+					a.openUsage()
+				}
+			}))
+			ghostRow(iconSettings, "Settings", on(pageSettings)).OnClick(a.do(a.openSettings))
 		})
+	})
+}
+
+func (a *App) hasArchived() bool {
+	return slices.ContainsFunc(a.envs, func(e *Env) bool {
+		return slices.ContainsFunc(e.shell.Threads, state.ThreadSummary.IsArchived)
 	})
 }
 
@@ -102,7 +88,7 @@ func (e *Env) archived(projectID string) []state.ThreadSummary {
 func (a *App) threadOrder() []string {
 	var ids []string
 	for _, e := range a.envs {
-		e.mu.Lock()
+		e.lock()
 		projects, threads := e.sorted()
 		for _, p := range projects {
 			for _, t := range threads {
@@ -116,95 +102,125 @@ func (a *App) threadOrder() []string {
 				}
 			}
 		}
-		e.mu.Unlock()
+		e.unlock()
 	}
 	return ids
 }
 
-func (a *App) envSections(e *Env, picked *string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	projects, threads := e.sorted()
-	for _, t := range e.shell.Threads {
-		if t.IsArchived() {
-			a.archivedTotal++
+// sideRow is a line of the sidebar. A row whose value changes is made anew,
+// so it names what it shows and looks the rest up in bindings.
+type sideRow struct {
+	kind rowKind
+	key  string // unique; a thread keeps its key when it changes groups
+	env  *Env
+	id   string // project or thread id
+
+	group, label     string // of a groupRow, as defaultCollapsed
+	defaultCollapsed bool
+}
+
+type rowKind int
+
+const (
+	projectRow rowKind = iota
+	emptyRow           // an environment without projects
+	groupRow
+	threadItem
+)
+
+// sidebarRows lists the sidebar top to bottom. Within a project: a Working
+// group (active or waiting on the user), the open threads, then a collapsed
+// Settled group. Pinned threads stay in the open list so they are always
+// visible. Called with every env locked.
+func (a *App) sidebarRows() []sideRow {
+	var rows []sideRow
+	for _, e := range a.envs {
+		projects, threads := e.sorted()
+		project := func(id string) {
+			rows = append(rows, sideRow{kind: projectRow, key: "project|" + e.ID() + "|" + id, env: e, id: id})
+		}
+		if len(projects) == 0 {
+			project("")
+			rows = append(rows, sideRow{kind: emptyRow, key: "empty|" + e.ID(), env: e})
+		}
+		add := func(threads []state.ThreadSummary) {
+			for _, th := range threads {
+				rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", e.ID(), th.ID), env: e, id: th.ID})
+			}
+		}
+		for _, p := range projects {
+			project(p.ID)
+			// group is omitted when empty.
+			group := func(key, label string, threads []state.ThreadSummary, defaultCollapsed bool) {
+				if len(threads) == 0 {
+					return
+				}
+				ckey := e.ID() + "|" + p.ID + "|" + key
+				rows = append(rows, sideRow{kind: groupRow, key: "grp|" + ckey, env: e, id: p.ID, group: ckey, label: label, defaultCollapsed: defaultCollapsed})
+				if !a.groupIsCollapsed(ckey, defaultCollapsed) {
+					add(threads)
+				}
+			}
+			var working, open, settled []state.ThreadSummary
+			for _, th := range threads { // already pinned first
+				if th.ProjectID != p.ID {
+					continue
+				}
+				switch {
+				case th.IsWorking():
+					working = append(working, th)
+				case th.IsSettled() && !th.IsPinned():
+					settled = append(settled, th)
+				default:
+					open = append(open, th)
+				}
+			}
+			group("working", "Working", working, false)
+			add(open)
+			group("settled", "Settled", settled, true)
+			if a.showArchived {
+				add(e.archived(p.ID))
+			}
 		}
 	}
+	return rows
+}
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(projects) == 0 {
-		a.projectHeader(e, e.Label(), "", picked)
-		ui.Text(connectionWord(e.conn)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 10, 4, 32))
-		return
-	}
-	for _, p := range projects {
-		title := p.Title
-		if len(a.envs) > 1 {
-			title += " · " + e.Label()
-		}
-		a.projectHeader(e, title, p.ID, picked)
-
-		// Within a project: a Working group (active or waiting on the user), the
-		// open threads, then a collapsed Settled group. Pinned threads stay in the
-		// open list so they are always visible. threads is already pinned-first.
-		var working, open, settled []state.ThreadSummary
-		for _, th := range threads {
-			if th.ProjectID != p.ID {
-				continue
-			}
-			switch {
-			case th.IsWorking():
-				working = append(working, th)
-			case th.IsSettled() && !th.IsPinned():
-				settled = append(settled, th)
-			default:
-				open = append(open, th)
-			}
-		}
-		a.threadGroup(e, p.ID, "working", "Working", working, picked, false)
-		for _, th := range open {
-			a.threadRow(e, th, picked)
-		}
-		a.threadGroup(e, p.ID, "settled", "Settled", settled, picked, true)
-		if a.showArchived {
-			for _, th := range e.archived(p.ID) {
-				a.threadRow(e, th, picked)
-			}
-		}
+func (a *App) sideRow(r sideRow) {
+	switch r.kind {
+	case projectRow:
+		a.projectHeader(r.env, r.id)
+	case emptyRow:
+		ui.Text(live(a, func() string { return connectionWord(r.env.conn) })).
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 10, 4, 32))
+	case groupRow:
+		a.threadGroup(r)
+	case threadItem:
+		a.threadRow(r.env, r.id)
 	}
 }
 
-// threadGroup renders a collapsible Working/Settled group with its count. It is
-// omitted when empty; defaultCollapsed sets the state until the user toggles it.
-func (a *App) threadGroup(e *Env, projectID, key, label string, threads []state.ThreadSummary, picked *string, defaultCollapsed bool) {
-	c := ui.Current()
-	if len(threads) == 0 {
-		return
-	}
-	t, p := c.Theme(), pal()
-	ckey := e.ID() + "|" + projectID + "|" + key
-	collapsed := a.groupIsCollapsed(ckey, defaultCollapsed)
-	b := ui.ButtonBase().Key("grp|"+ckey).Label(label).Style(style.Padding(3, 10, 3, 10), style.Margin(4, 0, 1, 0), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(p.sidebarHover)
-	}
-	b.Children(func() {
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Rotate(chevronRotation(collapsed))
-		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
-		// TODO(mygo 1.0): .TextColor(p.subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("%d", len(threads)).Style(style.FontSize(11), style.TextColor(p.subtle))
-	})
-	b.OnClick(func() {
-		a.toggleGroup(ckey, defaultCollapsed)
-	})
-	if !collapsed {
-		for _, th := range threads {
-			a.threadRow(e, th, picked)
+// threadGroup is the heading of a collapsible group, with its count.
+func (a *App) threadGroup(r sideRow) {
+	count := live(a, func() string {
+		n := 0
+		for _, th := range r.env.shell.Threads {
+			if th.ProjectID == r.id && !th.IsArchived() &&
+				(r.label == "Working" && th.IsWorking() || r.label == "Settled" && !th.IsWorking() && th.IsSettled() && !th.IsPinned()) {
+				n++
+			}
 		}
-	}
+		return strconv.Itoa(n)
+	})
+	ui.ButtonBase().Label(r.label).
+		Style(style.Padding(3, 10, 3, 10), style.Margin(4, 0, 1, 0), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(pal.sidebarHover))).
+		Children(func() {
+			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted),
+				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
+			ui.Text(r.label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+			ui.Text(count).Style(style.FontSize(11), style.TextColor(pal.subtle))
+		}).
+		OnClick(a.do(func() { a.toggleGroup(r.group, r.defaultCollapsed) }))
 }
 
 func (a *App) groupIsCollapsed(key string, def bool) bool {
@@ -228,95 +244,101 @@ func chevronRotation(collapsed bool) float32 {
 	return 0
 }
 
-// projectHeader is a project's name with its new-thread button.
-func (a *App) projectHeader(e *Env, title, projectID string, picked *string) {
-	c := ui.Current()
-	t, p := c.Theme(), pal()
-	ui.Row().Key("project|"+e.ID()+"|"+projectID).Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(8, 0, 2, 0), style.Align(style.Center)).Children(func() {
+// projectHeader is a project's name with its new-thread button, or the name of
+// an environment without projects.
+func (a *App) projectHeader(e *Env, projectID string) {
+	title := live(a, func() string {
+		for _, p := range e.shell.Projects {
+			if p.ID == projectID {
+				if len(a.envs) > 1 {
+					return p.Title + " · " + e.Label()
+				}
+				return p.Title
+			}
+		}
+		return e.Label()
+	})
+	ui.Row().Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(8, 0, 2, 0), style.Align(style.Center)).Children(func() {
 		ui.Icon(iconFolder).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
 		ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
 		if projectID == "" {
 			return
 		}
 		id := itemID("new", e.ID(), projectID)
-		b := ui.ButtonBase().Label("New thread").Tooltip("New thread in "+title).Style(style.Padding(5), style.Radius(6))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if a.selected == id {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(p.sidebarPick)
-		} else if b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(p.sidebarHover)
-		}
-		b.Children(func() { ui.Icon(iconNewThread).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted)) })
-		// TODO(mygo 1.0): this handler changes *picked, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		b.OnClick(func() {
-			*picked = id
-		})
+		ui.ButtonBase().Label("New thread").Tooltip(func() string { return "New thread in " + title() }).
+			Style(style.Padding(5), style.Radius(6), lit(live(a, func() bool { return a.selected == id }), pal.sidebarPick, pal.sidebarHover)).
+			Children(func() { ui.Icon(iconNewThread).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted)) }).
+			OnClick(a.do(func() { a.choose(id) }))
 	})
 }
 
-func (a *App) threadRow(e *Env, th state.ThreadSummary, picked *string) {
-	c := ui.Current()
-	t, p := c.Theme(), pal()
-	id := itemID("thread", e.ID(), th.ID)
-	if a.rename.id == id {
-		a.renameRow(e, th)
-		return
-	}
-	label := th.Title
-	if label == "" {
-		label = "Untitled"
-	}
-	b := ui.ButtonBase().Key(id).Label(label).Style(style.Padding(6, 10), style.Radius(t.Radius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case a.selected == id:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(p.sidebarPick)
-		if !t.Dark {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-			b.Shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.06)).Border(1, style.Palette.Border)
+// threadShown is what a thread's row shows, besides its background.
+type threadShown struct {
+	state.ThreadSummary
+	unread       bool
+	driver, name string // of the provider; empty while unknown
+}
+
+func (a *App) threadRow(e *Env, threadID string) {
+	id := itemID("thread", e.ID(), threadID)
+	selected := live(a, func() bool { return a.selected == id })
+	th := ui.NewMemoFunc(live(a, func() threadShown {
+		out := threadShown{}
+		out.ThreadSummary, _ = e.summary(threadID)
+		out.unread = out.IsUnread() && a.selected != id
+		if prov, ok := e.config.Provider(out.ProviderInstanceID); ok {
+			out.driver, out.name = prov.Driver, prov.Name()
 		}
-	case b.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(p.sidebarHover)
-	}
-	unread := th.IsUnread() && a.selected != id
-	b.Children(func() {
-		// Provider glyph as a leading avatar, like the agent badge in T3.
-		ui.Row().Style(style.Width(18), style.Justify(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if prov, ok := e.config.Provider(th.ProviderInstanceID); ok {
-				providerIcon(prov.Driver, prov.Name(), 14)
-			} else {
-				ui.Icon(iconMessageCircle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			}
-		})
-		ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {
-			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				text := ui.Text(label).Style(style.SingleLine(true), style.Grow(1))
-				switch {
-				case unread:
-					// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-					text.FontWeight(600)
-				case th.IsSettled() || th.IsArchived():
-					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-					text.TextColor(style.Palette.TextMuted)
-				}
-				if th.IsPinned() {
-					ui.Icon(iconPin).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Label("Pinned")
-				}
-				threadStatusMark(th, unread)
-			})
-			a.threadMeta(th)
-		})
+		return out
+	}), func(x, y threadShown) bool { return reflect.DeepEqual(x, y) })
+	ui.Show(live(a, func() bool { return a.rename.id == id }), a.renameRow, func() {
+		ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
+			Style(style.Padding(6, 10), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
+				lit(selected, pal.sidebarPick, pal.sidebarHover),
+				style.Dynamic(func() style.Attr {
+					if !selected() || ui.Current().Theme().Dark {
+						return style.Attr{}
+					}
+					return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+						style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.06)}))
+				})).
+			Children(func() { ui.Dynamic(func() { a.threadRowContent(th.Get()) }) }).
+			ContextMenu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) }).
+			OnClick(a.do(func() { a.choose(id) }))
 	})
-	b.ContextMenu(func(m *ui.Menu) { a.threadMenu(m, e, th, id) })
-	// TODO(mygo 1.0): this handler changes *picked, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
-		*picked = id
+}
+
+func threadTitle(th state.ThreadSummary) string {
+	if th.Title == "" {
+		return "Untitled"
+	}
+	return th.Title
+}
+
+func (a *App) threadRowContent(th threadShown) {
+	// Provider glyph as a leading avatar, like the agent badge in T3.
+	ui.Row().Style(style.Width(18), style.Justify(style.Center)).Children(func() {
+		if th.name != "" {
+			providerIcon(th.driver, th.name, 14)
+		} else {
+			ui.Icon(iconMessageCircle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
+	})
+	ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			text := ui.Text(threadTitle(th.ThreadSummary)).Style(style.SingleLine(true), style.Grow(1))
+			switch {
+			case th.unread:
+				text.Style(style.FontWeight(600))
+			case th.IsSettled() || th.IsArchived():
+				text.Style(style.TextColor(style.Palette.TextMuted))
+			}
+			if th.IsPinned() {
+				ui.Icon(iconPin).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Label("Pinned")
+			}
+			threadStatusMark(th.ThreadSummary, th.unread)
+		})
+		a.threadMeta(th.ThreadSummary)
 	})
 }
 
@@ -340,15 +362,12 @@ func threadStatusMark(th state.ThreadSummary, unread bool) {
 // threadMeta is the second line of a thread row: the branch, its pull request,
 // and when the thread last changed.
 func (a *App) threadMeta(th state.ThreadSummary) {
-	c := ui.Current()
-	t := c.Theme()
-	rel := relTime(th.UpdatedAt)
 	branch := ""
 	if th.Branch != nil {
 		branch = *th.Branch
 	}
 	pr, hasPR := th.LinkedPullRequest()
-	if branch == "" && !hasPR && rel == "" {
+	if branch == "" && !hasPR && relTime(th.UpdatedAt) == "" {
 		return
 	}
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -357,18 +376,12 @@ func (a *App) threadMeta(th state.ThreadSummary) {
 			ui.Text(branch).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(116))
 		}
 		if hasPR {
-			color := prStateColor(t, pr.State())
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			color := prStateColor(pr.State())
 			ui.Icon(iconGitPullRequest).Style(style.FontSize(10), style.TextColor(color))
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("#%d", pr.Number).Style(style.FontSize(10), style.TextColor(color), style.NoWrap(true))
 		}
 		ui.Spacer()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if rel != "" {
-			// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(rel).Style(style.FontSize(10), style.TextColor(pal().subtle), style.NoWrap(true))
-		}
+		ui.Text(live(a, func() string { return relTime(th.UpdatedAt) })).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
 	})
 }
 
@@ -397,16 +410,16 @@ func relTime(iso string) string {
 	}
 }
 
-func prStateColor(t *ui.Theme, state string) style.Color {
+func prStateColor(state string) style.Color {
 	switch state {
 	case "merged":
-		return t.Accent
+		return style.Palette.Accent
 	case "closed":
-		return t.Danger
+		return style.Palette.Danger
 	case "open":
-		return t.Success
+		return style.Palette.Success
 	}
-	return t.TextMuted
+	return style.Palette.TextMuted
 }
 
 // statusPill is a dot and a word in one color.
@@ -433,50 +446,57 @@ func connectionWord(s session.State) string {
 
 // banner shows the connection when it is anything but ready.
 func (a *App) banner(e *Env) {
-	c := ui.Current()
-	e.mu.Lock()
-	conn := e.conn
-	e.mu.Unlock()
-	var text string
-	var action string
-	switch conn.Kind {
-	case session.Ready:
-		return
-	case session.Connecting:
-		text = "Connecting to " + e.Label() + "…"
-	case session.Offline:
-		wait := time.Until(conn.RetryAt).Round(time.Second)
-		text = fmt.Sprintf("%s is unreachable. Retrying in %s.", e.Label(), max(wait, 0))
-		if conn.Err != nil {
-			text += " (" + conn.Err.Error() + ")"
-		}
-		action = "Retry now"
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second) // keep the countdown current
-	case session.AuthRequired:
-		text = e.Label() + " no longer accepts this device's session. Pair again with a new code."
-		action = "Pair again"
-	case session.VersionMismatch:
-		text = "This app and " + e.Label() + " speak different protocol versions. Update one of them."
-		action = "Retry"
-	case session.Stopped:
-		return
-	}
-	ui.Row().Style(style.Gap(10), style.Padding(8, 16), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.
-		Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Text(text).Style(style.Grow(1)).Label("Connection")
-		if action == "" {
-			ui.Spinner()
+	kind := live(a, func() session.Kind { return e.conn.Kind })
+	ui.DynamicOn(kind, func(kind session.Kind) {
+		var action string
+		switch kind {
+		case session.Ready, session.Stopped:
 			return
+		case session.Offline:
+			action = "Retry now"
+			c := ui.Current()
+			var tick func()
+			tick = a.do(func() { c.After(time.Second, tick) }) // keep the countdown current
+			ui.OnCleanup(c.After(time.Second, tick))
+		case session.AuthRequired:
+			action = "Pair again"
+		case session.VersionMismatch:
+			action = "Retry"
 		}
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if ui.Button(action).Clicked() {
-			if conn.Kind == session.AuthRequired {
-				a.openPair(strings.TrimSuffix(e.cred.HTTPBase, "/"))
+		ui.Row().Style(style.Gap(10), style.Padding(8, 16), style.Align(style.Center), style.Background(style.Palette.Surface),
+			style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(live(a, func() string { return connectionText(e) })).Label("Connection").Style(style.Grow(1))
+			if action == "" {
+				ui.Spinner()
 				return
 			}
-			e.backend.Retry()
-		}
+			ui.Button(action).OnClick(a.do(func() {
+				if kind == session.AuthRequired {
+					a.openPair(strings.TrimSuffix(e.cred.HTTPBase, "/"))
+					return
+				}
+				e.backend.Retry()
+			}))
+		})
 	})
+}
+
+// connectionText says how the connection is. Called with e locked.
+func connectionText(e *Env) string {
+	switch e.conn.Kind {
+	case session.Connecting:
+		return "Connecting to " + e.Label() + "…"
+	case session.Offline:
+		wait := time.Until(e.conn.RetryAt).Round(time.Second)
+		text := fmt.Sprintf("%s is unreachable. Retrying in %s.", e.Label(), max(wait, 0))
+		if e.conn.Err != nil {
+			text += " (" + e.conn.Err.Error() + ")"
+		}
+		return text
+	case session.AuthRequired:
+		return e.Label() + " no longer accepts this device's session. Pair again with a new code."
+	case session.VersionMismatch:
+		return "This app and " + e.Label() + " speak different protocol versions. Update one of them."
+	}
+	return ""
 }

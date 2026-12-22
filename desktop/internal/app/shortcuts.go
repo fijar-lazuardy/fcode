@@ -24,7 +24,7 @@ const (
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
-func (a *App) RunCommand(cmd Command) { a.win.Update(func() { a.run(cmd) }) }
+func (a *App) RunCommand(cmd Command) { a.post(func() { a.run(cmd) }) }
 
 // HasOpenThread reports whether a thread is open, so the menu bar can grey
 // the Thread actions out. Called on the main thread.
@@ -33,8 +33,8 @@ func (a *App) HasOpenThread() bool {
 	if e == nil || a.page != pageThread {
 		return false
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	for _, s := range e.shell.Threads {
 		if s.ID == a.threadID {
 			return true
@@ -56,7 +56,7 @@ func (a *App) run(cmd Command) {
 		a.newThreadHere()
 	case CmdFocusComposer:
 		if a.page == pageThread || a.page == pageNewThread {
-			a.composerFocus.Focus()
+			a.refs.composer.Focus()
 		}
 	case CmdStop:
 		a.stopHere()
@@ -73,7 +73,7 @@ func (a *App) run(cmd Command) {
 		switch {
 		case !ok:
 		case cmd == CmdRenameThread:
-			a.rename = threadEdit{itemID("thread", e.ID(), th.ID), th.Title}
+			a.startRename(itemID("thread", e.ID(), th.ID), th.Title)
 		case cmd == CmdPinThread && th.IsPinned():
 			a.threadAction(e, "thread.unpin", th.ID, nil)
 		case cmd == CmdPinThread:
@@ -103,10 +103,8 @@ func shortcutHelp() [][2]string {
 // shortcuts back the menu bar's accelerators, which take the keys first
 // where the menu exists.
 func (a *App) shortcuts() {
-	c := ui.Current()
 	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		c.OnWindowShortcut(mods, key, func() { a.run(cmd) })
+		ui.Shortcut(mods, key, a.do(func() { a.run(cmd) }))
 	}
 	bind(ui.Cmd, ui.KeyN, CmdNewThread)
 	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
@@ -123,20 +121,20 @@ func (a *App) shortcuts() {
 func (a *App) newThreadHere() {
 	envID, projectID := a.envID, a.projectID
 	if e := a.env(envID); e != nil && a.page == pageThread {
-		e.mu.Lock()
+		e.lock()
 		for _, t := range e.shell.Threads {
 			if t.ID == a.threadID {
 				projectID = t.ProjectID
 			}
 		}
-		e.mu.Unlock()
+		e.unlock()
 	}
 	if projectID == "" || a.env(envID) == nil {
 		envID, projectID = "", ""
 		for _, e := range a.envs {
-			e.mu.Lock()
+			e.lock()
 			projects, _ := e.sorted()
-			e.mu.Unlock()
+			e.unlock()
 			if len(projects) > 0 {
 				envID, projectID = e.ID(), projects[0].ID
 				break
@@ -147,7 +145,7 @@ func (a *App) newThreadHere() {
 		return
 	}
 	a.choose(itemID("new", envID, projectID))
-	a.composerFocus.Focus()
+	a.refs.composer.Focus()
 }
 
 func (a *App) stopHere() {
@@ -155,14 +153,14 @@ func (a *App) stopHere() {
 	if e == nil || a.page != pageThread {
 		return
 	}
-	e.mu.Lock()
+	e.lock()
 	runID := ""
 	if entry := e.threads[a.threadID]; entry != nil {
 		if run := entry.data.ActiveRun(); run != nil {
 			runID = run.ID
 		}
 	}
-	e.mu.Unlock()
+	e.unlock()
 	if runID != "" && !a.stopping[runID] {
 		a.stop(e, a.threadID, runID)
 	}
