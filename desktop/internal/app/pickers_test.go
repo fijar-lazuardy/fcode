@@ -18,7 +18,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
 		e := h.a.env(h.a.envID)
 		pp := h.a.getPRPanel(e, "p1")
-		pp.open = true
+		pp.open.Set(true)
 		h.a.loadPRDetail(e, "p1", prListEntry{ProjectID: "p1", Repository: "acme/app", Number: 42})
 		h.settle()
 		return pp
@@ -43,13 +43,13 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		{"pull request author", func(h *harness) func() bool {
 			h.click("Pull requests")
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
-			return func() bool { return pp.authorPickerOpen }
+			return func() bool { return pp.authorPickerOpen.Peek() }
 		}, []string{"Anyone", "Mine"}},
 		{"merge method", func(h *harness) func() bool {
 			// A merge that works closes the menu on its own.
 			h.b.reply["pullRequests.runAction"] = func(map[string]any) (any, error) { return nil, errors.New("boom") }
 			pp := openPR(h)
-			return func() bool { return pp.mergeMenuOpen }
+			return func() bool { return pp.mergeMenuOpen.Peek() }
 		}, []string{"Merge…", "Squash and merge"}},
 		{"issue state", func(h *harness) func() bool {
 			ip := openIssue(h)
