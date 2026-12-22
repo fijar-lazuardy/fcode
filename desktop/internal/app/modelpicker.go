@@ -174,7 +174,7 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 					ui.Row(c).Padding(6, 8).Gap(8).Children(func() {
 						ui.Text(c, "Reasoning").TextColor(t.TextMuted)
 						ui.Spacer(c)
-						ui.Text(c, cm.DisplayName()).TextColor(t.TextMuted).FontSize(12).NoWrap().Ellipsis("…")
+						ui.Text(c, cm.DisplayName()).TextColor(t.TextMuted).FontSize(12).SingleLine()
 					})
 					d := cm.Reasoning()
 					if !known || d == nil {
@@ -272,7 +272,7 @@ func (a *App) modelRow(c *ui.Context, m pickerModel, i int, current state.ModelS
 	r := menuRow(c, "model-"+m.provider.InstanceID+"/"+m.model.Slug, name)
 	r.Children(func() {
 		providerIcon(c, m.provider.Driver, m.provider.Name(), 16)
-		ui.Text(c, name).NoWrap().Ellipsis("…").Shrink(1)
+		ui.Text(c, name).SingleLine().Shrink(1)
 		if m.provider.InstanceID == current.InstanceID && m.model.Slug == current.Model {
 			ui.Icon(c, iconCheck).FontSize(14).TextColor(t.TextMuted)
 		}

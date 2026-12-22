@@ -220,7 +220,7 @@ func (a *App) attachmentChip(c *ui.Context, key string, at attachment) {
 		} else {
 			ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
 		}
-		ui.Text(c, at.name).NoWrap().Ellipsis("…").MaxWidth(180)
+		ui.Text(c, at.name).SingleLine().MaxWidth(180)
 		if iconButton(c, iconX, "Remove "+at.name).Clicked() {
 			a.dropSent(key, []attachment{at})
 		}

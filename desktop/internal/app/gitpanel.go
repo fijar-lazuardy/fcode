@@ -584,8 +584,9 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 	})
 }
 
-// gitBranchBadge renders the git branch indicator in the thread header.
-func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
+// gitBranchBadge renders the git branch indicator in the thread header. When
+// narrow it leaves out the branch and count, which its popover shows too.
+func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string, narrow bool) {
 	t := c.Theme()
 	gp := a.getGitPanel(e)
 	if !gp.isRepo && !gp.loading {
@@ -596,7 +597,7 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 		label = "git"
 	}
 
-	b := ui.ButtonBase(c).Label("Git operations").Tooltip("Git operations").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Label("Git operations").Tooltip("Git operations").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center).Shrink(1)
 	if gp.open {
 		b.Background(t.SurfacePressed)
 	} else if b.Hovered() {
@@ -604,11 +605,13 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 	}
 	b.Children(func() {
 		ui.Icon(c, iconGitBranch).FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).NoWrap()
+		if !narrow {
+			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+		}
 		if gp.hasChanges {
 			ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
 		}
-		if gp.aheadCount > 0 {
+		if gp.aheadCount > 0 && !narrow {
 			ui.Text(c, fmt.Sprintf("↑%d", gp.aheadCount)).FontSize(10).TextColor(t.TextMuted)
 		}
 	})
@@ -755,11 +758,11 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		} else {
 			ic.TextColor(t.TextMuted)
 		}
-		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).SingleLine()
 
 		dir := filepath.Dir(f.Path)
 		if dir != "." && dir != "" {
-			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(200)
+			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(200)
 		}
 
 		if f.Insertions > 0 {
@@ -1049,7 +1052,7 @@ func (a *App) textGenModelRow(c *ui.Context, e *Env, gp *gitPanel) {
 			b.Background(t.SurfaceHover)
 		}
 		b.Children(func() {
-			ui.Text(c, modelLabel).FontSize(11).NoWrap().Ellipsis("…").MaxWidth(200)
+			ui.Text(c, modelLabel).FontSize(11).SingleLine().MaxWidth(200)
 			ui.Icon(c, iconChevron).FontSize(10).TextColor(t.TextMuted)
 		})
 		if b.Clicked() {
@@ -1084,7 +1087,7 @@ func (a *App) textGenModelPopover(c *ui.Context, e *Env, gp *gitPanel, anchor ui
 						r.Children(func() {
 							providerIcon(c, p.Driver, p.Name(), 14)
 							ui.Column(c).Grow(1).Children(func() {
-								ui.Text(c, name).FontSize(12).NoWrap().Ellipsis("…")
+								ui.Text(c, name).FontSize(12).SingleLine()
 								ui.Text(c, p.Name()).FontSize(10).TextColor(t.TextMuted).NoWrap()
 							})
 							if current {

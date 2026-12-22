@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 )
 
@@ -109,7 +111,6 @@ func TestIssueInvolvementFilterRequeries(t *testing.T) {
 	ip := h.a.getIssuePanel(e, "p1")
 	ip.involvementIdx = 1 // "assigned"
 	ip.entries = nil
-	ip.loadKey = ""
 	h.a.loadIssueList(e, "p1")
 	h.settle()
 	if got := h.b.last("issues.list"); got == nil || got["involvement"] != "assigned" {
@@ -372,5 +373,98 @@ func TestIssueCommentsPagination(t *testing.T) {
 	}
 	if h.tt.HasText("Load older comments") {
 		t.Fatalf("load control should retire once whole: %q", h.tt.Texts())
+	}
+}
+
+// issuesByFilter answers issues.list with one entry titled after the filter.
+func issuesByFilter(h *harness) {
+	h.b.reply["issues.list"] = func(p map[string]any) (any, error) {
+		return map[string]any{
+			"trackers": []any{map[string]any{"tracker": "jira", "configured": true}},
+			"entries": []any{map[string]any{
+				"tracker": "jira", "key": "ENG-1", "projectId": "p1", "title": p["state"].(string) + " and " + p["involvement"].(string),
+			}},
+		}, nil
+	}
+}
+
+// The list always shows what the filters say, even when they change while an
+// earlier list is still loading and whichever reply comes back first.
+func TestIssueListFollowsLatestFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		clicks []string
+		want   string
+	}{
+		{"state", []string{"Closed"}, "closed and all"},
+		{"involvement", []string{"Assigned"}, "open and assigned"},
+		{"both", []string{"Closed", "Authored"}, "closed and authored"},
+		{"there and back", []string{"Closed", "Open"}, "open and all"},
+	} {
+		for _, lateFirst := range []bool{false, true} {
+			for _, firstFails := range []bool{false, true} {
+				h := openThread(t, threadSnap{})
+				issuesByFilter(h)
+				answer := h.b.reply["issues.list"]
+				calls := 0
+				h.b.reply["issues.list"] = func(p map[string]any) (any, error) {
+					if calls++; calls == 1 && firstFails {
+						return nil, errors.New("boom")
+					}
+					return answer(p)
+				}
+				for _, l := range append([]string{"Issues"}, tc.clicks...) {
+					if err := h.tt.Click(l); err != nil { // not h.click, which delivers the replies
+						t.Fatalf("click %q: %v; texts %q", l, err, h.tt.Texts())
+					}
+				}
+				if lateFirst {
+					slices.Reverse(h.w.pending)
+				}
+				h.settle()
+				ip := h.a.getIssuePanel(h.a.env(h.a.envID), "p1")
+				if !h.tt.HasText(tc.want) || ip.loading || ip.err != "" {
+					t.Errorf("%s, newest reply first %v, first load fails %v: want %q, loading %v, err %q; texts %q",
+						tc.name, lateFirst, firstFails, tc.want, ip.loading, ip.err, h.tt.Texts())
+				}
+			}
+		}
+	}
+}
+
+// Refresh waits for the same list already loading, but a list asked for before
+// an issue was created cannot show it, so creating one always asks again.
+func TestIssueListLoadsAgainOnlyWhenNeeded(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	issuesByFilter(h)
+	count := func() (n int) {
+		for _, s := range h.b.sent {
+			if s.tag == "issues.list" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, l := range []string{"Issues", "Refresh"} {
+		if err := h.tt.Click(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("%d list requests while one is loading, want 1", n)
+	}
+	h.settle()
+	h.click("Refresh")
+	if n := count(); n != 2 {
+		t.Fatalf("%d list requests after Refresh, want 2", n)
+	}
+
+	e := h.a.env(h.a.envID)
+	h.a.getIssuePanel(e, "p1").entries = nil
+	h.a.createIssue(e, "p1", issueScopeRef{ProjectID: "p1", Tracker: "jira", Scope: "ENG"}, "x", "")
+	h.a.loadIssueList(e, "p1")
+	h.settle()
+	if n := count(); n != 4 {
+		t.Fatalf("%d list requests after creating an issue while one was loading, want 4", n)
 	}
 }

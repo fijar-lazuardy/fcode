@@ -222,7 +222,7 @@ func usageSection(c *ui.Context, p state.Provider, detail string, now time.Time)
 		providerIcon(c, p.Driver, p.Name(), 17)
 		ui.Text(c, p.Name()).FontWeight(600)
 		if detail != "" {
-			ui.Text(c, detail).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Shrink(1)
+			ui.Text(c, detail).TextColor(t.TextMuted).SingleLine().Shrink(1)
 		}
 	})
 	if notice := limits.Notice(); notice != "" {

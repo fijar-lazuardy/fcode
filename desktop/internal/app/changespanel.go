@@ -249,7 +249,7 @@ func (a *App) changesDiff(c *ui.Context, e *Env, gp *gitPanel) {
 				return
 			}
 			ui.Text(c, changeLabel(fd.ChangeType())).FontSize(10).FontWeight(600).TextColor(changeColor(t, fd.ChangeType()))
-			ui.Text(c, fd.Path()).FontSize(12).Grow(1).NoWrap().Ellipsis("…").Selectable()
+			ui.Text(c, fd.Path()).FontSize(12).Grow(1).SingleLine().Selectable()
 			if iconButton(c, iconMessageCircle, "Comment on "+fd.Path()).Clicked() {
 				a.prefillComposer(e, fd.Path())
 			}
@@ -410,7 +410,7 @@ func (a *App) treeNode(c *ui.Context, e *Env, gp *gitPanel, cwd string, tree ui.
 				ui.Icon(c, iconChevron).FontSize(11).TextColor(t.TextMuted).Rotate(arrowAngle(*openPtr))
 			})
 			ui.Icon(c, iconFolder).FontSize(13).TextColor(t.TextMuted)
-			label := ui.Text(c, entry.Name()).FontSize(12).NoWrap().Ellipsis("…")
+			label := ui.Text(c, entry.Name()).FontSize(12).SingleLine()
 			if entry.Ignored {
 				label.TextColor(pal(c).subtle)
 			}
@@ -452,7 +452,7 @@ func (a *App) treeNode(c *ui.Context, e *Env, gp *gitPanel, cwd string, tree ui.
 		} else {
 			ic.TextColor(t.TextMuted)
 		}
-		label := ui.Text(c, entry.Name()).FontSize(12).NoWrap().Ellipsis("…")
+		label := ui.Text(c, entry.Name()).FontSize(12).SingleLine()
 		if entry.Ignored {
 			label.TextColor(pal(c).subtle)
 		}
@@ -560,7 +560,7 @@ func (a *App) fileViewer(c *ui.Context, e *Env, gp *gitPanel, cwd string) {
 			} else {
 				fic.TextColor(t.TextMuted)
 			}
-			ui.Text(c, gp.fileView.Path).FontSize(12).Grow(1).NoWrap().Ellipsis("…").Selectable()
+			ui.Text(c, gp.fileView.Path).FontSize(12).Grow(1).SingleLine().Selectable()
 			if serverEditor(e) != "" && iconButton(c, iconCode, "Open on server").Clicked() {
 				a.openOnServer(e, cwd, gp.fileView.Path)
 			}
