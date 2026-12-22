@@ -78,7 +78,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 			}
 			h.openSettings()
 			s := h.a.getITSettings(h.a.env(h.a.envID))
-			return func() bool { return s.pickerOpen["p1"] }
+			return func() bool { return s.pickerOpen["jira/p1"] }
 		}, []string{"Not bound", "ENG · Engineering"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,5 +95,26 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 				t.Fatal("still open after the choice")
 			}
 		})
+	}
+}
+
+// A project can be bound to any of the connected trackers, each with its own
+// scopes, so only the menu of the tracker clicked opens.
+func TestScopePickerOpensForOneTracker(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"trackers":[
+			{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"credential":{"label":"API token"},"scopes":[{"key":"ENG","name":"Engineering"}]},
+			{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":true,"credential":{"label":"API key"},"scopes":[{"key":"WEB","name":"Website"}]}]}`), nil
+	}
+	h.openSettings()
+	h.click("Not bound") // the first is Jira's
+	h.snapshot("two-trackers")
+	if !h.tt.HasText("ENG · Engineering") || h.tt.HasText("WEB · Website") {
+		t.Fatalf("want Jira's scopes only; texts %q", h.tt.Texts())
+	}
+	h.click("ENG · Engineering")
+	if p := h.b.last("issueTrackers.bindProject"); p == nil || asMap(p["binding"])["tracker"] != "jira" {
+		t.Errorf("bound %v", p)
 	}
 }

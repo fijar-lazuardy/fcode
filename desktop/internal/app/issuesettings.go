@@ -57,7 +57,7 @@ type itSettings struct {
 	tokenDraft map[string]string // per tracker: the connect field
 	busy       map[string]bool   // per tracker: a connect/disconnect is in flight
 	bindBusy   map[string]bool   // per projectId: a bind is in flight
-	pickerOpen map[string]bool   // per projectId: the scope picker popover
+	pickerOpen map[string]bool   // per "tracker/projectId": the scope picker popover
 }
 
 func (a *App) getITSettings(e *Env) *itSettings {
@@ -292,7 +292,8 @@ func (a *App) issueTrackerBindings(c *ui.Context, e *Env, s *itSettings, tr issu
 			}
 			anchor := ui.Button(c, label).Disabled(s.bindBusy[p.ID])
 			if anchor.Clicked() {
-				s.pickerOpen[p.ID] = !s.pickerOpen[p.ID]
+				key := tr.Tracker + "/" + p.ID
+				s.pickerOpen[key] = !s.pickerOpen[key]
 			}
 			a.scopePicker(c, e, s, tr, p.ID, anchor)
 			if boundHere {
@@ -305,7 +306,8 @@ func (a *App) issueTrackerBindings(c *ui.Context, e *Env, s *itSettings, tr issu
 }
 
 func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, projectID string, anchor ui.Element) {
-	open := s.pickerOpen[projectID]
+	key := tr.Tracker + "/" + projectID
+	open := s.pickerOpen[key]
 	if !open {
 		return
 	}
@@ -329,7 +331,7 @@ func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, pr
 			})
 		})
 	})
-	s.pickerOpen[projectID] = open
+	s.pickerOpen[key] = open
 }
 
 func scopeLabel(tr issueConn, scope string) string {
