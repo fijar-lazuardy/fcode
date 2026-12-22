@@ -23,6 +23,7 @@ type Thread struct {
 	RuntimeRequests []RuntimeRequest
 	TurnItems       []TurnItem
 	Visible         []Row
+	Plans           []Plan // kind proposed_plan only
 
 	// What the queue above the composer needs; see queue.go.
 	Messages         []UserMessage // role user only
@@ -61,6 +62,7 @@ type projection struct {
 	RuntimeRequests []RuntimeRequest `json:"runtimeRequests"`
 	TurnItems       []TurnItem       `json:"turnItems"`
 	Visible         []Row            `json:"visibleTurnItems"`
+	Plans           []Plan           `json:"plans"`
 
 	Messages         []UserMessage     `json:"messages"`
 	ProviderSessions []ProviderSession `json:"providerSessions"`
@@ -94,6 +96,7 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 		t.Sequence = it.SnapshotSequence
 		t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
 		t.TurnItems, t.Visible = p.TurnItems, p.Visible
+		t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
 		t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
 		t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
 		t.HasSnapshot = true
@@ -161,6 +164,15 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 			return err
 		}
 		t.RuntimeRequests = upsert(t.RuntimeRequests, r, func(e RuntimeRequest) bool { return e.ID == r.ID })
+
+	case "plan.updated":
+		var p Plan
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return err
+		}
+		if p.Kind == "proposed_plan" {
+			t.Plans = upsert(t.Plans, p, func(o Plan) bool { return o.ID == p.ID })
+		}
 
 	case "turn-item.updated":
 		var item TurnItem

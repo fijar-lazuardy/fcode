@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -102,7 +103,10 @@ func (a *App) currentModes(e *Env, th *state.Thread) (modes state.Modes, p state
 		model, _ := a.currentModel(e, nil)
 		p, _ = e.config.Provider(model.InstanceID)
 		modes.RuntimeMode = e.config.NewThreadRuntimeMode(a.modes[a.draftKey(e)].RuntimeMode, a.projectID, p)
-		modes.InteractionMode = "default"
+		modes.InteractionMode = state.BuildMode
+		if a.modes[a.draftKey(e)].InteractionMode == state.PlanMode && p.OffersPlanMode() {
+			modes.InteractionMode = state.PlanMode
+		}
 		return modes, p, true
 	}
 	if th == nil || !th.HasSnapshot || th.Info.RuntimeMode == "" {
@@ -230,7 +234,14 @@ func (a *App) modeNote(c *ui.Context, e *Env, th *state.Thread) {
 	note := ""
 	if turn := th.TurnModes(); turn != nil {
 		if was := p.EffectiveRuntimeMode(turn.RuntimeMode); was != modes.RuntimeMode {
-			note = "The running turn keeps " + permission(was).label + ". " + permission(modes.RuntimeMode).label + " starts with the next turn."
+			note = "The running turn keeps " + permission(was).label + ". " + permission(modes.RuntimeMode).label + " starts with the next turn. "
+		}
+		switch {
+		case turn.InteractionMode == modes.InteractionMode:
+		case turn.InteractionMode == state.PlanMode:
+			note += "The running turn stays in plan mode."
+		default:
+			note += "The running turn is not in plan mode. The next one is."
 		}
 	}
 	// The server checks the mode it stores, not the one the provider falls back to.
@@ -238,6 +249,6 @@ func (a *App) modeNote(c *ui.Context, e *Env, th *state.Thread) {
 		note = policyLimit(e.config.Policy) + " Change this thread's permissions to continue."
 	}
 	if note != "" {
-		ui.Text(c, note).Wrap().FontSize(12).TextColor(c.Theme().Warning)
+		ui.Text(c, strings.TrimSpace(note)).Wrap().FontSize(12).TextColor(c.Theme().Warning)
 	}
 }

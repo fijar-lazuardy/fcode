@@ -248,7 +248,7 @@ func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 	case "file_change", "checkpoint":
 		a.turnItemExpanded(c, e, it)
 	case "proposed_plan":
-		ui.Text(c, summary(it)).Wrap().TextColor(t.TextMuted).FontSize(12)
+		a.planCard(c, e, it)
 	default:
 		a.workItem(c, e, it)
 	}

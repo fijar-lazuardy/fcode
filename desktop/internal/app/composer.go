@@ -151,6 +151,14 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 				})
 			}
 			placeholder := "Ask anything"
+			if modes, _, ok := a.currentModes(e, th); ok && modes.InteractionMode == state.PlanMode {
+				placeholder = "Describe what to plan"
+				if th != nil {
+					if _, open := th.OpenPlan(); open {
+						placeholder = "Say what to change in the plan"
+					}
+				}
+			}
 			if active != nil {
 				placeholder = "Queue a follow-up for after this turn"
 			}
@@ -180,6 +188,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 					a.showPreview = !a.showPreview
 				}
 				a.permissionButton(c, e, th)
+				a.planToggle(c, e, th)
 				ui.Row(c).Gap(6).Grow(1).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 					a.modelButton(c, e, th)
 					switch {

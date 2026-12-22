@@ -27,7 +27,8 @@ type Provider struct {
 	Auth          ProviderAuth   `json:"auth"`
 	UsageLimits   *UsageLimits   `json:"usageLimits"`
 
-	SupportedRuntimeModes []string `json:"supportedRuntimeModes"`
+	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
+	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 }
 
 // ProviderAuth is the part of a provider's sign-in that names its account.

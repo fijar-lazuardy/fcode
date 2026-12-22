@@ -224,10 +224,9 @@ func TestRowsWithoutMoreDetailAreNotButtons(t *testing.T) {
 		workItemJSON("c1", "command_execution", "completed", 2, map[string]any{"input": "true", "exitCode": 0}),
 		workItemJSON("s1", "file_search", "completed", 3, map[string]any{"pattern": "*.go"}),
 		workItemJSON("h1", "handoff", "completed", 4, nil),
-		workItemJSON("p1", "proposed_plan", "completed", 5, map[string]any{"markdown": "# Plan\n\nlong"}),
 		workItemJSON("w1", "web_search", "completed", 6, map[string]any{"patterns": []string{"go generics"}, "results": []any{map[string]any{"title": "Docs"}}}),
 	)
-	for _, label := range []string{"Notice: Reconnected", "Ran: true", "Searched files: *.go", "handoff", "Proposed a plan"} {
+	for _, label := range []string{"Notice: Reconnected", "Ran: true", "Searched files: *.go", "handoff"} {
 		if !h.tt.HasText(label) {
 			t.Errorf("missing row %q in %q", label, h.tt.Texts())
 		}
