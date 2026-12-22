@@ -24,10 +24,12 @@ type issuePanel struct {
 	entries        []issueListEntry
 	trackers       []issueTracker
 	scopes         []issueScopeRef
-	loadKey        string // the filter the current entries were fetched for
+	loadKey        string // the filter the list was last requested for
+	loadSeq        int    // numbers list requests; only the newest one's reply counts
 
 	selected      *issueListEntry
 	detail        *issueDetail
+	detailSeq     int // numbers detail requests; only the newest one's replies count
 	detailLoading bool
 	detailErr     string
 
@@ -215,21 +217,27 @@ func (a *App) getIssuePanel(e *Env, projectID string) *issuePanel {
 	return ip
 }
 
-// loadIssueList fetches the project's issues for the chosen filters. Never takes
-// e.mu, so the view may call it while holding it.
+// loadIssueList fetches the project's issues for the chosen filters, replacing
+// any load still running for older ones. Never takes e.mu, so the view may call
+// it while holding it.
 func (a *App) loadIssueList(e *Env, projectID string) {
 	ip := a.getIssuePanel(e, projectID)
-	wantKey := issueStateFilters[ip.stateIdx] + "/" + issueInvolvementFilters[ip.involvementIdx]
-	if ip.loading || (ip.loadKey == wantKey && ip.entries != nil) {
+	wantState := issueStateFilters[ip.stateIdx]
+	wantInvolvement := issueInvolvementFilters[ip.involvementIdx]
+	wantKey := wantState + "/" + wantInvolvement
+	if ip.loadKey == wantKey && (ip.loading || ip.entries != nil) {
 		return
 	}
+	ip.loadKey = wantKey
+	ip.loadSeq++
+	seq := ip.loadSeq
 	ip.loading = true
 	ip.err = ""
 	later(a, func(ctx context.Context) (issueListResult, error) {
 		var res issueListResult
 		raw, err := e.backend.Call(ctx, "issues.list", map[string]any{
-			"state":       issueStateFilters[ip.stateIdx],
-			"involvement": issueInvolvementFilters[ip.involvementIdx],
+			"state":       wantState,
+			"involvement": wantInvolvement,
 			"projectId":   projectID,
 			"limit":       100,
 		})
@@ -238,6 +246,9 @@ func (a *App) loadIssueList(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueListResult, err error) {
+		if seq != ip.loadSeq {
+			return
+		}
 		ip.loading = false
 		if err != nil {
 			ip.err = friendly(err)
@@ -246,7 +257,6 @@ func (a *App) loadIssueList(e *Env, projectID string) {
 		ip.entries = res.Entries
 		ip.trackers = res.Trackers
 		ip.scopes = res.Scopes
-		ip.loadKey = wantKey
 		if len(res.Errors) > 0 && len(res.Entries) == 0 {
 			ip.err = res.Errors[0].Message
 		}
@@ -264,36 +274,20 @@ func (a *App) loadIssueDetail(e *Env, projectID string, entry issueListEntry) {
 	ip.writeErr = ""
 	ip.commentDraft = ""
 	ip.commentsCursor = ""
-	ip.commentsLoading = false
 	ip.commentsErr = ""
 	ip.candidates = nil
+	ip.candidatesLoading = false
 	ip.labelPickerOpen = false
 	ip.assigneePickerOpen = false
-	ref := map[string]any{
-		"projectId": entry.ProjectID,
-		"tracker":   entry.Tracker,
-		"scope":     entry.Scope,
-		"key":       entry.Key,
+	a.refreshIssueDetail(e, projectID)
+}
+
+// key identifies the issue a reply belongs to; "" when none is open.
+func (entry *issueListEntry) key() string {
+	if entry == nil {
+		return ""
 	}
-	if entry.Host != "" {
-		ref["host"] = entry.Host
-	}
-	later(a, func(ctx context.Context) (issueDetail, error) {
-		var res issueDetail
-		raw, err := e.backend.Call(ctx, "issues.detail", ref)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res issueDetail, err error) {
-		ip.detailLoading = false
-		if err != nil {
-			ip.detailErr = friendly(err)
-			return
-		}
-		ip.detail = &res
-		ip.commentsCursor = cursorOf(res.CommentsCursor)
-	})
+	return strings.Join([]string{entry.Tracker, entry.Host, entry.Scope, entry.Key}, "/")
 }
 
 // cursorOf flattens a nullable wire cursor to "" (whole) or its value.
@@ -318,12 +312,16 @@ func issueRef(entry *issueListEntry) map[string]any {
 	return ref
 }
 
-// refreshIssueDetail re-fetches the open issue after a write, keeping the view.
+// refreshIssueDetail fetches the open issue, keeping the view and replacing any
+// fetch still running for it, its older comments, or an issue opened before.
 func (a *App) refreshIssueDetail(e *Env, projectID string) {
 	ip := a.getIssuePanel(e, projectID)
 	if ip.selected == nil {
 		return
 	}
+	ip.detailSeq++
+	seq := ip.detailSeq
+	ip.commentsLoading = false
 	ref := issueRef(ip.selected)
 	later(a, func(ctx context.Context) (issueDetail, error) {
 		var res issueDetail
@@ -333,6 +331,10 @@ func (a *App) refreshIssueDetail(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueDetail, err error) {
+		if seq != ip.detailSeq {
+			return
+		}
+		ip.detailLoading = false
 		if err != nil {
 			ip.detailErr = friendly(err)
 			return
@@ -351,6 +353,7 @@ func (a *App) loadMoreComments(e *Env, projectID string) {
 	}
 	ip.commentsLoading = true
 	ip.commentsErr = ""
+	seq := ip.detailSeq
 	payload := issueRef(ip.selected)
 	payload["cursor"] = ip.commentsCursor
 	later(a, func(ctx context.Context) (issueCommentsPage, error) {
@@ -361,6 +364,9 @@ func (a *App) loadMoreComments(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueCommentsPage, err error) {
+		if seq != ip.detailSeq {
+			return
+		}
 		ip.commentsLoading = false
 		if err != nil {
 			ip.commentsErr = friendly(err)
@@ -381,6 +387,7 @@ func (a *App) addIssueComment(e *Env, projectID, body string) {
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	payload["body"] = body
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -388,6 +395,9 @@ func (a *App) addIssueComment(e *Env, projectID, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -405,6 +415,7 @@ func (a *App) setIssueState(e *Env, projectID, state string) {
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	payload["state"] = state
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -412,6 +423,9 @@ func (a *App) setIssueState(e *Env, projectID, state string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -453,7 +467,7 @@ func (a *App) createIssue(e *Env, projectID string, scope issueScopeRef, title, 
 		ip.newTitle = ""
 		ip.newBody = ""
 		ip.entries = nil
-		ip.loadKey = ""
+		ip.loadKey = "" // a list already loading may predate the new issue
 		a.loadIssueList(e, projectID)
 	})
 }
@@ -467,6 +481,7 @@ func (a *App) updateIssue(e *Env, projectID string, fields map[string]any, onDon
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	for k, v := range fields {
 		payload[k] = v
@@ -476,6 +491,9 @@ func (a *App) updateIssue(e *Env, projectID string, fields map[string]any, onDon
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -496,6 +514,7 @@ func (a *App) loadIssueCandidates(e *Env, projectID string) {
 	}
 	ip.candidatesLoading = true
 	entry := ip.selected
+	key := entry.key()
 	ref := map[string]any{
 		"projectId": entry.ProjectID,
 		"tracker":   entry.Tracker,
@@ -512,6 +531,9 @@ func (a *App) loadIssueCandidates(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueCandidates, err error) {
+		if ip.selected.key() != key {
+			return
+		}
 		ip.candidatesLoading = false
 		if err != nil {
 			ip.writeErr = friendly(err)
@@ -583,7 +605,6 @@ func (a *App) issueListView(c *ui.Context, e *Env, ip *issuePanel, projectID str
 		}
 		if iconButton(c, iconRefresh, "Refresh").Clicked() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 		if iconButton(c, iconX, "Close").Clicked() {
@@ -598,12 +619,10 @@ func (a *App) issueListView(c *ui.Context, e *Env, ip *issuePanel, projectID str
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 		if segmented(c.Key("issue-state"), &ip.stateIdx, "Open", "All", "Closed").Label("State").Changed() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 		if segmented(c.Key("issue-involvement"), &ip.involvementIdx, "All", "Assigned", "Authored").Label("Involvement").Changed() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 	})
@@ -659,7 +678,7 @@ func (a *App) issueEntryRow(c *ui.Context, e *Env, ip *issuePanel, projectID str
 		ui.Column(c).Gap(3).Grow(1).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, entry.DisplayKey).FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).NoWrap().Ellipsis("…")
+				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).SingleLine()
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				if author := entry.Author.label(); author != "" {
@@ -881,8 +900,7 @@ func (a *App) issueStateControl(c *ui.Context, e *Env, ip *issuePanel, projectID
 	if anchor.Clicked() {
 		ip.statePickerOpen = !ip.statePickerOpen
 	}
-	open := ip.statePickerOpen
-	p := ui.PopoverBase(c.Key("issue-state-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-state-pop"), anchor, &ip.statePickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(220)
 		card(c.Key("issue-state-card")).Gap(2).Padding(6).Children(func() {
 			for i := range d.States {
@@ -896,10 +914,6 @@ func (a *App) issueStateControl(c *ui.Context, e *Env, ip *issuePanel, projectID
 			}
 		})
 	})
-	ip.statePickerOpen = open
-	if p.Dismissed() {
-		ip.statePickerOpen = false
-	}
 }
 
 // issueComposer is the new-issue form in the list view.
@@ -950,8 +964,7 @@ func (a *App) issueScopeSelect(c *ui.Context, e *Env, ip *issuePanel) {
 		if anchor.Clicked() {
 			ip.scopePickOpen = !ip.scopePickOpen
 		}
-		open := ip.scopePickOpen
-		p := ui.PopoverBase(c.Key("issue-new-scope"), anchor, &open, func(panel ui.Element) {
+		ui.PopoverBase(c.Key("issue-new-scope"), anchor, &ip.scopePickOpen, func(panel ui.Element) {
 			panel.Margin(4, 0, 0, 0).Width(220)
 			card(c.Key("issue-new-scope-card")).Gap(2).Padding(6).Children(func() {
 				for i := range ip.scopes {
@@ -963,10 +976,6 @@ func (a *App) issueScopeSelect(c *ui.Context, e *Env, ip *issuePanel) {
 				}
 			})
 		})
-		ip.scopePickOpen = open
-		if p.Dismissed() {
-			ip.scopePickOpen = false
-		}
 	})
 }
 
@@ -1030,8 +1039,7 @@ func (a *App) issueLabelPicker(c *ui.Context, e *Env, ip *issuePanel, projectID 
 			a.loadIssueCandidates(e, projectID)
 		}
 	}
-	open := ip.labelPickerOpen
-	p := ui.PopoverBase(c.Key("issue-labels-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-labels-pop"), anchor, &ip.labelPickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(260)
 		card(c.Key("issue-labels-card")).Gap(4).Padding(8).Children(func() {
 			if ip.candidatesLoading && ip.candidates == nil {
@@ -1064,10 +1072,6 @@ func (a *App) issueLabelPicker(c *ui.Context, e *Env, ip *issuePanel, projectID 
 			})
 		})
 	})
-	ip.labelPickerOpen = open
-	if p.Dismissed() {
-		ip.labelPickerOpen = false
-	}
 }
 
 // issueAssigneePicker toggles the issue's assignees against the candidates.
@@ -1091,8 +1095,7 @@ func (a *App) issueAssigneePicker(c *ui.Context, e *Env, ip *issuePanel, project
 			}
 		}
 	}
-	open := ip.assigneePickerOpen
-	p := ui.PopoverBase(c.Key("issue-assignees-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-assignees-pop"), anchor, &ip.assigneePickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(260)
 		card(c.Key("issue-assignees-card")).Gap(4).Padding(8).Children(func() {
 			if ip.candidatesLoading && ip.candidates == nil {
@@ -1125,10 +1128,6 @@ func (a *App) issueAssigneePicker(c *ui.Context, e *Env, ip *issuePanel, project
 			})
 		})
 	})
-	ip.assigneePickerOpen = open
-	if p.Dismissed() {
-		ip.assigneePickerOpen = false
-	}
 }
 
 // issueCheckRow is a menu row with a leading check when selected.
@@ -1144,7 +1143,7 @@ func issueCheckRow(c *ui.Context, key, label string, selected bool) ui.Element {
 		} else {
 			ui.Box(c).Width(13)
 		}
-		ui.Text(c, label).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, label).FontSize(12).Grow(1).SingleLine()
 	})
 	return b
 }

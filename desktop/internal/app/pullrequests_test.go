@@ -260,15 +260,12 @@ func TestPullRequestAuthorFilterSelectsAndClears(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	listByFilter(h)
 	h.click("Pull requests")
-	pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
 	for _, step := range []struct{ button, choice, want string }{
 		{"Anyone", "Ada", "open by ada"},
 		{"Ada", "Mine", "open by @me"},
 		{"Mine", "Anyone", "open by anyone"},
 	} {
-		if !pp.authorPickerOpen {
-			h.click(step.button)
-		}
+		h.click(step.button)
 		h.click(step.choice)
 		if !h.tt.HasText(step.want) || !h.tt.HasText(step.choice) {
 			t.Fatalf("after picking %s want %q in %q", step.choice, step.want, h.tt.Texts())

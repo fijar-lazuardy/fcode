@@ -283,7 +283,7 @@ func (a *App) issueTrackerBindings(c *ui.Context, e *Env, s *itSettings, tr issu
 	for i := range projects {
 		p := projects[i]
 		ui.Row(c.Key("itb-" + tr.Tracker + "-" + p.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.Title).Grow(1).NoWrap().Ellipsis("…")
+			ui.Text(c, p.Title).Grow(1).SingleLine()
 			bound := s.bindings[p.ID]
 			boundHere := bound.Tracker == tr.Tracker && bound.Scope != ""
 			label := "Not bound"
@@ -309,7 +309,7 @@ func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, pr
 	if !open {
 		return
 	}
-	p := ui.PopoverBase(c.Key("scope-"+tr.Tracker+"-"+projectID), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("scope-"+tr.Tracker+"-"+projectID), anchor, &open, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(260)
 		card(c.Key("scope-card-" + projectID)).Gap(2).Padding(6).Children(func() {
 			if len(tr.Scopes) == 0 {
@@ -322,7 +322,7 @@ func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, pr
 				for i := range tr.Scopes {
 					scope := tr.Scopes[i]
 					if menuRow(c, "sc-"+scope.Key, scope.Key+" · "+scope.Name).Clicked() {
-						s.pickerOpen[projectID] = false
+						open = false
 						a.bindProject(e, projectID, tr.Tracker, scope.Key)
 					}
 				}
@@ -330,9 +330,6 @@ func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, pr
 		})
 	})
 	s.pickerOpen[projectID] = open
-	if p.Dismissed() {
-		s.pickerOpen[projectID] = false
-	}
 }
 
 func scopeLabel(tr issueConn, scope string) string {

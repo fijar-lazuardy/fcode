@@ -406,7 +406,7 @@ func (a *App) mentionRow(c *ui.Context, i int, item menuItem) ui.Element {
 		}
 		ui.Text(c, item.label).NoWrap()
 		if item.sub != "" {
-			ui.Text(c, item.sub).TextColor(t.TextMuted).FontSize(12).NoWrap().Ellipsis("…").Shrink(1)
+			ui.Text(c, item.sub).TextColor(t.TextMuted).FontSize(12).SingleLine().Shrink(1)
 		}
 		ui.Spacer(c)
 	})

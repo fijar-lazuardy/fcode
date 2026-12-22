@@ -37,6 +37,7 @@ type prPanel struct {
 	// detail view: non-empty selected opens the detail of entries[selected-1-equivalent]
 	selected      *prListEntry
 	detail        *prDetail
+	detailSeq     int // numbers detail requests; only the newest one's replies count
 	detailLoading bool
 	detailErr     string
 
@@ -313,6 +314,14 @@ func prRef(entry *prListEntry) map[string]any {
 	return ref
 }
 
+// key identifies the pull request a reply belongs to; "" when none is open.
+func (entry *prListEntry) key() string {
+	if entry == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s#%d", entry.Host, entry.Repository, entry.Number)
+}
+
 // loadPRDetail opens one pull request's detail view and its activity.
 func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp := a.getPRPanel(e, projectID)
@@ -327,29 +336,14 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp.reviewBody = ""
 	pp.actionMenuOpen = false
 	pp.mergeMenuOpen = false
-	ref := prRef(&entry)
-	later(a, func(ctx context.Context) (prDetail, error) {
-		var res prDetail
-		raw, err := e.backend.Call(ctx, "pullRequests.detail", ref)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res prDetail, err error) {
-		pp.detailLoading = false
-		if err != nil {
-			pp.detailErr = friendly(err)
-			return
-		}
-		pp.detail = &res
-	})
-	a.loadPRActivity(e, projectID, ref)
+	a.refreshPRDetail(e, projectID)
 }
 
 // loadPRActivity fetches the pull request's conversation and commits.
 func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 	pp := a.getPRPanel(e, projectID)
 	pp.activityLoading = true
+	seq := pp.detailSeq
 	later(a, func(ctx context.Context) (prActivity, error) {
 		var res prActivity
 		raw, err := e.backend.Call(ctx, "pullRequests.activity", ref)
@@ -358,6 +352,9 @@ func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 		}
 		return res, err
 	}, func(res prActivity, err error) {
+		if seq != pp.detailSeq {
+			return
+		}
 		pp.activityLoading = false
 		if err != nil {
 			return // the detail still renders; activity is supplementary
@@ -366,12 +363,15 @@ func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 	})
 }
 
-// refreshPRDetail re-fetches the open PR and its activity after a write.
+// refreshPRDetail fetches the open PR and its activity, replacing any fetch
+// still running for it or for one opened before.
 func (a *App) refreshPRDetail(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
 	if pp.selected == nil {
 		return
 	}
+	pp.detailSeq++
+	seq := pp.detailSeq
 	ref := prRef(pp.selected)
 	later(a, func(ctx context.Context) (prDetail, error) {
 		var res prDetail
@@ -381,8 +381,16 @@ func (a *App) refreshPRDetail(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res prDetail, err error) {
+		if seq != pp.detailSeq {
+			return
+		}
+		pp.detailLoading = false
 		if err != nil {
-			pp.writeErr = friendly(err)
+			if pp.detail == nil {
+				pp.detailErr = friendly(err)
+			} else {
+				pp.writeErr = friendly(err)
+			}
 			return
 		}
 		pp.detail = &res
@@ -398,6 +406,7 @@ func (a *App) addPRComment(e *Env, projectID, body string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["body"] = body
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -405,6 +414,9 @@ func (a *App) addPRComment(e *Env, projectID, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return
@@ -423,6 +435,7 @@ func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["verdict"] = verdict
 	payload["body"] = body
@@ -435,6 +448,9 @@ func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return
@@ -454,6 +470,7 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["action"] = action
 	if action == "merge" {
@@ -469,6 +486,9 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return
@@ -612,7 +632,6 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 		return
 	}
 	t := c.Theme()
-	open := pp.authorPickerOpen
 	choose := func(login, lbl string) {
 		pp.authorPickerOpen = false
 		if pp.authorLogin == login {
@@ -635,7 +654,7 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			choose(login, lbl)
 		}
 	}
-	p := ui.PopoverBase(c.Key("pr-author-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("pr-author-pop"), anchor, &pp.authorPickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(240)
 		card(c.Key("pr-author-card")).Gap(2).Padding(6).Children(func() {
 			row("pr-author-any", "", "Anyone")
@@ -658,10 +677,6 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			}
 		})
 	})
-	pp.authorPickerOpen = open
-	if p.Dismissed() {
-		pp.authorPickerOpen = false
-	}
 }
 
 func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, entry prListEntry) {
@@ -676,7 +691,7 @@ func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, e
 		ui.Column(c).Gap(3).Grow(1).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf("#%d", entry.Number)).FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).NoWrap().Ellipsis("…")
+				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).SingleLine()
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				if author := entry.Author.label(); author != "" {
@@ -768,7 +783,7 @@ func (a *App) prDetailView(c *ui.Context, e *Env, pp *prPanel, projectID string)
 				}
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, iconGitBranch).FontSize(11).TextColor(t.TextMuted)
-					ui.Text(c, d.HeadBranch+" → "+d.BaseBranch).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…").MaxWidth(260)
+					ui.Text(c, d.HeadBranch+" → "+d.BaseBranch).FontSize(11).TextColor(t.TextMuted).SingleLine().MaxWidth(260)
 				})
 			})
 
@@ -879,8 +894,7 @@ func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID strin
 	if anchor.Clicked() {
 		pp.mergeMenuOpen = !pp.mergeMenuOpen
 	}
-	open := pp.mergeMenuOpen
-	p := ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &pp.mergeMenuOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(240)
 		card(c.Key("pr-merge-card")).Gap(2).Padding(6).Children(func() {
 			for _, m := range methods {
@@ -892,10 +906,6 @@ func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			}
 		})
 	})
-	pp.mergeMenuOpen = open
-	if p.Dismissed() {
-		pp.mergeMenuOpen = false
-	}
 }
 
 // prReviewComposer offers the review verdicts the viewer may submit, with an
@@ -993,7 +1003,7 @@ func (a *App) prCommentRow(c *ui.Context, cm prComment) {
 				ui.Text(c, label).FontSize(10).TextColor(t.TextMuted).NoWrap()
 			}
 			if cm.Path != nil && *cm.Path != "" {
-				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(240)
+				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(240)
 			}
 		})
 		if strings.TrimSpace(cm.Body) != "" {
@@ -1136,7 +1146,7 @@ func (a *App) prCheckRow(c *ui.Context, ck prCheck) {
 	ui.Row(c.Key("check-"+ck.Name)).Gap(8).AlignItems(ui.Center).Padding(3, 4).Children(func() {
 		icon, color := checkStatusIcon(t, ck.Status)
 		ui.Icon(c, icon).FontSize(13).TextColor(color)
-		ui.Text(c, ck.Name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, ck.Name).FontSize(12).Grow(1).SingleLine()
 		if ck.Required {
 			ui.Text(c, "required").FontSize(10).TextColor(pal(c).subtle)
 		}
