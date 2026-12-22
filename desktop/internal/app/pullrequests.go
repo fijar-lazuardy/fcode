@@ -37,6 +37,7 @@ type prPanel struct {
 	// detail view: non-empty selected opens the detail of entries[selected-1-equivalent]
 	selected      *prListEntry
 	detail        *prDetail
+	detailSeq     int // numbers detail requests; only the newest one's replies count
 	detailLoading bool
 	detailErr     string
 
@@ -313,6 +314,14 @@ func prRef(entry *prListEntry) map[string]any {
 	return ref
 }
 
+// key identifies the pull request a reply belongs to; "" when none is open.
+func (entry *prListEntry) key() string {
+	if entry == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s#%d", entry.Host, entry.Repository, entry.Number)
+}
+
 // loadPRDetail opens one pull request's detail view and its activity.
 func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp := a.getPRPanel(e, projectID)
@@ -327,29 +336,14 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp.reviewBody = ""
 	pp.actionMenuOpen = false
 	pp.mergeMenuOpen = false
-	ref := prRef(&entry)
-	later(a, func(ctx context.Context) (prDetail, error) {
-		var res prDetail
-		raw, err := e.backend.Call(ctx, "pullRequests.detail", ref)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res prDetail, err error) {
-		pp.detailLoading = false
-		if err != nil {
-			pp.detailErr = friendly(err)
-			return
-		}
-		pp.detail = &res
-	})
-	a.loadPRActivity(e, projectID, ref)
+	a.refreshPRDetail(e, projectID)
 }
 
 // loadPRActivity fetches the pull request's conversation and commits.
 func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 	pp := a.getPRPanel(e, projectID)
 	pp.activityLoading = true
+	seq := pp.detailSeq
 	later(a, func(ctx context.Context) (prActivity, error) {
 		var res prActivity
 		raw, err := e.backend.Call(ctx, "pullRequests.activity", ref)
@@ -358,6 +352,9 @@ func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 		}
 		return res, err
 	}, func(res prActivity, err error) {
+		if seq != pp.detailSeq {
+			return
+		}
 		pp.activityLoading = false
 		if err != nil {
 			return // the detail still renders; activity is supplementary
@@ -366,12 +363,15 @@ func (a *App) loadPRActivity(e *Env, projectID string, ref map[string]any) {
 	})
 }
 
-// refreshPRDetail re-fetches the open PR and its activity after a write.
+// refreshPRDetail fetches the open PR and its activity, replacing any fetch
+// still running for it or for one opened before.
 func (a *App) refreshPRDetail(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
 	if pp.selected == nil {
 		return
 	}
+	pp.detailSeq++
+	seq := pp.detailSeq
 	ref := prRef(pp.selected)
 	later(a, func(ctx context.Context) (prDetail, error) {
 		var res prDetail
@@ -381,8 +381,16 @@ func (a *App) refreshPRDetail(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res prDetail, err error) {
+		if seq != pp.detailSeq {
+			return
+		}
+		pp.detailLoading = false
 		if err != nil {
-			pp.writeErr = friendly(err)
+			if pp.detail == nil {
+				pp.detailErr = friendly(err)
+			} else {
+				pp.writeErr = friendly(err)
+			}
 			return
 		}
 		pp.detail = &res
@@ -398,6 +406,7 @@ func (a *App) addPRComment(e *Env, projectID, body string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["body"] = body
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -405,6 +414,9 @@ func (a *App) addPRComment(e *Env, projectID, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return
@@ -423,6 +435,7 @@ func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["verdict"] = verdict
 	payload["body"] = body
@@ -435,6 +448,9 @@ func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return
@@ -454,6 +470,7 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 	}
 	pp.writing = true
 	pp.writeErr = ""
+	key := pp.selected.key()
 	payload := prRef(pp.selected)
 	payload["action"] = action
 	if action == "merge" {
@@ -469,6 +486,9 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		pp.writing = false
+		if pp.selected.key() != key {
+			return
+		}
 		if err != nil {
 			pp.writeErr = friendly(err)
 			return

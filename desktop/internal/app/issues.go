@@ -29,6 +29,7 @@ type issuePanel struct {
 
 	selected      *issueListEntry
 	detail        *issueDetail
+	detailSeq     int // numbers detail requests; only the newest one's replies count
 	detailLoading bool
 	detailErr     string
 
@@ -273,36 +274,20 @@ func (a *App) loadIssueDetail(e *Env, projectID string, entry issueListEntry) {
 	ip.writeErr = ""
 	ip.commentDraft = ""
 	ip.commentsCursor = ""
-	ip.commentsLoading = false
 	ip.commentsErr = ""
 	ip.candidates = nil
+	ip.candidatesLoading = false
 	ip.labelPickerOpen = false
 	ip.assigneePickerOpen = false
-	ref := map[string]any{
-		"projectId": entry.ProjectID,
-		"tracker":   entry.Tracker,
-		"scope":     entry.Scope,
-		"key":       entry.Key,
+	a.refreshIssueDetail(e, projectID)
+}
+
+// key identifies the issue a reply belongs to; "" when none is open.
+func (entry *issueListEntry) key() string {
+	if entry == nil {
+		return ""
 	}
-	if entry.Host != "" {
-		ref["host"] = entry.Host
-	}
-	later(a, func(ctx context.Context) (issueDetail, error) {
-		var res issueDetail
-		raw, err := e.backend.Call(ctx, "issues.detail", ref)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res issueDetail, err error) {
-		ip.detailLoading = false
-		if err != nil {
-			ip.detailErr = friendly(err)
-			return
-		}
-		ip.detail = &res
-		ip.commentsCursor = cursorOf(res.CommentsCursor)
-	})
+	return strings.Join([]string{entry.Tracker, entry.Host, entry.Scope, entry.Key}, "/")
 }
 
 // cursorOf flattens a nullable wire cursor to "" (whole) or its value.
@@ -327,12 +312,16 @@ func issueRef(entry *issueListEntry) map[string]any {
 	return ref
 }
 
-// refreshIssueDetail re-fetches the open issue after a write, keeping the view.
+// refreshIssueDetail fetches the open issue, keeping the view and replacing any
+// fetch still running for it, its older comments, or an issue opened before.
 func (a *App) refreshIssueDetail(e *Env, projectID string) {
 	ip := a.getIssuePanel(e, projectID)
 	if ip.selected == nil {
 		return
 	}
+	ip.detailSeq++
+	seq := ip.detailSeq
+	ip.commentsLoading = false
 	ref := issueRef(ip.selected)
 	later(a, func(ctx context.Context) (issueDetail, error) {
 		var res issueDetail
@@ -342,6 +331,10 @@ func (a *App) refreshIssueDetail(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueDetail, err error) {
+		if seq != ip.detailSeq {
+			return
+		}
+		ip.detailLoading = false
 		if err != nil {
 			ip.detailErr = friendly(err)
 			return
@@ -360,6 +353,7 @@ func (a *App) loadMoreComments(e *Env, projectID string) {
 	}
 	ip.commentsLoading = true
 	ip.commentsErr = ""
+	seq := ip.detailSeq
 	payload := issueRef(ip.selected)
 	payload["cursor"] = ip.commentsCursor
 	later(a, func(ctx context.Context) (issueCommentsPage, error) {
@@ -370,6 +364,9 @@ func (a *App) loadMoreComments(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueCommentsPage, err error) {
+		if seq != ip.detailSeq {
+			return
+		}
 		ip.commentsLoading = false
 		if err != nil {
 			ip.commentsErr = friendly(err)
@@ -390,6 +387,7 @@ func (a *App) addIssueComment(e *Env, projectID, body string) {
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	payload["body"] = body
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -397,6 +395,9 @@ func (a *App) addIssueComment(e *Env, projectID, body string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -414,6 +415,7 @@ func (a *App) setIssueState(e *Env, projectID, state string) {
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	payload["state"] = state
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -421,6 +423,9 @@ func (a *App) setIssueState(e *Env, projectID, state string) {
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -476,6 +481,7 @@ func (a *App) updateIssue(e *Env, projectID string, fields map[string]any, onDon
 	}
 	ip.writing = true
 	ip.writeErr = ""
+	key := ip.selected.key()
 	payload := issueRef(ip.selected)
 	for k, v := range fields {
 		payload[k] = v
@@ -485,6 +491,9 @@ func (a *App) updateIssue(e *Env, projectID string, fields map[string]any, onDon
 		return struct{}{}, err
 	}, func(_ struct{}, err error) {
 		ip.writing = false
+		if ip.selected.key() != key {
+			return
+		}
 		if err != nil {
 			ip.writeErr = friendly(err)
 			return
@@ -505,6 +514,7 @@ func (a *App) loadIssueCandidates(e *Env, projectID string) {
 	}
 	ip.candidatesLoading = true
 	entry := ip.selected
+	key := entry.key()
 	ref := map[string]any{
 		"projectId": entry.ProjectID,
 		"tracker":   entry.Tracker,
@@ -521,6 +531,9 @@ func (a *App) loadIssueCandidates(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueCandidates, err error) {
+		if ip.selected.key() != key {
+			return
+		}
 		ip.candidatesLoading = false
 		if err != nil {
 			ip.writeErr = friendly(err)
