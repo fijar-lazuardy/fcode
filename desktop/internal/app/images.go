@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -153,12 +153,7 @@ func (a *App) messageImage(c *ui.Context, e *Env, at chatAttachment) {
 // makeImageAttachment builds a draft attachment from image bytes, decoding a
 // thumbnail for the composer preview.
 func makeImageAttachment(name, mime string, data []byte) attachment {
-	at := attachment{
-		name:     name,
-		mimeType: mime,
-		size:     len(data),
-		dataURL:  "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
-	}
+	at := attachment{file: session.NewID(), name: name, mimeType: mime, data: data}
 	if src, err := ui.DecodeImage(data); err == nil {
 		at.thumb = src
 	}

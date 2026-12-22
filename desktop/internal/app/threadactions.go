@@ -83,6 +83,9 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, th state.ThreadSummary, id string) 
 func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
 	a.sidebarErr = ""
 	a.threadCommand(e, typ, threadID, extra, "", func(err error) {
+		if err == nil && typ == "thread.delete" {
+			a.forgetDrafts(func(key string) bool { return key == e.ID()+"/"+threadID })
+		}
 		switch {
 		case err != nil:
 			a.sidebarErr = friendly(err)

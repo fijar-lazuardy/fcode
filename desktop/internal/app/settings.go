@@ -302,6 +302,7 @@ func (a *App) removeEnv(id string) {
 		}
 		a.envs[i].stop()
 		a.envs = slices.Delete(a.envs, i, i+1)
+		a.forgetDrafts(func(key string) bool { return strings.HasPrefix(key, id+"/") })
 		a.shellChanged(id, nil)
 		if a.envID == id {
 			a.envID, a.threadID, a.projectID = "", "", ""
