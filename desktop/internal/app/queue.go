@@ -64,7 +64,7 @@ func (a *App) queueView(c *ui.Context, e *Env, th *state.Thread) {
 	if len(queued) == 0 && !held {
 		return
 	}
-	enabled := e.conn.Kind == session.Ready && !a.queueBusy[key]
+	enabled := e.conn.Kind == session.Ready && !a.queueBusy[key] && !a.changingMode(e, th)
 	heldCount := 0
 	for _, q := range queued {
 		if q.Run.QueueHeld {

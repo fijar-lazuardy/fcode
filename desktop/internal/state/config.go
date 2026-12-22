@@ -26,6 +26,9 @@ type Provider struct {
 	Installed     bool           `json:"installed"`
 	Auth          ProviderAuth   `json:"auth"`
 	UsageLimits   *UsageLimits   `json:"usageLimits"`
+
+	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
+	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 }
 
 // ProviderAuth is the part of a provider's sign-in that names its account.
@@ -96,22 +99,39 @@ type Config struct {
 	Providers    []Provider
 	DefaultModel *ModelSelection
 	Editors      []string
+
+	DefaultRuntimeMode  string            // for new threads; "" when the server did not say
+	ProjectRuntimeModes map[string]string // the project's own default, by project id
+	Policy              *ManagedPolicy
+}
+
+type configSettings struct {
+	DefaultModelSelection    *ModelSelection `json:"defaultModelSelection"`
+	DefaultRuntimeMode       string          `json:"defaultRuntimeMode"`
+	ProjectSettingsOverrides map[string]struct {
+		DefaultRuntimeMode string `json:"defaultRuntimeMode"`
+	} `json:"projectSettingsOverrides"`
+}
+
+func (c *Config) applySettings(s configSettings) {
+	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
+	c.ProjectRuntimeModes = map[string]string{}
+	for id, o := range s.ProjectSettingsOverrides {
+		c.ProjectRuntimeModes[id] = o.DefaultRuntimeMode
+	}
 }
 
 type configEvent struct {
 	Type   string `json:"type"`
 	Config *struct {
-		Providers        []Provider `json:"providers"`
-		AvailableEditors []string   `json:"availableEditors"`
-		Settings         struct {
-			DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
-		} `json:"settings"`
+		Providers        []Provider     `json:"providers"`
+		AvailableEditors []string       `json:"availableEditors"`
+		Settings         configSettings `json:"settings"`
+		ManagedPolicy    *ManagedPolicy `json:"managedPolicy"`
 	} `json:"config"`
 	Payload struct {
 		Providers []json.RawMessage `json:"providers"`
-		Settings  *struct {
-			DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
-		} `json:"settings"`
+		Settings  *configSettings   `json:"settings"`
 	} `json:"payload"`
 }
 
@@ -126,7 +146,8 @@ func (c *Config) Apply(raw json.RawMessage) error {
 			return fmt.Errorf("server config snapshot without config")
 		}
 		c.Providers = ev.Config.Providers
-		c.DefaultModel = ev.Config.Settings.DefaultModelSelection
+		c.applySettings(ev.Config.Settings)
+		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
@@ -169,7 +190,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.Providers = providers
 	case "settingsUpdated":
 		if ev.Payload.Settings != nil {
-			c.DefaultModel = ev.Payload.Settings.DefaultModelSelection
+			c.applySettings(*ev.Payload.Settings)
 		}
 	}
 	return nil

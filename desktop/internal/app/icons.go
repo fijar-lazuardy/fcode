@@ -69,6 +69,10 @@ var (
 	iconTicket         = mustIcon("ticket")
 	iconTrendingUp     = mustIcon("trending-up")
 	iconTrendingDown   = mustIcon("trending-down")
+	iconLock           = mustIcon("lock")
+	iconListTodo       = mustIcon("list-todo")
+	iconShieldCheck    = mustIcon("shield-check")
+	iconShieldOff      = mustIcon("shield-off")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.
