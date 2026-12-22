@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -22,28 +23,32 @@ const (
 	// text is left out, since errors tend to sit at the end.
 	maxShownBytes = 24_000
 	maxShownLines = 300
-	// maxWorkRows bounds the cached rows; open ones are always kept.
-	maxWorkRows = 4000
 	// transportCut is TRUNCATION_MARKER in apps/server/src/orchestration-v2/WireProjection.ts.
 	transportCut = "\n… output truncated for transport"
 )
 
-// workRow is what a work item's row shows. It is rebuilt only when the item
-// changes, and lives outside the row so that scrolling keeps it open.
+// workRow is what a work item's row shows, worked out anew when the item changes.
 type workRow struct {
-	raw        json.RawMessage // the item it was built from
-	label      string
-	status     string // "" once completed
+	workHead
 	exitCode   *int
-	failed     bool
-	running    bool
 	needsFetch bool // the stream withheld part of the item
 	revision   string
 	sections   []workSection
-	open       bool
-	reveal     bool // scroll the row into view: it opened, or its details arrived
+}
 
-	// The complete item, fetched while the row is open.
+// workHead is the row's own line. A change of it makes the line anew.
+type workHead struct {
+	label           string
+	status          string // "" once completed
+	failed, running bool
+}
+
+// openWork is a row the user opened. It lives outside the row, so that
+// scrolling and streamed updates keep it open with what it shows.
+type openWork struct {
+	reveals int // moves to scroll the row into view: it opened, or its details arrived
+
+	// The complete item.
 	fetched    []workSection
 	fetchedRev string // the revision asked for last
 	loading    bool
@@ -140,7 +145,7 @@ type searchResult struct {
 func newWorkRow(it state.TurnItem) workRow {
 	var f workFields
 	_ = json.Unmarshal(it.Raw, &f) // a field of an unexpected type is only left empty
-	r := workRow{raw: it.Raw, status: it.Status, failed: it.Status == "failed" || f.Outcome == "failed"}
+	r := workRow{workHead: workHead{status: it.Status, failed: it.Status == "failed" || f.Outcome == "failed"}}
 	switch it.Status {
 	case "completed":
 		r.status = ""
@@ -435,37 +440,18 @@ func answerText(raw json.RawMessage) string {
 	return jsonString(raw)
 }
 
-func (a *App) workRowFor(e *Env, it state.TurnItem) *workRow {
-	key := e.ID() + "/" + a.threadID + "/" + it.ID
-	r := a.workRows[key]
-	if r != nil && len(r.raw) == len(it.Raw) && (len(it.Raw) == 0 || &r.raw[0] == &it.Raw[0]) {
-		return r
+// workWanted is the revision of an open row's item to ask the server for: once
+// while the item runs, and again when it ends. "" is none. o is nil for a closed row.
+func workWanted(r *workRow, o *openWork) string {
+	if o == nil || !r.needsFetch || o.loading || o.fetchedRev == r.revision {
+		return ""
 	}
-	next := newWorkRow(it)
-	if r != nil { // a streamed update keeps the row open with what it shows
-		next.open, next.reveal = r.open, r.reveal
-		next.fetched, next.fetchedRev, next.loading, next.err = r.fetched, r.fetchedRev, r.loading, r.err
-		*r = next
-		return r
-	}
-	if len(a.workRows) >= maxWorkRows {
-		for k, old := range a.workRows {
-			if !old.open {
-				delete(a.workRows, k)
-			}
-		}
-	}
-	a.workRows[key] = &next
-	return &next
+	return r.revision
 }
 
-// fetchWork asks for what the stream withheld: once while the item runs, and
-// again when it ends.
-func (a *App) fetchWork(e *Env, it state.TurnItem, r *workRow) {
-	if !r.needsFetch || r.loading || r.fetchedRev == r.revision {
-		return
-	}
-	r.loading, r.fetchedRev, r.err = true, r.revision, ""
+// fetchWork asks for what the stream withheld of an open row.
+func (a *App) fetchWork(e *Env, it state.TurnItem, o *openWork, revision string) {
+	o.loading, o.fetchedRev, o.err = true, revision, ""
 	threadID := it.ThreadID
 	if threadID == "" {
 		threadID = a.threadID
@@ -486,26 +472,77 @@ func (a *App) fetchWork(e *Env, it state.TurnItem, r *workRow) {
 		}
 		return newWorkRow(*res.Item).sections, nil
 	}, func(sections []workSection, err error) {
-		r.loading = false
-		switch {
-		case !r.open:
-			r.fetchedRev = ""
-		case err != nil:
-			r.err = "Could not load the details: " + friendly(err)
-		default:
-			r.reveal = r.fetched == nil
-			r.fetched = sections
+		o.loading = false
+		if err != nil {
+			o.err = "Could not load the details: " + friendly(err)
+			return
 		}
+		if o.fetched == nil {
+			o.reveals++
+		}
+		o.fetched = sections
 	})
 }
 
-// workItem renders a command, tool call, search, thought or other work item:
+// workItem shows a command, tool call, search, thought or other work item:
 // one line that opens to its details when it has any.
-func (a *App) workItem(e *Env, item func() state.TurnItem) {
-	// PORT: workItem waits for its port to MyGo 1.0.
+func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
+	key := e.ID() + "/" + a.threadID + "/" + item.Peek().ID
+	row := ui.NewMemo(func() *workRow { r := newWorkRow(item.Get()); return &r })
+	head := func() workHead { return row.Get().workHead }
+	ui.Show(func() bool { return row.Get().expandable() }, func() {
+		opened := live(a, func() bool { return a.openWork[key] != nil })
+		el := ui.Column().Style(style.Gap(6)).Children(func() {
+			ui.ButtonBase().Label(func() string { return head().label }).Expanded(opened).
+				Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+				Children(func() {
+					ui.DynamicOn(head, func(h workHead) { workLine(typ, h, style.MaxLines(1)) })
+					ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted),
+						style.Rotate(func() float32 { return chevronRotation(!opened()) }))
+				}).
+				OnClick(a.do(func() {
+					if a.openWork[key] != nil {
+						delete(a.openWork, key) // opening again asks afresh
+					} else {
+						a.openWork[key] = &openWork{reveals: 1}
+					}
+					a.refs.timeline.HoldPlace()
+				}))
+			ui.Show(opened, func() { a.workDetails(key, row) })
+		})
+		ui.Watch(live(a, func() string { return workWanted(row.Get(), a.openWork[key]) }), func(revision, _ string) {
+			if revision != "" {
+				a.do(func() { a.fetchWork(e, item.Peek(), a.openWork[key], revision) })()
+			}
+		})
+		made := false // a row made again by scrolling stays where it is
+		ui.Watch(live(a, func() int {
+			if o := a.openWork[key]; o != nil {
+				return o.reveals
+			}
+			return 0
+		}), func(n, _ int) {
+			if made && n > 0 {
+				a.refs.timeline.HoldPlace() // or a list at its end glides as the details arrive
+				// Once the details are laid out: until then it would go by the old height.
+				shown := false
+				ui.AfterFrame(func() {
+					if !shown {
+						shown = true
+						el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+					}
+				})
+			}
+			made = true
+		})
+	}, func() {
+		ui.Row().Style(style.Padding(2, 4), style.Gap(6)).Children(func() {
+			ui.DynamicOn(head, func(h workHead) { workLine(typ, h) })
+		})
+	})
 }
 
-func workIcon(typ string, r *workRow) {
+func workLine(typ string, h workHead, label ...style.Attr) {
 	icon, fg := iconCircleDot, style.Palette.TextMuted
 	switch typ {
 	case "command_execution":
@@ -518,64 +555,125 @@ func workIcon(typ string, r *workRow) {
 		icon = iconZap
 	}
 	switch {
-	case r.failed:
+	case h.failed:
 		icon, fg = iconX, style.Palette.Danger
-	case r.running:
+	case h.running:
 		fg = style.Palette.Accent
 	}
 	ui.Icon(icon).Style(style.FontSize(12), style.TextColor(fg))
+	ui.Text(h.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.Of(label...))
+	if h.status != "" {
+		ui.Text(h.status).Style(style.NoWrap(true), style.FontSize(11), style.TextColor(fg))
+	}
 }
 
-func workStatus(r *workRow) {
-	if r.status == "" {
-		return
-	}
-	fg := style.Palette.TextMuted
-	switch {
-	case r.failed:
-		fg = style.Palette.Danger
-	case r.running:
-		fg = style.Palette.Accent
-	}
-	ui.Text(r.status).Style(style.NoWrap(true), style.FontSize(11), style.TextColor(fg))
+// workNote is what an open row says below its sections.
+type workNote struct {
+	loading, waiting bool
+	err              string
 }
 
-func (a *App) workDetails(r *workRow) {
-	sections := r.sections
-	if r.fetched != nil {
-		sections = r.fetched
+func (a *App) workDetails(key string, row *ui.Memo[*workRow]) {
+	open := live(a, func() openWork {
+		if o := a.openWork[key]; o != nil {
+			return *o
+		}
+		return openWork{}
+	})
+	sections := ui.NewMemoFunc(func() []workSection {
+		if o := open(); o.fetched != nil {
+			return o.fetched
+		}
+		return row.Get().sections
+	}, slices.Equal)
+	// Blocks go by their place, so one whose text grows keeps its scroll offset.
+	places := func() []int {
+		out := make([]int, len(sections.Get()))
+		for i := range out {
+			out[i] = i
+		}
+		return out
 	}
 	ui.Column().Style(style.Margin(0, 0, 0, 22), style.Padding(8, 10), style.Gap(8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for i, s := range sections {
-			ui.Column().Key(i).Style(style.Gap(2)).Children(func() { a.workBlock(s) })
-		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case r.loading && r.fetched == nil:
-			ui.Text("Loading details…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-		case r.err != "":
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Text(r.err).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(12), style.TextColor(style.Palette.Danger))
-				// TODO(mygo 1.0): this handler changes r.fetchedRev, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				ui.Button("Retry").OnClick(func() {
-					r.fetchedRev = ""
+		ui.For(places, func(i int) int { return i }, func(i int) {
+			var last workSection // shown until a block that lost its section goes
+			ui.Column().Style(style.Gap(2)).Children(func() {
+				a.workBlock(func() workSection {
+					if all := sections.Get(); i < len(all) {
+						last = all[i]
+					}
+					return last
 				})
 			})
-		case r.running && r.needsFetch:
-			ui.Text("Still running. The rest shows when it finishes.").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if r.exitCode != nil {
-			fg := style.Palette.TextMuted
-			if *r.exitCode != 0 {
-				fg = style.Palette.Danger
+		})
+		ui.DynamicOn(func() workNote {
+			r, o := row.Get(), open()
+			return workNote{loading: o.loading && o.fetched == nil, waiting: r.running && r.needsFetch, err: o.err}
+		}, func(n workNote) {
+			switch {
+			case n.loading:
+				ui.Text("Loading details…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			case n.err != "":
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(n.err).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(12), style.TextColor(style.Palette.Danger))
+					ui.Button("Retry").OnClick(a.do(func() {
+						if o := a.openWork[key]; o != nil {
+							o.fetchedRev = ""
+						}
+					}))
+				})
+			case n.waiting:
+				ui.Text("Still running. The rest shows when it finishes.").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			}
-			ui.Textf("Exit code %d", *r.exitCode).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg))
-		}
+		})
+		ui.Show(func() bool { return row.Get().exitCode != nil }, func() {
+			ui.DynamicOn(func() int {
+				if code := row.Get().exitCode; code != nil {
+					return *code
+				}
+				return 0
+			}, func(code int) {
+				fg := style.Palette.TextMuted
+				if code != 0 {
+					fg = style.Palette.Danger
+				}
+				ui.Textf("Exit code %d", code).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg))
+			})
+		})
 	})
 }
 
-func (a *App) workBlock(s workSection) {
-	// PORT: workBlock waits for its port to MyGo 1.0.
+func (a *App) workBlock(s func() workSection) {
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		ui.Text(func() string { return s().title }).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+		ui.Spacer()
+		ui.ButtonBase().Label(func() string { return "Copy " + strings.ToLower(s().title) }).
+			Style(style.Padding(1, 6), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed))).
+			Children(func() { ui.Text("Copy").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)) }).
+			OnClick(func() { copyText(s().text) })
+	})
+	part := func(text func() string) {
+		ui.Show(func() bool { return s().prose }, func() { markdown.View(text, &a.md) }, func() {
+			ui.Text(text).Style(style.Font("monospace"), style.FontSize(11))
+		})
+	}
+	ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+		ui.Column().Style(style.Gap(6)).Selectable().Children(func() {
+			part(func() string { return s().head })
+			ui.Show(func() bool { return s().hidden != "" }, func() {
+				ui.Text(func() string { return "… " + s().hidden + ". Copy has all of it. …" }).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+				part(func() string { return s().tail })
+			})
+		})
+	})
+	ui.Show(func() bool { return s().cut }, func() {
+		ui.Text("The server cut this short; the rest is not available here.").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+	})
+}
+
+// copyText puts text on the clipboard and says so. For handlers.
+func copyText(text string) {
+	c := ui.Current()
+	c.WriteClipboard(text)
+	c.Toast("Copied")
 }
