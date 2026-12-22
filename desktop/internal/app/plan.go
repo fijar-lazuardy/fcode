@@ -66,9 +66,57 @@ func planPreview(body string) string {
 	}
 }
 
-// planToggle switches between planning and building. Called with e.mu held.
-func (a *App) planToggle(e *Env, th *state.Thread) {
-	// PORT: planToggle waits for its port to MyGo 1.0.
+// planToggle switches between planning and building.
+func (a *App) planToggle(e *Env) {
+	on := live(a, func() bool {
+		modes, _, _ := a.currentModes(e, a.loaded(e))
+		return modes.InteractionMode == state.PlanMode
+	})
+	either := func(planning, building string) func() string {
+		return func() string {
+			if on() {
+				return planning
+			}
+			return building
+		}
+	}
+	// A thread left in plan mode keeps the way out, whatever it runs on now.
+	ui.Show(live(a, func() bool {
+		_, p, ok := a.currentModes(e, a.loaded(e))
+		return ok && (on() || p.OffersPlanMode())
+	}), func() {
+		fg := s.TextColor(func() s.Color {
+			if on() {
+				return s.Palette.Accent
+			}
+			return s.Palette.TextMuted
+		})
+		ui.ButtonBase().Label(either("Turn plan mode off", "Turn plan mode on")).
+			Tooltip(either("Plan mode is on. Turn it off to build. Applies from the next turn.",
+				"Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn.")).
+			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Children(func() {
+				ui.Icon(iconListTodo).Style(s.FontSize(15), fg)
+				ui.Text("Plan").Style(fg, s.NoWrap(true), s.Dynamic(func() s.Attr {
+					if on() {
+						return s.FontWeight(600)
+					}
+					return s.Attr{}
+				}))
+			}).
+			OnClick(a.do(func() {
+				next := either(state.BuildMode, state.PlanMode)()
+				if a.page == pageNewThread {
+					key := a.draftKey(e)
+					pick := a.modes[key]
+					pick.InteractionMode = next
+					a.modes[key] = pick
+					return
+				}
+				a.setInteractionMode(e, a.threadID, next)
+			}))
+	})
 }
 
 func (a *App) setInteractionMode(e *Env, threadID, mode string) {

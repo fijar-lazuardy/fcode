@@ -236,8 +236,8 @@ func TestWorktreeOutsideGitIsRefused(t *testing.T) {
 	if h.b.last("orchestration.launchThread") != nil || !h.tt.HasText("Not sent: this project is not a Git repository, so it cannot have worktrees") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	if h.a.drafts[envID+"/new/p1"] != "Try it" {
-		t.Fatalf("draft %q", h.a.drafts[envID+"/new/p1"])
+	if h.a.draftText(envID+"/new/p1") != "Try it" {
+		t.Fatalf("draft %q", h.a.draftText(envID+"/new/p1"))
 	}
 }
 

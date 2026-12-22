@@ -646,7 +646,7 @@ func (a *App) gitBranchBadge(e *Env, cwd string, narrow func() bool) {
 // Files, Diff and Browse live in the right-side changes panel.
 func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
 	ui.PopoverBase(anchor, gp.open, func(panel ui.Element) {
-		panel.Style(s.Width(fitWindow(560)))
+		panel.Style(s.Width(fitWindow(560)), caret)
 		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconGitBranch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
@@ -808,13 +808,13 @@ func (a *App) diffBlock(diff string) {
 
 // prefillComposer sets the composer draft to reference a file path.
 func (a *App) prefillComposer(e *Env, filePath string) {
-	key := a.draftKey(e)
-	existing := a.drafts[key]
+	draft := a.draft(a.draftKey(e))
+	existing := draft.Peek()
 	ref := "`" + filePath + "`: "
 	if existing == "" {
-		a.drafts[key] = ref
+		draft.Set(ref)
 	} else if !strings.Contains(existing, filePath) {
-		a.drafts[key] = existing + "\n" + ref
+		draft.Set(existing + "\n" + ref)
 	}
 	a.refs.composer.Focus()
 }

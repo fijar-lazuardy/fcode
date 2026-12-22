@@ -168,8 +168,8 @@ func TestMessageIsNotSentWhenThePermissionChangeFails(t *testing.T) {
 	if got := h.commands(); !slices.Equal(got, []string{"thread.runtime-mode.set"}) {
 		t.Fatalf("ran under the old mode: %v", got)
 	}
-	if h.a.drafts[envID+"/t1"] != "delete the old files" || h.a.sending {
-		t.Fatalf("draft %q, sending %v", h.a.drafts[envID+"/t1"], h.a.sending)
+	if h.a.draftText(envID+"/t1") != "delete the old files" || h.a.sending {
+		t.Fatalf("draft %q, sending %v", h.a.draftText(envID+"/t1"), h.a.sending)
 	}
 	if !h.tt.HasText("Not sent: the thread's mode did not change. background work is running") {
 		t.Fatalf("texts %q", h.tt.Texts())

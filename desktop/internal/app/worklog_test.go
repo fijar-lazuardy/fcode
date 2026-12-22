@@ -317,6 +317,7 @@ func TestWorkLogLayout(t *testing.T) {
 	})
 	h.snapshot("worklog-closed")
 	h.click("Thinking: The test fails first.")
+	h.stale = true // the row opened stays where it was; a list made anew starts at its end
 	h.click("Ran: " + cmd["input"].(string))
 	h.snapshot("worklog-command")
 	h.resize(480, 760)

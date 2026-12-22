@@ -85,6 +85,10 @@ func ghostRow[V ui.StringValue](icon *ui.SVG, label V, active func() bool) ui.El
 		})
 }
 
+// caret colors the caret of the text fields inside an element. A popover does
+// not inherit it from the window, so those with fields set it again.
+var caret = style.CaretColor(style.Palette.Accent)
+
 // never is ghostRow's active for a row that is never lit.
 func never() bool { return false }
 
@@ -139,12 +143,12 @@ func segmented(selected *ui.Signal[int], labels ...string) *ui.ChoiceElement {
 }
 
 // iconButton is a quiet square button showing only an icon.
-func iconButton(icon *ui.SVG, label string) ui.Element {
+func iconButton[V ui.StringValue](icon *ui.SVG, label V) ui.Element {
 	return toggleIconButton(icon, label, never)
 }
 
 // toggleIconButton is a quiet icon button that stays lit while active.
-func toggleIconButton(icon *ui.SVG, label string, active func() bool) ui.Element {
+func toggleIconButton[V ui.StringValue](icon *ui.SVG, label V, active func() bool) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).
 		Style(style.Padding(6), style.Radius(8), lit(active, style.Palette.SurfacePressed, style.Palette.SurfacePressed)).
 		Children(func() {
@@ -167,7 +171,7 @@ func roundButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Eleme
 			return off
 		}
 	}
-	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).DimDisabled(false).
+	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
 		Style(style.Width(32), style.Height(32), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
 			style.Background(pick(style.Palette.Text, style.Palette.SurfacePressed))).
 		Children(func() {

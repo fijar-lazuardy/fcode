@@ -66,8 +66,8 @@ func TestDraftSurvivesACrashAndCanBeSent(t *testing.T) {
 
 	h.relaunch()
 	atts := h.a.attachments[envID+"/t1"]
-	if h.a.drafts[envID+"/t1"] != "look at this" || len(atts) != 1 || atts[0].thumb == nil || !h.tt.HasText("shot.png") {
-		t.Fatalf("restored %q, %d images, texts %q", h.a.drafts[envID+"/t1"], len(atts), h.tt.Texts())
+	if h.a.draftText(envID+"/t1") != "look at this" || len(atts) != 1 || atts[0].thumb == nil || !h.tt.HasText("shot.png") {
+		t.Fatalf("restored %q, %d images, texts %q", h.a.draftText(envID+"/t1"), len(atts), h.tt.Texts())
 	}
 
 	h.click("Send")
@@ -80,7 +80,7 @@ func TestDraftSurvivesACrashAndCanBeSent(t *testing.T) {
 		t.Fatalf("the sent image stays on disk: %q", files)
 	}
 	h.relaunch()
-	if d := h.a.drafts[envID+"/t1"]; d != "" || len(h.a.attachments) != 0 {
+	if d := h.a.draftText(envID + "/t1"); d != "" || len(h.a.attachments) != 0 {
 		t.Fatalf("a sent message came back: %q, %d images", d, len(h.a.attachments))
 	}
 }
@@ -91,7 +91,7 @@ func TestQuittingSavesWhatAutosaveHasNotYet(t *testing.T) {
 	h.write("half a thou")
 	h.a.Stop()
 	h.relaunch()
-	if d := h.a.drafts[envID+"/t1"]; d != "half a thou" {
+	if d := h.a.draftText(envID + "/t1"); d != "half a thou" {
 		t.Fatalf("draft %q", d)
 	}
 }
@@ -117,7 +117,7 @@ func TestDraftStaysOnDiskUntilTheServerHasTheMessage(t *testing.T) {
 	send()
 	h.settle()
 	h.relaunch()
-	if d := h.a.drafts[envID+"/t1"]; d != "hello" {
+	if d := h.a.draftText(envID + "/t1"); d != "hello" {
 		t.Fatalf("draft after a failed send %q", d)
 	}
 }
@@ -142,6 +142,7 @@ func TestDraftsGoWithTheirThreadOrServer(t *testing.T) {
 
 func TestUnreadableOrUnsavedDraftsAreReported(t *testing.T) {
 	h := draftHarness(t)
+	h.stale = true // a toast is the window's, not something the view draws
 	h.write("hello")
 	if err := os.WriteFile(filepath.Join(h.drafts, draftsFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

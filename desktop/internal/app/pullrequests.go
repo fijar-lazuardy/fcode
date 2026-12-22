@@ -536,7 +536,7 @@ func (a *App) prBadge(e *Env, projectID string) {
 
 func (a *App) prPopover(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
 	ui.PopoverBase(anchor, pp.open, func(panel ui.Element) {
-		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720))
+		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720), caret)
 		card().Style(style.Gap(10), style.Padding(12, 14)).Children(func() {
 			ui.DynamicOn(live(a, func() string { return pp.selected.key() }), func(key string) {
 				if key != "" {

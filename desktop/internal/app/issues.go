@@ -605,7 +605,7 @@ func (a *App) issueBadge(e *Env, projectID string) {
 
 func (a *App) issuePopover(e *Env, ip *issuePanel, projectID string, anchor ui.Element) {
 	ui.PopoverBase(anchor, ip.open, func(panel ui.Element) {
-		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720))
+		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720), caret)
 		card().Style(style.Gap(10), style.Padding(12, 14)).Children(func() {
 			// The pointer is new each time an issue is opened.
 			ui.DynamicOn(live(a, func() *issueListEntry { return ip.selected }), func(entry *issueListEntry) {

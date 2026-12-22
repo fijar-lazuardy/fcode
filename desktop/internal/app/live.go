@@ -70,6 +70,7 @@ func (a *App) reconcile() {
 	a.openCreated()
 	a.dropUsageFilters()
 	a.syncChanges()
+	a.reconcileComposer()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.
@@ -95,4 +96,5 @@ type viewRefs struct {
 	window   *ui.Context
 	composer ui.Element
 	timeline *ui.ListElement[string, string]
+	message  *ui.TextAreaElement // composer, for its caret
 }

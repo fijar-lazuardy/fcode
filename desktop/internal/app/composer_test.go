@@ -28,8 +28,8 @@ func TestSendButtonSendsAndStopReplacesIt(t *testing.T) {
 	if cmd := h.b.last("dispatch"); cmd == nil || cmd["type"] != "message.dispatch" || cmd["text"] != "hello" {
 		t.Fatalf("sent %v", cmd)
 	}
-	if h.a.drafts[envID+"/t1"] != "" {
-		t.Fatalf("draft kept %q", h.a.drafts[envID+"/t1"])
+	if h.a.draftText(envID+"/t1") != "" {
+		t.Fatalf("draft kept %q", h.a.draftText(envID+"/t1"))
 	}
 	h.thread("t1", threadSnap{runs: running})
 	if h.tt.HasText("Send") || !h.tt.HasText("Stop") {
@@ -58,7 +58,7 @@ func TestImagesUploadWithTheMessage(t *testing.T) {
 	h.tt.Type("look")
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if h.b.last("dispatch") != nil || !h.tt.HasText("shot.png") || h.a.drafts[envID+"/t1"] != "look" {
+	if h.b.last("dispatch") != nil || !h.tt.HasText("shot.png") || h.a.draftText(envID+"/t1") != "look" {
 		t.Fatalf("failed upload: dispatched %v, texts %q", h.b.last("dispatch"), h.tt.Texts())
 	}
 
@@ -116,5 +116,23 @@ func TestPickerRejectsWhatTheServerWouldNot(t *testing.T) {
 	h.click("Attach images")
 	if !strings.Contains(h.a.sendErr, "over 10 MB") {
 		t.Fatalf("err %q", h.a.sendErr)
+	}
+}
+
+// Someone types while the agent works: the text area must stay the same one,
+// or they lose the focus and their place in the text.
+func TestTypingGoesOnWhileTheThreadChanges(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.click("Message")
+	h.tt.Type("helo")
+	h.tt.Key(0, ui.KeyLeft)
+	h.thread("t1", threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "running"}}})
+	h.tt.Type("l")
+	h.settle()
+	h.thread("t1", threadSnap{})
+	h.tt.Type("!")
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "hell!o" || !h.tt.Focused("Message") {
+		t.Fatalf("draft %q, focused %v", got, h.tt.Focused("Message"))
 	}
 }

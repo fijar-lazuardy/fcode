@@ -110,7 +110,7 @@ func TestNarrowChangesPanelGivesWayAgain(t *testing.T) {
 		t.Fatalf("the panel does not take the chat's place: %q", h.tt.Texts())
 	}
 	h.click("Comment on thread.go") // needs the composer, which stays
-	if got := h.a.drafts[envID+"/t1"]; got == "" {
+	if got := h.a.draftText(envID + "/t1"); got == "" {
 		t.Error("no comment was started")
 	}
 	h.resize(1100, 760)

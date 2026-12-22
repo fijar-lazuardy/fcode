@@ -406,7 +406,7 @@ func TestEnterSendsAndQueuesWhileRunning(t *testing.T) {
 	if mode := cmd["dispatchMode"].(map[string]any)["type"]; mode != "start_immediately" {
 		t.Fatalf("mode %v while idle", mode)
 	}
-	if d := h.a.drafts[envID+"/t1"]; d != "" {
+	if d := h.a.draftText(envID + "/t1"); d != "" {
 		t.Fatalf("draft kept %q after send", d)
 	}
 
@@ -430,8 +430,13 @@ func TestFailedSendKeepsTheDraft(t *testing.T) {
 	h.tt.Type("hello")
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if !h.tt.HasText("Not sent: thread is archived") || h.a.drafts[envID+"/t1"] != "hello" {
-		t.Fatalf("texts %q, draft %q", h.tt.Texts(), h.a.drafts[envID+"/t1"])
+	if !h.tt.HasText("Not sent: thread is archived") || h.a.draftText(envID+"/t1") != "hello" {
+		t.Fatalf("texts %q, draft %q", h.tt.Texts(), h.a.draftText(envID+"/t1"))
+	}
+	h.tt.Type("!")
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "hello!" {
+		t.Fatalf("writing on gives %q", got)
 	}
 }
 
