@@ -18,7 +18,7 @@ import (
 
 // gitPanel holds the git operations state for a thread's workspace.
 type gitPanel struct {
-	open    bool
+	open    *ui.Signal[bool]
 	loading bool
 	running bool
 	err     string
@@ -82,14 +82,13 @@ type gitPanel struct {
 	turnDiffErr     string
 
 	// user input
-	commitMsg    string
+	commitMsg    *ui.Signal[string]
 	selectedFile string // path of file selected for detail diff
 
 	// text generation model selection
 	textGenModel       *state.ModelSelection
 	textGenModelLoaded bool
-	textGenModelOpen   bool // popover open
-
+	textGenModelOpen   *ui.Signal[bool] // popover open
 }
 
 type changedFile struct {
@@ -211,6 +210,10 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 			treeLoading:   map[string]bool{},
 			treeErr:       map[string]string{},
 			treeTruncated: map[string]bool{},
+
+			open:             ui.NewSignal(false),
+			commitMsg:        ui.NewSignal(""),
+			textGenModelOpen: ui.NewSignal(false),
 		}
 		a.gitPanels[key] = gp
 	}
@@ -553,7 +556,7 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 		"cwd":      cwd,
 		"action":   action,
 	}
-	if msg := strings.TrimSpace(gp.commitMsg); msg != "" {
+	if msg := strings.TrimSpace(gp.commitMsg.Peek()); msg != "" {
 		input["commitMessage"] = msg
 	}
 	if a.threadID != "" {
@@ -578,7 +581,7 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 			gp.result += " — " + res.Toast.Description
 		}
 		if strings.Contains(action, "commit") && res.Commit.Status == "created" {
-			gp.commitMsg = ""
+			gp.commitMsg.Set("")
 		}
 		gp.loading = false
 		a.loadGitStatus(e, cwd)
@@ -588,147 +591,203 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 // gitBranchBadge renders the git branch indicator in the thread header. When
 // narrow it leaves out the branch and count, which its popover shows too.
 func (a *App) gitBranchBadge(e *Env, cwd string, narrow func() bool) {
-	// PORT: gitBranchBadge waits for its port to MyGo 1.0.
+	gp := a.getGitPanel(e)
+	muted := s.TextColor(s.Palette.TextMuted)
+	ui.Show(live(a, func() bool { return gp.isRepo || gp.loading }), func() {
+		b := ui.ButtonBase().Label("Git operations").Tooltip("Git operations").
+			Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Shrink(1), lit(gp.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+			Children(func() {
+				ui.Icon(iconGitBranch).Style(s.FontSize(12), muted)
+				ui.Show(func() bool { return !narrow() }, func() {
+					ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "git") })).Style(s.FontSize(11), muted, s.SingleLine(true))
+				})
+				ui.Show(live(a, func() bool { return gp.hasChanges }), func() {
+					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
+				})
+				ahead := live(a, func() int { return gp.aheadCount })
+				ui.Show(func() bool { return ahead() > 0 && !narrow() }, func() {
+					ui.Text(func() string { return fmt.Sprintf("↑%d", ahead()) }).Style(s.FontSize(10), muted)
+				})
+			}).
+			OnClick(a.do(func() {
+				gp.open.Set(!gp.open.Peek())
+				if gp.open.Peek() {
+					a.loadGitStatus(e, cwd)
+					a.loadTextGenModel(e)
+				}
+			}))
+		ui.Show(live(a, func() bool { return gp.isRepo }), func() { a.gitActionPopover(e, gp, cwd, b) })
+	})
 }
 
 // gitActionPopover renders the git operations card as a popover anchored to
 // the branch badge: it floats above the chat instead of pushing it down.
-// Clicking outside it, pressing Escape, or the close button sets *open to
-// false. Files, Diff and Browse live in the right-side changes panel.
+// Clicking outside it, pressing Escape, or the close button closes it.
+// Files, Diff and Browse live in the right-side changes panel.
 func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
-	// PORT: gitActionPopover waits for its port to MyGo 1.0.
+	ui.PopoverBase(anchor, gp.open, func(panel ui.Element) {
+		panel.Style(s.Width(fitWindow(560)))
+		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconGitBranch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Text(live(a, func() string { return gp.refName })).Style(s.FontWeight(600), s.FontSize(13))
+				ui.Spacer()
+				ui.Show(live(a, func() bool { return gp.loading }), func() { ui.Spinner() })
+				iconButton(iconRefresh, "Refresh").OnClick(a.do(func() { a.loadGitStatus(e, cwd) }))
+				iconButton(iconX, "Close").OnClick(func() { gp.open.Set(false) })
+			})
+			a.gitActionsTab(e, gp, cwd)
+		})
+	}, ui.Placement{Align: s.End, Offset: 6})
+}
+
+// remoteSummary says how the branch differs from its remote, "" if it does not.
+func (gp *gitPanel) remoteSummary() string {
+	var parts []string
+	if gp.aheadCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d ahead", gp.aheadCount))
+	}
+	if gp.behindCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d behind", gp.behindCount))
+	}
+	if !gp.hasUpstream || len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, ", ") + " of remote"
 }
 
 // gitActionsTab renders the commit/push/PR controls.
 func (a *App) gitActionsTab(e *Env, gp *gitPanel, cwd string) {
-	// PORT: gitActionsTab waits for its port to MyGo 1.0.
+	// line is a line of small text, there while it says something.
+	line := func(color s.Color, text func() string) {
+		text = live(a, text)
+		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(s.FontSize(12), s.TextColor(color)) })
+	}
+
+	line(s.Palette.TextMuted, func() string {
+		if !gp.hasChanges {
+			return ""
+		}
+		summary := fmt.Sprintf("%d changed file%s", len(gp.files), plural(len(gp.files)))
+		if gp.insertions > 0 || gp.deletions > 0 {
+			summary += fmt.Sprintf("  (+%d / -%d)", gp.insertions, gp.deletions)
+		}
+		return summary
+	})
+	line(s.Palette.Success, func() string {
+		if gp.hasChanges {
+			return ""
+		}
+		return "Working tree clean"
+	})
+	line(s.Palette.TextMuted, gp.remoteSummary)
+	line(s.Palette.Accent, func() string {
+		if gp.prURL == "" {
+			return ""
+		}
+		return fmt.Sprintf("PR #%d", gp.prNumber)
+	})
+
+	a.textGenModelRow(e, gp)
+
+	ui.Column().Style(s.Gap(4)).Children(func() {
+		sectionLabel("Commit message")
+		ui.TextAreaBase(gp.commitMsg).
+			Placeholder("Leave empty for auto-generated message").
+			Lines(2, 4).
+			Label("Commit message")
+	})
+
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		busy := live(a, func() bool { return gp.running })
+		canPush := live(a, func() bool { return e.conn.Kind == session.Ready && !gp.running })
+		canCommit := live(a, func() bool { return canPush() && gp.hasChanges })
+		canPR := live(a, func() bool { return canPush() && gp.sourceProvider != "" })
+		button := func(icon *ui.SVG, label, action string, enabled func() bool) {
+			gitActionButton(icon, label, enabled, busy).OnClick(a.do(func() { a.runGitAction(e, cwd, action) }))
+		}
+
+		button(iconGitCommit, "Commit", "commit", canCommit)
+		button(iconUpload, "Push", "push", canPush)
+		button(iconGitPullRequest, "Create PR", "create_pr", canPR)
+		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border))
+		button(iconArrowUp, "Commit & Push", "commit_push", canCommit)
+		button(iconGitPullRequest, "Commit, Push & PR", "commit_push_pr", func() bool { return canCommit() && canPR() })
+	})
+
+	line(s.Palette.Danger, func() string { return gp.err })
+	line(s.Palette.Success, func() string { return gp.result })
 }
 
 // fileRow renders one changed file with stats and a comment button.
 func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
-	// PORT: fileRow waits for its port to MyGo 1.0.
+	selected := live(a, func() bool { return gp.selectedFile == f.Path })
+	ui.ButtonBase().Label(f.Path).
+		Style(s.Padding(4, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+		Children(func() {
+			icon, color := fileIconFor(f.Path)
+			if color == (s.Color{}) {
+				color = s.Palette.TextMuted
+			}
+			ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
+			ui.Text(filepath.Base(f.Path)).Style(s.FontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
+			if dir := filepath.Dir(f.Path); dir != "." && dir != "" {
+				ui.Text(dir).Style(s.FontSize(10), s.TextColor(pal.subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))
+			}
+			if f.Insertions > 0 {
+				ui.Textf("+%d", f.Insertions).Style(s.FontSize(10), s.TextColor(s.Palette.Success))
+			}
+			if f.Deletions > 0 {
+				ui.Textf("-%d", f.Deletions).Style(s.FontSize(10), s.TextColor(s.Palette.Danger))
+			}
+			iconButton(iconMessageCircle, "Comment on "+filepath.Base(f.Path)).OnClick(a.do(func() { a.prefillComposer(e, f.Path) }))
+		}).
+		OnClick(a.do(func() {
+			if gp.selectedFile == f.Path {
+				gp.selectedFile = ""
+			} else {
+				gp.selectedFile = f.Path
+			}
+		}))
 }
 
-// diffLineContext tracks file and line info for a diff line.
-type diffLineContext struct {
-	FilePath   string
-	LineNumber int // source line number (0 if unknown or hunk header)
-	IsAddition bool
-	IsDeletion bool
-}
-
-// parseDiffContext parses a unified diff and returns context for each line.
-func parseDiffContext(diff string) []diffLineContext {
-	lines := strings.Split(diff, "\n")
-	result := make([]diffLineContext, len(lines))
-
-	var currentFile string
-	var srcLine, dstLine int
-
-	for i, line := range lines {
-		ctx := diffLineContext{FilePath: currentFile}
-
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			// Extract file path from "diff --git a/path b/path"
-			parts := strings.Split(line, " ")
-			if len(parts) >= 4 {
-				// Use the b/ path (new file)
-				path := parts[len(parts)-1]
-				if strings.HasPrefix(path, "b/") {
-					currentFile = path[2:]
-				} else {
-					currentFile = path
-				}
-			}
-			ctx.FilePath = currentFile
-		case strings.HasPrefix(line, "+++ "):
-			// Alternative way to get file path
-			path := strings.TrimPrefix(line, "+++ ")
-			if strings.HasPrefix(path, "b/") {
-				currentFile = path[2:]
-			} else if path != "/dev/null" {
-				currentFile = path
-			}
-			ctx.FilePath = currentFile
-		case strings.HasPrefix(line, "@@"):
-			// Parse hunk header: @@ -srcStart,srcCount +dstStart,dstCount @@
-			if idx := strings.Index(line, "+"); idx > 0 {
-				end := strings.Index(line[idx:], " ")
-				if end < 0 {
-					end = strings.Index(line[idx:], ",")
-				}
-				if end < 0 {
-					end = len(line[idx:])
-				}
-				if end > 0 {
-					fmt.Sscanf(line[idx+1:idx+end], "%d", &dstLine)
-				}
-			}
-			if idx := strings.Index(line, "-"); idx > 0 {
-				end := strings.Index(line[idx:], ",")
-				if end < 0 {
-					end = strings.Index(line[idx:], " ")
-				}
-				if end < 0 {
-					end = len(line[idx:])
-				}
-				if end > 0 {
-					fmt.Sscanf(line[idx+1:idx+end], "%d", &srcLine)
-				}
-			}
-			ctx.FilePath = currentFile
-		case strings.HasPrefix(line, "+"):
-			ctx.LineNumber = dstLine
-			ctx.IsAddition = true
-			dstLine++
-		case strings.HasPrefix(line, "-"):
-			ctx.LineNumber = srcLine
-			ctx.IsDeletion = true
-			srcLine++
-		default:
-			// Context line - advance both
-			ctx.LineNumber = dstLine
-			srcLine++
-			dstLine++
-		}
-		result[i] = ctx
-	}
-	return result
-}
+// The tints of a diff's added, deleted and hunk header lines.
+var (
+	diffAddBg  = s.LightDark(s.RGBA(34, 197, 94, 0.12), s.RGBA(34, 197, 94, 0.08))
+	diffDelBg  = s.LightDark(s.RGBA(239, 68, 68, 0.12), s.RGBA(239, 68, 68, 0.08))
+	diffHunkBg = s.LightDark(s.RGBA(96, 165, 250, 0.12), s.RGBA(96, 165, 250, 0.08))
+)
 
 // diffBlock renders a unified diff as a styled code block with line-level coloring.
 func (a *App) diffBlock(diff string) {
-	a.diffBlockWithComments(nil, diff)
-}
-
-// diffBlockWithComments renders a unified diff with optional line-level commenting.
-func (a *App) diffBlockWithComments(e *Env, diff string) {
-	// PORT: diffBlockWithComments waits for its port to MyGo 1.0.
-}
-
-// prefillComposerWithLine sets the composer draft to reference a specific line in a file.
-func (a *App) prefillComposerWithLine(e *Env, filePath string, lineNum int, lineContent string) {
-	key := a.draftKey(e)
-	existing := a.drafts[key]
-
-	// Format: `filepath:lineNum`: ```content```
-	ref := fmt.Sprintf("`%s:%d`", filePath, lineNum)
-	content := strings.TrimSpace(lineContent)
-	if len(content) > 80 {
-		content = content[:80] + "…"
+	type diffLine struct {
+		n    int
+		text string
 	}
-	if content != "" {
-		// Show a snippet of the line content
-		ref += ": "
+	var lines []diffLine
+	for i, text := range strings.Split(diff, "\n") {
+		lines = append(lines, diffLine{i + 1, text})
 	}
-
-	if existing == "" {
-		a.drafts[key] = ref
-	} else if !strings.Contains(existing, fmt.Sprintf("%s:%d", filePath, lineNum)) {
-		a.drafts[key] = existing + "\n" + ref
-	}
-	a.refs.composer.Focus()
+	ui.List(lines, func(l diffLine) int { return l.n }, func(l diffLine, _ ui.ListRow) {
+		var bg s.Color
+		fg := s.Palette.Text
+		switch {
+		case strings.HasPrefix(l.text, "+++") || strings.HasPrefix(l.text, "---"):
+			fg = s.Palette.TextMuted
+		case strings.HasPrefix(l.text, "@@"):
+			bg, fg = diffHunkBg, s.Palette.Accent
+		case strings.HasPrefix(l.text, "+"):
+			bg, fg = diffAddBg, s.Palette.Success
+		case strings.HasPrefix(l.text, "-"):
+			bg, fg = diffDelBg, s.Palette.Danger
+		}
+		ui.ButtonBase().Label("Diff line").
+			Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start), s.Background(bg)).
+			Children(func() {
+				ui.Textf("%4d", l.n).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
+				ui.Text(l.text).Selectable().Style(s.FontSize(11), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
+			})
+	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
 }
 
 // prefillComposer sets the composer draft to reference a file path.
@@ -777,27 +836,108 @@ func changeColor(t *ui.Theme, ct string) s.Color {
 	}
 }
 
-// textGenModelRow renders the text generation model selector in the actions tab.
-// Called with e.mu held.
-func (a *App) textGenModelRow(e *Env, gp *gitPanel) {
-	// PORT: textGenModelRow waits for its port to MyGo 1.0.
+// textGenModelLabel names the text generation model. Called with e locked.
+func (gp *gitPanel) textGenModelLabel(e *Env) string {
+	sel := gp.textGenModel
+	switch {
+	case !gp.textGenModelLoaded:
+		return "Loading…"
+	case sel == nil:
+		return "Not set"
+	}
+	for _, p := range usableProviders(&e.config) {
+		if p.InstanceID != sel.InstanceID {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.Slug == sel.Model {
+				return p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
+			}
+		}
+		return p.Name() + " — " + sel.Model
+	}
+	return sel.InstanceID + "/" + sel.Model
 }
 
+// textGenModelRow renders the text generation model selector in the actions tab.
+func (a *App) textGenModelRow(e *Env, gp *gitPanel) {
+	muted := s.TextColor(s.Palette.TextMuted)
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Icon(iconSparkles).Style(s.FontSize(12), muted)
+		ui.Text("Auto-generate model").Style(s.FontSize(12), muted)
+		ui.Spacer()
+		b := ui.ButtonBase().Label("Change model").
+			Style(s.Padding(3, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), lit(gp.textGenModelOpen.Get, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
+			Children(func() {
+				ui.Text(live(a, func() string { return gp.textGenModelLabel(e) })).Style(s.FontSize(11), s.SingleLine(true), s.MaxWidth(200))
+				ui.Icon(iconChevron).Style(s.FontSize(10), muted)
+			}).
+			OnClick(func() { gp.textGenModelOpen.Set(!gp.textGenModelOpen.Peek()) })
+		a.textGenModelPopover(e, gp, b)
+	})
+}
+
+// textGenChoice is a row of the text generation model dropdown.
+type textGenChoice struct{ instanceID, driver, provider, slug, name string }
+
 // textGenModelPopover renders the model selection dropdown.
-func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element, providers []state.Provider) {
-	// PORT: textGenModelPopover waits for its port to MyGo 1.0.
+func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
+	choices := live(a, func() []textGenChoice {
+		var out []textGenChoice
+		for _, p := range usableProviders(&e.config) {
+			for _, m := range p.Models {
+				out = append(out, textGenChoice{p.InstanceID, p.Driver, p.Name(), m.Slug, firstNonEmpty(m.Name, m.Slug)})
+			}
+		}
+		return out
+	})
+	ui.PopoverBase(anchor, gp.textGenModelOpen, func(panel ui.Element) {
+		panel.Style(s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.2)}), s.Width(280), s.Overflow(s.Clip))
+		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Padding(6)).Children(func() {
+				ui.For(choices, func(m textGenChoice) string { return m.instanceID + "/" + m.slug }, func(m textGenChoice) {
+					sel := state.ModelSelection{InstanceID: m.instanceID, Model: m.slug}
+					ui.ButtonBase().Label(m.name).
+						Style(s.Padding(6, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+						Children(func() {
+							providerIcon(m.driver, m.provider, 14)
+							ui.Column().Style(s.Grow(1)).Children(func() {
+								ui.Text(m.name).Style(s.FontSize(12), s.SingleLine(true))
+								ui.Text(m.provider).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+							})
+							ui.Show(live(a, func() bool {
+								cur := gp.textGenModel
+								return cur != nil && cur.InstanceID == m.instanceID && cur.Model == m.slug
+							}), func() { ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(s.Palette.Accent)) })
+						}).
+						OnClick(a.do(func() {
+							a.setTextGenModel(e, sel)
+							gp.textGenModelOpen.Set(false)
+						}))
+				})
+				ui.Show(live(a, func() bool { return len(usableProviders(&e.config)) == 0 }), func() {
+					ui.Text("No providers available.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
+				})
+			})
+		})
+	}, ui.Placement{Align: s.End, Offset: 6})
 }
 
 // gitActionButton is a small labeled button for git actions.
-func gitActionButton(icon *ui.SVG, label string, enabled, busy bool) ui.Element {
-	// PORT: gitActionButton waits for its port to MyGo 1.0.
-	return ui.Box()
-}
-
-// toggleButton is a small toggle button for diff options.
-func toggleButton(icon *ui.SVG, label string, active bool) ui.Element {
-	// PORT: toggleButton waits for its port to MyGo 1.0.
-	return ui.Box()
+func gitActionButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Element {
+	fg := s.TextColor(func() s.Color {
+		if enabled() {
+			return s.Palette.Text
+		}
+		return s.Palette.TextMuted
+	})
+	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
+		Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.When(enabled, s.Hover(s.Background(s.Palette.SurfaceHover)))).
+		Children(func() {
+			ui.Show(busy, func() { ui.Spinner() }, func() { ui.Icon(icon).Style(s.FontSize(14), fg) })
+			ui.Text(label).Style(s.FontSize(12), fg)
+		})
 }
 
 // loadTreeFolder loads the children of a directory in the tree, if not already loaded.

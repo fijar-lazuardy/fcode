@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 )
 
 // The tree must call the server's real listing method with a workspace-relative
@@ -104,7 +106,7 @@ func TestGitPanelFloatsOverChatWithoutDisplacingIt(t *testing.T) {
 
 	h.click("Git operations")
 	h.settle()
-	if !gp.open {
+	if !gp.open.Peek() {
 		t.Fatal("git popover did not open")
 	}
 	if !h.tt.HasText("1 changed file") {
@@ -123,7 +125,89 @@ func TestGitPanelFloatsOverChatWithoutDisplacingIt(t *testing.T) {
 	h.snapshot("git-panel-open")
 
 	h.click("Close")
-	if gp.open {
+	if gp.open.Peek() {
 		t.Fatal("git popover did not close from its close button")
+	}
+}
+
+// A status that arrives while the user writes the commit message must update
+// the card around the text, not take the text or its focus.
+func TestGitPanelKeepsTheMessageWhileStatusChanges(t *testing.T) {
+	h := repoThread(t)
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	h.click("Git operations")
+	h.click("Commit message")
+	h.tt.Type("fix the ")
+	h.settle()
+
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"isRepo":true,"refName":"other","hasWorkingTreeChanges":false,"hasUpstream":true,"behindCount":3,
+			"pr":{"number":12,"url":"https://x"},"workingTree":{"files":[]}}`), nil
+	}
+	h.a.loadGitStatus(h.a.env(h.a.envID), "/home/u/app")
+	h.settle()
+	for _, want := range []string{"other", "Working tree clean", "3 behind of remote", "PR #12"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("no %q after the new status: %q", want, h.tt.Texts())
+		}
+	}
+	h.tt.Type("crash")
+	h.settle()
+	if got := gp.commitMsg.Peek(); got != "fix the crash" {
+		t.Fatalf("message %q", got)
+	}
+
+	// The server refuses the push: the message stays for another try.
+	h.b.reply["git.runStackedAction"] = func(map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "GitError", Message: "rejected by the remote"}
+	}
+	h.click("Push")
+	if got := h.b.last("git.runStackedAction"); got["action"] != "push" || got["commitMessage"] != "fix the crash" || got["threadId"] != "t1" {
+		t.Fatalf("payload %v", got)
+	}
+	if !h.tt.HasText("rejected by the remote") || gp.commitMsg.Peek() != "fix the crash" {
+		t.Fatalf("message %q, texts %q", gp.commitMsg.Peek(), h.tt.Texts())
+	}
+}
+
+// A commit takes the message, so the next one starts empty.
+func TestGitPanelClearsTheMessageItCommitted(t *testing.T) {
+	h := repoThread(t)
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	h.click("Git operations")
+	h.click("Commit message")
+	h.tt.Type("fix the crash")
+	h.settle()
+	h.b.reply["git.runStackedAction"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"commit":{"status":"created"},"toast":{"title":"Committed","description":"abc123"}}`), nil
+	}
+	h.click("Commit")
+	if got := h.b.last("git.runStackedAction"); got["action"] != "commit" || got["commitMessage"] != "fix the crash" {
+		t.Fatalf("payload %v", got)
+	}
+	if !h.tt.HasText("Committed — abc123") || gp.commitMsg.Peek() != "" {
+		t.Fatalf("message %q, texts %q", gp.commitMsg.Peek(), h.tt.Texts())
+	}
+}
+
+// Picking a model saves it as the source control writer and closes only the
+// picker: the git card stays for the commit it was picked for.
+func TestGitPanelPicksTheTextModel(t *testing.T) {
+	h := repoThread(t)
+	gp := h.a.getGitPanel(h.a.env(h.a.envID))
+	h.click("Git operations")
+	if !h.tt.HasText("Not set") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	h.click("Change model")
+	h.snapshot("git-panel-models")
+	h.click("Claude Opus 5.6 with a long context")
+	patch, _ := h.b.last("server.updateSettings")["patch"].(map[string]any)
+	sel, _ := patch["sourceControlWriterModelSelection"].(map[string]any)
+	if sel["instanceId"] != "claude" || sel["model"] != "opus" {
+		t.Fatalf("saved %v", patch)
+	}
+	if gp.textGenModelOpen.Peek() || !gp.open.Peek() || !h.tt.HasText("Claude — Claude Opus 5.6 with a long context") {
+		t.Fatalf("picker open %v, card open %v, texts %q", gp.textGenModelOpen.Peek(), gp.open.Peek(), h.tt.Texts())
 	}
 }
