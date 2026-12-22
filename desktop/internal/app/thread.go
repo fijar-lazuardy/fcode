@@ -247,7 +247,7 @@ func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 	case "file_change", "checkpoint":
 		a.turnItemExpanded(c, e, it)
 	default:
-		ui.Text(c, summary(it)).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
+		ui.Text(c, summary(it)).Wrap().TextColor(t.TextMuted).FontSize(12)
 	}
 }
 

@@ -27,7 +27,7 @@ func (a *App) turnItemExpanded(c *ui.Context, e *Env, it state.TurnItem) {
 	case "checkpoint":
 		a.checkpointTurnItem(c, e, it)
 	default:
-		ui.Text(c, summary(it)).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
+		ui.Text(c, summary(it)).Wrap().TextColor(t.TextMuted).FontSize(12)
 	}
 }
 
@@ -67,7 +67,7 @@ func (a *App) fileChangeTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
 		if filePath != "" {
 			label += ": " + filePath
 		}
-		ui.Text(c, label).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
+		ui.Text(c, label).Grow(1).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
 		if additions > 0 {
 			ui.Text(c, fmt.Sprintf("+%d", additions)).FontSize(10).TextColor(t.Success)
 		}
@@ -140,7 +140,7 @@ func (a *App) checkpointTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
 		if fileCount > 0 {
 			label += fmt.Sprintf(" · %d file%s", fileCount, plural(fileCount))
 		}
-		ui.Text(c, label).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
+		ui.Text(c, label).Grow(1).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
 		if cp.Total != nil && cp.Total.Additions > 0 {
 			ui.Text(c, fmt.Sprintf("+%d", cp.Total.Additions)).FontSize(10).TextColor(t.Success)
 		}
