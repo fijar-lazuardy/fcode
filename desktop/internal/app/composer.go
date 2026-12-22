@@ -144,7 +144,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 		a.modeNote(c, e, th)
 		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
 			if atts := a.attachments[key]; len(atts) > 0 {
-				ui.Row(c).Gap(6).Children(func() {
+				ui.Row(c).Wrap().Gap(6).Children(func() {
 					for _, at := range atts {
 						a.attachmentChip(c, key, at)
 					}

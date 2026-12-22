@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -67,14 +70,32 @@ func choiceLabel(d *state.OptionDescriptor, id string) string {
 func (a *App) setModel(e *Env, sel state.ModelSelection) {
 	key := a.draftKey(e)
 	a.models[key] = sel
-	if a.page == pageThread {
-		a.command(e, map[string]any{"type": "thread.model-selection.set", "threadId": a.threadID, "modelSelection": sel},
-			"Model not changed: ", func(err error) {
-				if err != nil {
-					delete(a.models, key)
-				}
-			})
+	if a.page != pageThread {
+		return
 	}
+	a.modelSeqs[key] = 0
+	id := session.NewID()
+	a.modelCommands[key] = id
+	cmd := map[string]any{"type": "thread.model-selection.set", "commandId": id, "threadId": a.threadID, "modelSelection": sel}
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Dispatch(ctx, cmd)
+	}, func(raw json.RawMessage, err error) {
+		if err != nil {
+			a.sendErr = "Model not changed: " + friendly(err)
+		}
+		if a.modelCommands[key] != id {
+			return // a newer pick is on its way
+		}
+		if err != nil {
+			delete(a.models, key)
+			return
+		}
+		var res struct {
+			Sequence int `json:"sequence"`
+		}
+		_ = json.Unmarshal(raw, &res)
+		a.modelSeqs[key] = res.Sequence
+	})
 }
 
 // modelButton is called with e.mu held.
@@ -228,11 +249,19 @@ func slicesContainsProvider(ps []state.Provider, id string) bool {
 	return false
 }
 
+// menuRow is an empty row; the caller draws its content.
 func menuRow(c *ui.Context, key, label string) ui.Element {
 	r := ui.ButtonBase(c.Key(key)).Label(label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
 	if r.Hovered() {
 		r.Background(c.Theme().SurfaceHover)
 	}
+	return r
+}
+
+// textMenuRow is a menuRow that shows only its label.
+func textMenuRow(c *ui.Context, key, label string) ui.Element {
+	r := menuRow(c, key, label)
+	r.Children(func() { ui.Text(c, label).SingleLine().Grow(1) })
 	return r
 }
 

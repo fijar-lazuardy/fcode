@@ -237,8 +237,16 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 		}
 	}
 	if pick, picked := a.models[key]; picked {
-		if ok && a.page == pageThread && pick.Same(server) {
-			delete(a.models, key) // the server caught up
+		if ok && a.page == pageThread {
+			// Once the stream is past the pick, what the server has is newer: another
+			// client may have changed the model since.
+			if seq := a.modelSeqs[key]; seq > 0 && th.Sequence >= seq {
+				delete(a.models, key)
+				return server, true
+			}
+			if pick.Same(server) {
+				delete(a.models, key) // the server caught up
+			}
 		}
 		return pick, true
 	}

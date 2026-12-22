@@ -111,6 +111,21 @@ func TestMentionPicksAFileIntoTheDraft(t *testing.T) {
 	}
 }
 
+// Files in different folders often share a name; each row must pick its own.
+func TestMentionTellsFilesWithTheSameNameApart(t *testing.T) {
+	h := mentionThread(t, []map[string]any{
+		{"path": "client/index.go", "kind": "file"},
+		{"path": "server/index.go", "kind": "file"},
+	})
+	h.click("Message")
+	h.tt.Type("@index")
+	h.settle()
+	h.click("server")
+	if got := h.a.drafts[envID+"/t1"]; got != "[index.go](./server/index.go) " {
+		t.Fatalf("draft after picking the server's file %q", got)
+	}
+}
+
 func TestMentionArrowsAndEscape(t *testing.T) {
 	h := mentionThread(t, []map[string]any{
 		{"path": "a.go", "kind": "file"},

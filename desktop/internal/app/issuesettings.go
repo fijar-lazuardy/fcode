@@ -323,7 +323,7 @@ func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, pr
 			sc.Children(func() {
 				for i := range tr.Scopes {
 					scope := tr.Scopes[i]
-					if menuRow(c, "sc-"+scope.Key, scope.Key+" · "+scope.Name).Clicked() {
+					if textMenuRow(c, "sc-"+scope.Key, scope.Key+" · "+scope.Name).Clicked() {
 						open = false
 						a.bindProject(e, projectID, tr.Tracker, scope.Key)
 					}
