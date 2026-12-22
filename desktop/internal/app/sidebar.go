@@ -274,7 +274,7 @@ func (a *App) threadRow(c *ui.Context, e *Env, th state.ThreadSummary, picked *s
 		})
 		ui.Column(c).Gap(2).Grow(1).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				text := ui.Text(c, label).NoWrap().Ellipsis("…").Grow(1)
+				text := ui.Text(c, label).SingleLine().Grow(1)
 				switch {
 				case unread:
 					text.FontWeight(600)
@@ -329,7 +329,7 @@ func (a *App) threadMeta(c *ui.Context, th state.ThreadSummary) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		if branch != "" {
 			ui.Icon(c, iconGitBranch).FontSize(10).TextColor(t.TextMuted)
-			ui.Text(c, branch).FontSize(10).TextColor(t.TextMuted).NoWrap().Ellipsis("…").MaxWidth(116)
+			ui.Text(c, branch).FontSize(10).TextColor(t.TextMuted).SingleLine().MaxWidth(116)
 		}
 		if hasPR {
 			color := prStateColor(t, pr.State())
