@@ -80,17 +80,17 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 	} {
-		for _, width := range []int{1100, 480} {
+		for _, width := range []float32{1100, 480} {
 			t.Run(tc.name, func(t *testing.T) {
 				h := repoThread(t)
-				h.resize(float32(width), 760)
+				h.resize(width, 760)
 				tc.open(h)
 				name := "narrow-" + tc.name
 				if width == 1100 {
 					name = "wide-" + tc.name
 				}
 				h.snapshot(name)
-				h.withinWindow(float32(width))
+				h.withinWindow(width)
 				if box, ok := h.tt.Find("Message"); ok {
 					h.inOrder(box.X+box.W+4, "Attach images", "Toggle Markdown preview", "Model", "Send")
 				}

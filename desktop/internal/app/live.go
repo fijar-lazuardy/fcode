@@ -69,6 +69,7 @@ func (a *App) reconcile() {
 	a.loadShownTrackers()
 	a.openCreated()
 	a.dropUsageFilters()
+	a.syncChanges()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

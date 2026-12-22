@@ -41,7 +41,7 @@ func (a *App) fileChangeTurnItem(e *Env, it state.TurnItem) {
 func (a *App) openDiffFor(e *Env, filePath string) {
 	gp := a.getGitPanel(e)
 	gp.source = "thread"
-	gp.sourceIdx = 1
+	gp.sourceIdx.Set(1)
 	gp.selectedFile = filePath
 	key := a.gitPanelKey(e)
 	if !a.rightPanelOpen[key] {

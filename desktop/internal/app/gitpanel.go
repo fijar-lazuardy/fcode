@@ -44,30 +44,36 @@ type gitPanel struct {
 	diffErr     string
 
 	// changes view of the right panel
-	source          string        // "working", "thread" or "branch": which diff the panel shows
-	sourceIdx       int           // the segmented control's index: 0 working, 1 thread, 2 branch
-	viewIdx         int           // the segmented control's index: 0 changes, 1 files
-	threadDiffFiles []changedFile // the thread's diff's files, parsed once on load
-	branchDiffFiles []changedFile // the branch comparison's files, parsed once on load
+	source          string          // "working", "thread" or "branch": which diff the panel shows
+	sourceIdx       *ui.Signal[int] // the segmented control's index: 0 working, 1 thread, 2 branch
+	viewIdx         *ui.Signal[int] // the segmented control's index: 0 changes, 1 files
+	threadDiffFiles []changedFile   // the thread's diff's files, parsed once on load
+	branchDiffFiles []changedFile   // the branch comparison's files, parsed once on load
 	branchDiffText  string
 	branchDiffErr   string
-	baseRef         string   // chosen comparison branch; "" = server default
+	baseRef         string             // chosen comparison branch; "" = server default
+	basePick        *ui.Signal[string] // the picker's value, which follows baseRef
+	listScroll      *ui.ScrollState
 	branchRefs      []string // local branches offered by the picker
 	branchRefsLoad  bool
 	branchRefsErr   string
 	branchRefsRepo  bool
 	diffViewer      *editor.DiffState
-	diffViewerKey   string
+	diffViewerFile  *parsedFileDiff // what diffViewer holds
+	diffUnreadable  bool            // it is not a patch the viewer reads
+	parsedPick      diffPick        // the selected file last parsed
+	parsedDiff      *parsedFileDiff
 	fileEditor      *editor.State
 	fileEditorPath  string
 	fileEditorText  string
 
 	// files view of the right panel
 	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
-	treeOpen      map[string]*bool       // key = relative dir, open state (pointer for ui.Tree)
-	treeLoading   map[string]bool        // key = relative dir, loading state
-	treeErr       map[string]string      // key = relative dir, error message
-	treeTruncated map[string]bool        // key = relative dir, listing was truncated
+	treeOpen      *ui.Set[string]        // relative dirs that are open
+	treeScroll    *ui.ScrollState
+	treeLoading   map[string]bool   // key = relative dir, loading state
+	treeErr       map[string]string // key = relative dir, error message
+	treeTruncated map[string]bool   // key = relative dir, listing was truncated
 	fileView      struct {
 		Path      string // workspace-relative path of the file being viewed
 		Contents  string // file contents
@@ -206,7 +212,12 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 		gp = &gitPanel{
 			source:        "working",
 			treeChildren:  map[string][]fileEntry{},
-			treeOpen:      map[string]*bool{},
+			sourceIdx:     ui.NewSignal(0),
+			viewIdx:       ui.NewSignal(0),
+			basePick:      ui.NewSignal(""),
+			listScroll:    ui.NewScrollState(),
+			treeOpen:      ui.NewSet[string](),
+			treeScroll:    ui.NewScrollState(),
 			treeLoading:   map[string]bool{},
 			treeErr:       map[string]string{},
 			treeTruncated: map[string]bool{},
@@ -725,11 +736,7 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 	ui.ButtonBase().Label(f.Path).
 		Style(s.Padding(4, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
-			icon, color := fileIconFor(f.Path)
-			if color == (s.Color{}) {
-				color = s.Palette.TextMuted
-			}
-			ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
+			fileIcon(fileIconFor(f.Path))
 			ui.Text(filepath.Base(f.Path)).Style(s.FontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
 			if dir := filepath.Dir(f.Path); dir != "." && dir != "" {
 				ui.Text(dir).Style(s.FontSize(10), s.TextColor(pal.subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))

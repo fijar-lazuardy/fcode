@@ -92,7 +92,8 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		}, [][]string{{longFile, "+21", "-12", "Comment on " + longFile}}},
 		{"diff", func(t *testing.T) *harness {
 			h, gp := panel(t)
-			gp.source, gp.sourceIdx, gp.selectedFile = "thread", 1, longPath
+			gp.source, gp.selectedFile = "thread", longPath
+			gp.sourceIdx.Set(1)
 			gp.turnDiffText = fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1 +1 @@\n-old\n+new\n", longPath)
 			h.a.parseThreadDiffFiles(gp)
 			return h
