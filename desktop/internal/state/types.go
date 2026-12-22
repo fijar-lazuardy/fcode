@@ -148,6 +148,8 @@ type ThreadInfo struct {
 	ModelSelection  json.RawMessage `json:"modelSelection"`
 	RuntimeMode     string          `json:"runtimeMode"`
 	InteractionMode string          `json:"interactionMode"`
+
+	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
 }
 
 type Run struct {
@@ -155,12 +157,24 @@ type Run struct {
 	Ordinal   int     `json:"ordinal"`
 	Status    string  `json:"status"`
 	StartedAt *string `json:"startedAt"`
+
+	UserMessageID    string  `json:"userMessageId"`
+	ActiveAttemptID  *string `json:"activeAttemptId"`
+	ProviderThreadID *string `json:"providerThreadId"`
+
+	// Set while queued. A held run waits for the user to resume the queue; one
+	// with SteerWhenReadyRunID joins that run as soon as its turn is up.
+	QueuePosition       *int            `json:"queuePosition"`
+	QueueHeld           bool            `json:"queueHeld"`
+	SteerWhenReadyRunID *string         `json:"steerWhenReadyRunId"`
+	FreshContext        bool            `json:"freshContext"`
+	OutputSchema        json.RawMessage `json:"outputSchema,omitempty"`
 }
 
-// Active reports a run that has not finished.
+// Active reports a run that is under way.
 func (r Run) Active() bool {
 	switch r.Status {
-	case "preparing", "queued", "starting", "running", "waiting":
+	case "preparing", "starting", "running", "waiting":
 		return true
 	}
 	return false

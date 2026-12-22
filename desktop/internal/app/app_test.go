@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,6 +242,7 @@ type threadSnap struct {
 	items    []any // state.TurnItem drops fields it does not know, so items are maps
 	requests []map[string]any
 	model    *state.ModelSelection
+	extra    map[string]any // more projection fields
 }
 
 func (h *harness) thread(id string, snap threadSnap) {
@@ -249,13 +251,12 @@ func (h *harness) thread(id string, snap threadSnap) {
 		m := asMap(it)
 		rows[i] = map[string]any{"position": i, "visibility": "local", "sourceThreadId": id, "sourceItemId": m["id"], "item": m}
 	}
-	h.b.push(h.t, state.SubscribeThreadRPC, map[string]any{
-		"kind": "snapshot", "snapshotSequence": 1,
-		"projection": map[string]any{
-			"thread": map[string]any{"id": id, "title": "Fix the bug", "modelSelection": snap.model}, "runs": snap.runs,
-			"attempts": []any{}, "runtimeRequests": snap.requests, "turnItems": snap.items, "visibleTurnItems": rows,
-		},
-	})
+	projection := map[string]any{
+		"thread": map[string]any{"id": id, "title": "Fix the bug", "modelSelection": snap.model}, "runs": snap.runs,
+		"attempts": []any{}, "runtimeRequests": snap.requests, "turnItems": snap.items, "visibleTurnItems": rows,
+	}
+	maps.Copy(projection, snap.extra)
+	h.b.push(h.t, state.SubscribeThreadRPC, map[string]any{"kind": "snapshot", "snapshotSequence": 1, "projection": projection})
 	h.settle()
 }
 
