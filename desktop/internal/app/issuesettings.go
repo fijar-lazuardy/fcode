@@ -283,7 +283,7 @@ func (a *App) issueTrackerBindings(c *ui.Context, e *Env, s *itSettings, tr issu
 	for i := range projects {
 		p := projects[i]
 		ui.Row(c.Key("itb-" + tr.Tracker + "-" + p.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.Title).Grow(1).NoWrap().Ellipsis("…")
+			ui.Text(c, p.Title).Grow(1).SingleLine()
 			bound := s.bindings[p.ID]
 			boundHere := bound.Tracker == tr.Tracker && bound.Scope != ""
 			label := "Not bound"

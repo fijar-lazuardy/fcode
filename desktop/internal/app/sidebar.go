@@ -223,7 +223,7 @@ func (a *App) projectHeader(c *ui.Context, e *Env, title, projectID string, pick
 	t, p := c.Theme(), pal(c)
 	ui.Row(c.Key("project|"+e.ID()+"|"+projectID)).Gap(8).Padding(4, 4, 4, 10).Margin(8, 0, 2, 0).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, iconFolder).FontSize(15).TextColor(t.TextMuted)
-		ui.Text(c, title).FontWeight(500).NoWrap().Ellipsis("…").Grow(1)
+		ui.Text(c, title).FontWeight(500).SingleLine().Grow(1)
 		if projectID == "" {
 			return
 		}

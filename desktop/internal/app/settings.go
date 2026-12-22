@@ -227,8 +227,8 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 		for _, d := range clients {
 			ui.Row(c.Key(d.SessionID)).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, d.name()).NoWrap().Ellipsis("…")
-					ui.Text(c, d.details()).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					ui.Text(c, d.name()).SingleLine()
+					ui.Text(c, d.details()).FontSize(12).TextColor(t.TextMuted).SingleLine()
 				})
 				if d.Current {
 					ui.Badge(c, "This device")

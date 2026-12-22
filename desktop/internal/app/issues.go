@@ -678,7 +678,7 @@ func (a *App) issueEntryRow(c *ui.Context, e *Env, ip *issuePanel, projectID str
 		ui.Column(c).Gap(3).Grow(1).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, entry.DisplayKey).FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).NoWrap().Ellipsis("…")
+				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).SingleLine()
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				if author := entry.Author.label(); author != "" {
@@ -1143,7 +1143,7 @@ func issueCheckRow(c *ui.Context, key, label string, selected bool) ui.Element {
 		} else {
 			ui.Box(c).Width(13)
 		}
-		ui.Text(c, label).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, label).FontSize(12).Grow(1).SingleLine()
 	})
 	return b
 }

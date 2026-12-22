@@ -106,7 +106,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, title).FontWeight(600).NoWrap().Ellipsis("…").Grow(1)
+			ui.Text(c, title).FontWeight(600).SingleLine().Grow(1)
 			if cwd != "" {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
 					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)

@@ -755,11 +755,11 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		} else {
 			ic.TextColor(t.TextMuted)
 		}
-		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).SingleLine()
 
 		dir := filepath.Dir(f.Path)
 		if dir != "." && dir != "" {
-			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(200)
+			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(200)
 		}
 
 		if f.Insertions > 0 {
@@ -1049,7 +1049,7 @@ func (a *App) textGenModelRow(c *ui.Context, e *Env, gp *gitPanel) {
 			b.Background(t.SurfaceHover)
 		}
 		b.Children(func() {
-			ui.Text(c, modelLabel).FontSize(11).NoWrap().Ellipsis("…").MaxWidth(200)
+			ui.Text(c, modelLabel).FontSize(11).SingleLine().MaxWidth(200)
 			ui.Icon(c, iconChevron).FontSize(10).TextColor(t.TextMuted)
 		})
 		if b.Clicked() {
@@ -1084,7 +1084,7 @@ func (a *App) textGenModelPopover(c *ui.Context, e *Env, gp *gitPanel, anchor ui
 						r.Children(func() {
 							providerIcon(c, p.Driver, p.Name(), 14)
 							ui.Column(c).Grow(1).Children(func() {
-								ui.Text(c, name).FontSize(12).NoWrap().Ellipsis("…")
+								ui.Text(c, name).FontSize(12).SingleLine()
 								ui.Text(c, p.Name()).FontSize(10).TextColor(t.TextMuted).NoWrap()
 							})
 							if current {

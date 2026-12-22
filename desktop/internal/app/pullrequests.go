@@ -691,7 +691,7 @@ func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, e
 		ui.Column(c).Gap(3).Grow(1).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf("#%d", entry.Number)).FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).NoWrap().Ellipsis("…")
+				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).SingleLine()
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				if author := entry.Author.label(); author != "" {
@@ -783,7 +783,7 @@ func (a *App) prDetailView(c *ui.Context, e *Env, pp *prPanel, projectID string)
 				}
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, iconGitBranch).FontSize(11).TextColor(t.TextMuted)
-					ui.Text(c, d.HeadBranch+" → "+d.BaseBranch).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…").MaxWidth(260)
+					ui.Text(c, d.HeadBranch+" → "+d.BaseBranch).FontSize(11).TextColor(t.TextMuted).SingleLine().MaxWidth(260)
 				})
 			})
 
@@ -1003,7 +1003,7 @@ func (a *App) prCommentRow(c *ui.Context, cm prComment) {
 				ui.Text(c, label).FontSize(10).TextColor(t.TextMuted).NoWrap()
 			}
 			if cm.Path != nil && *cm.Path != "" {
-				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).NoWrap().Ellipsis("…").MaxWidth(240)
+				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(240)
 			}
 		})
 		if strings.TrimSpace(cm.Body) != "" {
@@ -1146,7 +1146,7 @@ func (a *App) prCheckRow(c *ui.Context, ck prCheck) {
 	ui.Row(c.Key("check-"+ck.Name)).Gap(8).AlignItems(ui.Center).Padding(3, 4).Children(func() {
 		icon, color := checkStatusIcon(t, ck.Status)
 		ui.Icon(c, icon).FontSize(13).TextColor(color)
-		ui.Text(c, ck.Name).FontSize(12).Grow(1).NoWrap().Ellipsis("…")
+		ui.Text(c, ck.Name).FontSize(12).Grow(1).SingleLine()
 		if ck.Required {
 			ui.Text(c, "required").FontSize(10).TextColor(pal(c).subtle)
 		}
