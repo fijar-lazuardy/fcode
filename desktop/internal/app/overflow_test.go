@@ -90,7 +90,8 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 		if !h.blank(ui.Rect{X: row.X + row.W - 9, Y: row.Y + 4, W: 8, H: row.H - 8}) {
 			t.Errorf("%s: the title is drawn into its row's padding", panel)
 		}
-		h.a.getPRPanel(e, "p1").open, h.a.getIssuePanel(e, "p1").open = false, false
+		h.a.getPRPanel(e, "p1").open = false
+		h.a.getIssuePanel(e, "p1").open.Set(false)
 		h.settle()
 	}
 

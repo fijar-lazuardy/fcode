@@ -170,13 +170,14 @@ func TestLateWriteRepliesLeaveTheOpenItemAlone(t *testing.T) {
 		h.a.addIssueComment(e, "p1", "first")
 		h.a.loadPRDetail(e, "p1", prEntry(2))
 		h.a.loadIssueDetail(e, "p1", issueEntry("OPS", 2))
-		pp.commentDraft, ip.commentDraft = "second", "second"
+		pp.commentDraft = "second"
+		ip.commentDraft.Set("second")
 		h.settle()
 		if pp.commentDraft != "second" || pp.writeErr != "" || pp.writing || pp.detailLoading || pp.detail == nil || pp.detail.Number != 2 {
 			t.Errorf("fails %v: PR draft %q, err %q, writing %v, loading %v, detail %+v", fails, pp.commentDraft, pp.writeErr, pp.writing, pp.detailLoading, pp.detail)
 		}
-		if ip.commentDraft != "second" || ip.writeErr != "" || ip.writing || ip.detailLoading || ip.detail == nil || ip.detail.Key != "OPS-2" {
-			t.Errorf("fails %v: issue draft %q, err %q, writing %v, loading %v, detail %+v", fails, ip.commentDraft, ip.writeErr, ip.writing, ip.detailLoading, ip.detail)
+		if ip.commentDraft.Peek() != "second" || ip.writeErr != "" || ip.writing || ip.detailLoading || ip.detail == nil || ip.detail.Key != "OPS-2" {
+			t.Errorf("fails %v: issue draft %q, err %q, writing %v, loading %v, detail %+v", fails, ip.commentDraft.Peek(), ip.writeErr, ip.writing, ip.detailLoading, ip.detail)
 		}
 	}
 }
