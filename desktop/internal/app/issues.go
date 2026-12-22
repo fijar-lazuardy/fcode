@@ -905,7 +905,7 @@ func (a *App) issueStateControl(c *ui.Context, e *Env, ip *issuePanel, projectID
 		card(c.Key("issue-state-card")).Gap(2).Padding(6).Children(func() {
 			for i := range d.States {
 				st := d.States[i]
-				if menuRow(c, "st-"+st.Name, st.Name).Clicked() {
+				if textMenuRow(c, "st-"+st.Name, st.Name).Clicked() {
 					ip.statePickerOpen = false
 					if st.Name != d.State.Name {
 						a.setIssueState(e, projectID, st.Name)
@@ -969,7 +969,7 @@ func (a *App) issueScopeSelect(c *ui.Context, e *Env, ip *issuePanel) {
 			card(c.Key("issue-new-scope-card")).Gap(2).Padding(6).Children(func() {
 				for i := range ip.scopes {
 					sc := ip.scopes[i]
-					if menuRow(c, "nsc-"+sc.Scope, sc.Scope).Clicked() {
+					if textMenuRow(c, "nsc-"+sc.Scope, sc.Scope).Clicked() {
 						ip.createScope = sc.Scope
 						ip.scopePickOpen = false
 					}

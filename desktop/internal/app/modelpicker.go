@@ -228,11 +228,19 @@ func slicesContainsProvider(ps []state.Provider, id string) bool {
 	return false
 }
 
+// menuRow is an empty row; the caller draws its content.
 func menuRow(c *ui.Context, key, label string) ui.Element {
 	r := ui.ButtonBase(c.Key(key)).Label(label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
 	if r.Hovered() {
 		r.Background(c.Theme().SurfaceHover)
 	}
+	return r
+}
+
+// textMenuRow is a menuRow that shows only its label.
+func textMenuRow(c *ui.Context, key, label string) ui.Element {
+	r := menuRow(c, key, label)
+	r.Children(func() { ui.Text(c, label).SingleLine().Grow(1) })
 	return r
 }
 

@@ -394,7 +394,7 @@ func (m *mentionState) emptyLabel() string {
 func (a *App) mentionRow(c *ui.Context, i int, item menuItem) ui.Element {
 	t := c.Theme()
 	m := &a.mention
-	r := ui.ButtonBase(c.Key("menu-"+item.label)).Label(item.label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
+	r := ui.ButtonBase(c.Key("menu-"+item.label+"|"+item.insert)).Label(item.label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
 	if i == m.index || r.Hovered() {
 		r.Background(t.SurfaceHover)
 	}

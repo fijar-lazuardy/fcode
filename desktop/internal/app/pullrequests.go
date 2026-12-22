@@ -899,7 +899,7 @@ func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID strin
 		card(c.Key("pr-merge-card")).Gap(2).Padding(6).Children(func() {
 			for _, m := range methods {
 				method := m
-				if menuRow(c, "mm-"+method, mergeMethodLabel(method)).Clicked() {
+				if textMenuRow(c, "mm-"+method, mergeMethodLabel(method)).Clicked() {
 					pp.mergeMenuOpen = false
 					a.runPRAction(e, projectID, "merge", method)
 				}

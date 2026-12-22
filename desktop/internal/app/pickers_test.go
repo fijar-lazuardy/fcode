@@ -89,6 +89,10 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 				t.Fatalf("did not open; texts %q", h.tt.Texts())
 			}
 			for _, choice := range tc.clicks[1:] {
+				// A row's label finds it even when nothing is drawn in it.
+				if r, ok := h.tt.Find(choice); !ok || h.blank(r) {
+					t.Errorf("the choice %q is a blank row", choice)
+				}
 				h.click(choice)
 			}
 			if isOpen() {
