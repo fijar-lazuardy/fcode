@@ -354,7 +354,7 @@ func (a *App) mentionPopover(c *ui.Context, ta ui.Element) {
 	m := &a.mention
 	ui.PopoverBase(c, ta, &m.popOpen, func(panel ui.Element) {
 		panel.AttachTo(ta, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).
-			MinWidth(340).MaxWidth(560).Radius(12).Background(t.Background).Border(1, t.Border).
+			MinWidth(340).MaxWidth(fitWindow(c, 560)).Radius(12).Background(t.Background).Border(1, t.Border).
 			Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip()
 		ui.Scroll(c).MaxHeight(260).Children(func() {
 			ui.Column(c).Gap(2).Padding(6).Children(func() {
@@ -404,9 +404,14 @@ func (a *App) mentionRow(c *ui.Context, i int, item menuItem) ui.Element {
 		} else {
 			providerIcon(c, item.driver, item.provider, 14)
 		}
-		ui.Text(c, item.label).NoWrap()
+		// Files often differ only in their ending or their nearest folder, so
+		// both are cut in the middle, and the name leaves the folder some room.
+		ui.Text(c, item.label).SingleLine().TruncateMiddle().MaxWidth(fitWindow(c, 560) - 200)
 		if item.sub != "" {
-			ui.Text(c, item.sub).TextColor(t.TextMuted).FontSize(12).SingleLine().Shrink(1)
+			sub := ui.Text(c, item.sub).TextColor(t.TextMuted).FontSize(12).SingleLine().Shrink(1)
+			if item.icon == iconFile {
+				sub.TruncateMiddle()
+			}
 		}
 		ui.Spacer(c)
 	})
