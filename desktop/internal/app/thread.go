@@ -247,13 +247,24 @@ func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
 		ui.Text(c, firstLine(it.Text, rawString(it.Raw, "message"), "Error")).Wrap().TextColor(t.Danger)
 	case "file_change", "checkpoint":
 		a.turnItemExpanded(c, e, it)
-	default:
+	case "proposed_plan":
 		ui.Text(c, summary(it)).Wrap().TextColor(t.TextMuted).FontSize(12)
+	default:
+		a.workItem(c, e, it)
 	}
 }
 
 // summary is the collapsed one-line row of a work item.
 func summary(it state.TurnItem) string {
+	s := workLabel(it.Type, it.Title, rawString(it.Raw, "input"), rawString(it.Raw, "prompt"), it.Text)
+	if it.Status != "" && it.Status != "completed" {
+		s += " · " + it.Status
+	}
+	return s
+}
+
+// workLabel names a work item by its type and the first detail that is not blank.
+func workLabel(typ string, details ...string) string {
 	label := map[string]string{
 		"reasoning": "Thinking", "command_execution": "Ran", "file_change": "Edited files",
 		"file_search": "Searched files", "web_search": "Searched the web", "todo_list": "Updated the plan",
@@ -261,19 +272,14 @@ func summary(it state.TurnItem) string {
 		"user_input_request": "Asked a question", "system_notice": "Notice", "compaction": "Compacted the context",
 		"subagent": "Subagent", "dynamic_tool": "Tool", "checkpoint": "Checkpoint",
 		"run_interrupt_request": "Stop requested", "run_interrupt_result": "Stopped",
-	}[it.Type]
+	}[typ]
 	if label == "" {
-		label = strings.ReplaceAll(it.Type, "_", " ")
+		label = strings.ReplaceAll(typ, "_", " ")
 	}
-	detail := firstLine(it.Title, rawString(it.Raw, "input"), rawString(it.Raw, "prompt"), it.Text)
-	s := label
-	if detail != "" {
-		s += ": " + detail
+	if detail := firstLine(details...); detail != "" {
+		label += ": " + detail
 	}
-	if it.Status != "" && it.Status != "completed" {
-		s += " · " + it.Status
-	}
-	return s
+	return label
 }
 
 func firstLine(candidates ...string) string {

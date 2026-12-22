@@ -1,0 +1,321 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+func workItemJSON(id, typ, status string, ordinal int, fields map[string]any) map[string]any {
+	m := map[string]any{"id": id, "type": typ, "threadId": "t1", "status": status, "ordinal": ordinal,
+		"title": nil, "updatedAt": fmt.Sprintf("2026-12-22T01:00:%02dZ", ordinal)}
+	for k, v := range fields {
+		m[k] = v
+	}
+	return m
+}
+
+func workHarness(t *testing.T, items ...any) *harness {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{items: items})
+	return h
+}
+
+// serveItems answers getTurnItem as the server does, with the whole item.
+func (h *harness) serveItems(items map[string]map[string]any) {
+	h.b.reply["orchestration.getTurnItem"] = func(p map[string]any) (any, error) {
+		if p["threadId"] != "t1" {
+			return nil, fmt.Errorf("wrong thread %v", p["threadId"])
+		}
+		return map[string]any{"item": items[p["itemId"].(string)]}, nil
+	}
+}
+
+func (h *harness) update(seq int, item map[string]any) {
+	h.b.push(h.t, state.SubscribeThreadRPC, map[string]any{
+		"kind": "event", "sequence": seq,
+		"event": map[string]any{"type": "turn-item.updated", "threadId": "t1", "payload": item},
+	})
+	h.settle()
+}
+
+func (h *harness) itemFetches() (n int) {
+	for _, s := range h.b.sent {
+		if s.tag == "orchestration.getTurnItem" {
+			n++
+		}
+	}
+	return n
+}
+
+// The stream carries no command output, so a row must say what failed on its
+// own line and get the output only when the user asks for it.
+func TestFailedCommandOpensToItsOutputAndExitCode(t *testing.T) {
+	wire := workItemJSON("c1", "command_execution", "failed", 1, map[string]any{
+		"input": "go test ./...\ngo vet ./...", "outputOmitted": true, "exitCode": 2})
+	full := workItemJSON("c1", "command_execution", "failed", 1, map[string]any{
+		"input": "go test ./...\ngo vet ./...", "output": "\x1b[31mFAIL\x1b[0m thread_test.go:12\r\n", "exitCode": 2})
+	h := workHarness(t, wire)
+	h.serveItems(map[string]map[string]any{"c1": full})
+
+	if !h.tt.HasText("exit code 2") {
+		t.Fatalf("the closed row hides the failure: %q", h.tt.Texts())
+	}
+	if h.tt.HasText("go vet") || h.itemFetches() != 0 {
+		t.Fatalf("a closed row loaded its details: %q", h.tt.Texts())
+	}
+	h.click("Ran: go test ./...")
+	for _, want := range []string{"go vet ./...", "FAIL thread_test.go:12", "Exit code 2"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("missing %q in %q", want, h.tt.Texts())
+		}
+	}
+	h.click("Copy output")
+	if got := h.tt.Clipboard(); got != "FAIL thread_test.go:12" {
+		t.Errorf("copied %q", got)
+	}
+	h.click("Ran: go test ./...")
+	if h.tt.HasText("FAIL thread_test.go:12") || h.tt.HasText("Exit code 2") {
+		t.Fatalf("the row did not close: %q", h.tt.Texts())
+	}
+}
+
+// Updates replace the item while it streams. The row the user opened stays
+// open, and asks again only once the command has ended.
+func TestOpenRowSurvivesStreamingUpdates(t *testing.T) {
+	running := func(ordinal int) map[string]any {
+		return workItemJSON("c1", "command_execution", "running", ordinal, map[string]any{"input": "make", "outputOmitted": true})
+	}
+	h := workHarness(t, running(1))
+	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "running", 1, map[string]any{"input": "make", "output": "step 1"})})
+	h.click("Ran: make")
+	h.update(2, running(1))
+	h.update(3, running(1))
+	if !h.tt.HasText("step 1") || !h.tt.HasText("Still running") {
+		t.Fatalf("the update closed the row: %q", h.tt.Texts())
+	}
+	if n := h.itemFetches(); n != 1 {
+		t.Fatalf("%d fetches while running, want 1", n)
+	}
+	h.tt.Advance(time.Second) // the list glides to its end
+	h.snapshot("worklog-running")
+
+	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "make", "output": "step 1\nstep 2", "exitCode": 0})})
+	h.update(4, workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "make", "outputOmitted": true, "exitCode": 0}))
+	h.settle() // the reply to the fetch that frame started
+	if !h.tt.HasText("step 2") || !h.tt.HasText("Exit code 0") || h.itemFetches() != 2 {
+		t.Fatalf("the finished output is not shown after %d fetches: %q", h.itemFetches(), h.tt.Texts())
+	}
+}
+
+// Rows are virtualized: one scrolled out of view is not built, and must come
+// back as the user left it.
+func TestOpenRowSurvivesScrolling(t *testing.T) {
+	items := []any{workItemJSON("r1", "reasoning", "completed", 0, map[string]any{"text": "First thought\n\nand its conclusion"})}
+	for i := 1; i < 80; i++ {
+		items = append(items, map[string]any{"id": fmt.Sprintf("m%d", i), "type": "assistant_message", "threadId": "t1", "ordinal": i, "text": "Filler"})
+	}
+	h := workHarness(t, items...)
+	list := h.a.listState(envID + "/t1")
+	list.ScrollTo(0, ui.Start)
+	h.settle()
+	h.click("Thinking: First thought")
+	if !h.tt.HasText("and its conclusion") {
+		t.Fatalf("the thought did not open: %q", h.tt.Texts())
+	}
+	list.ScrollToEnd()
+	h.settle()
+	if h.tt.HasText("First thought") {
+		t.Fatal("the row is still built; the test proves nothing")
+	}
+	list.ScrollTo(0, ui.Start)
+	h.settle()
+	if !h.tt.HasText("and its conclusion") {
+		t.Fatalf("scrolling closed the row: %q", h.tt.Texts())
+	}
+}
+
+// The newest row sits at the bottom edge. Its details would open below the
+// fold, where a click seems to do nothing.
+func TestOpeningTheLastRowShowsItsDetails(t *testing.T) {
+	var items []any
+	for i := range 40 {
+		items = append(items, map[string]any{"id": fmt.Sprintf("m%d", i), "type": "assistant_message", "threadId": "t1", "ordinal": i, "text": "Filler"})
+	}
+	h := workHarness(t, append(items, workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "outputOmitted": true, "exitCode": 0}))...)
+	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "output": strings.Repeat("step\n", 60), "exitCode": 0})})
+	h.click("Ran: make")
+	row, _ := h.tt.Find("Ran: make")
+	end, _ := h.tt.Find("Exit code 0")
+	if row.H == 0 || end.H == 0 {
+		t.Fatalf("out of view: row %+v, exit code %+v", row, end)
+	}
+}
+
+// Laying out a megabyte of output freezes the window. The end stays visible,
+// where errors are, and copying still gives everything.
+func TestHugeOutputIsCapped(t *testing.T) {
+	var b strings.Builder
+	for i := range 20_000 {
+		fmt.Fprintf(&b, "line %d\n", i)
+	}
+	b.WriteString("the error" + transportCut)
+	h := workHarness(t, workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "make", "outputOmitted": true}))
+	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "make", "output": b.String()})})
+	start := time.Now()
+	h.click("Ran: make")
+	t.Logf("opening took %v", time.Since(start))
+	shown := 0
+	for _, s := range h.tt.Texts() {
+		shown += len(s)
+	}
+	if shown > 2*maxShownBytes {
+		t.Fatalf("%d bytes laid out", shown)
+	}
+	for _, want := range []string{"line 0\n", "the error", "lines not shown", "The server cut this short"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if h.tt.HasText("output truncated for transport") {
+		t.Error("the server's marker is shown as if the command printed it")
+	}
+	h.click("Copy output")
+	if got := h.tt.Clipboard(); !strings.Contains(got, "line 10000\n") || !strings.HasSuffix(got, "the error") {
+		t.Errorf("copying lost output: %d bytes", len(got))
+	}
+}
+
+func TestElideKeepsBothEnds(t *testing.T) {
+	for name, s := range map[string]string{
+		"one long line": strings.Repeat("é", maxShownBytes),
+		"many lines":    strings.Repeat("a\n", 5000) + "end",
+		"long lines":    strings.Repeat(strings.Repeat("x", 9000)+"\n", 20),
+	} {
+		head, tail, hidden := elide(s)
+		if hidden == "" || !strings.HasPrefix(s, head) || !strings.HasSuffix(s, tail) || head == "" || tail == "" {
+			t.Errorf("%s: head %d, tail %d, hidden %q", name, len(head), len(tail), hidden)
+		}
+		if len(head)+len(tail) > maxShownBytes+4 || strings.Count(head+tail, "\n") > maxShownLines {
+			t.Errorf("%s: over the cap: %d bytes", name, len(head)+len(tail))
+		}
+		if strings.ContainsRune(head+tail, '\uFFFD') || !json.Valid([]byte(`"`+strings.ReplaceAll(head[:10], "\n", " ")+`"`)) {
+			t.Errorf("%s: cut inside a character", name)
+		}
+	}
+	if head, tail, hidden := elide("short\ntext"); head != "short\ntext" || tail != "" || hidden != "" {
+		t.Errorf("short text changed: %q %q %q", head, tail, hidden)
+	}
+}
+
+// A row that opens to nothing new teaches people not to click.
+func TestRowsWithoutMoreDetailAreNotButtons(t *testing.T) {
+	h := workHarness(t,
+		workItemJSON("n1", "system_notice", "completed", 1, map[string]any{"message": "Reconnected"}),
+		workItemJSON("c1", "command_execution", "completed", 2, map[string]any{"input": "true", "exitCode": 0}),
+		workItemJSON("s1", "file_search", "completed", 3, map[string]any{"pattern": "*.go"}),
+		workItemJSON("h1", "handoff", "completed", 4, nil),
+		workItemJSON("p1", "proposed_plan", "completed", 5, map[string]any{"markdown": "# Plan\n\nlong"}),
+		workItemJSON("w1", "web_search", "completed", 6, map[string]any{"patterns": []string{"go generics"}, "results": []any{map[string]any{"title": "Docs"}}}),
+	)
+	for _, label := range []string{"Notice: Reconnected", "Ran: true", "Searched files: *.go", "handoff", "Proposed a plan"} {
+		if !h.tt.HasText(label) {
+			t.Errorf("missing row %q in %q", label, h.tt.Texts())
+		}
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, label); ok {
+			t.Errorf("%q looks expandable but has nothing to show", label)
+		}
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Searched the web: go generics"); !ok {
+		t.Error("the search with results is not expandable")
+	}
+}
+
+func TestFailedFetchCanBeRetried(t *testing.T) {
+	h := workHarness(t, workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "ls", "outputOmitted": true}))
+	h.b.reply["orchestration.getTurnItem"] = func(map[string]any) (any, error) { return nil, errors.New("connection lost") }
+	h.click("Ran: ls")
+	if !h.tt.HasText("connection lost") || h.itemFetches() != 1 {
+		t.Fatalf("%d fetches, texts %q", h.itemFetches(), h.tt.Texts())
+	}
+	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 1, map[string]any{"input": "ls", "output": "main.go"})})
+	h.click("Retry")
+	if !h.tt.HasText("main.go") || h.tt.HasText("connection lost") {
+		t.Fatalf("retry did not load: %q", h.tt.Texts())
+	}
+}
+
+func TestToolValuesReadAsText(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`"plain"`, "plain"},
+		{`[{"type":"text","text":"a"},{"type":"image","mimeType":"image/png"}]`, "a\n[image]"},
+		{`{"content":[{"type":"text","text":"{\"id\":12345678901234567890}"}],"isError":false}`, "{\n  \"id\": 12345678901234567890\n}"},
+		{`{"t3McpApp":{},"result":{"content":[{"type":"text","text":"hi"}]}}`, "hi"},
+		{`{"z":1,"a":[2]}`, "{\n  \"z\": 1,\n  \"a\": [\n    2\n  ]\n}"},
+		{`{"content":[],"structuredContent":{"n":1}}`, "{\n  \"content\": [],\n  \"structuredContent\": {\n    \"n\": 1\n  }\n}"},
+		{`null`, ""}, {`{}`, ""},
+	} {
+		if got := toolText(json.RawMessage(tc.in)); got != tc.want {
+			t.Errorf("toolText(%s) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := toolInputText(json.RawMessage(`{"path":"a.go","limit":5,"q":""}`)); got != "path: a.go\nlimit: 5\nq: \"\"" {
+		t.Errorf("input %q", got)
+	}
+	if got := answerText(json.RawMessage(`{"answers":["Yes","Later"]}`)); got != "Yes, Later" {
+		t.Errorf("answer %q", got)
+	}
+}
+
+func TestWorkLogLayout(t *testing.T) {
+	long := strings.Repeat("averyveryverylongtokenwithoutspaces/", 12)
+	cmd := map[string]any{"input": "go test ./internal/app/... -run 'TestWorkLog' -count=1 && go vet ./... && go build ./...", "outputOmitted": true, "exitCode": 1}
+	out := map[string]any{"input": cmd["input"], "exitCode": 1,
+		"output": "ok  \tinternal/state\t0.02s\n--- FAIL: TestWorkLog (0.00s)\n\tworklog_test.go:42: want open\n" + long + "\nFAIL"}
+	h := workHarness(t,
+		map[string]any{"id": "u1", "type": "user_message", "threadId": "t1", "text": "Why does it fail?"},
+		workItemJSON("r1", "reasoning", "completed", 1, map[string]any{"text": "The test fails first.\n\nThen I should look at **state**, since `Raw` is replaced."}),
+		workItemJSON("c0", "command_execution", "completed", 2, map[string]any{"input": "git status --short", "outputOmitted": true, "exitCode": 0}),
+		workItemJSON("c1", "command_execution", "failed", 3, cmd),
+		workItemJSON("f1", "file_search", "completed", 4, map[string]any{"pattern": "HoldPlace", "results": []any{
+			map[string]any{"fileName": "ui/list.go", "line": 432, "column": 21, "preview": "func (s *ListState) HoldPlace()"},
+			map[string]any{"fileName": "ui/list.go", "line": 60, "preview": "// leaving FollowEnd on."}, map[string]any{"fileName": "README.md", "line": 2, "preview": "hold"}}}),
+		workItemJSON("d1", "dynamic_tool", "completed", 5, map[string]any{"toolName": "read_issue", "input": map[string]any{"number": 12}, "outputOmitted": true}),
+		workItemJSON("n1", "system_notice", "completed", 6, map[string]any{"message": "Reconnected to the MCP server"}),
+		workItemJSON("c2", "command_execution", "running", 7, map[string]any{"input": "npm run build"}),
+	)
+	h.serveItems(map[string]map[string]any{
+		"c1": workItemJSON("c1", "command_execution", "failed", 3, out),
+		"d1": workItemJSON("d1", "dynamic_tool", "completed", 5, map[string]any{"toolName": "read_issue", "input": map[string]any{"number": 12}, "output": map[string]any{"title": "Crash", "open": true}}),
+	})
+	h.snapshot("worklog-closed")
+	h.click("Thinking: The test fails first.")
+	h.click("Ran: " + cmd["input"].(string))
+	h.snapshot("worklog-command")
+	h.tt.SetSize(480, 760)
+	// A long line wraps inside its box instead of widening the timeline.
+	for _, name := range []string{"Copy output", "Ran: " + cmd["input"].(string)} {
+		b, ok := h.tt.AccessByRole(ui.RoleButton, name)
+		if !ok || b.Bounds.X+b.Bounds.W > 460 {
+			t.Errorf("%q reaches %v of a 480 wide window", name, b.Bounds.X+b.Bounds.W)
+		}
+	}
+	h.snapshot("worklog-command-narrow")
+	h.tt.SetSize(1100, 760)
+	h.settle()
+	h.click("Ran: " + cmd["input"].(string))
+	h.click("Searched files: HoldPlace")
+	h.click("Tool: read_issue")
+	h.snapshot("worklog-tools")
+	h.tt.SetSize(480, 760)
+	h.snapshot("worklog-tools-narrow")
+}
