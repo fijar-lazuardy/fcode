@@ -32,6 +32,9 @@ type ProviderSession struct {
 	ID           string `json:"id"`
 	Status       string `json:"status"`
 	Capabilities struct {
+		Sessions struct {
+			RuntimeModeSwitch bool `json:"supportsRuntimeModeSwitchInSession"`
+		} `json:"sessions"`
 		Turns struct {
 			ActiveSteering         bool `json:"supportsActiveSteering"`
 			Interrupt              bool `json:"supportsInterrupt"`

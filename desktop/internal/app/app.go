@@ -83,6 +83,11 @@ type App struct {
 	queueBusy      map[string]bool                 // a queue command is on its way, per draft key
 	questionDrafts map[string]*questionDraft       // user_input answers in progress, keyed by request id
 	models         map[string]state.ModelSelection // model picked per draft key
+	modes          map[string]state.Modes          // modes picked for a new thread, per draft key; "" is the default
+	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
+	permissions    bool                            // the permissions menu is open
+	planOpen       map[string]bool                 // long plans shown whole, by env/item id
+	implementing   map[string]bool                 // plan ids sent to be implemented
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
@@ -155,6 +160,10 @@ func New(opts Options) *App {
 		queueBusy:      map[string]bool{},
 		questionDrafts: map[string]*questionDraft{},
 		models:         map[string]state.ModelSelection{},
+		modes:          map[string]state.Modes{},
+		modeChanges:    map[string]*modeChange{},
+		planOpen:       map[string]bool{},
+		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
 		images:         map[string]*imageState{},

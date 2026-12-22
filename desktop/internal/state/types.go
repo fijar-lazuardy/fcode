@@ -169,6 +169,8 @@ type Run struct {
 	SteerWhenReadyRunID *string         `json:"steerWhenReadyRunId"`
 	FreshContext        bool            `json:"freshContext"`
 	OutputSchema        json.RawMessage `json:"outputSchema,omitempty"`
+
+	SourcePlanRef *PlanRef `json:"sourcePlanRef"` // the plan it implements
 }
 
 // Active reports a run that is under way.
@@ -185,6 +187,8 @@ type RunAttempt struct {
 	RunID      string  `json:"runId"`
 	RootNodeID *string `json:"rootNodeId"`
 	Status     string  `json:"status"`
+
+	StartedModes *Modes `json:"startedModes"`
 }
 
 type RuntimeRequest struct {
@@ -217,6 +221,8 @@ type TurnItem struct {
 	Text        string          `json:"text"`
 	Streaming   bool            `json:"streaming"`
 	Title       string          `json:"title"`
+	PlanID      string          `json:"planId"`   // plans only
+	Markdown    string          `json:"markdown"` // proposed plans only
 	Raw         json.RawMessage `json:"-"`
 }
 
