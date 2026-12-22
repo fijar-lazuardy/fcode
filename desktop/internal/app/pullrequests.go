@@ -22,7 +22,8 @@ type prPanel struct {
 	stateIdx  int // segmented control: 0 open, 1 all, 2 closed, 3 merged
 	entries   []prListEntry
 	providers []prProvider
-	loadState string // the list state the current entries were fetched for
+	loadKey   string // the filter the list was last requested for
+	loadSeq   int    // numbers list requests; only the newest one's reply counts
 
 	// Author filter: "" = anyone, "@me" = the signed-in viewer, else a login.
 	// Options are fetched lazily the first time the picker opens.
@@ -220,15 +221,20 @@ func (a *App) getPRPanel(e *Env, projectID string) *prPanel {
 	return pp
 }
 
-// loadPRList fetches the project's pull requests for the chosen state filter.
+// loadPRList fetches the project's pull requests for the chosen state and
+// author, replacing any load still running for an older choice.
 // Never takes e.mu, so the view may call it while holding it.
 func (a *App) loadPRList(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
 	wantState := prStateFilters[pp.stateIdx]
 	wantAuthor := pp.authorLogin
-	if pp.loading || (pp.loadState == wantState && pp.entries != nil) {
+	wantKey := wantState + "/" + wantAuthor
+	if pp.loadKey == wantKey && (pp.loading || pp.entries != nil) {
 		return
 	}
+	pp.loadKey = wantKey
+	pp.loadSeq++
+	seq := pp.loadSeq
 	pp.loading = true
 	pp.err = ""
 	later(a, func(ctx context.Context) (prListResult, error) {
@@ -247,6 +253,9 @@ func (a *App) loadPRList(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res prListResult, err error) {
+		if seq != pp.loadSeq {
+			return
+		}
 		pp.loading = false
 		if err != nil {
 			pp.err = friendly(err)
@@ -254,7 +263,6 @@ func (a *App) loadPRList(e *Env, projectID string) {
 		}
 		pp.entries = res.Entries
 		pp.providers = res.Providers
-		pp.loadState = wantState
 		if len(res.Errors) > 0 && len(res.Entries) == 0 {
 			pp.err = res.Errors[0].Message
 		}
@@ -525,7 +533,6 @@ func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
 		}
 		if iconButton(c, iconRefresh, "Refresh").Clicked() {
 			pp.entries = nil
-			pp.loadState = ""
 			a.loadPRList(e, projectID)
 		}
 		if iconButton(c, iconX, "Close").Clicked() {
@@ -535,7 +542,6 @@ func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
 
 	if segmented(c.Key("pr-state"), &pp.stateIdx, "Open", "All", "Closed", "Merged").Label("Filter").Changed() {
 		pp.entries = nil
-		pp.loadState = ""
 		a.loadPRList(e, projectID)
 	}
 
@@ -615,7 +621,6 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 		pp.authorLogin = login
 		pp.authorLabel = lbl
 		pp.entries = nil
-		pp.loadState = ""
 		a.loadPRList(e, projectID)
 	}
 	row := func(key, login, lbl string) {

@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 )
 
@@ -103,7 +105,6 @@ func TestPullRequestFilterRequeries(t *testing.T) {
 	pp := h.a.getPRPanel(e, "p1")
 	pp.stateIdx = 3 // "merged"
 	pp.entries = nil
-	pp.loadState = ""
 	h.a.loadPRList(e, "p1")
 	h.settle()
 	if got := h.b.last("pullRequests.list"); got == nil || got["state"] != "merged" {
@@ -233,5 +234,124 @@ func TestPullRequestCommentReviewAndActions(t *testing.T) {
 	}
 	if _, has := got["mergeMethod"]; has {
 		t.Fatalf("close should not send a merge method: %v", got)
+	}
+}
+
+// listByFilter answers pullRequests.list with one entry titled after the state
+// and author asked for, and filterOptions with one author, Ada.
+func listByFilter(h *harness) {
+	h.b.reply["pullRequests.list"] = func(p map[string]any) (any, error) {
+		author := "anyone"
+		if f, ok := p["filters"].(map[string]any); ok {
+			author = f["author"].(string)
+		}
+		return map[string]any{"entries": []any{map[string]any{
+			"projectId": "p1", "repository": "acme/app", "number": 1, "title": p["state"].(string) + " by " + author,
+		}}}, nil
+	}
+	h.b.reply["pullRequests.filterOptions"] = func(map[string]any) (any, error) {
+		return map[string]any{"authors": []any{map[string]any{"login": "ada", "name": "Ada"}}}, nil
+	}
+}
+
+// Picking an author asks the server for that author's pull requests, and going
+// back to Anyone drops the filter.
+func TestPullRequestAuthorFilterSelectsAndClears(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	listByFilter(h)
+	h.click("Pull requests")
+	pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
+	for _, step := range []struct{ button, choice, want string }{
+		{"Anyone", "Ada", "open by ada"},
+		{"Ada", "Mine", "open by @me"},
+		{"Mine", "Anyone", "open by anyone"},
+	} {
+		if !pp.authorPickerOpen {
+			h.click(step.button)
+		}
+		h.click(step.choice)
+		if !h.tt.HasText(step.want) || !h.tt.HasText(step.choice) {
+			t.Fatalf("after picking %s want %q in %q", step.choice, step.want, h.tt.Texts())
+		}
+	}
+	if got := h.b.last("pullRequests.list"); got["filters"] != nil {
+		t.Fatalf("Anyone still filters: %v", got)
+	}
+}
+
+// The list always shows what the filter says, even when it changes while an
+// earlier list is still loading and whichever reply comes back first.
+func TestPullRequestListFollowsLatestFilter(t *testing.T) {
+	click := func(h *harness, labels ...string) {
+		t.Helper()
+		for _, l := range labels {
+			if err := h.tt.Click(l); err != nil { // not h.click, which delivers the replies
+				t.Fatalf("click %q: %v; texts %q", l, err, h.tt.Texts())
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		clicks []string
+		want   string
+	}{
+		{"author", []string{"Anyone", "Mine"}, "open by @me"},
+		{"state", []string{"Merged"}, "merged by anyone"},
+		{"there and back", []string{"Merged", "Open"}, "open by anyone"},
+	} {
+		for _, lateFirst := range []bool{false, true} {
+			for _, firstFails := range []bool{false, true} {
+				h := openThread(t, threadSnap{})
+				listByFilter(h)
+				answer := h.b.reply["pullRequests.list"]
+				calls := 0
+				h.b.reply["pullRequests.list"] = func(p map[string]any) (any, error) {
+					if calls++; calls == 1 && firstFails {
+						return nil, errors.New("boom")
+					}
+					return answer(p)
+				}
+				click(h, "Pull requests")
+				click(h, tc.clicks...)
+				if lateFirst {
+					slices.Reverse(h.w.pending)
+				}
+				h.settle()
+				pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
+				if !h.tt.HasText(tc.want) || pp.loading || pp.err != "" {
+					t.Errorf("%s, newest reply first %v, first load fails %v: want %q, loading %v, err %q; texts %q",
+						tc.name, lateFirst, firstFails, tc.want, pp.loading, pp.err, h.tt.Texts())
+				}
+			}
+		}
+	}
+}
+
+// Reopening the panel or pressing Refresh while the same list is loading waits
+// for it instead of asking twice.
+func TestPullRequestListDoesNotLoadTwice(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	listByFilter(h)
+	if err := h.tt.Click("Pull requests"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tt.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int) {
+		for _, s := range h.b.sent {
+			if s.tag == "pullRequests.list" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("%d list requests while one is loading, want 1", n)
+	}
+	h.settle()
+	h.click("Refresh")
+	if n := count(); n != 2 {
+		t.Fatalf("%d list requests after Refresh, want 2", n)
 	}
 }
