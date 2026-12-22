@@ -635,7 +635,7 @@ func (a *App) gitActionPopover(c *ui.Context, e *Env, gp *gitPanel, cwd string, 
 	}
 	t := c.Theme()
 	p := ui.PopoverBase(c.Key("git-panel"), anchor, &gp.open, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Width(560).MaxWidth(760)
+		panel.Margin(6, 0, 0, 0).Width(fitWindow(c, 560)).MaxWidth(760)
 		card(c.Key("git-panel-card")).Gap(10).Padding(12, 14).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconGitBranch).FontSize(14).TextColor(t.TextMuted)
@@ -758,11 +758,11 @@ func (a *App) fileRow(c *ui.Context, e *Env, gp *gitPanel, f changedFile) {
 		} else {
 			ic.TextColor(t.TextMuted)
 		}
-		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).SingleLine()
+		ui.Text(c, filepath.Base(f.Path)).FontSize(12).Grow(1).MinWidth(60).SingleLine()
 
 		dir := filepath.Dir(f.Path)
 		if dir != "." && dir != "" {
-			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(200)
+			ui.Text(c, dir).FontSize(10).TextColor(pal(c).subtle).SingleLine().MinWidth(10).MaxWidth(200).Shrink(1)
 		}
 
 		if f.Insertions > 0 {

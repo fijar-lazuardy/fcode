@@ -528,7 +528,7 @@ func (a *App) prBadge(c *ui.Context, e *Env, projectID string) {
 
 func (a *App) prPopover(c *ui.Context, e *Env, pp *prPanel, projectID string, anchor ui.Element) {
 	p := ui.PopoverBase(c.Key("pr-panel"), anchor, &pp.open, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Width(540).MaxWidth(720)
+		panel.Margin(6, 0, 0, 0).Width(fitWindow(c, 540)).MaxWidth(720)
 		card(c.Key("pr-panel-card")).Gap(10).Padding(12, 14).Children(func() {
 			if pp.selected != nil {
 				a.prDetailView(c, e, pp, projectID)

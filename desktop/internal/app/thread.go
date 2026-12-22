@@ -150,7 +150,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			}
 		})
 		composerRow := func() {
-			ui.Column(c).Padding(0, 20).Children(func() {
+			ui.Column(c).Padding(0, pad).Children(func() {
 				centered(c, func() {
 					if th != nil && th.HasSnapshot {
 						a.requestCards(c, e, th)
@@ -192,7 +192,14 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				}
 			}
 		}
-		if panelOpen {
+		room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
+		switch {
+		case panelOpen && room < panelMinW+panelMinChatW:
+			// No room for both: the panel takes the chat's place until the
+			// header's toggle closes it.
+			a.changesPanel(c, e, cwd)
+			composerRow()
+		case panelOpen:
 			// Grow (not Fill): the split takes the leftover height and can
 			// shrink below the panel's content. Fill sized it to the full
 			// column height plus the panel's unbounded content, pushing the
@@ -208,14 +215,13 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				})
 			}
 			panel := func() { a.changesPanel(c, e, cwd) }
-			room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
 			chatPct := chatPercent(room, fitPanel(room, a.rightPanelW))
 			shown := chatPct
 			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Grow(1).Shrink(1).MinHeight(0)
 			if chatPct != shown { // moved by the user; a window too small for the width does not change it
 				a.rightPanelW = fitPanel(room, panelWidthFromPercent(room, chatPct))
 			}
-		} else {
+		default:
 			chat()
 			composerRow()
 		}

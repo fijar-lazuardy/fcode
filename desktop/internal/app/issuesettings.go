@@ -257,7 +257,7 @@ func (a *App) issueTrackerCard(c *ui.Context, e *Env, s *itSettings, tr issueCon
 			Placeholder(tr.Credential.Label).Password().Disabled(busy).Grow(1)
 		submitted := input.Submitted()
 		s.tokenDraft[tr.Tracker] = draft
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 			if tr.Credential.HelpURL != nil && *tr.Credential.HelpURL != "" {
 				if ui.Button(c, "Get a token").Clicked() {
 					c.OpenURL(*tr.Credential.HelpURL)

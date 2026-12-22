@@ -139,7 +139,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			ui.Text(c, a.sendErr).Wrap().TextColor(t.Danger)
 		}
 		if a.page == pageNewThread {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
+			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
 		}
 		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
 			if atts := a.attachments[key]; len(atts) > 0 {

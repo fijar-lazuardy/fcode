@@ -98,9 +98,14 @@ func (a *App) setTheme(theme string) {
 
 func (a *App) settingsView(c *ui.Context) {
 	t := c.Theme()
+	winW, _ := c.Size()
+	pad := float32(24)
+	if winW-a.sidebarWidth < 480 {
+		pad = 12
+	}
 	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Row(c).Justify(ui.Center).Padding(32, 24).Children(func() {
-			ui.Column(c).Grow(1).MaxWidth(640).Gap(10).Children(func() {
+		ui.Row(c).Justify(ui.Center).Padding(32, pad).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(640).Gap(10).Children(func() {
 				ui.Text(c, "Settings").FontSize(20).FontWeight(600).Margin(0, 0, 8, 0)
 				if a.settings.err != "" {
 					ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
@@ -121,8 +126,8 @@ func (a *App) appearanceSection(c *ui.Context) {
 	t := c.Theme()
 	sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
 	card(c).Padding(12, 16).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
+		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(120).Gap(2).Children(func() {
 				ui.Text(c, "Theme")
 				ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
 			})
@@ -135,7 +140,7 @@ func (a *App) appearanceSection(c *ui.Context) {
 }
 
 func (a *App) serversSection(c *ui.Context) {
-	ui.Row(c).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+	ui.Row(c).Wrap().GapY(8).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
 		sectionLabel(c, "Servers").Grow(1)
 		if ui.Button(c, "Pair a server").Clicked() {
 			a.openPair("")
@@ -151,12 +156,12 @@ func (a *App) shortcutsSection(c *ui.Context) {
 	sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
 	card(c).Children(func() {
 		for i, s := range shortcutHelp() {
-			row := ui.Row(c).Gap(12).Padding(10, 16).AlignItems(ui.Center)
+			row := ui.Row(c).Wrap().GapX(12).GapY(4).Padding(10, 16).AlignItems(ui.Center)
 			if i > 0 {
 				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
 			}
 			row.Children(func() {
-				ui.Text(c, s[1]).Grow(1)
+				ui.Text(c, s[1]).Grow(1).Basis(80)
 				keycap(c, s[0])
 			})
 		}
@@ -188,8 +193,8 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 	})
 
 	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(120).Gap(2).Children(func() {
 				ui.Text(c, e.Label()).Bold()
 				ui.Text(c, strings.TrimSuffix(e.cred.HTTPBase, "/")+" · "+connectionStatus(conn)).FontSize(12).TextColor(t.TextMuted)
 			})
@@ -206,7 +211,7 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 		if a.settings.confirmRemove == e.ID() {
 			ui.Text(c, "Forget "+e.Label()+" on this computer? Its projects and threads stay on the server. "+
 				"The server keeps listing this device until another client revokes it.").Wrap()
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Row(c).Wrap().Gap(8).Children(func() {
 				if ui.PrimaryButton(c, "Remove "+e.Label()).Clicked() {
 					a.removeEnv(e.ID())
 				}
