@@ -612,7 +612,6 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 		return
 	}
 	t := c.Theme()
-	open := pp.authorPickerOpen
 	choose := func(login, lbl string) {
 		pp.authorPickerOpen = false
 		if pp.authorLogin == login {
@@ -635,7 +634,7 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			choose(login, lbl)
 		}
 	}
-	p := ui.PopoverBase(c.Key("pr-author-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("pr-author-pop"), anchor, &pp.authorPickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(240)
 		card(c.Key("pr-author-card")).Gap(2).Padding(6).Children(func() {
 			row("pr-author-any", "", "Anyone")
@@ -658,10 +657,6 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			}
 		})
 	})
-	pp.authorPickerOpen = open
-	if p.Dismissed() {
-		pp.authorPickerOpen = false
-	}
 }
 
 func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, entry prListEntry) {
@@ -879,8 +874,7 @@ func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID strin
 	if anchor.Clicked() {
 		pp.mergeMenuOpen = !pp.mergeMenuOpen
 	}
-	open := pp.mergeMenuOpen
-	p := ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &pp.mergeMenuOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(240)
 		card(c.Key("pr-merge-card")).Gap(2).Padding(6).Children(func() {
 			for _, m := range methods {
@@ -892,10 +886,6 @@ func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID strin
 			}
 		})
 	})
-	pp.mergeMenuOpen = open
-	if p.Dismissed() {
-		pp.mergeMenuOpen = false
-	}
 }
 
 // prReviewComposer offers the review verdicts the viewer may submit, with an

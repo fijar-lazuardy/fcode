@@ -881,8 +881,7 @@ func (a *App) issueStateControl(c *ui.Context, e *Env, ip *issuePanel, projectID
 	if anchor.Clicked() {
 		ip.statePickerOpen = !ip.statePickerOpen
 	}
-	open := ip.statePickerOpen
-	p := ui.PopoverBase(c.Key("issue-state-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-state-pop"), anchor, &ip.statePickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(220)
 		card(c.Key("issue-state-card")).Gap(2).Padding(6).Children(func() {
 			for i := range d.States {
@@ -896,10 +895,6 @@ func (a *App) issueStateControl(c *ui.Context, e *Env, ip *issuePanel, projectID
 			}
 		})
 	})
-	ip.statePickerOpen = open
-	if p.Dismissed() {
-		ip.statePickerOpen = false
-	}
 }
 
 // issueComposer is the new-issue form in the list view.
@@ -950,8 +945,7 @@ func (a *App) issueScopeSelect(c *ui.Context, e *Env, ip *issuePanel) {
 		if anchor.Clicked() {
 			ip.scopePickOpen = !ip.scopePickOpen
 		}
-		open := ip.scopePickOpen
-		p := ui.PopoverBase(c.Key("issue-new-scope"), anchor, &open, func(panel ui.Element) {
+		ui.PopoverBase(c.Key("issue-new-scope"), anchor, &ip.scopePickOpen, func(panel ui.Element) {
 			panel.Margin(4, 0, 0, 0).Width(220)
 			card(c.Key("issue-new-scope-card")).Gap(2).Padding(6).Children(func() {
 				for i := range ip.scopes {
@@ -963,10 +957,6 @@ func (a *App) issueScopeSelect(c *ui.Context, e *Env, ip *issuePanel) {
 				}
 			})
 		})
-		ip.scopePickOpen = open
-		if p.Dismissed() {
-			ip.scopePickOpen = false
-		}
 	})
 }
 
@@ -1030,8 +1020,7 @@ func (a *App) issueLabelPicker(c *ui.Context, e *Env, ip *issuePanel, projectID 
 			a.loadIssueCandidates(e, projectID)
 		}
 	}
-	open := ip.labelPickerOpen
-	p := ui.PopoverBase(c.Key("issue-labels-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-labels-pop"), anchor, &ip.labelPickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(260)
 		card(c.Key("issue-labels-card")).Gap(4).Padding(8).Children(func() {
 			if ip.candidatesLoading && ip.candidates == nil {
@@ -1064,10 +1053,6 @@ func (a *App) issueLabelPicker(c *ui.Context, e *Env, ip *issuePanel, projectID 
 			})
 		})
 	})
-	ip.labelPickerOpen = open
-	if p.Dismissed() {
-		ip.labelPickerOpen = false
-	}
 }
 
 // issueAssigneePicker toggles the issue's assignees against the candidates.
@@ -1091,8 +1076,7 @@ func (a *App) issueAssigneePicker(c *ui.Context, e *Env, ip *issuePanel, project
 			}
 		}
 	}
-	open := ip.assigneePickerOpen
-	p := ui.PopoverBase(c.Key("issue-assignees-pop"), anchor, &open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("issue-assignees-pop"), anchor, &ip.assigneePickerOpen, func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Width(260)
 		card(c.Key("issue-assignees-card")).Gap(4).Padding(8).Children(func() {
 			if ip.candidatesLoading && ip.candidates == nil {
@@ -1125,10 +1109,6 @@ func (a *App) issueAssigneePicker(c *ui.Context, e *Env, ip *issuePanel, project
 			})
 		})
 	})
-	ip.assigneePickerOpen = open
-	if p.Dismissed() {
-		ip.assigneePickerOpen = false
-	}
 }
 
 // issueCheckRow is a menu row with a leading check when selected.
