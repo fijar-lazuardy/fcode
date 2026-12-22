@@ -219,3 +219,22 @@ func TestFetchedDetailsDoNotGlide(t *testing.T) {
 		t.Fatalf("the details moved from %+v to %+v", shown, rest)
 	}
 }
+
+// In a narrow window the changes panel takes the timeline's place; closing it
+// brings the timeline back as it was.
+func TestNarrowPanelLeavesTheTimelineWhereItWas(t *testing.T) {
+	h := longThread(t)
+	h.resize(480, 760)
+	h.a.refs.timeline.ScrollTo(30, style.Start)
+	h.settle()
+	before, ok := h.tt.Find("Reply 32.")
+	if !ok || before.H == 0 {
+		t.Fatalf("not scrolled: %+v", before)
+	}
+	h.click("Show changes panel")
+	h.click("Hide changes panel")
+	h.tt.Advance(time.Second)
+	if after, _ := h.tt.Find("Reply 32."); after != before {
+		t.Fatalf("came back to %+v, left at %+v", after, before)
+	}
+}
