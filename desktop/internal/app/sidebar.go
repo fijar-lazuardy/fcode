@@ -29,13 +29,13 @@ func (a *App) sidebar() {
 		ui.Column().Style(style.Gap(2), style.Padding(8), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ghostRow(iconFolderAdd, "Add project", on(pageAddProject)).OnClick(a.do(a.openAddProject))
 			ui.Show(live(a, a.hasArchived), func() {
-				ui.DynamicOn(live(a, func() bool { return a.showArchived }), func(shown bool) {
-					label := "Show archived"
-					if shown {
-						label = "Hide archived"
+				shown := live(a, func() bool { return a.showArchived })
+				ghostRow(iconArchive, func() string {
+					if shown() {
+						return "Hide archived"
 					}
-					ghostRow(iconArchive, label, func() bool { return shown }).OnClick(a.do(func() { a.showArchived = !shown }))
-				})
+					return "Show archived"
+				}, shown).OnClick(a.do(func() { a.showArchived = !a.showArchived }))
 			})
 			ghostRow(iconGauge, "Usage", on(pageUsage)).OnClick(a.do(func() {
 				if a.page != pageUsage {
@@ -276,6 +276,7 @@ func (a *App) projectHeader(e *Env, projectID string) {
 type threadShown struct {
 	state.ThreadSummary
 	unread       bool
+	snoozed      bool   // until a time that passes by itself
 	driver, name string // of the provider; empty while unknown
 }
 
@@ -286,6 +287,7 @@ func (a *App) threadRow(e *Env, threadID string) {
 		out := threadShown{}
 		out.ThreadSummary, _ = e.summary(threadID)
 		out.unread = out.IsUnread() && a.selected != id
+		out.snoozed = out.IsSnoozed(time.Now())
 		if prov, ok := e.config.Provider(out.ProviderInstanceID); ok {
 			out.driver, out.name = prov.Driver, prov.Name()
 		}
@@ -336,7 +338,7 @@ func (a *App) threadRowContent(th threadShown) {
 			if th.IsPinned() {
 				ui.Icon(iconPin).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Label("Pinned")
 			}
-			threadStatusMark(th.ThreadSummary, th.unread)
+			threadStatusMark(th)
 		})
 		a.threadMeta(th.ThreadSummary)
 	})
@@ -344,7 +346,7 @@ func (a *App) threadRowContent(th threadShown) {
 
 // threadStatusMark is the run state shown on a row: a pill for live or waiting
 // work, or an unread dot.
-func threadStatusMark(th state.ThreadSummary, unread bool) {
+func threadStatusMark(th threadShown) {
 	switch {
 	case th.PendingRuntimeRequest != nil:
 		statusPill("needs you", style.Palette.Warning)
@@ -352,9 +354,9 @@ func threadStatusMark(th state.ThreadSummary, unread bool) {
 		statusPill("running", style.Palette.Accent)
 	case th.IsArchived():
 		statusPill("archived", style.Palette.TextMuted)
-	case th.IsSnoozed(time.Now()):
+	case th.snoozed:
 		statusPill("snoozed", style.Palette.TextMuted)
-	case unread:
+	case th.unread:
 		ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Accent), style.NoShrink(true)).Label("Unread")
 	}
 }
@@ -455,9 +457,10 @@ func (a *App) banner(e *Env) {
 		case session.Offline:
 			action = "Retry now"
 			c := ui.Current()
-			var tick func()
-			tick = a.do(func() { c.After(time.Second, tick) }) // keep the countdown current
-			ui.OnCleanup(c.After(time.Second, tick))
+			var tick, stop func()
+			tick = a.do(func() { stop = c.After(time.Second, tick) }) // keep the countdown current
+			stop = c.After(time.Second, tick)
+			ui.OnCleanup(func() { stop() })
 		case session.AuthRequired:
 			action = "Pair again"
 		case session.VersionMismatch:

@@ -7,18 +7,32 @@ import (
 	"path"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 )
 
 type projectForm struct {
-	env         int // index into a.envs
-	path        string
+	env         *ui.Signal[int] // index into a.envs
+	path        *ui.Signal[string]
 	browsed     string // the path suggestions were fetched for
 	suggestions []string
 	err         string
 	busy        bool
 	created     string // project id we wait to see in the shell
+}
+
+func newProjectForm() projectForm {
+	return projectForm{env: ui.NewSignal(0), path: ui.NewSignal("")}
+}
+
+// reset starts the form over, keeping the signals its fields show.
+func (f *projectForm) reset(path string) {
+	f.env.Set(0)
+	f.path.Set(path)
+	*f = projectForm{env: f.env, path: f.path}
 }
 
 type browseResult struct {
@@ -30,10 +44,10 @@ type browseResult struct {
 
 func (a *App) openAddProject() {
 	a.leavePage()
-	a.project = projectForm{path: "~/"}
+	a.project.reset("~/")
 	for i, e := range a.envs {
 		if e.ID() == a.envID {
-			a.project.env = i
+			a.project.env.Set(i)
 		}
 	}
 	a.page, a.selected = pageAddProject, ""
@@ -41,7 +55,73 @@ func (a *App) openAddProject() {
 }
 
 func (a *App) addProjectView() {
-	// PORT: addProjectView waits for its port to MyGo 1.0.
+	ui.Show(live(a, func() bool { return a.project.env.Get() < len(a.envs) }), a.projectFormView, a.emptyView)
+}
+
+func (a *App) projectFormView() {
+	f := &a.project
+	busy := live(a, func() bool { return f.busy })
+	failure := live(a, func() string { return f.err })
+	var input, add ui.Element
+	var hold func()
+	submit := a.do(func() {
+		if !f.busy && f.env.Peek() < len(a.envs) {
+			hold()
+			a.createProject(a.envs[f.env.Peek()])
+		}
+	})
+	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.Gap(14), s.Padding(24)).Children(func() {
+			ui.Text("Add a project").Style(s.FontSize(20), s.FontWeight(s.Bold))
+			ui.Text("Pick a folder on the server. The agent works inside it.").Style(s.TextColor(s.Palette.TextMuted))
+			ui.DynamicOn(live(a, func() string {
+				labels := make([]string, len(a.envs))
+				for i, env := range a.envs {
+					labels[i] = env.Label()
+				}
+				return strings.Join(labels, "\n")
+			}), func(labels string) {
+				if !strings.Contains(labels, "\n") {
+					return
+				}
+				segmented(f.env, strings.Split(labels, "\n")...).OnChange(a.do(func() {
+					f.err, f.browsed, f.suggestions = "", "", nil
+					a.browse()
+				}))
+			})
+			ui.Autocomplete(f.path, live(a, func() []string { return f.suggestions })).
+				Placeholder("~/code/my-app").OnSubmit(submit).
+				OnChange(a.do(func() {
+					f.err = ""
+					a.browse()
+				})).
+				Label("Folder").Disabled(busy).AutoFocus().Ref(&input)
+			ui.Show(func() bool { return failure() != "" }, func() {
+				ui.Text(failure).Style(s.TextColor(s.Palette.Danger))
+			})
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.PrimaryButton("Add project").
+					Disabled(func() bool { return busy() || strings.TrimSpace(f.path.Get()) == "" }).OnClick(submit).Ref(&add)
+				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() {
+					f.reset("")
+					a.page = pageNone
+				}))
+				ui.Show(busy, func() { ui.Spinner() })
+			})
+			hold = keepFocus(busy, input, add)
+		})
+	})
+}
+
+// openCreated opens the project the form made once the shell has it.
+func (a *App) openCreated() {
+	f := &a.project
+	if a.page != pageAddProject || f.created == "" || f.env.Peek() >= len(a.envs) {
+		return
+	}
+	if e := a.envs[f.env.Peek()]; a.hasProject(e, f.created) {
+		a.choose(itemID("new", e.ID(), f.created))
+	}
 }
 
 func (a *App) hasProject(e *Env, id string) bool {
@@ -59,12 +139,12 @@ func (a *App) hasProject(e *Env, id string) bool {
 // form (so "~/co" offers "~/code/"), which is what Autocomplete matches on.
 func (a *App) browse() {
 	f := &a.project
-	query := strings.TrimSpace(f.path)
-	if query == "" || query == f.browsed || f.env >= len(a.envs) {
+	query := strings.TrimSpace(f.path.Peek())
+	if query == "" || query == f.browsed || f.env.Peek() >= len(a.envs) {
 		return
 	}
 	f.browsed = query
-	e := a.envs[f.env]
+	e := a.envs[f.env.Peek()]
 	dir := query[:strings.LastIndex(query, "/")+1]
 	if query == "~" {
 		dir = "~/"
@@ -75,7 +155,7 @@ func (a *App) browse() {
 		if f.browsed != query || a.page != pageAddProject {
 			return
 		}
-		f.suggestions = f.suggestions[:0]
+		f.suggestions = nil
 		if err != nil {
 			return // a folder that does not exist yet just has no suggestions
 		}
@@ -97,8 +177,8 @@ func browseDir(ctx context.Context, e *Env, partial string) (browseResult, error
 
 func (a *App) createProject(e *Env) {
 	f := &a.project
-	typed := strings.TrimRight(strings.TrimSpace(f.path), "/")
-	if typed == "" && strings.HasPrefix(strings.TrimSpace(f.path), "/") {
+	typed := strings.TrimRight(strings.TrimSpace(f.path.Peek()), "/")
+	if typed == "" && strings.HasPrefix(strings.TrimSpace(f.path.Peek()), "/") {
 		typed = "/"
 	}
 	if !strings.HasPrefix(typed, "/") && typed != "~" && !strings.HasPrefix(typed, "~/") {

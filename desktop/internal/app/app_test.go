@@ -370,6 +370,12 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 		}
 	}
 	h.snapshot("pair-error")
+	h.click("Code")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if !h.tt.Focused("Code") {
+		t.Error("the code lost the focus, so it cannot be corrected by typing on")
+	}
 
 	gotErr = nil
 	h.click("Pair")
@@ -481,8 +487,8 @@ func TestAddProjectRefusesAKnownFolder(t *testing.T) {
 	h.openAddProject("/home/u/app")
 	h.tt.Type("app")
 	h.settle()
-	if h.a.project.path != "~/app" {
-		t.Fatalf("path %q", h.a.project.path)
+	if h.a.project.path.Peek() != "~/app" {
+		t.Fatalf("path %q", h.a.project.path.Peek())
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
@@ -491,6 +497,9 @@ func TestAddProjectRefusesAKnownFolder(t *testing.T) {
 	}
 	if p := h.b.last("filesystem.browse"); p["partialPath"] != "~/app/" {
 		t.Fatalf("resolved with %v", p)
+	}
+	if !h.tt.Focused("Folder") {
+		t.Error("the folder lost the focus, so it cannot be corrected by typing on")
 	}
 	h.snapshot("add-project-duplicate")
 }
@@ -545,6 +554,7 @@ func TestSuggestionsKeepTheTypedForm(t *testing.T) {
 		}}, nil
 	}
 	h.click("Add project")
+	h.stale = true // suggestions open as the user types, so a new view has none
 	h.tt.Type("co")
 	h.settle()
 	if got := strings.Join(h.a.project.suggestions, ","); got != "~/code/,~/configs/" {

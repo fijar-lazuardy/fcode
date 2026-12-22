@@ -149,23 +149,25 @@ func (a *App) deleteDialog() {
 		return nil, state.ThreadSummary{}
 	}
 	ui.Dialog(a.deleting, func(panel ui.Element) {
-		panel.Style(s.Gap(14), s.Padding(18, 20), s.Width(380))
-		ui.Text("Delete thread?").Style(s.FontSize(15), s.FontWeight(600))
-		ui.Text(live(a, func() string {
-			title := "this thread"
-			if _, th := target(); th.Title != "" {
-				title = "“" + th.Title + "”"
-			}
-			return "Delete " + title + "? This can't be undone."
-		})).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
-			ui.PrimaryButton("Delete").OnClick(a.do(func() {
-				a.deleting.Set(false)
-				if e, th := target(); e != nil {
-					a.threadAction(e, "thread.delete", th.ID, nil)
+		panel.Style(s.BorderWidth(0))
+		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {
+			ui.Text("Delete thread?").Style(s.FontSize(15), s.FontWeight(600))
+			ui.Text(live(a, func() string {
+				title := "this thread"
+				if _, th := target(); th.Title != "" {
+					title = "“" + th.Title + "”"
 				}
-			}))
+				return "Delete " + title + "? This can't be undone."
+			})).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
+				ui.PrimaryButton("Delete").OnClick(a.do(func() {
+					a.deleting.Set(false)
+					if e, th := target(); e != nil {
+						a.threadAction(e, "thread.delete", th.ID, nil)
+					}
+				}))
+			})
 		})
 	})
 }

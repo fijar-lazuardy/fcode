@@ -67,6 +67,8 @@ func (a *App) changed() {
 func (a *App) reconcile() {
 	a.dropRename()
 	a.loadShownTrackers()
+	a.openCreated()
+	a.dropUsageFilters()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

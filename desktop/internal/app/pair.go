@@ -52,23 +52,31 @@ func (a *App) pairView() {
 	f := &a.pair
 	busy := live(a, func() bool { return f.busy })
 	failure := live(a, func() string { return f.err })
+	var link, code, pair ui.Element
+	var hold func()
+	submit := a.do(func() {
+		if !f.busy {
+			hold()
+			a.startPairing()
+		}
+	})
 	ui.Column().Style(s.Width(420), s.Gap(14), s.Padding(24)).Children(func() {
 		ui.Text("Pair with an fcode server").Style(s.FontSize(20), s.FontWeight(s.Bold))
 		ui.Text("On the server, run `fcode pair` and paste the link it prints. Codes expire after 5 minutes.").
 			Style(s.TextColor(s.Palette.TextMuted))
-		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(a.do(a.startPairing)).
-			Label("Pairing link").Disabled(busy)
+		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(submit).
+			Label("Pairing link").Disabled(busy).Ref(&link)
 		ui.Text("Or enter the server's address and the code.").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.TextInput(f.host).Placeholder("100.64.0.1:3773").Label("Server address").Disabled(busy).Style(s.Grow(1))
-			ui.TextInput(f.code).Placeholder("ABCD1234EFGH").OnSubmit(a.do(a.startPairing)).
-				Label("Code").Disabled(busy).Style(s.Width(140))
+			ui.TextInput(f.code).Placeholder("ABCD1234EFGH").OnSubmit(submit).
+				Label("Code").Disabled(busy).Ref(&code).Style(s.Width(140))
 		})
 		ui.Show(func() bool { return failure() != "" }, func() {
 			ui.Text(failure).Style(s.TextColor(s.Palette.Danger))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.PrimaryButton("Pair").Disabled(busy).OnClick(a.do(a.startPairing))
+			ui.PrimaryButton("Pair").Disabled(busy).OnClick(submit).Ref(&pair)
 			ui.Show(live(a, func() bool { return len(a.envs) > 0 }), func() {
 				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() {
 					f.clear()
@@ -77,14 +85,12 @@ func (a *App) pairView() {
 			})
 			ui.Show(busy, func() { ui.Spinner() })
 		})
+		hold = keepFocus(busy, link, code, pair)
 	})
 }
 
 func (a *App) startPairing() {
 	f := &a.pair
-	if f.busy {
-		return
-	}
 	link := f.link.Peek()
 	var target auth.Target
 	var err error
