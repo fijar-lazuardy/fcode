@@ -54,6 +54,8 @@ func (a *App) windowTitle() string {
 		return "Pair a server" + windowSep + base
 	case pageSettings:
 		return "Settings" + windowSep + base
+	case pageUsage:
+		return "Usage" + windowSep + base
 	}
 	return base
 }

@@ -57,6 +57,7 @@ const (
 	pageAddProject
 	pagePair
 	pageSettings
+	pageUsage
 )
 
 type App struct {
@@ -118,6 +119,7 @@ type App struct {
 	pair     pairForm
 	project  projectForm
 	settings settingsForm
+	usage    usagePage
 	toast    string // message waiting for c.Toast in View
 }
 
@@ -263,6 +265,8 @@ func (a *App) content(c *ui.Context) {
 			a.addProjectView(c)
 		case pageSettings:
 			a.settingsView(c)
+		case pageUsage:
+			a.usageView(c)
 		case pageThread, pageNewThread:
 			if e := a.env(a.envID); e != nil {
 				a.threadView(c, e)

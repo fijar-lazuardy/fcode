@@ -52,6 +52,9 @@ func (a *App) sidebar(c *ui.Context) {
 					a.showArchived = !a.showArchived
 				}
 			}
+			if ghostRow(c, iconGauge, "Usage", a.page == pageUsage).Clicked() && a.page != pageUsage {
+				a.openUsage()
+			}
 			if ghostRow(c, iconSettings, "Settings", a.page == pageSettings).Clicked() {
 				a.openSettings()
 			}
