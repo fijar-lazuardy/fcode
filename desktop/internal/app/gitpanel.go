@@ -44,28 +44,31 @@ type gitPanel struct {
 	diffErr     string
 
 	// changes view of the right panel
-	source          string          // "working", "thread" or "branch": which diff the panel shows
-	sourceIdx       *ui.Signal[int] // the segmented control's index: 0 working, 1 thread, 2 branch
-	viewIdx         *ui.Signal[int] // the segmented control's index: 0 changes, 1 files
-	threadDiffFiles []changedFile   // the thread's diff's files, parsed once on load
-	branchDiffFiles []changedFile   // the branch comparison's files, parsed once on load
-	branchDiffText  string
-	branchDiffErr   string
-	baseRef         string             // chosen comparison branch; "" = server default
-	basePick        *ui.Signal[string] // the picker's value, which follows baseRef
-	listScroll      *ui.ScrollState
-	branchRefs      []string // local branches offered by the picker
-	branchRefsLoad  bool
-	branchRefsErr   string
-	branchRefsRepo  bool
-	diffViewer      *editor.DiffState
-	diffViewerFile  *parsedFileDiff // what diffViewer holds
-	diffUnreadable  bool            // it is not a patch the viewer reads
-	parsedPick      diffPick        // the selected file last parsed
-	parsedDiff      *parsedFileDiff
-	fileEditor      *editor.State
-	fileEditorPath  string
-	fileEditorText  string
+	source            string          // "working", "thread" or "branch": which diff the panel shows
+	sourceIdx         *ui.Signal[int] // the segmented control's index: 0 working, 1 thread, 2 branch
+	viewIdx           *ui.Signal[int] // the segmented control's index: 0 changes, 1 files
+	view              int             // the view shown; behind viewIdx only as the user picks one
+	threadDiffFiles   []changedFile   // the thread's diff's files, parsed once on load
+	branchDiffFiles   []changedFile   // the branch comparison's files, parsed once on load
+	branchDiffText    string
+	branchDiffErr     string
+	branchDiffLoading bool
+	branchDiffSeq     int                // the latest branch load; replies to earlier ones are dropped
+	baseRef           string             // chosen comparison branch; "" = server default
+	basePick          *ui.Signal[string] // the picker's value, which follows baseRef
+	listScroll        *ui.ScrollState
+	branchRefs        []string // local branches offered by the picker
+	branchRefsLoad    bool
+	branchRefsErr     string
+	branchRefsRepo    bool
+	diffViewer        *editor.DiffState
+	diffViewerFile    *parsedFileDiff // what diffViewer holds
+	diffUnreadable    bool            // it is not a patch the viewer reads
+	parsedPick        diffPick        // the selected file last parsed
+	parsedDiff        *parsedFileDiff
+	fileEditor        *editor.State
+	fileEditorPath    string
+	fileEditorText    string
 
 	// files view of the right panel
 	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
@@ -469,13 +472,16 @@ func (a *App) loadBranchRefs(e *Env, cwd string) {
 
 // loadBranchDiff loads the committed branch-range diff: merge-base of the
 // chosen base and HEAD through HEAD, via review.getDiffPreview. The server
-// resolves a remote-tracking ref when the picker holds a short name.
+// resolves a remote-tracking ref when the picker holds a short name. It
+// replaces a load still running.
 func (a *App) loadBranchDiff(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
-	if gp.diffLoading || cwd == "" {
+	if cwd == "" {
 		return
 	}
-	gp.diffLoading = true
+	gp.branchDiffSeq++
+	seq := gp.branchDiffSeq
+	gp.branchDiffLoading = true
 	gp.branchDiffErr = ""
 	baseRef := gp.baseRef
 	later(a, func(ctx context.Context) (diffPreviewResult, error) {
@@ -493,7 +499,10 @@ func (a *App) loadBranchDiff(e *Env, cwd string) {
 		}
 		return res, err
 	}, func(res diffPreviewResult, err error) {
-		gp.diffLoading = false
+		if seq != gp.branchDiffSeq {
+			return // another base was picked meanwhile
+		}
+		gp.branchDiffLoading = false
 		if err != nil {
 			gp.branchDiffErr = friendly(err)
 			return

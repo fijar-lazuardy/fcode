@@ -800,3 +800,78 @@ func TestPanelKeepsItsPlace(t *testing.T) {
 	h.tt.Frame()
 	scrolled("diff", func() float64 { return gp.diffViewer.ScrollY() })
 }
+
+// A folder opened with the keyboard has its files loaded, as one clicked, and
+// what is in it starts further in.
+func TestRightKeyLoadsTheFolderAndItsFilesAreIndented(t *testing.T) {
+	h, gp := panelThread(t)
+	h.click("Files")
+	h.click("main.go")
+	h.click("Back to tree")
+	h.click("src")
+	h.click("src") // focused and closed
+	delete(gp.treeChildren, "src")
+	h.tt.Key(0, ui.KeyRight)
+	h.settle()
+	inner, ok := h.tt.Find("deep.go")
+	if !ok {
+		t.Fatalf("Right opened an empty folder: %q", h.tt.Texts())
+	}
+	outer, _ := h.tt.Find("main.go")
+	if inner.X < outer.X+10 {
+		t.Errorf("deep.go at %v is not indented below main.go at %v", inner.X, outer.X)
+	}
+	h.snapshot("file-tree")
+}
+
+func TestOpenDiffLeavesTheFilesView(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["orchestration.getFullThreadDiff"] = func(map[string]any) (any, error) {
+		return map[string]any{"diff": twoFileDiff}, nil
+	}
+	h.thread("t1", threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "completed"}}})
+	h.click("Files")
+	h.a.openDiffFor(h.a.env(h.a.envID), "b.go")
+	h.settle()
+	if gp.selectedFile != "b.go" || !h.tt.HasText("Back to files") {
+		t.Fatalf("selected %q; texts %q", gp.selectedFile, h.tt.Texts())
+	}
+	h.click("Files")
+	if !h.tt.HasText("main.go") {
+		t.Fatalf("Files does not open again: %q", h.tt.Texts())
+	}
+}
+
+func TestRefreshReloadsTheFileBeingViewed(t *testing.T) {
+	h, gp := panelThread(t)
+	h.click("Files")
+	h.click("main.go")
+	h.b.reply["projects.readFile"] = func(map[string]any) (any, error) {
+		return map[string]any{"contents": "package changed"}, nil
+	}
+	h.click("Refresh")
+	if gp.fileView.Path != "main.go" || gp.fileView.Contents != "package changed" || gp.fileEditorText != "package changed" {
+		t.Fatalf("after refresh: %+v, editor %q", gp.fileView, gp.fileEditorText)
+	}
+}
+
+// The base picked last wins, whichever reply lands last.
+func TestPickingABaseBranchWhileADiffLoads(t *testing.T) {
+	for _, newestFirst := range []bool{false, true} {
+		h, gp := panelThread(t)
+		h.b.reply["vcs.listRefs"] = refs("main", "develop")
+		h.b.reply["review.getDiffPreview"] = func(p map[string]any) (any, error) {
+			base := p["baseRef"]
+			return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": base,
+				"files": []any{map[string]any{"path": fmt.Sprint("vs-", base)}}}}}, nil
+		}
+		h.click("Branch")
+		h.a.loadBranchDiff(h.a.env(h.a.envID), "/home/u/app") // its reply is on the way
+		gp.basePick.Set("develop")
+		h.tt.Frame()
+		h.deliver(newestFirst)
+		if gp.baseRef != "develop" || gp.basePick.Peek() != "develop" || gp.branchDiffLoading || !h.tt.HasText("vs-develop") {
+			t.Errorf("newest first %v: base %q, picker %q, loading %v, texts %q", newestFirst, gp.baseRef, gp.basePick.Peek(), gp.branchDiffLoading, h.tt.Texts())
+		}
+	}
+}

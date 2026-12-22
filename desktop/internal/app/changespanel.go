@@ -21,24 +21,28 @@ func (a *App) changesPanel(e *Env, cwd string) {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Icon(iconFileDiff).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
 			ui.Text("Changes").Style(s.FontWeight(600), s.Grow(1))
-			ui.Show(live(a, func() bool { return gp.loading || gp.diffLoading || gp.turnDiffLoading || gp.fileView.Loading }), func() { ui.Spinner() })
+			ui.Show(live(a, func() bool {
+				return gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading || gp.fileView.Loading
+			}), func() { ui.Spinner() })
 			iconButton(iconRefresh, "Refresh").OnClick(a.do(func() {
-				if gp.viewIdx.Peek() == 1 {
-					a.refreshFiles(e, cwd)
-				} else {
+				switch {
+				case gp.viewIdx.Peek() == 0:
 					a.refreshChanges(e, cwd)
+				case gp.fileView.Path != "":
+					a.loadFileViewer(e, cwd, gp.fileView.Path)
+				default:
+					a.refreshFiles(e, cwd)
 				}
 			}))
 		})
 
 		// The view selector: changes or files.
 		segmented(gp.viewIdx, "Changes", "Files")
-		shown := gp.viewIdx.Peek()
 		ui.Watch(gp.viewIdx.Get, func(view, _ int) {
-			if view == shown { // the panel shows again
+			if view == gp.view { // not picked here
 				return
 			}
-			shown = view
+			gp.view = view
 			gp.selectedFile = ""
 			gp.fileView.Path = ""
 			if view == 1 && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
@@ -184,7 +188,7 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 // changesEmptyMessage says what was compared and what to do next, instead
 // of the bare "No changes" the three scopes shared. "" while loading.
 func (gp *gitPanel) changesEmptyMessage() string {
-	if gp.loading || gp.diffLoading || gp.turnDiffLoading {
+	if gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading {
 		return ""
 	}
 	switch gp.source {
@@ -476,6 +480,7 @@ func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
 			return gp.treeItems(it.Path)
 		},
 		func(it treeItem, r ui.TreeRow) {
+			r.Element().Style(s.PaddingLeft(8 + treeIndent*float32(r.Depth())))
 			switch {
 			case it.err != "":
 				ui.Text(it.err).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
@@ -491,12 +496,15 @@ func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
 		FocusGroup(ui.Vertical).TrackScroll(gp.treeScroll)
 }
 
+// treeIndent is how much further in each level of the file tree starts.
+const treeIndent = 14
+
 // treeNode renders one tree row: chevron for folders, a colored file icon
 // for files, dimmed when the entry is gitignored. Clicking a file opens
 // the read-only viewer; clicking a folder toggles it (loading on first open).
 func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
 	row := r.Element().Focusable().
-		Style(s.Direction(s.Horizontal), s.Gap(6), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
+		Style(s.Direction(s.Horizontal), s.Gap(6), s.PaddingY(3), s.PaddingRight(8), s.Radius(6), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	arrow := ui.Row().Style(s.Width(14), s.Height(14))
 	if entry.IsDir() {
 		dir := entry.Path
@@ -504,14 +512,16 @@ func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.T
 			ui.Icon(iconChevron).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
 		})
 		ui.Icon(iconFolder).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		row.OnClick(a.do(func() {
-			if !gp.treeOpen.PeekHas(dir) && gp.treeChildren[dir] == nil && !gp.treeLoading[dir] {
-				a.loadTreeFolder(e, cwd, dir)
+		show := func(open bool) bool {
+			defer a.changed()
+			if open {
+				a.loadTreeFolder(e, cwd, dir) // unless it is loaded
 			}
-			gp.treeOpen.Toggle(dir)
-		})).OnKey(func(k ui.KeyEvent) bool {
+			return gp.treeOpen.Set(dir, open)
+		}
+		row.OnClick(func() { show(!gp.treeOpen.PeekHas(dir)) }).OnKey(func(k ui.KeyEvent) bool {
 			open := k.Key == ui.KeyRight
-			return k.Mods == 0 && (open || k.Key == ui.KeyLeft) && gp.treeOpen.Set(dir, open)
+			return k.Mods == 0 && (open || k.Key == ui.KeyLeft) && show(open)
 		})
 	} else {
 		fIcon, fColor := fileIconFor(entry.Path)

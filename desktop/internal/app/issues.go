@@ -357,10 +357,14 @@ func (a *App) refreshIssueDetail(e *Env, projectID string) {
 		}
 		ip.detailLoading = false
 		if err != nil {
-			ip.detailErr = friendly(err)
+			if ip.detail == nil {
+				ip.detailErr = friendly(err)
+			} else {
+				ip.writeErr = friendly(err)
+			}
 			return
 		}
-		ip.detail = &res
+		ip.detail, ip.detailErr = &res, ""
 		ip.commentsCursor = cursorOf(res.CommentsCursor)
 		ip.commentsErr = ""
 	})
@@ -1208,8 +1212,12 @@ func issueStateIcon(s issueState) ui.Element {
 func issueStateBadge(s issueState) {
 	color := issueStateColor(s)
 	label := s.Name
-	if label == "" {
+	switch {
+	case label != "":
+	case s.Category != "":
 		label = strings.ToUpper(s.Category[:1]) + s.Category[1:]
+	default:
+		label = "Unknown"
 	}
 	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(color.Alpha(0.14))).Children(func() {
 		ui.Text(label).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(color))

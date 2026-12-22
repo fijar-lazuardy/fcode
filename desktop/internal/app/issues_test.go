@@ -502,3 +502,48 @@ func TestIssueRefreshKeepsWhatTheUserIsDoing(t *testing.T) {
 		t.Errorf("update %v", got)
 	}
 }
+
+// A refresh that fails keeps the open issue and says why; an issue that did not
+// open shows once a later load works.
+func TestFailedIssueRefreshKeepsTheIssue(t *testing.T) {
+	h, fails := openThread(t, threadSnap{}), new(bool)
+	repliesByIdentity(h, fails)
+	e := h.a.env(h.a.envID)
+	ip := h.a.getIssuePanel(e, "p1")
+	ip.open.Set(true)
+	h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
+	h.settle()
+
+	*fails = true
+	h.a.refreshIssueDetail(e, "p1")
+	h.settle()
+	if !h.tt.HasText("new on ENG-1") || !h.tt.HasText("boom") {
+		t.Fatalf("after a failed refresh: %q", h.tt.Texts())
+	}
+
+	h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
+	h.settle()
+	if h.tt.HasText("new on ENG-1") || !h.tt.HasText("boom") {
+		t.Fatalf("after a failed open: %q", h.tt.Texts())
+	}
+	*fails = false
+	h.a.refreshIssueDetail(e, "p1")
+	h.settle()
+	if !h.tt.HasText("new on ENG-1") || h.tt.HasText("boom") {
+		t.Fatalf("after a refresh that worked: %q", h.tt.Texts())
+	}
+}
+
+func TestIssueStateWithoutNameOrCategory(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.b.reply["issues.detail"] = func(map[string]any) (any, error) {
+		return map[string]any{"key": "ENG-1", "title": "x", "state": map[string]any{}}, nil
+	}
+	e := h.a.env(h.a.envID)
+	h.a.getIssuePanel(e, "p1").open.Set(true)
+	h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
+	h.settle()
+	if !h.tt.HasText("Unknown") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+}
