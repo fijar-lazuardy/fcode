@@ -147,6 +147,7 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				centered(c, func() {
 					if th != nil && th.HasSnapshot {
 						a.requestCards(c, e, th)
+						a.queueView(c, e, th)
 					}
 					a.composer(c, e, th)
 				})

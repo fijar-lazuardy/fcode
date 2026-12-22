@@ -50,6 +50,8 @@ var (
 	iconMessage        = mustIcon("message-square")
 	iconPanelRight     = mustIcon("panel-right")
 	iconChevron        = mustIcon("chevron-down")
+	iconChevronUp      = mustIcon("chevron-up")
+	iconPencil         = mustIcon("pencil")
 	iconClaude         = mustIcon("claude")
 	iconOpenAI         = mustIcon("openai")
 	iconGitBranch      = mustIcon("git-branch")

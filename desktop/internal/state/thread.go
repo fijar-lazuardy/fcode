@@ -23,6 +23,12 @@ type Thread struct {
 	RuntimeRequests []RuntimeRequest
 	TurnItems       []TurnItem
 	Visible         []Row
+
+	// What the queue above the composer needs; see queue.go.
+	Messages         []UserMessage // role user only
+	ProviderSessions []ProviderSession
+	ProviderThreads  []ProviderThread
+	ProviderTurns    []ProviderTurn
 }
 
 func NewThread(id string) *Thread { return &Thread{ID: id} }
@@ -37,7 +43,8 @@ func (t *Thread) SubscribePayload() any {
 
 func (t *Thread) Reset() { t.HasSnapshot, t.Synchronized = false, false }
 
-// ActiveRun is the newest run that has not finished, or nil.
+// ActiveRun is the newest run under way, or nil. Queued runs only wait: they
+// have higher ordinals, but the server cannot stop or steer them.
 func (t *Thread) ActiveRun() *Run {
 	for i := len(t.Runs) - 1; i >= 0; i-- {
 		if t.Runs[i].Active() {
@@ -54,6 +61,11 @@ type projection struct {
 	RuntimeRequests []RuntimeRequest `json:"runtimeRequests"`
 	TurnItems       []TurnItem       `json:"turnItems"`
 	Visible         []Row            `json:"visibleTurnItems"`
+
+	Messages         []UserMessage     `json:"messages"`
+	ProviderSessions []ProviderSession `json:"providerSessions"`
+	ProviderThreads  []ProviderThread  `json:"providerThreads"`
+	ProviderTurns    []ProviderTurn    `json:"providerTurns"`
 }
 
 type threadItem struct {
@@ -82,6 +94,8 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 		t.Sequence = it.SnapshotSequence
 		t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
 		t.TurnItems, t.Visible = p.TurnItems, p.Visible
+		t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
+		t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
 		t.HasSnapshot = true
 		return nil
 	case "synchronized":
@@ -156,6 +170,9 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 		if knownTurnItemTypes[item.Type] {
 			t.applyTurnItem(item)
 		}
+
+	default:
+		return t.applyQueueEvent(typ, payload)
 	}
 	return nil
 }

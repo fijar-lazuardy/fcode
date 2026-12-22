@@ -79,6 +79,8 @@ type App struct {
 	sending        bool
 	responding     map[string]bool                 // runtime request ids answered
 	stopping       map[string]bool                 // run ids asked to stop
+	queueEdits     map[string]*queueEdit           // queued message being edited, per draft key
+	queueBusy      map[string]bool                 // a queue command is on its way, per draft key
 	questionDrafts map[string]*questionDraft       // user_input answers in progress, keyed by request id
 	models         map[string]state.ModelSelection // model picked per draft key
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
@@ -148,6 +150,8 @@ func New(opts Options) *App {
 		drafts:         map[string]string{},
 		responding:     map[string]bool{},
 		stopping:       map[string]bool{},
+		queueEdits:     map[string]*queueEdit{},
+		queueBusy:      map[string]bool{},
 		questionDrafts: map[string]*questionDraft{},
 		models:         map[string]state.ModelSelection{},
 		workspaces:     map[string]*workspaceChoice{},
