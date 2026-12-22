@@ -187,7 +187,7 @@ func (a *App) timeline(e *Env) {
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.
-		ids := live(a, func() []string {
+		ids := ui.NewMemoFunc(live(a, func() []string {
 			th := a.loaded(e)
 			if th == nil {
 				return nil
@@ -197,25 +197,32 @@ func (a *App) timeline(e *Env) {
 				ids[i] = r.SourceItemID
 			}
 			return ids
-		})
+		}), slices.Equal)
 		list := ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
 			var last state.TurnItem // shown until a row that lost its item goes
-			item := live(a, func() state.TurnItem {
-				if th := a.loaded(e); th != nil {
-					for i := range th.Visible {
-						if th.Visible[i].SourceItemID == id {
-							last = th.Visible[i].Item
-							break
-						}
-					}
+			at := 0                 // where the item was last
+			item := ui.NewMemoFunc(live(a, func() state.TurnItem {
+				th := a.loaded(e)
+				if th == nil {
+					return last
 				}
+				if at >= len(th.Visible) || th.Visible[at].SourceItemID != id {
+					at = slices.IndexFunc(th.Visible, func(r state.Row) bool { return r.SourceItemID == id })
+				}
+				if at < 0 {
+					at = 0
+					return last
+				}
+				last = th.Visible[at].Item
 				return last
-			})
+			}), sameItem)
 			centered(func() {
-				ui.DynamicOn(func() string { return item().Type }, func(typ string) { a.turnItem(e, typ, item) })
+				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
 			Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
+		a.refs.timeline = list
+		a.keepPlace(e.ID()+"/"+a.threadID, list)
 		ui.Show(func() bool { return !list.AtEnd() }, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
 				ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.
@@ -232,42 +239,58 @@ func (a *App) timeline(e *Env) {
 	})
 }
 
-// turnItem shows an item of the timeline; item is a binding, as an item
-// changes while its row stays.
-func (a *App) turnItem(e *Env, typ string, item func() state.TurnItem) {
-	text := func() string { return item().Text }
+// timelinePlace is where a timeline was left, for when the user comes back.
+type timelinePlace struct {
+	scroll *ui.ScrollState
+	away   bool // scrolled away from the end, which it follows otherwise
+}
+
+// keepPlace has the timeline start where the last one of its thread was.
+func (a *App) keepPlace(key string, list *ui.ListElement[string, string]) {
+	p := a.places[key]
+	if p != nil && p.away {
+		list.HoldPlace()
+	} else {
+		p = &timelinePlace{scroll: ui.NewScrollState()}
+		a.places[key] = p
+	}
+	list.TrackScroll(p.scroll)
+	ui.Watch(list.AtEnd, func(end, _ bool) { p.away = !end })
+}
+
+// sameItem reports an item no event replaced: each decodes into a Raw of its own.
+func sameItem(a, b state.TurnItem) bool {
+	return a.ID == b.ID && len(a.Raw) == len(b.Raw) && (len(a.Raw) == 0 || &a.Raw[0] == &b.Raw[0])
+}
+
+// turnItem shows an item of the timeline, which may change while its row stays.
+func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
+	text := func() string { return item.Get().Text }
 	switch typ {
 	case "user_message":
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
-				ui.For(func() []chatAttachment { return messageImages(item()) }, func(at chatAttachment) string { return at.ID },
+				ui.For(func() []chatAttachment { return messageImages(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) { a.messageImage(e, at) })
 				ui.Show(func() bool { return strings.TrimSpace(text()) != "" }, func() { markdown.View(text, &a.md) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			markdown.Stream(text, func() bool { return !item().Streaming }, &a.md)
+			markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md)
 		})
 	case "error":
-		ui.Text(func() string { return failureText(item().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
-	case "file_change", "checkpoint":
-		a.turnItemExpanded(e, item)
+		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
+	case "file_change":
+		a.fileChangeTurnItem(e, item)
+	case "checkpoint":
+		a.checkpointTurnItem(e, item)
 	case "proposed_plan":
 		a.planCard(e, item)
 	default:
-		a.workItem(e, item)
+		a.workItem(e, typ, item)
 	}
-}
-
-// summary is the collapsed one-line row of a work item.
-func summary(it state.TurnItem) string {
-	s := workLabel(it.Type, it.Title, rawString(it.Raw, "input"), rawString(it.Raw, "prompt"), it.Text)
-	if it.Status != "" && it.Status != "completed" {
-		s += " · " + it.Status
-	}
-	return s
 }
 
 // workLabel names a work item by its type and the first detail that is not blank.

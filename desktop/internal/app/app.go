@@ -94,7 +94,7 @@ type App struct {
 	stopping       map[string]bool                 // run ids asked to stop
 	queueEdits     map[string]*queueEdit           // queued message being edited, per draft key
 	queueBusy      map[string]bool                 // a queue command is on its way, per draft key
-	questionDrafts map[string]*questionDraft       // user_input answers in progress, keyed by request id
+	questionDrafts map[string]questionDraft        // user_input answers in progress, keyed by request id
 	models         map[string]state.ModelSelection // model picked per draft key
 	modes          map[string]state.Modes          // modes picked for a new thread, per draft key; "" is the default
 	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
@@ -106,7 +106,8 @@ type App struct {
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
-	workRows       map[string]*workRow             // timeline work rows, by env/thread/item id
+	openWork       map[string]*openWork            // timeline work rows the user opened, by env/thread/item id
+	places         map[string]*timelinePlace       // where each timeline was scrolled to, by env/thread id
 	showPreview    bool                            // render the draft as Markdown below the composer
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
 	prPanels       map[string]*prPanel             // pull request browser state per project
@@ -170,7 +171,7 @@ func New(opts Options) *App {
 		stopping:       map[string]bool{},
 		queueEdits:     map[string]*queueEdit{},
 		queueBusy:      map[string]bool{},
-		questionDrafts: map[string]*questionDraft{},
+		questionDrafts: map[string]questionDraft{},
 		models:         map[string]state.ModelSelection{},
 		modelCommands:  map[string]string{},
 		modelSeqs:      map[string]int{},
@@ -181,7 +182,8 @@ func New(opts Options) *App {
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
 		images:         map[string]*imageState{},
-		workRows:       map[string]*workRow{},
+		openWork:       map[string]*openWork{},
+		places:         map[string]*timelinePlace{},
 		rightPanelOpen: map[string]bool{},
 		rename:         threadEdit{title: ui.NewSignal("")},
 		deleting:       ui.NewSignal(false),

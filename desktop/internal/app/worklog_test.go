@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -57,6 +58,17 @@ func (h *harness) itemFetches() (n int) {
 	return n
 }
 
+// copy clicks a button that copies. The toast is an event, not state, so a view
+// made anew does not show it.
+func (h *harness) copy(label string) {
+	h.t.Helper()
+	h.stale = true
+	h.click(label)
+	h.tt.Advance(10 * time.Second)
+	h.stale = false
+	h.settle()
+}
+
 // The stream carries no command output, so a row must say what failed on its
 // own line and get the output only when the user asks for it.
 func TestFailedCommandOpensToItsOutputAndExitCode(t *testing.T) {
@@ -79,7 +91,7 @@ func TestFailedCommandOpensToItsOutputAndExitCode(t *testing.T) {
 			t.Errorf("missing %q in %q", want, h.tt.Texts())
 		}
 	}
-	h.click("Copy output")
+	h.copy("Copy output")
 	if got := h.tt.Clipboard(); got != "FAIL thread_test.go:12" {
 		t.Errorf("copied %q", got)
 	}
@@ -120,7 +132,32 @@ func TestOpenRowSurvivesStreamingUpdates(t *testing.T) {
 // Rows are virtualized: one scrolled out of view is not built, and must come
 // back as the user left it.
 func TestOpenRowSurvivesScrolling(t *testing.T) {
-	t.Skip("PORT")
+	items := []any{workItemJSON("r1", "reasoning", "completed", 0, map[string]any{"text": "First thought\n\nand its conclusion"})}
+	for i := 1; i < 80; i++ {
+		items = append(items, map[string]any{"id": fmt.Sprintf("m%d", i), "type": "assistant_message", "threadId": "t1", "ordinal": i, "text": "Filler"})
+	}
+	h := workHarness(t, items...)
+	h.stale = true // a view made anew shows the end
+	list := h.a.refs.timeline
+	list.ScrollTo(0, style.Start)
+	h.settle()
+	h.click("Thinking: First thought")
+	if !h.tt.HasText("and its conclusion") {
+		t.Fatalf("the thought did not open: %q", h.tt.Texts())
+	}
+	if err := h.tt.Focus("Thread actions"); err != nil { // the list keeps a row that has the focus
+		t.Fatal(err)
+	}
+	list.ScrollToEnd()
+	h.settle()
+	if h.tt.HasText("First thought") {
+		t.Fatal("the row is still built; the test proves nothing")
+	}
+	list.ScrollTo(0, style.Start)
+	h.settle()
+	if !h.tt.HasText("and its conclusion") {
+		t.Fatalf("scrolling closed the row: %q", h.tt.Texts())
+	}
 }
 
 // The newest row sits at the bottom edge. Its details would open below the
@@ -132,11 +169,14 @@ func TestOpeningTheLastRowShowsItsDetails(t *testing.T) {
 	}
 	h := workHarness(t, append(items, workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "outputOmitted": true, "exitCode": 0}))...)
 	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "output": strings.Repeat("step\n", 60), "exitCode": 0})})
+	h.stale = true // a view made anew shows the end
 	h.click("Ran: make")
+	h.tt.Advance(50 * time.Millisecond) // it scrolls once a frame laid the details out
 	row, _ := h.tt.Find("Ran: make")
 	end, _ := h.tt.Find("Exit code 0")
-	if row.H == 0 || end.H == 0 {
-		t.Fatalf("out of view: row %+v, exit code %+v", row, end)
+	view := h.a.refs.timeline.Bounds()
+	if row.H == 0 || end.H == 0 || row.Y < view.Y || end.Y+end.H > view.Y+view.H {
+		t.Fatalf("out of view: row %+v, exit code %+v in %+v", row, end, view)
 	}
 }
 
@@ -168,7 +208,7 @@ func TestHugeOutputIsCapped(t *testing.T) {
 	if h.tt.HasText("output truncated for transport") {
 		t.Error("the server's marker is shown as if the command printed it")
 	}
-	h.click("Copy output")
+	h.copy("Copy output")
 	if got := h.tt.Clipboard(); !strings.Contains(got, "line 10000\n") || !strings.HasSuffix(got, "the error") {
 		t.Errorf("copying lost output: %d bytes", len(got))
 	}

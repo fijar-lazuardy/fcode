@@ -90,4 +90,5 @@ func (a *App) syncWindow() {
 type viewRefs struct {
 	window   *ui.Context
 	composer ui.Element
+	timeline *ui.ListElement[string, string]
 }

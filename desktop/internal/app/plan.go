@@ -4,6 +4,10 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -94,7 +98,96 @@ func (a *App) implementPlan(e *Env, th *state.Thread, p state.Plan) {
 	})
 }
 
-// planCard is called with e.mu held.
-func (a *App) planCard(e *Env, item func() state.TurnItem) {
-	// PORT: planCard waits for its port to MyGo 1.0.
+// planShown is what a plan's card shows besides its text.
+type planShown struct {
+	state                    string // Writing…, Implemented, Replaced or ""
+	long, open, canImplement bool
+	enabled                  bool // Implement can be pressed now
+}
+
+func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
+	key := e.ID() + "/" + item.Peek().ID
+	parts := ui.NewMemo(func() [2]string {
+		title, body := planText(item.Get().Markdown)
+		return [2]string{title, body}
+	})
+	body := func() string { return parts.Get()[1] }
+	shown := ui.NewMemo(live(a, func() planShown {
+		it := item.Get()
+		out := planShown{long: longPlan(it.Markdown) && !it.Streaming, open: a.planOpen[key]}
+		th := a.loaded(e)
+		switch {
+		case it.Streaming:
+			out.state = "Writing…"
+		case th != nil && th.PlanImplemented(it.PlanID):
+			out.state = "Implemented"
+		case th != nil && th.PlanSuperseded(it.PlanID):
+			out.state = "Replaced"
+		}
+		if th != nil {
+			plan, ok := th.OpenPlan()
+			out.canImplement = ok && plan.ID == it.PlanID
+			out.enabled = out.canImplement && e.conn.Kind == session.Ready && !a.sending && !a.changingMode(e, th) && !a.implementing[plan.ID]
+		}
+		return out
+	}))
+	card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconListTodo).Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
+			ui.Text(func() string { return parts.Get()[0] }).Style(s.SingleLine(true), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
+			ui.DynamicOn(func() string { return shown.Get().state }, func(state string) {
+				switch state {
+				case "":
+				case "Implemented":
+					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+						ui.Text(state).Style(s.FontSize(12), s.TextColor(s.Palette.Success), s.NoWrap(true))
+					})
+				default:
+					ui.Text(state).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				}
+			})
+			ui.ButtonBase().Label("Copy plan").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() { ui.Text("Copy").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+				OnClick(func() { copyText(strings.TrimRight(item.Peek().Markdown, " \t\r\n") + "\n") })
+		})
+		ui.Show(func() bool { p := shown.Get(); return p.long && !p.open }, func() {
+			// A few very long lines pass the line count, so cap the height too.
+			ui.Column().Style(s.MaxHeight(416), s.Overflow(s.Clip)).Children(func() {
+				markdown.View(func() string { return planPreview(body()) }, &a.md)
+			})
+		}, func() {
+			markdown.Stream(body, func() bool { return !item.Get().Streaming }, &a.md)
+		})
+		ui.Show(func() bool { p := shown.Get(); return p.long || p.canImplement }, func() {
+			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {
+				ui.Show(func() bool { return shown.Get().long }, func() {
+					ui.Button(func() string {
+						if shown.Get().open {
+							return "Show less"
+						}
+						return "Show all"
+					}).OnClick(a.do(func() {
+						a.planOpen[key] = !a.planOpen[key]
+						a.refs.timeline.HoldPlace()
+					}))
+				})
+				ui.Show(func() bool { return shown.Get().canImplement }, func() {
+					ui.Row().Style(s.Grow(1), s.Basis(110), s.Justify(s.End)).Children(func() {
+						ui.PrimaryButton("Implement").Tooltip("Leave plan mode and build this plan").
+							Disabled(func() bool { return !shown.Get().enabled }).
+							OnClick(a.do(func() {
+								e.lock()
+								defer e.unlock()
+								if th := a.loaded(e); th != nil {
+									if plan, ok := th.OpenPlan(); ok && plan.ID == item.Peek().PlanID {
+										a.implementPlan(e, th, plan)
+									}
+								}
+							}))
+					})
+				})
+			})
+		})
+	})
 }

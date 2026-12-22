@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -67,6 +68,9 @@ var approvalHeadings = map[string]string{
 // pendingRequests lists what the run waits on, joined with the approval items
 // that describe them. Called with e.mu held.
 func pendingRequests(th *state.Thread) []pendingRequest {
+	if !slices.ContainsFunc(th.RuntimeRequests, func(r state.RuntimeRequest) bool { return r.Status == "pending" }) {
+		return nil // the usual case, asked on every streamed token
+	}
 	approvalItems := map[string]json.RawMessage{}
 	questionItems := map[string]state.TurnItem{}
 	for _, it := range th.TurnItems {
@@ -114,42 +118,88 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-// requestCards stays until the server marks the request resolved. Called with e.mu held.
+// requestCards stays until the server marks the request resolved.
 func (a *App) requestCards(e *Env) {
-	// PORT: requestCards waits for its port to MyGo 1.0.
+	ui.For(live(a, func() []pendingRequest {
+		if th := a.loaded(e); th != nil {
+			return pendingRequests(th)
+		}
+		return nil
+	}), func(p pendingRequest) string { return p.id }, func(p pendingRequest) {
+		busy := live(a, func() bool { return a.responding[p.id] })
+		if p.kind == "user_input" && len(p.questions) > 0 {
+			a.userInputCard(e, p, busy)
+			return
+		}
+		requestCard(p, 10, func() {
+			if p.prompt != "" {
+				ui.Text(p.prompt).Selectable().Style(style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
+					style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
+			}
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				if p.kind == "user_input" {
+					ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
+					a.dismissButton(e, p, busy)
+					return
+				}
+				for _, o := range p.options {
+					btn := ui.Button[string]
+					if o.Decision == "accept" {
+						btn = ui.PrimaryButton[string]
+					}
+					btn(o.Label).Disabled(busy).OnClick(a.do(func() {
+						a.respond(e, p.id, map[string]any{
+							"type": "runtime-request.respond", "threadId": a.threadID, "requestId": p.id, "decision": o.Decision,
+						})
+					}))
+				}
+				ui.Show(busy, func() { ui.Spinner() })
+			})
+			for _, o := range p.options {
+				if o.Warning != "" {
+					ui.Text(o.Label+": "+o.Warning).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				}
+			}
+		})
+	})
 }
 
-// userInputCard renders a card with the agent's questions and selection controls.
-func (a *App) userInputCard(e *Env, th *state.Thread, p pendingRequest, busy bool) {
-	draft := a.questionDrafts[p.id]
-	if draft == nil {
-		draft = &questionDraft{}
-		a.questionDrafts[p.id] = draft
-	}
-	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
-	card().Style(style.Gap(12), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+func requestCard(p pendingRequest, gap float32, children func()) {
+	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
 			ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
 		})
+		children()
+	})
+}
+
+func (a *App) dismissButton(e *Env, p pendingRequest, busy func() bool) {
+	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
+		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": a.threadID, "requestId": p.id})
+	}))
+}
+
+// userInputCard is a card with the agent's questions and selection controls.
+func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
+	draft := a.questionDrafts[p.id]
+	if draft == nil {
+		draft = newQuestionDraft(p.questions)
+		a.questionDrafts[p.id] = draft
+	}
+	requestCard(p, 12, func() {
 		for _, q := range p.questions {
-			a.questionCard(q, draft)
+			questionCard(q, draft[q.ID])
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			answers := draft.answers(p.questions)
-			canSubmit := answers != nil
-			ui.PrimaryButton("Submit").Disabled(busy || !canSubmit).OnClick(func() {
+			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || draft.answers(p.questions) == nil }).OnClick(a.do(func() {
 				a.respond(e, p.id, map[string]any{
-					"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id,
-					"answers": answers,
+					"type": "runtime-request.respond", "threadId": a.threadID, "requestId": p.id,
+					"answers": draft.answers(p.questions),
 				})
-			})
-			ui.Button("Dismiss").Disabled(busy).OnClick(func() {
-				a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
-			})
-			if busy {
-				ui.Spinner()
-			}
+			}))
+			a.dismissButton(e, p, busy)
+			ui.Show(busy, func() { ui.Spinner() })
 		})
 	})
 }
@@ -161,6 +211,7 @@ func (a *App) respond(e *Env, requestID string, cmd map[string]any) {
 		if err != nil {
 			delete(a.responding, requestID)
 		} else {
+			a.questionDrafts[requestID].clear() // its card may still show
 			delete(a.questionDrafts, requestID)
 		}
 	})
