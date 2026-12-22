@@ -24,7 +24,8 @@ type issuePanel struct {
 	entries        []issueListEntry
 	trackers       []issueTracker
 	scopes         []issueScopeRef
-	loadKey        string // the filter the current entries were fetched for
+	loadKey        string // the filter the list was last requested for
+	loadSeq        int    // numbers list requests; only the newest one's reply counts
 
 	selected      *issueListEntry
 	detail        *issueDetail
@@ -215,21 +216,27 @@ func (a *App) getIssuePanel(e *Env, projectID string) *issuePanel {
 	return ip
 }
 
-// loadIssueList fetches the project's issues for the chosen filters. Never takes
-// e.mu, so the view may call it while holding it.
+// loadIssueList fetches the project's issues for the chosen filters, replacing
+// any load still running for older ones. Never takes e.mu, so the view may call
+// it while holding it.
 func (a *App) loadIssueList(e *Env, projectID string) {
 	ip := a.getIssuePanel(e, projectID)
-	wantKey := issueStateFilters[ip.stateIdx] + "/" + issueInvolvementFilters[ip.involvementIdx]
-	if ip.loading || (ip.loadKey == wantKey && ip.entries != nil) {
+	wantState := issueStateFilters[ip.stateIdx]
+	wantInvolvement := issueInvolvementFilters[ip.involvementIdx]
+	wantKey := wantState + "/" + wantInvolvement
+	if ip.loadKey == wantKey && (ip.loading || ip.entries != nil) {
 		return
 	}
+	ip.loadKey = wantKey
+	ip.loadSeq++
+	seq := ip.loadSeq
 	ip.loading = true
 	ip.err = ""
 	later(a, func(ctx context.Context) (issueListResult, error) {
 		var res issueListResult
 		raw, err := e.backend.Call(ctx, "issues.list", map[string]any{
-			"state":       issueStateFilters[ip.stateIdx],
-			"involvement": issueInvolvementFilters[ip.involvementIdx],
+			"state":       wantState,
+			"involvement": wantInvolvement,
 			"projectId":   projectID,
 			"limit":       100,
 		})
@@ -238,6 +245,9 @@ func (a *App) loadIssueList(e *Env, projectID string) {
 		}
 		return res, err
 	}, func(res issueListResult, err error) {
+		if seq != ip.loadSeq {
+			return
+		}
 		ip.loading = false
 		if err != nil {
 			ip.err = friendly(err)
@@ -246,7 +256,6 @@ func (a *App) loadIssueList(e *Env, projectID string) {
 		ip.entries = res.Entries
 		ip.trackers = res.Trackers
 		ip.scopes = res.Scopes
-		ip.loadKey = wantKey
 		if len(res.Errors) > 0 && len(res.Entries) == 0 {
 			ip.err = res.Errors[0].Message
 		}
@@ -453,7 +462,7 @@ func (a *App) createIssue(e *Env, projectID string, scope issueScopeRef, title, 
 		ip.newTitle = ""
 		ip.newBody = ""
 		ip.entries = nil
-		ip.loadKey = ""
+		ip.loadKey = "" // a list already loading may predate the new issue
 		a.loadIssueList(e, projectID)
 	})
 }
@@ -583,7 +592,6 @@ func (a *App) issueListView(c *ui.Context, e *Env, ip *issuePanel, projectID str
 		}
 		if iconButton(c, iconRefresh, "Refresh").Clicked() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 		if iconButton(c, iconX, "Close").Clicked() {
@@ -598,12 +606,10 @@ func (a *App) issueListView(c *ui.Context, e *Env, ip *issuePanel, projectID str
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 		if segmented(c.Key("issue-state"), &ip.stateIdx, "Open", "All", "Closed").Label("State").Changed() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 		if segmented(c.Key("issue-involvement"), &ip.involvementIdx, "All", "Assigned", "Authored").Label("Involvement").Changed() {
 			ip.entries = nil
-			ip.loadKey = ""
 			a.loadIssueList(e, projectID)
 		}
 	})
