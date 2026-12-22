@@ -21,7 +21,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** Answer an agent's question (`user_input`)
 - [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
-- [ ] **K** Proposed-plan cards (plan mode)
+- [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [ ] **M** Find in thread (Cmd+F)
 - [ ] **M** Timeline minimap, "unread since last visit" marker
@@ -43,7 +43,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Slash/command menu
 - [ ] **K** Draft per thread (survives switching threads; lost on a restart)
 - [ ] **M** Stash drafts (stash menu)
-- [ ] **K** Runtime mode / "Full access" toggle
+- [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
 - [ ] **K** Paste images and drop files (paste lands; drag-and-drop does not)
 - [ ] **M** Send variants: send in background, send and start a new thread
 - [ ] **M** Usage-limit banners, prompt length check
