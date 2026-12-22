@@ -5,6 +5,7 @@ this branch still has almost all of the backend for these features.
 
 How to use this file: tick `[x]` on the items you want implemented. Leave the rest unticked.
 Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = drop.
+**Not needed for now** = decided against; not planned.
 
 ## Already in the Go client
 
@@ -62,7 +63,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 4. Diffs and checkpoints
 
 - [x] **K** Diff panel per turn or per thread, with a file tree
-- [ ] **K** Revert / undo to a checkpoint
+- [ ] **Not needed for now** Revert / undo to a checkpoint
 
 ## 5. Git and source control
 
@@ -83,7 +84,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 8. Terminal
 
-- [ ] **M** Terminal drawer per thread, with splits (a big job in MyGo)
+- [ ] **Not needed for now** Terminal drawer per thread, with splits (a big job in MyGo)
 - [ ] **M** Project scripts (run buttons in the toolbar)
 
 ## 9. Files
