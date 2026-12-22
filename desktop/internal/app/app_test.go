@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -134,6 +135,7 @@ type harness struct {
 	tt      *ui.Tester
 	store   *auth.Store
 	prefs   string
+	drafts  string   // drafts folder; empty keeps drafts in memory
 	themes  []string // every theme applied
 	revoked []string // session ids revoked
 	revoke  error
@@ -169,6 +171,7 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 	h.a = New(Options{
 		Store:     h.store,
 		PrefsPath: h.prefs,
+		DraftsDir: h.drafts,
 		SetTheme:  func(theme string) { h.themes = append(h.themes, theme) },
 		Pair:      pair,
 		revoke: func(_ context.Context, c auth.Credential, sessionID string) error {
@@ -180,6 +183,7 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 			return h.b
 		},
 		spawn: func(fn func()) { fn() },
+		after: func(_ time.Duration, fn func()) { fn() },
 		Notify: func(title, body string, onClick func()) {
 			h.notes = append(h.notes, title+": "+body)
 			h.clicks = append(h.clicks, onClick)

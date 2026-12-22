@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -31,6 +32,9 @@ type Options struct {
 	HTTP   *http.Client
 	// PrefsPath holds app preferences; empty keeps them in memory.
 	PrefsPath string
+	// DraftsDir holds unsent messages and their images, and nothing else;
+	// empty keeps them in memory.
+	DraftsDir string
 	// SetTheme applies "system", "light" or "dark".
 	SetTheme func(theme string)
 	// Notify shows a desktop notification while Focused reports false;
@@ -47,7 +51,8 @@ type Options struct {
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
 	makeBackend backendFactory
-	spawn       func(func()) // runs background work; tests run it inline
+	spawn       func(func())                // runs background work; tests run it inline
+	after       func(time.Duration, func()) // runs fn once, later; tests run it inline
 }
 
 const (
@@ -75,6 +80,10 @@ type App struct {
 	md             markdown.Options
 	lists          map[string]*ui.ListState
 	drafts         map[string]string
+	savedDrafts    map[string]savedDraft // drafts as last written to disk
+	draftsSaving   bool                  // a save is waiting or being written
+	draftsFailed   bool                  // the last save did not make it to disk
+	draftWrites    sync.WaitGroup
 	sendErr        string
 	sending        bool
 	responding     map[string]bool                 // runtime request ids answered
@@ -150,6 +159,9 @@ func New(opts Options) *App {
 	if opts.spawn == nil {
 		opts.spawn = func(fn func()) { go fn() }
 	}
+	if opts.after == nil {
+		opts.after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
+	}
 	a := &App{
 		opts:           opts,
 		sidebarWidth:   260,
@@ -187,6 +199,7 @@ func (a *App) Start(win Window) error {
 	if a.opts.SetTheme != nil {
 		a.opts.SetTheme(a.prefs.Theme)
 	}
+	a.restoreDrafts()
 	creds, err := a.opts.Store.Load()
 	for _, c := range creds {
 		a.addEnv(c)
@@ -200,8 +213,9 @@ func (a *App) Start(win Window) error {
 	return err
 }
 
-// Stop closes every connection.
+// Stop saves the drafts and closes every connection.
 func (a *App) Stop() {
+	a.flushDrafts()
 	for _, e := range a.envs {
 		e.stop()
 	}
@@ -242,6 +256,7 @@ func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, 
 }
 
 func (a *App) View(c *ui.Context) {
+	defer a.autosaveDrafts()
 	// The runtime hands back one pointer for every frame, so key on its contents.
 	if base := c.Theme(); a.theme == nil || (themeKey{base.Dark, base.FontSize}) != a.themeKey {
 		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)

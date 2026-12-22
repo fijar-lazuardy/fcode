@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,10 +21,10 @@ import (
 // attachment is an image waiting to go with a draft.
 type attachment struct {
 	id       int
+	file     string // its name in the drafts folder
 	name     string
 	mimeType string
-	size     int
-	dataURL  string
+	data     []byte
 	thumb    ui.ImageSource // decoded preview, nil if it could not be decoded
 }
 
@@ -101,7 +102,8 @@ func persistAttachments(ctx context.Context, e *Env, threadID, messageID string,
 	}
 	uploads := make([]map[string]any, len(atts))
 	for i, at := range atts {
-		uploads[i] = map[string]any{"type": "image", "name": at.name, "mimeType": at.mimeType, "sizeBytes": at.size, "dataUrl": at.dataURL}
+		uploads[i] = map[string]any{"type": "image", "name": at.name, "mimeType": at.mimeType, "sizeBytes": len(at.data),
+			"dataUrl": "data:" + at.mimeType + ";base64," + base64.StdEncoding.EncodeToString(at.data)}
 	}
 	raw, err := e.backend.Call(ctx, "assets.persistChatAttachments", map[string]any{"threadId": threadID, "messageId": messageID, "attachments": uploads})
 	if err != nil {

@@ -166,7 +166,7 @@ Update 2026-12-20: added a read-only pull request browser (§7) — a popover on
 | Multiline composer                                           | ✅       | ✅ Two to ten lines, auto-growing                                                              |             |
 | Enter to send, Shift+Enter for newline                       | ✅       | ✅                                                                                             |             |
 | Per-thread draft while switching threads                     | ✅       | ✅ In-memory                                                                                   |             |
-| Draft survives restart                                       | ✅       | ❌                                                                                             |             |
+| Draft survives restart                                       | ✅       | ✅                                                                                             |             |
 | Image attachment via picker                                  | ✅       | ✅ PNG, JPEG, GIF, WebP up to 10 MB each                                                       |             |
 | Paste images                                                 | ✅       | ✅ Clipboard PNG paste attaches (up to 10 MB)                                                  |             |
 | Drag and drop files                                          | ✅       | ❌                                                                                             |             |

@@ -41,7 +41,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Skill and model mentions
 - [ ] **K** Rich editor: code blocks with a language picker, list continuation
 - [x] **K** Slash/command menu
-- [ ] **K** Draft per thread (survives switching threads; lost on a restart)
+- [x] **K** Draft per thread, text and images (survives switching threads and a restart)
 - [ ] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
 - [ ] **K** Paste images and drop files (paste lands; drag-and-drop does not)

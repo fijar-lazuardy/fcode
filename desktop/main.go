@@ -36,6 +36,7 @@ func main() {
 		Device:    auth.Device{Label: host, OS: osName()},
 		HTTP:      http.DefaultClient,
 		PrefsPath: filepath.Join(dir, "settings.json"),
+		DraftsDir: filepath.Join(dir, "drafts"),
 		SetTheme:  func(theme string) { mygo.Theme.SetSource(mygo.ThemeSource(theme)) },
 		Notify:    notify(func() *mygo.Window { return win }),
 		Focused:   func() bool { return win != nil && win.IsFocused() },
