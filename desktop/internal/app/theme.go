@@ -121,7 +121,7 @@ const contentWidth = 780
 // centered holds a column at most contentWidth wide in the middle of the page.
 func centered(c *ui.Context, children func()) ui.Element {
 	return ui.Row(c).Justify(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MaxWidth(contentWidth).Children(children)
+		ui.Column(c).Grow(1).MinWidth(0).MaxWidth(contentWidth).Children(children)
 	})
 }
 
