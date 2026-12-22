@@ -69,6 +69,7 @@ type gitPanel struct {
 	fileEditor        *editor.State
 	fileEditorPath    string
 	fileEditorText    string
+	fileViewSeq       int // the latest file load; replies to earlier ones are dropped
 
 	// files view of the right panel
 	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
@@ -996,9 +997,12 @@ func (a *App) loadTreeFolder(e *Env, cwd, dir string) {
 	})
 }
 
-// loadFileViewer loads a file's contents for the read-only viewer.
+// loadFileViewer loads a file's contents for the read-only viewer. It
+// replaces a load still running.
 func (a *App) loadFileViewer(e *Env, cwd, path string) {
 	gp := a.getGitPanel(e)
+	gp.fileViewSeq++
+	seq := gp.fileViewSeq
 	gp.fileView.Path = path
 	gp.fileView.Loading = true
 	gp.fileView.Err = ""
@@ -1025,6 +1029,9 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 		Contents  string `json:"contents"`
 		Truncated bool   `json:"truncated"`
 	}, err error) {
+		if seq != gp.fileViewSeq {
+			return // another file was opened meanwhile
+		}
 		gp.fileView.Loading = false
 		if err != nil {
 			gp.fileView.Err = friendly(err)

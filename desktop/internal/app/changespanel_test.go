@@ -875,3 +875,21 @@ func TestPickingABaseBranchWhileADiffLoads(t *testing.T) {
 		}
 	}
 }
+
+// The file opened last is the one shown, whichever reply lands last.
+func TestOpeningAFileWhileAnotherLoads(t *testing.T) {
+	for _, newestFirst := range []bool{false, true} {
+		h, gp := panelThread(t)
+		h.b.reply["projects.readFile"] = func(p map[string]any) (any, error) {
+			return map[string]any{"contents": fmt.Sprint("text of ", p["relativePath"])}, nil
+		}
+		h.click("Files")
+		e := h.a.env(h.a.envID)
+		h.a.loadFileViewer(e, "/home/u/app", "first.go") // its reply is on the way
+		h.a.loadFileViewer(e, "/home/u/app", "second.go")
+		h.deliver(newestFirst)
+		if gp.fileView.Path != "second.go" || gp.fileView.Contents != "text of second.go" || gp.fileEditorText != "text of second.go" || gp.fileView.Loading {
+			t.Errorf("newest first %v: %+v, editor %q", newestFirst, gp.fileView, gp.fileEditorText)
+		}
+	}
+}
