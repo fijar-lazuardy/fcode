@@ -141,6 +141,7 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 		if a.page == pageNewThread {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
 		}
+		a.modeNote(c, e, th)
 		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
 			if atts := a.attachments[key]; len(atts) > 0 {
 				ui.Row(c).Gap(6).Children(func() {
@@ -171,26 +172,28 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			if a.showPreview && strings.TrimSpace(draft) != "" {
 				a.draftPreview(c, draft)
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Wrap().GapX(6).GapY(4).AlignItems(ui.Center).Children(func() {
 				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
 					a.attach(key)
 				}
 				if toggleIconButton(c, iconEye, "Toggle Markdown preview", a.showPreview).Clicked() {
 					a.showPreview = !a.showPreview
 				}
-				ui.Spacer(c)
-				a.modelButton(c, e, th)
-				switch {
-				case active != nil:
-					stopping := a.stopping[active.ID]
-					if roundButton(c, iconStop, "Stop", ready && !stopping, stopping).Clicked() {
-						a.stop(e, a.threadID, active.ID)
+				a.permissionButton(c, e, th)
+				ui.Row(c).Gap(6).Grow(1).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+					a.modelButton(c, e, th)
+					switch {
+					case active != nil:
+						stopping := a.stopping[active.ID]
+						if roundButton(c, iconStop, "Stop", ready && !stopping, stopping).Clicked() {
+							a.stop(e, a.threadID, active.ID)
+						}
+					default:
+						if roundButton(c, iconArrowUp, "Send", canSend, a.sending).Clicked() {
+							submit(strings.TrimSpace(draft))
+						}
 					}
-				default:
-					if roundButton(c, iconArrowUp, "Send", canSend, a.sending).Clicked() {
-						submit(strings.TrimSpace(draft))
-					}
-				}
+				})
 			})
 		})
 		a.mentionMenu(c, e, ta, key, cwd, curModel.InstanceID, &draft)

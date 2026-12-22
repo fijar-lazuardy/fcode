@@ -339,15 +339,27 @@ func (a *App) send(e *Env, text string, queue bool) {
 		"text": text, "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
-	threadID := a.threadID
-	later(a, func(ctx context.Context) (json.RawMessage, error) {
-		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+	a.dispatchMessage(e, cmd, atts, restore)
+}
+
+// dispatchMessage uploads the images of a message and sends it, once the
+// thread runs in the modes the user chose for it.
+func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, done func(error)) {
+	threadID, id := cmd["threadId"].(string), cmd["messageId"].(string)
+	a.afterModeChange(e.ID()+"/"+threadID, func(err error) {
 		if err != nil {
-			return nil, err
+			done(err)
+			return
 		}
-		cmd["attachments"] = persisted
-		return e.backend.Dispatch(ctx, cmd)
-	}, func(_ json.RawMessage, err error) { restore(err) })
+		later(a, func(ctx context.Context) (json.RawMessage, error) {
+			persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+			if err != nil {
+				return nil, err
+			}
+			cmd["attachments"] = persisted
+			return e.backend.Dispatch(ctx, cmd)
+		}, func(_ json.RawMessage, err error) { done(err) })
+	})
 }
 
 func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
@@ -359,6 +371,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		}
 	}
 	model, ok := a.currentModel(e, nil)
+	modes, _, _ := a.currentModes(e, nil)
 	e.mu.Unlock()
 	strategy, err := a.workspaceStrategy(a.draftKey(e))
 	switch {
@@ -375,7 +388,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
 		"title": titleFrom(text), "generateTitle": true, "modelSelection": model,
-		"runtimeMode": "full-access", "interactionMode": "default",
+		"runtimeMode": modes.RuntimeMode, "interactionMode": modes.InteractionMode,
 		"workspaceStrategy": strategy,
 	}
 	envID, projectID := e.ID(), project.ID
@@ -400,6 +413,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		done(err)
 		if err == nil {
 			delete(a.models, envID+"/new/"+projectID)
+			delete(a.modes, envID+"/new/"+projectID)
 		}
 		// Only follow the new thread if the user is still on this new-thread page.
 		if err == nil && a.page == pageNewThread && a.envID == envID && a.projectID == projectID {

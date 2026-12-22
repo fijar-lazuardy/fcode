@@ -185,6 +185,8 @@ type RunAttempt struct {
 	RunID      string  `json:"runId"`
 	RootNodeID *string `json:"rootNodeId"`
 	Status     string  `json:"status"`
+
+	StartedModes *Modes `json:"startedModes"`
 }
 
 type RuntimeRequest struct {
