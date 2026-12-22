@@ -266,7 +266,11 @@ func (a *App) View(c *ui.Context) {
 		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
 		return
 	}
-	ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.content(c) }).SplitReset(260).Fill()
+	side := func() { a.sidebar(c) }
+	if a.page == pageSettings {
+		side = func() { a.settingsNav(c) }
+	}
+	ui.Split(c, &a.sidebarWidth, side, func() { a.content(c) }).SplitReset(260).Fill()
 	if a.confirmDelete != "" {
 		a.deleteDialog(c)
 	}

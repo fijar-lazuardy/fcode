@@ -20,6 +20,7 @@ func TestTitleFollowsNavigation(t *testing.T) {
 	if got := h.titles[len(h.titles)-1]; got != "Settings — fcode" {
 		t.Fatalf("settings title %q", got)
 	}
+	h.click("Back")
 	h.click("New thread")
 	if got := h.titles[len(h.titles)-1]; got != "New thread in App — fcode" {
 		t.Fatalf("new-thread title %q", got)

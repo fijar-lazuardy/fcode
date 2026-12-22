@@ -108,19 +108,24 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 			gp.fileView.Path, gp.fileView.Contents, gp.fileView.Truncated = longPath, "package x\n", true
 			return h
 		}, [][]string{{longPath, "truncated"}}},
-		{"devices", func(t *testing.T) *harness {
+		{"issue-settings", func(t *testing.T) *harness {
 			h := newHarness(t, true, nil)
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"credential":{"label":"API token"},"scopes":[]}]}`), nil
 			}
 			h.shell([]state.Project{{ID: "p1", Title: longName}}, nil, 1)
-			h.openSettings()
+			h.openSettingsPage("Source control & issues")
+			return h
+		}, [][]string{{longName, "Not bound"}}},
+		{"devices", func(t *testing.T) *harness {
+			h := newHarness(t, true, nil)
+			h.openSettingsPage("Paired devices")
 			h.b.push(t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 1, "type": "snapshot", "payload": map[string]any{
 				"pairingLinks": []any{}, "clientSessions": []any{device("s2", longFile, false, false)},
 			}})
 			h.settle()
 			return h
-		}, [][]string{{longFile, "Revoke"}, {longName, "Not bound"}}},
+		}, [][]string{{longFile, "Revoke"}}},
 		{"check", func(t *testing.T) *harness {
 			h := thread(t)
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
