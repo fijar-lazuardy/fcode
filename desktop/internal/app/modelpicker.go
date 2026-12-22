@@ -85,15 +85,15 @@ func (a *App) modelButton(c *ui.Context, e *Env, th *state.Thread) {
 		return // no model known yet: nothing honest to show
 	}
 	p, m, _ := e.config.Model(current)
-	b := ui.ButtonBase(c).Label("Model").Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Label("Model").Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center).Shrink(1)
 	if b.Hovered() || a.picker.open {
 		b.Background(t.SurfacePressed)
 	}
 	b.Children(func() {
 		providerIcon(c, p.Driver, p.Name(), 15)
-		ui.Text(c, m.DisplayName()).Bold().NoWrap()
+		ui.Text(c, m.DisplayName()).Bold().SingleLine()
 		if d := m.Reasoning(); d != nil {
-			ui.Text(c, choiceLabel(d, current.Effort(m))).TextColor(t.TextMuted).NoWrap()
+			ui.Text(c, choiceLabel(d, current.Effort(m))).TextColor(t.TextMuted).SingleLine().MinWidth(12).Shrink(100)
 		}
 		if current.Fast(m) {
 			ui.Icon(c, iconZap).FontSize(13).TextColor(t.TextMuted)
@@ -132,7 +132,7 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 	}
 
 	ui.PopoverBase(c, anchor, &a.picker.open, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Radius(12).Background(t.Background).Border(1, t.Border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip()
+		panel.Margin(6, 0, 0, 0).Radius(12).Background(t.Background).Border(1, t.Border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip().MaxWidth(fitWindow(c, 720))
 		for i := 0; i < len(models) && i < 9; i++ {
 			m := models[i]
 			c.OnWindowShortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { pick(m) })
@@ -152,7 +152,7 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 						}
 					}
 				})
-				ui.Column(c).Width(300).Gap(6).Padding(8).Children(func() {
+				ui.Column(c).Width(300).MinWidth(0).Shrink(1).Gap(6).Padding(8).Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(4, 8).BorderWidth(0, 0, 1, 0).BorderColor(t.Accent).Children(func() {
 						ui.Icon(c, iconSearch).FontSize(14).TextColor(t.TextMuted)
 						ui.TextInputBase(c.Key("model-search"), &a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus().Bind(&a.picker.search).Grow(1)

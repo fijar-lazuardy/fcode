@@ -125,11 +125,18 @@ func centered(c *ui.Context, children func()) ui.Element {
 	})
 }
 
+// fitWindow is the width of a popover meant to be w wide: a window too narrow
+// for it gets one between the margins of 4 that MyGo keeps around popovers.
+func fitWindow(c *ui.Context, w float32) float32 {
+	winW, _ := c.Size()
+	return min(w, winW-8)
+}
+
 // segmented is ui.Segmented on a zinc track, so the white chosen segment
-// stands out from it as T3's tabs do.
+// stands out from it as T3's tabs do. Segments that do not fit go on a next line.
 func segmented(c *ui.Context, selected *int, labels ...string) ui.Element {
 	t := c.Theme()
-	s := ui.Segmented(c, selected, labels...)
+	s := ui.Segmented(c, selected, labels...).Wrap().Shrink(1)
 	if !t.Dark {
 		s.Background(t.SurfaceHover)
 	}

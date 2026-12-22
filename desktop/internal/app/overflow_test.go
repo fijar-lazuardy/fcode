@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -36,6 +37,16 @@ func (h *harness) inOrder(edge float32, texts ...string) {
 	}
 	if end > edge {
 		h.t.Errorf("%q ends at %v, past the edge at %v", texts[len(texts)-1], end, edge)
+	}
+}
+
+// withinWindow fails for every element that is drawn past the window's sides.
+func (h *harness) withinWindow(width float32) {
+	h.t.Helper()
+	for _, info := range h.tt.AccessAll() {
+		if b := info.Bounds; b.W > 0 && (b.X < 0 || b.X+b.W > width) {
+			h.t.Errorf("%q (role %v) spans %v to %v in a window %v wide", info.Name, info.Role, b.X, b.X+b.W, width)
+		}
 	}
 }
 
@@ -197,4 +208,43 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 	if !h.blank(ui.Rect{X: remove.X + remove.W + 12, Y: remove.Y, W: 60, H: remove.H}) {
 		t.Error("an attachment's name is drawn past its chip")
 	}
+}
+
+// Long names in the @ menu are cut in the middle, with a "…", so that files
+// differing in their ending or folder can still be told apart.
+func TestMentionMenuShowsWhereLongNamesAreCut(t *testing.T) {
+	for _, width := range []int{1100, 480} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			menu := func(path string) []byte {
+				h := mentionThread(t, []map[string]any{{"path": path, "kind": "file"}})
+				h.tt.SetSize(width, 760)
+				h.settle()
+				h.click("Message")
+				h.tt.Type("@a")
+				h.settle()
+				h.withinWindow(float32(width))
+				if r, ok := h.tt.Find(pathDir(path)); !ok || r.W < 50 {
+					t.Fatalf("the folder has %v; texts %q", r, h.tt.Texts())
+				}
+				return h.tt.Image().Pix
+			}
+			base := strings.Repeat("unbroken_file_name_", 7)
+			one := menu("services/a/" + base + "handler.go")
+			for _, other := range []string{"services/a/" + base + "handler.ts", "services/b/" + base + "handler.go"} {
+				if bytes.Equal(one, menu(other)) {
+					t.Errorf("%s looks the same as the first file", other)
+				}
+			}
+		})
+	}
+
+	h := mentionThread(t, []map[string]any{{"path": longPath, "kind": "file"}, {"path": strings.Replace(longPath, "end.go", "end_test.go", 1), "kind": "file"},
+		{"path": "src/app.go", "kind": "file"}, {"path": "src/app_test.go", "kind": "file"}})
+	h.click("Message")
+	h.tt.Type("@a")
+	h.settle()
+	h.snapshot("mention-long")
+	h.tt.SetSize(480, 760)
+	h.settle()
+	h.snapshot("mention-long-narrow")
 }
