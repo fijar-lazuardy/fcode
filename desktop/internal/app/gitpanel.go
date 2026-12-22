@@ -542,7 +542,7 @@ func (a *App) loadBranchDiff(e *Env, cwd string) {
 }
 
 // parseThreadDiffFiles lists the files a thread diff covers, parsed once on
-// load so the panel's file list is not re-parsed every frame.
+// load so the panel's file list is not re-parsed on every change.
 func (a *App) parseThreadDiffFiles(gp *gitPanel) {
 	if gp.turnDiffText == "" {
 		gp.threadDiffFiles = nil
