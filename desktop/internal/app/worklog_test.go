@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -126,7 +127,7 @@ func TestOpenRowSurvivesScrolling(t *testing.T) {
 	}
 	h := workHarness(t, items...)
 	list := h.a.listState(envID + "/t1")
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	h.settle()
 	h.click("Thinking: First thought")
 	if !h.tt.HasText("and its conclusion") {
@@ -137,7 +138,7 @@ func TestOpenRowSurvivesScrolling(t *testing.T) {
 	if h.tt.HasText("First thought") {
 		t.Fatal("the row is still built; the test proves nothing")
 	}
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	h.settle()
 	if !h.tt.HasText("and its conclusion") {
 		t.Fatalf("scrolling closed the row: %q", h.tt.Texts())

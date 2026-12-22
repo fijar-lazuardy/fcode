@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
@@ -42,11 +43,10 @@ func (a *App) openAddProject() {
 	a.browse()
 }
 
-func (a *App) addProjectView(c *ui.Context) {
-	t := c.Theme()
+func (a *App) addProjectView() {
 	f := &a.project
 	if f.env >= len(a.envs) {
-		a.emptyView(c)
+		a.emptyView()
 		return
 	}
 	e := a.envs[f.env]
@@ -55,40 +55,49 @@ func (a *App) addProjectView(c *ui.Context) {
 		a.win.Invalidate()
 		return
 	}
-	ui.Column(c).Grow(1).Center().Children(func() {
-		ui.Column(c).Width(520).Gap(14).Padding(24).Children(func() {
-			ui.Text(c, "Add a project").FontSize(20).Bold()
-			ui.Text(c, "Pick a folder on the server. The agent works inside it.").Wrap().TextColor(t.TextMuted)
+	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.Gap(14), s.Padding(24)).Children(func() {
+			ui.Text("Add a project").Style(s.FontSize(20), s.FontWeight(s.Bold))
+			ui.Text("Pick a folder on the server. The agent works inside it.").Style(s.TextColor(s.Palette.TextMuted))
 			if len(a.envs) > 1 {
 				labels := make([]string, len(a.envs))
 				for i, env := range a.envs {
 					labels[i] = env.Label()
 				}
-				if segmented(c, &f.env, labels...).Changed() {
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if segmented(&f.env, labels...).Changed() {
 					f.err, f.browsed, f.suggestions = "", "", nil
 					a.browse()
 				}
 			}
-			in := ui.Autocomplete(c.Key("path"), &f.path, f.suggestions).Label("Folder").
-				Placeholder("~/code/my-app").Disabled(f.busy).AutoFocus()
+			// TODO(mygo 1.0): ui.Autocomplete takes a signal in 1.0, not a pointer: keep f.path in a *ui.Signal and pass it
+			in := ui.Autocomplete(&f.path, f.suggestions).
+				Placeholder("~/code/my-app").Key("path").Label("Folder").
+				Disabled(f.busy).AutoFocus()
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if in.Changed() {
 				f.err = ""
 				a.browse()
 			}
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			submitted := in.Submitted()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if f.err != "" {
-				ui.Text(c, f.err).Wrap().TextColor(t.Danger)
+				ui.Text(f.err).Style(s.TextColor(s.Palette.Danger))
 			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if ui.PrimaryButton(c, "Add project").Disabled(f.busy || strings.TrimSpace(f.path) == "").Clicked() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): this handler changes submitted, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.PrimaryButton("Add project").Disabled(f.busy || strings.TrimSpace(f.path) == "").OnClick(func() {
 					submitted = true
-				}
-				if ui.Button(c, "Cancel").Disabled(f.busy).Clicked() {
+				})
+				// TODO(mygo 1.0): this handler changes a.project, a.page, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Cancel").Disabled(f.busy).OnClick(func() {
 					a.project = projectForm{}
 					a.page = pageNone
-				}
+				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if f.busy {
-					ui.Spinner(c)
+					ui.Spinner()
 				}
 			})
 			if submitted && !f.busy {

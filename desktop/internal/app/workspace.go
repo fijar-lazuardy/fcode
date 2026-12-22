@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -103,33 +104,37 @@ func (a *App) loadRefs(e *Env, root string) {
 
 // workspacePicker sits in the composer toolbar of the new-thread page.
 // Called with e.mu held.
-func (a *App) workspacePicker(c *ui.Context, e *Env) {
-	t := c.Theme()
+func (a *App) workspacePicker(e *Env) {
 	w := a.workspace(a.draftKey(e))
 	where := 0
 	if w.worktree {
 		where = 1
 	}
-	if segmented(c.Key("where"), &where, "Project folder", "New worktree").Label("Run in").Changed() {
+	// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+	if segmented(&where, "Project folder", "New worktree").Label("Run in").Changed() {
 		w.worktree = where == 1
 		if w.worktree {
 			a.loadRefs(e, a.projectRoot(e))
 		}
-		a.composerFocus.Focus(c)
+		a.composerFocus.Focus()
 	}
 	if !w.worktree {
 		return
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case w.loading:
-		ui.Spinner(c)
+		ui.Spinner()
 	case w.err != "":
-		ui.Text(c, w.err).TextColor(t.Danger)
+		ui.Text(w.err).Style(s.TextColor(s.Palette.Danger))
 	case w.notRepo:
-		ui.Text(c, "Not a Git repository").TextColor(t.TextMuted)
+		ui.Text("Not a Git repository").Style(s.TextColor(s.Palette.TextMuted))
 	case len(w.refs) > 0:
-		if ui.Select(c.Key("base"), &w.base, w.refs).Label("Branch from").Changed() {
-			a.composerFocus.Focus(c)
+		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep w.base in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		if ui.Select(&w.base, w.refs).Key("base").Label("Branch from").Changed() {
+			a.composerFocus.Focus()
 		}
 	}
 }

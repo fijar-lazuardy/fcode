@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -177,15 +178,14 @@ func (a *App) bindProject(e *Env, projectID, tracker, scope string) {
 	})
 }
 
-func (a *App) issueTrackerSettings(c *ui.Context) {
-	sectionLabel(c, "Issue trackers")
+func (a *App) issueTrackerSettings() {
+	sectionLabel("Issue trackers")
 	for _, e := range slices.Clone(a.envs) {
-		a.issueTrackerEnv(c, e)
+		a.issueTrackerEnv(e)
 	}
 }
 
-func (a *App) issueTrackerEnv(c *ui.Context, e *Env) {
-	t := c.Theme()
+func (a *App) issueTrackerEnv(e *Env) {
 	s := a.getITSettings(e)
 	if !s.loaded && !s.loading {
 		a.loadIssueTrackers(e)
@@ -195,37 +195,42 @@ func (a *App) issueTrackerEnv(c *ui.Context, e *Env) {
 	projects := slices.Clone(e.shell.Projects)
 	e.mu.Unlock()
 
-	card(c.Key("it-"+e.ID())).Gap(10).Padding(14, 16).Children(func() {
-		ui.Text(c, e.Label()).Bold()
+	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
+		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.err != "" {
-			ui.Text(c, s.err).Wrap().FontSize(12).TextColor(t.Danger)
+			ui.Text(s.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.loading && !s.loaded {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "Loading…").TextColor(t.TextMuted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(s.trackers) == 0 {
-			ui.Text(c, "This server offers no standalone issue trackers.").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("This server offers no standalone issue trackers.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			return
 		}
 		for i := range s.trackers {
-			a.issueTrackerCard(c, e, s, s.trackers[i], projects)
+			a.issueTrackerCard(e, s, s.trackers[i], projects)
 		}
 	})
 }
 
-func (a *App) issueTrackerCard(c *ui.Context, e *Env, s *itSettings, tr issueConn, projects []state.Project) {
-	t := c.Theme()
+func (a *App) issueTrackerCard(e *Env, s *itSettings, tr issueConn, projects []state.Project) {
+	c := ui.Current()
 	busy := s.busy[tr.Tracker]
-	ui.Column(c.Key("itc-"+tr.Tracker)).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconCircleDot).FontSize(14).TextColor(t.TextMuted)
-			ui.Text(c, tr.DisplayName).FontWeight(600).Grow(1)
+	ui.Column().Key("itc-"+tr.Tracker).Style(style.Gap(8), style.Padding(10, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconCircleDot).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+			ui.Text(tr.DisplayName).Style(style.FontWeight(600), style.Grow(1))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if busy {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
 		})
 
@@ -234,38 +239,43 @@ func (a *App) issueTrackerCard(c *ui.Context, e *Env, s *itSettings, tr issueCon
 			connectedAs = *tr.Account
 		}
 		if tr.Connected && connectedAs != "" {
-			ui.Text(c, "Connected as "+connectedAs).FontSize(12).TextColor(t.Success)
+			ui.Text("Connected as "+connectedAs).Style(style.FontSize(12), style.TextColor(style.Palette.Success))
 		} else if tr.Connected {
 			detail := "The stored credential was refused."
 			if tr.Detail != nil && *tr.Detail != "" {
 				detail = *tr.Detail
 			}
-			ui.Text(c, detail).FontSize(12).Wrap().TextColor(t.Danger)
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
 
 		if tr.Connected {
-			if ui.Button(c, "Disconnect").Disabled(busy).Clicked() {
+			ui.Button("Disconnect").Disabled(busy).OnClick(func() {
 				a.disconnectTracker(e, tr.Tracker)
-			}
-			a.issueTrackerBindings(c, e, s, tr, projects)
+			})
+			a.issueTrackerBindings(e, s, tr, projects)
 			return
 		}
 
 		// Not connected: the credential field + Connect.
 		draft := s.tokenDraft[tr.Tracker]
-		input := ui.TextInput(c.Key("ittok-"+tr.Tracker), &draft).Label(tr.Credential.Label).
-			Placeholder(tr.Credential.Label).Password().Disabled(busy).Grow(1)
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+		input := ui.TextInput(&draft).
+			Placeholder(tr.Credential.Label).Password(true).Key("ittok-" + tr.Tracker).Label(tr.Credential.Label).
+			Disabled(busy).Style(style.Grow(1))
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 		submitted := input.Submitted()
 		s.tokenDraft[tr.Tracker] = draft
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if tr.Credential.HelpURL != nil && *tr.Credential.HelpURL != "" {
-				if ui.Button(c, "Get a token").Clicked() {
+				ui.Button("Get a token").OnClick(func() {
 					c.OpenURL(*tr.Credential.HelpURL)
-				}
+				})
 			}
-			if ui.PrimaryButton(c, "Connect").Disabled(busy || strings.TrimSpace(draft) == "").Clicked() {
+			// TODO(mygo 1.0): this handler changes submitted, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.PrimaryButton("Connect").Disabled(busy || strings.TrimSpace(draft) == "").OnClick(func() {
 				submitted = true
-			}
+			})
 		})
 		if submitted && strings.TrimSpace(draft) != "" {
 			a.connectTracker(e, tr.Tracker, strings.TrimSpace(draft))
@@ -273,64 +283,71 @@ func (a *App) issueTrackerCard(c *ui.Context, e *Env, s *itSettings, tr issueCon
 	})
 }
 
-func (a *App) issueTrackerBindings(c *ui.Context, e *Env, s *itSettings, tr issueConn, projects []state.Project) {
-	t := c.Theme()
-	ui.Text(c, "Projects").FontSize(12).TextColor(t.TextMuted).Padding(6, 0, 0, 0)
+func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn, projects []state.Project) {
+	ui.Text("Projects").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
 	if len(projects) == 0 {
-		ui.Text(c, "No projects on this server yet.").FontSize(12).TextColor(t.TextMuted)
+		ui.Text("No projects on this server yet.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		return
 	}
 	for i := range projects {
 		p := projects[i]
-		ui.Row(c.Key("itb-" + tr.Tracker + "-" + p.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.Title).Grow(1).SingleLine()
+		ui.Row().Key("itb-"+tr.Tracker+"-"+p.ID).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(p.Title).Style(style.Grow(1), style.SingleLine(true))
 			bound := s.bindings[p.ID]
 			boundHere := bound.Tracker == tr.Tracker && bound.Scope != ""
 			label := "Not bound"
 			if boundHere {
 				label = scopeLabel(tr, bound.Scope)
 			}
-			anchor := ui.Button(c, label).Disabled(s.bindBusy[p.ID])
-			if anchor.Clicked() {
+			anchor := ui.Button(label).Disabled(s.bindBusy[p.ID])
+			// TODO(mygo 1.0): this handler changes s.pickerOpen[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			anchor.OnClick(func() {
 				key := tr.Tracker + "/" + p.ID
 				s.pickerOpen[key] = !s.pickerOpen[key]
-			}
-			a.scopePicker(c, e, s, tr, p.ID, anchor)
+			})
+			a.scopePicker(e, s, tr, p.ID, anchor)
 			if boundHere {
-				if iconButton(c, iconX, "Unbind").Clicked() {
+				iconButton(iconX, "Unbind").OnClick(func() {
 					a.bindProject(e, p.ID, tr.Tracker, "")
-				}
+				})
 			}
 		})
 	}
 }
 
-func (a *App) scopePicker(c *ui.Context, e *Env, s *itSettings, tr issueConn, projectID string, anchor ui.Element) {
+func (a *App) scopePicker(e *Env, s *itSettings, tr issueConn, projectID string, anchor ui.Element) {
 	key := tr.Tracker + "/" + projectID
 	open := s.pickerOpen[key]
 	if !open {
 		return
 	}
-	ui.PopoverBase(c.Key("scope-"+tr.Tracker+"-"+projectID), anchor, &open, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &open, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		panel.Margin(4, 0, 0, 0).Width(260)
-		card(c.Key("scope-card-" + projectID)).Gap(2).Padding(6).Children(func() {
+		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
 			if len(tr.Scopes) == 0 {
-				ui.Text(c, "No "+tr.ScopeNoun+"s are reachable.").FontSize(12).TextColor(c.Theme().TextMuted).Padding(6)
+				ui.Text("No "+tr.ScopeNoun+"s are reachable.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6))
 				return
 			}
-			sc := ui.Scroll(c)
+			sc := ui.ScrollView()
+			// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
 			sc.MaxHeight(280)
 			sc.Children(func() {
 				for i := range tr.Scopes {
 					scope := tr.Scopes[i]
-					if textMenuRow(c, "sc-"+scope.Key, scope.Key+" · "+scope.Name).Clicked() {
+					// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					textMenuRow("sc-"+scope.Key, scope.Key+" · "+scope.Name).OnClick(func() {
 						open = false
 						a.bindProject(e, projectID, tr.Tracker, scope.Key)
-					}
+					})
 				}
 			})
 		})
-	})
+	}).Key("scope-" + tr.Tracker + "-" + projectID)
+
 	s.pickerOpen[key] = open
 }
 

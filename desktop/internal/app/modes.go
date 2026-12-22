@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -135,49 +136,60 @@ func (a *App) setPermission(e *Env, th *state.Thread, mode string) {
 
 // permissionButton shows the mode in force and opens the menu that changes it.
 // Called with e.mu held.
-func (a *App) permissionButton(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) permissionButton(e *Env, th *state.Thread) {
 	modes, p, ok := a.currentModes(e, th)
 	if !ok {
 		return
 	}
 	current := permission(modes.RuntimeMode)
 	busy := a.changingMode(e, th)
-	fg := t.TextMuted
+	fg := s.Palette.TextMuted
 	if modes.RuntimeMode == state.FullAccess {
-		fg = t.Warning
+		fg = s.Palette.Warning
 	}
 	enabled := e.conn.Kind == session.Ready && !busy && !a.sending
 	label := "Permissions: " + current.label
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Expanded(a.permissions).Disabled(!enabled).
-		Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center)
+	b := ui.ButtonBase().Label(label).Tooltip(label).Expanded(a.permissions).Disabled(!enabled).
+		Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() || a.permissions {
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfacePressed)
 	}
 	b.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if busy {
-			ui.Spinner(c).Size(14, 14)
+			ui.Spinner().Style(s.Width(14), s.Height(14))
 		} else {
-			ui.Icon(c, current.icon).FontSize(15).TextColor(fg)
+			ui.Icon(current.icon).Style(s.FontSize(15), s.TextColor(fg))
 		}
-		ui.Text(c, current.label).TextColor(fg).NoWrap()
+		ui.Text(current.label).Style(s.TextColor(fg), s.NoWrap(true))
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.permissions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		a.permissions = !a.permissions
-	}
+	})
 	if !enabled {
 		a.permissions = false
 	}
-	a.permissionMenu(c, e, th, b, modes.RuntimeMode, p)
+	a.permissionMenu(e, th, b, modes.RuntimeMode, p)
 }
 
 // permissionMenu is called with e.mu held.
-func (a *App) permissionMenu(c *ui.Context, e *Env, th *state.Thread, anchor ui.Element, current string, p state.Provider) {
-	t := c.Theme()
+func (a *App) permissionMenu(e *Env, th *state.Thread, anchor ui.Element, current string, p state.Provider) {
 	stops := th != nil && th.RuntimeModeChangeStopsTurn()
-	ui.PopoverBase(c, anchor, &a.permissions, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Width(320).Padding(8).Radius(12).Background(t.Background).Border(1, t.Border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip()
-		ui.Column(c).Gap(2).Children(func() {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.permissions in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &a.permissions, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		panel.Margin(6, 0, 0, 0).Width(320).Padding(8).Radius(12).Background(s.Palette.Background).Border(1, s.Palette.Border).Shadow(0, 12, 32, 0, s.RGBA(0, 0, 0, 0.3)).Clip()
+		ui.Column().Style(s.Gap(2)).Children(func() {
 			for _, mode := range p.RuntimeModes() {
 				m, denied := permission(mode), !e.config.Policy.Allows(mode)
 				off := denied || stops
@@ -185,25 +197,26 @@ func (a *App) permissionMenu(c *ui.Context, e *Env, th *state.Thread, anchor ui.
 				if denied {
 					description = policyLimit(e.config.Policy)
 				}
-				fg := t.TextMuted
+				fg := s.Palette.TextMuted
 				if mode == state.FullAccess {
-					fg = t.Warning
+					fg = s.Palette.Warning
 				}
-				r := menuRow(c, "permission-"+mode, m.label).Description(description).Disabled(off)
+				r := menuRow("permission-"+mode, m.label).Description(description).Disabled(off)
 				r.Children(func() {
-					ui.Icon(c, m.icon).FontSize(16).TextColor(fg)
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-						ui.Text(c, m.label)
-						ui.Text(c, description).Wrap().FontSize(12).TextColor(t.TextMuted)
+					ui.Icon(m.icon).Style(s.FontSize(16), s.TextColor(fg))
+					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+						ui.Text(m.label)
+						ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 					})
 					if mode == current {
-						ui.Icon(c, iconCheck).FontSize(14)
+						ui.Icon(iconCheck).Style(s.FontSize(14))
 					}
 				})
-				if r.Clicked() {
+				// TODO(mygo 1.0): this handler changes a.permissions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				r.OnClick(func() {
 					a.permissions = false
 					a.setPermission(e, th, mode)
-				}
+				})
 			}
 			note := "Applies from the next turn, to queued messages too."
 			switch {
@@ -212,7 +225,7 @@ func (a *App) permissionMenu(c *ui.Context, e *Env, th *state.Thread, anchor ui.
 			case th == nil:
 				note = "Applies to this thread only."
 			}
-			ui.Text(c, note).Wrap().FontSize(12).TextColor(t.TextMuted).Padding(8, 8, 4, 8).Margin(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			ui.Text(note).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
 		})
 	})
 }
@@ -223,7 +236,7 @@ func policyLimit(p *state.ManagedPolicy) string {
 
 // modeNote says where the modes the composer shows are not what runs right
 // now. Called with e.mu held.
-func (a *App) modeNote(c *ui.Context, e *Env, th *state.Thread) {
+func (a *App) modeNote(e *Env, th *state.Thread) {
 	if th == nil {
 		return
 	}
@@ -249,6 +262,6 @@ func (a *App) modeNote(c *ui.Context, e *Env, th *state.Thread) {
 		note = policyLimit(e.config.Policy) + " Change this thread's permissions to continue."
 	}
 	if note != "" {
-		ui.Text(c, strings.TrimSpace(note)).Wrap().FontSize(12).TextColor(c.Theme().Warning)
+		ui.Text(strings.TrimSpace(note)).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
 	}
 }

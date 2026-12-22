@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -115,7 +116,7 @@ func (a *App) setTheme(theme string) {
 type settingsPage struct {
 	title string
 	icon  *ui.SVG
-	view  func(a *App, c *ui.Context)
+	view  func(a *App)
 }
 
 type settingsGroup struct {
@@ -140,22 +141,25 @@ var settingsGroups = []settingsGroup{
 }
 
 // settingsNav stands in for the sidebar while settings are open.
-func (a *App) settingsNav(c *ui.Context) {
-	ui.Column(c).Fill().Background(pal(c).sidebar).Children(func() {
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Gap(2).Padding(10, 8).Children(func() {
-				if ghostRow(c, iconArrowLeft, "Back", false).Clicked() {
+func (a *App) settingsNav() {
+	// TODO(mygo 1.0): .Background(pal().sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal().sidebar)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
+				ghostRow(iconArrowLeft, "Back", false).OnClick(func() {
 					a.closeSettings()
-				}
+				})
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, g := range settingsGroups {
-					gap := ui.Column(c).Padding(12, 0, 0, 0)
+					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
 					if g.heading != "" {
-						gap.Children(func() { sectionLabel(c, g.heading).FontSize(12).Padding(0, 10, 4, 10) })
+						gap.Children(func() { sectionLabel(g.heading).Style(style.FontSize(12), style.Padding(0, 10, 4, 10)) })
 					}
 					for _, p := range g.pages {
-						if ghostRow(c, p.icon, p.title, a.settings.page == p.title).Clicked() {
+						// TODO(mygo 1.0): this handler changes a.settings.page, a.settings.err, a.settings.confirmRemove, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						ghostRow(p.icon, p.title, a.settings.page == p.title).OnClick(func() {
 							a.settings.page, a.settings.err, a.settings.confirmRemove = p.title, "", ""
-						}
+						})
 					}
 				}
 			})
@@ -163,26 +167,28 @@ func (a *App) settingsNav(c *ui.Context) {
 	})
 }
 
-func (a *App) settingsView(c *ui.Context) {
-	t := c.Theme()
+func (a *App) settingsView() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	pad := float32(24)
 	if winW-a.sidebarWidth < 480 {
 		pad = 12
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, g := range settingsGroups {
 		for _, p := range g.pages {
 			if p.title != a.settings.page {
 				continue
 			}
-			ui.Scroll(c.Key("settings|" + p.title)).Grow(1).Children(func() {
-				ui.Row(c).Justify(ui.Center).Padding(32, pad).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).MaxWidth(640).Gap(10).Children(func() {
-						ui.Text(c, p.title).FontSize(20).FontWeight(600).Margin(0, 0, 8, 0)
+			ui.ScrollView().Key("settings|" + p.title).Style(style.Grow(1)).Children(func() {
+				ui.Row().Style(style.Justify(style.Center), style.Padding(32, pad)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(func() {
+						ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
 						if a.settings.err != "" {
-							ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
+							ui.Text(a.settings.err).Style(style.TextColor(style.Palette.Danger))
 						}
-						p.view(a, c)
+						p.view(a)
 					})
 				})
 			})
@@ -190,103 +196,106 @@ func (a *App) settingsView(c *ui.Context) {
 	}
 }
 
-func (a *App) appearanceSettings(c *ui.Context) {
-	t := c.Theme()
-	card(c).Padding(12, 16).Children(func() {
-		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Basis(120).Gap(2).Children(func() {
-				ui.Text(c, "Theme")
-				ui.Text(c, "Follow the system, or always use one.").FontSize(12).TextColor(t.TextMuted)
+func (a *App) appearanceSettings() {
+	card().Style(style.Padding(12, 16)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
+				ui.Text("Theme")
+				ui.Text("Follow the system, or always use one.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			theme := slices.Index(themes, a.prefs.Theme)
-			if segmented(c, &theme, "System", "Light", "Dark").Label("Theme").Changed() {
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			if segmented(&theme, "System", "Light", "Dark").Label("Theme").Changed() {
 				a.setTheme(themes[theme])
 			}
 		})
 	})
 }
 
-func (a *App) serverSettings(c *ui.Context) {
-	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "The machines that run your agents.").Wrap().Grow(1).Basis(120).TextColor(c.Theme().TextMuted)
-		if ui.Button(c, "Pair a server").Clicked() {
+func (a *App) serverSettings() {
+	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text("The machines that run your agents.").Style(style.Grow(1), style.Basis(120), style.TextColor(style.Palette.TextMuted))
+		ui.Button("Pair a server").OnClick(func() {
 			a.openPair("")
-		}
+		})
 	})
 	for _, e := range slices.Clone(a.envs) {
-		a.envSettings(c, e)
+		a.envSettings(e)
 	}
 }
 
-func (a *App) keybindingSettings(c *ui.Context) {
-	t := c.Theme()
-	card(c).Children(func() {
+func (a *App) keybindingSettings() {
+	card().Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, s := range shortcutHelp() {
-			row := ui.Row(c).Wrap().GapX(12).GapY(4).Padding(10, 16).AlignItems(ui.Center)
+			row := ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(4), style.Padding(10, 16), style.Align(style.Center))
 			if i > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+				row.BorderWidth(1, 0, 0, 0).BorderColor(style.Palette.Border)
 			}
 			row.Children(func() {
-				ui.Text(c, s[1]).Grow(1).Basis(80)
-				keycap(c, s[0])
+				ui.Text(s[1]).Style(style.Grow(1), style.Basis(80))
+				keycap(s[0])
 			})
 		}
 	})
 }
 
 // keycap shows a key combination as T3's <kbd>.
-func keycap(c *ui.Context, keys string) {
-	t := c.Theme()
-	ui.Text(c, keys).Font("monospace").FontSize(11.5).TextColor(t.TextMuted).
-		Padding(2, 6).Radius(5).Background(t.SurfaceHover).Border(1, t.Border)
+func keycap(keys string) {
+	ui.Text(keys).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5), style.Background(style.Palette.
+		SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border))
 }
 
-func (a *App) envSettings(c *ui.Context, e *Env) {
-	t := c.Theme()
+func (a *App) envSettings(e *Env) {
 	e.mu.Lock()
 	conn := e.conn
 	e.mu.Unlock()
 
-	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Basis(120).Gap(2).Children(func() {
-				ui.Text(c, e.Label()).Bold()
-				ui.Text(c, strings.TrimSuffix(e.cred.HTTPBase, "/")+" · "+connectionStatus(conn)).FontSize(12).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
+				ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+				ui.Text(strings.TrimSuffix(e.cred.HTTPBase, "/")+" · "+connectionStatus(conn)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			if a.settings.confirmRemove == e.ID() {
 				return
 			}
-			if ui.Button(c, "Pair again").Clicked() {
+			ui.Button("Pair again").OnClick(func() {
 				a.openPair(strings.TrimSuffix(e.cred.HTTPBase, "/"))
-			}
-			if ui.Button(c, "Remove").Clicked() {
+			})
+			// TODO(mygo 1.0): this handler changes a.settings.confirmRemove, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Remove").OnClick(func() {
 				a.settings.confirmRemove = e.ID()
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.settings.confirmRemove == e.ID() {
-			ui.Text(c, "Forget "+e.Label()+" on this computer? Its projects and threads stay on the server. "+
-				"The server keeps listing this device until another client revokes it.").Wrap()
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				if ui.PrimaryButton(c, "Remove "+e.Label()).Clicked() {
+			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
+				"The server keeps listing this device until another client revokes it.")
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+				ui.PrimaryButton("Remove " + e.Label()).OnClick(func() {
 					a.removeEnv(e.ID())
-				}
-				if ui.Button(c, "Keep it").Clicked() {
+				})
+				ui.Button("Keep it").OnClick(func() {
 					a.settings.confirmRemove = ""
-				}
+				})
 			})
 		}
 	})
 }
 
-func (a *App) deviceSettings(c *ui.Context) {
-	ui.Text(c, "Devices that can control each server. Revoke one to sign it out.").Wrap().TextColor(c.Theme().TextMuted)
+func (a *App) deviceSettings() {
+	ui.Text("Devices that can control each server. Revoke one to sign it out.").Style(style.TextColor(style.Palette.TextMuted))
 	for _, e := range a.envs {
-		a.envDevices(c, e)
+		a.envDevices(e)
 	}
 }
 
-func (a *App) envDevices(c *ui.Context, e *Env) {
-	t := c.Theme()
+func (a *App) envDevices(e *Env) {
 	e.mu.Lock()
 	conn := e.conn
 	loaded := e.access.loaded
@@ -302,31 +311,34 @@ func (a *App) envDevices(c *ui.Context, e *Env) {
 		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
 	})
 
-	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
-		ui.Text(c, e.Label()).Bold()
+	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
+		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !loaded {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "Loading…").TextColor(t.TextMuted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, d := range clients {
-			ui.Row(c.Key(d.SessionID)).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, d.name()).SingleLine()
-					ui.Text(c, d.details()).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			ui.Row().Key(d.SessionID).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+					ui.Text(d.name()).Style(style.SingleLine(true))
+					ui.Text(d.details()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				})
 				if d.Current {
-					ui.Badge(c, "This device")
+					ui.Badge("This device")
 					return
 				}
 				busy := a.settings.revoking[d.SessionID]
-				if ui.Button(c, "Revoke").Disabled(busy || conn.Kind != session.Ready).Clicked() {
+				ui.Button("Revoke").Disabled(busy || conn.Kind != session.Ready).OnClick(func() {
 					a.revoke(e, d.SessionID)
-				}
+				})
 				if busy {
-					ui.Spinner(c)
+					ui.Spinner()
 				}
 			})
 		}

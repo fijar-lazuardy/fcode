@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -142,43 +143,51 @@ func parseQuestions(it state.TurnItem) []question {
 	return fields.Questions
 }
 
-func (a *App) questionCard(c *ui.Context, q question, draft *questionDraft) {
-	t := c.Theme()
-	ui.Column(c.Key(q.ID)).Gap(8).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, q.Header).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
+func (a *App) questionCard(q question, draft *questionDraft) {
+	ui.Column().Key(q.ID).Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(q.Header).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Text(c, q.Question).Wrap().FontWeight(500)
+		ui.Text(q.Question).Style(s.FontWeight(500))
 		for i, o := range q.Options {
 			v := o.resolvedValue()
 			selected := draft.isSelected(q.ID, v)
-			optionRow(c.Key(i), o, selected, q.MultiSelect, func() {
+			// TODO(mygo 1.0): optionRow no longer takes a context: give the key to the element it makes with .Key
+			optionRow(o, selected, q.MultiSelect, func() {
 				draft.toggle(q, v)
 			})
 		}
 		customText := draft.customText(q.ID)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Other:").FontSize(12).TextColor(t.TextMuted)
-			if ui.TextInput(c.Key("custom"), &customText).Placeholder("Type a custom answer…").FontSize(13).Grow(1).Changed() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Other:").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep customText in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&customText).Placeholder("Type a custom answer…").Key("custom").Style(s.FontSize(13), s.Grow(1)).Changed() {
 				draft.setCustom(q.ID, customText)
 			}
 		})
 	})
 }
 
-func optionRow(c *ui.Context, o questionOption, selected, multi bool, onClick func()) {
-	t := c.Theme()
-	p := pal(c)
-	b := ui.ButtonBase(c).Label(o.Label).Padding(8, 12).Radius(8).Gap(8).AlignItems(ui.Start).Justify(ui.Start)
+func optionRow(o questionOption, selected, multi bool, onClick func()) {
+	p := pal()
+	b := ui.ButtonBase().Label(o.Label).Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Start), s.Justify(s.Start))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
-		b.Background(t.SurfaceHover).Border(1, t.Accent)
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfaceHover).Border(1, s.Palette.Accent)
 	} else if b.Hovered() {
-		b.Background(t.SurfaceHover).Border(1, t.Border)
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfaceHover).Border(1, s.Palette.Border)
 	} else {
-		b.Border(1, t.Border)
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		b.Border(1, s.Palette.Border)
 	}
 	b.Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
 			indicator := "○"
 			if multi {
 				indicator = "☐"
@@ -189,16 +198,17 @@ func optionRow(c *ui.Context, o questionOption, selected, multi bool, onClick fu
 					indicator = "☑"
 				}
 			}
-			ui.Text(c, indicator).FontSize(14).TextColor(t.Accent).MinWidth(18)
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, o.Label).FontWeight(500)
+			ui.Text(indicator).Style(s.FontSize(14), s.TextColor(s.Palette.Accent), s.MinWidth(18))
+			ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+				ui.Text(o.Label).Style(s.FontWeight(500))
 				if o.Description != "" {
-					ui.Text(c, o.Description).FontSize(12).Wrap().TextColor(p.subtle)
+					// TODO(mygo 1.0): .TextColor(p.subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(o.Description).Style(s.FontSize(12), s.TextColor(p.subtle))
 				}
 			})
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		onClick()
-	}
+	})
 }

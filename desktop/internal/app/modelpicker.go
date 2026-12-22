@@ -3,16 +3,18 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type pickerState struct {
 	open     bool
 	provider string // instance id shown in the list
@@ -99,34 +101,38 @@ func (a *App) setModel(e *Env, sel state.ModelSelection) {
 }
 
 // modelButton is called with e.mu held.
-func (a *App) modelButton(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) modelButton(e *Env, th *state.Thread) {
 	current, ok := a.currentModel(e, th)
 	if !ok {
 		return // no model known yet: nothing honest to show
 	}
 	p, m, _ := e.config.Model(current)
-	b := ui.ButtonBase(c).Label("Model").Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center).Shrink(1)
+	b := ui.ButtonBase().Label("Model").Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Shrink(1))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() || a.picker.open {
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfacePressed)
 	}
 	b.Children(func() {
-		providerIcon(c, p.Driver, p.Name(), 15)
-		ui.Text(c, m.DisplayName()).Bold().SingleLine()
+		providerIcon(p.Driver, p.Name(), 15)
+		ui.Text(m.DisplayName()).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d := m.Reasoning(); d != nil {
-			ui.Text(c, choiceLabel(d, current.Effort(m))).TextColor(t.TextMuted).SingleLine().MinWidth(12).Shrink(100)
+			ui.Text(choiceLabel(d, current.Effort(m))).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(12), s.Shrink(100))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if current.Fast(m) {
-			ui.Icon(c, iconZap).FontSize(13).TextColor(t.TextMuted)
+			ui.Icon(iconZap).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		}
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.picker.open, a.picker.provider, a.picker.query, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		a.picker.open = !a.picker.open
 		if a.picker.open {
 			a.picker.provider, a.picker.query = current.InstanceID, ""
 		}
-	}
-	a.modelPopover(c, e, b, current)
+	})
+	a.modelPopover(e, b, current)
 }
 
 func shortcutPrefix() string {
@@ -137,8 +143,8 @@ func shortcutPrefix() string {
 }
 
 // modelPopover is called with e.mu held.
-func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current state.ModelSelection) {
-	t := c.Theme()
+func (a *App) modelPopover(e *Env, anchor ui.Element, current state.ModelSelection) {
+	c := ui.Current()
 	providers := usableProviders(&e.config)
 	shown := a.picker.provider
 	if !slicesContainsProvider(providers, shown) && len(providers) > 0 {
@@ -152,68 +158,87 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 		}
 	}
 
-	ui.PopoverBase(c, anchor, &a.picker.open, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Radius(12).Background(t.Background).Border(1, t.Border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip().MaxWidth(fitWindow(c, 720))
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.picker.open in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &a.picker.open, func(panel ui.Element) {
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		panel.Margin(6, 0, 0, 0).Radius(12).Background(s.Palette.Background).Border(1, s.Palette.Border).Shadow(0, 12, 32, 0, s.RGBA(0, 0, 0, 0.3)).Clip().MaxWidth(fitWindow(720))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := 0; i < len(models) && i < 9; i++ {
 			m := models[i]
+			// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 			c.OnWindowShortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { pick(m) })
 		}
-		ui.Column(c).Children(func() {
-			ui.Row(c).Children(func() {
-				ui.Column(c).Gap(4).Padding(8).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
+		ui.Column().Children(func() {
+			ui.Row().Children(func() {
+				ui.Column().Style(s.Gap(4), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, p := range providers {
-						r := ui.ButtonBase(c.Key("provider-"+p.InstanceID)).Label(p.Name()).Tooltip(p.Name()).Size(36, 36).Radius(8).Center()
+						r := ui.ButtonBase().Key("provider-"+p.InstanceID).Label(p.Name()).Tooltip(p.Name()).Style(s.Width(36), s.Height(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center))
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if p.InstanceID == shown && a.picker.query == "" || r.Hovered() {
-							r.Background(t.SurfaceHover)
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+							r.Background(s.Palette.SurfaceHover)
 						}
-						r.Children(func() { providerIcon(c, p.Driver, p.Name(), 18) })
-						if r.Clicked() {
+						r.Children(func() { providerIcon(p.Driver, p.Name(), 18) })
+						// TODO(mygo 1.0): this handler changes a.picker.provider, a.picker.query, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						r.OnClick(func() {
 							a.picker.provider, a.picker.query = p.InstanceID, ""
 							a.picker.search.Focus()
-						}
+						})
 					}
 				})
-				ui.Column(c).Width(300).MinWidth(0).Shrink(1).Gap(6).Padding(8).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(4, 8).BorderWidth(0, 0, 1, 0).BorderColor(t.Accent).Children(func() {
-						ui.Icon(c, iconSearch).FontSize(14).TextColor(t.TextMuted)
-						ui.TextInputBase(c.Key("model-search"), &a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus().Bind(&a.picker.search).Grow(1)
+				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.Padding(8)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+						ui.Icon(iconSearch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+						// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.picker.query in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+						ui.TextInputBase(&a.picker.query).Placeholder("Search models…").Key("model-search").Label("Search models").AutoFocus().Bind(&a.picker.search).Style(s.Grow(1))
 					})
-					ui.Scroll(c).MaxHeight(320).Children(func() {
-						ui.Column(c).Gap(2).Children(func() {
+					ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+						ui.Column().Style(s.Gap(2)).Children(func() {
+							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 							if len(models) == 0 {
-								ui.Text(c, "No models match.").TextColor(t.TextMuted).Padding(8)
+								ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
 							}
 							for i, m := range models {
-								if a.modelRow(c, m, i, current).Clicked() {
+								a.modelRow(m, i, current).OnClick(func() {
 									pick(m)
-								}
+								})
 							}
 						})
 					})
 				})
-				ui.Column(c).Width(190).Gap(2).Padding(8).BorderWidth(0, 0, 0, 1).BorderColor(t.Border).Children(func() {
-					ui.Row(c).Padding(6, 8).Gap(8).Children(func() {
-						ui.Text(c, "Reasoning").TextColor(t.TextMuted)
-						ui.Spacer(c)
-						ui.Text(c, cm.DisplayName()).TextColor(t.TextMuted).FontSize(12).SingleLine()
+				ui.Column().Style(s.Width(190), s.Gap(2), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+					ui.Row().Style(s.Padding(6, 8), s.Gap(8)).Children(func() {
+						ui.Text("Reasoning").Style(s.TextColor(s.Palette.TextMuted))
+						ui.Spacer()
+						ui.Text(cm.DisplayName()).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.SingleLine(true))
 					})
 					d := cm.Reasoning()
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !known || d == nil {
-						ui.Text(c, "This model has no reasoning levels.").Wrap().TextColor(t.TextMuted).Padding(6, 8)
+						ui.Text("This model has no reasoning levels.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
 					} else {
 						effort := current.Effort(cm)
 						for _, o := range d.Options {
-							r := menuRow(c, "effort-"+o.ID, o.Label)
+							r := menuRow("effort-"+o.ID, o.Label)
 							r.Children(func() {
-								ui.Text(c, o.Label).NoWrap()
-								ui.Spacer(c)
+								ui.Text(o.Label).Style(s.NoWrap(true))
+								ui.Spacer()
 								if o.IsDefault {
-									ui.Text(c, "Default").FontSize(12).TextColor(t.TextMuted)
+									ui.Text("Default").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 								}
 								if o.ID == effort {
-									ui.Icon(c, iconCheck).FontSize(14)
+									ui.Icon(iconCheck).Style(s.FontSize(14))
 								}
 							})
+							// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 							if r.Clicked() && o.ID != effort {
 								a.setModel(e, current.WithOption(d.ID, o.ID))
 							}
@@ -221,17 +246,20 @@ func (a *App) modelPopover(c *ui.Context, e *Env, anchor ui.Element, current sta
 					}
 					// Additional select options like contextWindow
 					for _, opt := range cm.SelectOptions() {
-						a.selectOptionSection(c, e, opt, current)
+						a.selectOptionSection(e, opt, current)
 					}
 				})
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fd := cm.Boolean("fastMode"); known && fd != nil {
-				ui.Row(c).Padding(8).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+				ui.Row().Style(s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 					speed := 0
 					if current.Fast(cm) {
 						speed = 1
 					}
-					if segmented(c.Key("speed"), &speed, "Standard", "Fast").Label("Speed").Changed() {
+					// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+					if segmented(&speed, "Standard", "Fast").Label("Speed").Changed() {
 						a.setModel(e, current.WithOption(fd.ID, speed == 1))
 					}
 				})
@@ -250,26 +278,27 @@ func slicesContainsProvider(ps []state.Provider, id string) bool {
 }
 
 // menuRow is an empty row; the caller draws its content.
-func menuRow(c *ui.Context, key, label string) ui.Element {
-	r := ui.ButtonBase(c.Key(key)).Label(label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
+func menuRow(key, label string) ui.Element {
+	r := ui.ButtonBase().Key(key).Label(label).Style(s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if r.Hovered() {
-		r.Background(c.Theme().SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		r.Background(s.Palette.SurfaceHover)
 	}
 	return r
 }
 
 // textMenuRow is a menuRow that shows only its label.
-func textMenuRow(c *ui.Context, key, label string) ui.Element {
-	r := menuRow(c, key, label)
-	r.Children(func() { ui.Text(c, label).SingleLine().Grow(1) })
+func textMenuRow(key, label string) ui.Element {
+	r := menuRow(key, label)
+	r.Children(func() { ui.Text(label).Style(s.SingleLine(true), s.Grow(1)) })
 	return r
 }
 
 // selectOptionSection renders a select option like contextWindow.
-func (a *App) selectOptionSection(c *ui.Context, e *Env, opt state.OptionDescriptor, current state.ModelSelection) {
-	t := c.Theme()
-	ui.Row(c).Padding(6, 8).Gap(8).Margin(8, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Text(c, opt.Label).TextColor(t.TextMuted)
+func (a *App) selectOptionSection(e *Env, opt state.OptionDescriptor, current state.ModelSelection) {
+	ui.Row().Style(s.Padding(6, 8), s.Gap(8), s.Margin(8, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Text(opt.Label).Style(s.TextColor(s.Palette.TextMuted))
 	})
 	selected := ""
 	if v, ok := current.Option(opt.ID).(string); ok && v != "" {
@@ -278,36 +307,36 @@ func (a *App) selectOptionSection(c *ui.Context, e *Env, opt state.OptionDescrip
 		selected = opt.Default()
 	}
 	for _, o := range opt.Options {
-		r := menuRow(c, opt.ID+"-"+o.ID, o.Label)
+		r := menuRow(opt.ID+"-"+o.ID, o.Label)
 		r.Children(func() {
-			ui.Text(c, o.Label).NoWrap()
-			ui.Spacer(c)
+			ui.Text(o.Label).Style(s.NoWrap(true))
+			ui.Spacer()
 			if o.IsDefault {
-				ui.Text(c, "Default").FontSize(12).TextColor(t.TextMuted)
+				ui.Text("Default").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 			if o.ID == selected {
-				ui.Icon(c, iconCheck).FontSize(14)
+				ui.Icon(iconCheck).Style(s.FontSize(14))
 			}
 		})
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		if r.Clicked() && o.ID != selected {
 			a.setModel(e, current.WithOption(opt.ID, o.ID))
 		}
 	}
 }
 
-func (a *App) modelRow(c *ui.Context, m pickerModel, i int, current state.ModelSelection) ui.Element {
-	t := c.Theme()
+func (a *App) modelRow(m pickerModel, i int, current state.ModelSelection) ui.Element {
 	name := firstNonEmpty(m.model.Name, m.model.Slug)
-	r := menuRow(c, "model-"+m.provider.InstanceID+"/"+m.model.Slug, name)
+	r := menuRow("model-"+m.provider.InstanceID+"/"+m.model.Slug, name)
 	r.Children(func() {
-		providerIcon(c, m.provider.Driver, m.provider.Name(), 16)
-		ui.Text(c, name).SingleLine().Shrink(1)
+		providerIcon(m.provider.Driver, m.provider.Name(), 16)
+		ui.Text(name).Style(s.SingleLine(true), s.Shrink(1))
 		if m.provider.InstanceID == current.InstanceID && m.model.Slug == current.Model {
-			ui.Icon(c, iconCheck).FontSize(14).TextColor(t.TextMuted)
+			ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if i < 9 {
-			ui.Text(c, fmt.Sprintf("%s%d", shortcutPrefix(), i+1)).FontSize(11).TextColor(t.TextMuted).Padding(1, 6).Radius(4).Border(1, t.Border)
+			ui.Textf("%s%d", shortcutPrefix(), i+1).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 		}
 	})
 	return r

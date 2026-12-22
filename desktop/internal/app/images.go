@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -131,22 +132,24 @@ func imageSize(src ui.ImageSource, maxW, maxH float32) (w, h float32) {
 
 // messageImage shows an image a user sent: the picture once it loads, a
 // spinner while it is fetched, or a quiet note if it could not be shown.
-func (a *App) messageImage(c *ui.Context, e *Env, at chatAttachment) {
-	t := c.Theme()
+func (a *App) messageImage(e *Env, at chatAttachment) {
 	st := a.chatImage(e, at)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if st.src != nil {
 		w, h := imageSize(st.src, 360, 320)
-		ui.Image(c, st.src).Size(w, h).Radius(10).Clip()
+		// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Image(st.src).Style(style.Width(w), style.Height(h), style.Radius(10), style.Overflow(style.Clip))
 		return
 	}
-	box := ui.Row(c).Width(200).Height(120).Radius(10).Background(t.SurfaceHover).Border(1, t.Border).Center().Gap(6)
+	box := ui.Row().Style(style.Width(200), style.Height(120), style.Radius(10), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.Justify(style.Center), style.Gap(6))
 	box.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.err != nil {
-			ui.Icon(c, iconImage).FontSize(16).TextColor(t.TextMuted)
-			ui.Text(c, "Image unavailable").FontSize(12).TextColor(t.TextMuted)
+			ui.Icon(iconImage).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted))
+			ui.Text("Image unavailable").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		ui.Spinner(c)
+		ui.Spinner()
 	})
 }
 

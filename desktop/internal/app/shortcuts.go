@@ -102,8 +102,10 @@ func shortcutHelp() [][2]string {
 
 // shortcuts back the menu bar's accelerators, which take the keys first
 // where the menu exists.
-func (a *App) shortcuts(c *ui.Context) {
+func (a *App) shortcuts() {
+	c := ui.Current()
 	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		c.OnWindowShortcut(mods, key, func() { a.run(cmd) })
 	}
 	bind(ui.Cmd, ui.KeyN, CmdNewThread)

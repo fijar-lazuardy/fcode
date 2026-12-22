@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -501,50 +502,54 @@ func (a *App) fetchWork(e *Env, it state.TurnItem, r *workRow) {
 
 // workItem renders a command, tool call, search, thought or other work item:
 // one line that opens to its details when it has any.
-func (a *App) workItem(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
+func (a *App) workItem(e *Env, it state.TurnItem) {
 	r := a.workRowFor(e, it)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !r.expandable() {
-		ui.Row(c).Padding(2, 4).Gap(6).Children(func() {
-			workIcon(c, it.Type, r)
-			ui.Text(c, r.label).Shrink(1).MinWidth(0).TextColor(t.TextMuted).FontSize(12)
-			workStatus(c, r)
+		ui.Row().Style(style.Padding(2, 4), style.Gap(6)).Children(func() {
+			workIcon(it.Type, r)
+			ui.Text(r.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.FontSize(12))
+			workStatus(r)
 		})
 		return
 	}
-	row := ui.Column(c).Gap(6).Children(func() {
-		b := ui.ButtonBase(c).Label(r.label).Expanded(r.open).Padding(2, 4).Radius(4).Gap(6).AlignItems(ui.Center).Justify(ui.Start)
+	row := ui.Column().Style(style.Gap(6)).Children(func() {
+		b := ui.ButtonBase().Label(r.label).Expanded(r.open).Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
-			b.Background(t.SurfaceHover)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			b.Background(style.Palette.SurfaceHover)
 		}
 		b.Children(func() {
-			workIcon(c, it.Type, r)
-			ui.Text(c, r.label).Shrink(1).MinWidth(0).MaxLines(1).TextColor(t.TextMuted).FontSize(12)
-			workStatus(c, r)
-			ui.Icon(c, iconChevron).FontSize(11).TextColor(t.TextMuted).Rotate(chevronRotation(!r.open))
+			workIcon(it.Type, r)
+			ui.Text(r.label).Style(style.Shrink(1), style.MinWidth(0), style.MaxLines(1), style.TextColor(style.Palette.TextMuted), style.FontSize(12))
+			workStatus(r)
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Rotate(chevronRotation(!r.open))
 		})
-		if b.Clicked() {
+		// TODO(mygo 1.0): this handler changes r.open, r.reveal, r.fetched, r.fetchedRev, r.err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		b.OnClick(func() {
 			r.open = !r.open
 			r.reveal = r.open
 			if !r.open { // opening again asks afresh
 				r.fetched, r.fetchedRev, r.err = nil, "", ""
 			}
 			a.listState(e.ID() + "/" + a.threadID).HoldPlace()
-		}
+		})
 		if r.open {
 			a.fetchWork(e, it, r)
-			a.workDetails(c, r)
+			a.workDetails(r)
 		}
 	})
 	if r.reveal {
 		r.reveal = false
+		// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 		row.ScrollIntoView()
 	}
 }
 
-func workIcon(c *ui.Context, typ string, r *workRow) {
-	t := c.Theme()
-	icon, fg := iconCircleDot, t.TextMuted
+func workIcon(typ string, r *workRow) {
+	icon, fg := iconCircleDot, style.Palette.TextMuted
 	switch typ {
 	case "command_execution":
 		icon = iconCode
@@ -557,92 +562,97 @@ func workIcon(c *ui.Context, typ string, r *workRow) {
 	}
 	switch {
 	case r.failed:
-		icon, fg = iconX, t.Danger
+		icon, fg = iconX, style.Palette.Danger
 	case r.running:
-		fg = t.Accent
+		fg = style.Palette.Accent
 	}
-	ui.Icon(c, icon).FontSize(12).TextColor(fg)
+	ui.Icon(icon).Style(style.FontSize(12), style.TextColor(fg))
 }
 
-func workStatus(c *ui.Context, r *workRow) {
+func workStatus(r *workRow) {
 	if r.status == "" {
 		return
 	}
-	fg := c.Theme().TextMuted
+	fg := style.Palette.TextMuted
 	switch {
 	case r.failed:
-		fg = c.Theme().Danger
+		fg = style.Palette.Danger
 	case r.running:
-		fg = c.Theme().Accent
+		fg = style.Palette.Accent
 	}
-	ui.Text(c, r.status).NoWrap().FontSize(11).TextColor(fg)
+	ui.Text(r.status).Style(style.NoWrap(true), style.FontSize(11), style.TextColor(fg))
 }
 
-func (a *App) workDetails(c *ui.Context, r *workRow) {
-	t := c.Theme()
+func (a *App) workDetails(r *workRow) {
 	sections := r.sections
 	if r.fetched != nil {
 		sections = r.fetched
 	}
-	ui.Column(c).Margin(0, 0, 0, 22).Padding(8, 10).Gap(8).Radius(8).Background(t.SurfaceHover).Children(func() {
+	ui.Column().Style(style.Margin(0, 0, 0, 22), style.Padding(8, 10), style.Gap(8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, s := range sections {
-			ui.Column(c.Key(i)).Gap(2).Children(func() { a.workBlock(c, s) })
+			ui.Column().Key(i).Style(style.Gap(2)).Children(func() { a.workBlock(s) })
 		}
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case r.loading && r.fetched == nil:
-			ui.Text(c, "Loading details…").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("Loading details…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		case r.err != "":
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, r.err).Shrink(1).MinWidth(0).FontSize(12).TextColor(t.Danger)
-				if ui.Button(c, "Retry").Clicked() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(r.err).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(12), style.TextColor(style.Palette.Danger))
+				// TODO(mygo 1.0): this handler changes r.fetchedRev, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Retry").OnClick(func() {
 					r.fetchedRev = ""
-				}
+				})
 			})
 		case r.running && r.needsFetch:
-			ui.Text(c, "Still running. The rest shows when it finishes.").FontSize(11).TextColor(t.TextMuted)
+			ui.Text("Still running. The rest shows when it finishes.").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r.exitCode != nil {
-			fg := t.TextMuted
+			fg := style.Palette.TextMuted
 			if *r.exitCode != 0 {
-				fg = t.Danger
+				fg = style.Palette.Danger
 			}
-			ui.Text(c, fmt.Sprintf("Exit code %d", *r.exitCode)).FontSize(11).FontWeight(600).TextColor(fg)
+			ui.Textf("Exit code %d", *r.exitCode).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg))
 		}
 	})
 }
 
-func (a *App) workBlock(c *ui.Context, s workSection) {
-	t := c.Theme()
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, s.title).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
-		ui.Spacer(c)
-		b := ui.ButtonBase(c).Label("Copy "+strings.ToLower(s.title)).Padding(1, 6).Radius(4)
+func (a *App) workBlock(s workSection) {
+	c := ui.Current()
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		ui.Text(s.title).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+		ui.Spacer()
+		b := ui.ButtonBase().Label("Copy "+strings.ToLower(s.title)).Style(style.Padding(1, 6), style.Radius(4))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
-			b.Background(t.SurfacePressed)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			b.Background(style.Palette.SurfacePressed)
 		}
-		b.Children(func() { ui.Text(c, "Copy").FontSize(11).TextColor(t.TextMuted) })
-		if b.Clicked() {
+		b.Children(func() { ui.Text("Copy").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)) })
+		b.OnClick(func() {
 			c.WriteClipboard(s.text)
 			c.Toast("Copied")
-		}
+		})
 	})
 	part := func(text string) {
 		if s.prose {
-			markdown.View(c, text, &a.md)
+			markdown.View(text, &a.md)
 			return
 		}
-		ui.Text(c, text).Font("monospace").FontSize(11)
+		ui.Text(text).Style(style.Font("monospace"), style.FontSize(11))
 	}
-	ui.Scroll(c).MaxHeight(260).Children(func() {
-		ui.Column(c).Gap(6).Selectable().Children(func() {
+	ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+		ui.Column().Style(style.Gap(6)).Selectable().Children(func() {
 			part(s.head)
 			if s.hidden != "" {
-				ui.Text(c, "… "+s.hidden+". Copy has all of it. …").FontSize(11).TextColor(t.Warning)
+				ui.Text("… "+s.hidden+". Copy has all of it. …").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 				part(s.tail)
 			}
 		})
 	})
 	if s.cut {
-		ui.Text(c, "The server cut this short; the rest is not available here.").FontSize(11).TextColor(t.Warning)
+		ui.Text("The server cut this short; the rest is not available here.").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 	}
 }

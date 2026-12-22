@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 func (a *App) listState(key string) *ui.ListState {
 	l := a.lists[key]
 	if l == nil {
@@ -54,8 +56,8 @@ func chatPercent(room, panelW float32) float32 {
 	return min(max(100*(room-panelW)/room, 0), 100)
 }
 
-func (a *App) threadView(c *ui.Context, e *Env) {
-	t := c.Theme()
+func (a *App) threadView(e *Env) {
+	c := ui.Current()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -105,58 +107,63 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		}
 	}
 
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	narrow := winW-a.sidebarWidth < 480
 	gap, pad, minTitle := float32(10), float32(20), float32(80)
 	if narrow {
 		gap, pad, minTitle = 4, 12, 0
 	}
-	ui.Column(c).Grow(1).Children(func() {
-		ui.Row(c).Gap(gap).Padding(0, pad).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, title).FontWeight(600).SingleLine().Grow(1).MinWidth(minTitle)
+	ui.Column().Style(style.Grow(1)).Children(func() {
+		ui.Row().Style(style.Gap(gap), style.Padding(0, pad), style.Height(48), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(title).Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(minTitle))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cwd != "" && !narrow {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
-					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, shortenPath(cwd)).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
+					ui.Icon(iconFolder).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Text(shortenPath(cwd)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				})
 			}
 			if cwd != "" && a.page == pageThread {
-				a.gitBranchBadge(c, e, cwd, narrow)
+				a.gitBranchBadge(e, cwd, narrow)
 				if project != nil {
-					a.prBadge(c, e, project.ID)
-					a.issueBadge(c, e, project.ID)
+					a.prBadge(e, project.ID)
+					a.issueBadge(e, project.ID)
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if status != "" && status != "idle" && !narrow {
-				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(status).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
 			if cwd != "" && a.page == pageThread {
 				label := "Show changes panel"
 				if a.rightPanelOpen[a.gitPanelKey(e)] {
 					label = "Hide changes panel"
 				}
-				btn := toggleIconButton(c, iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
-				if btn.Clicked() {
+				btn := toggleIconButton(iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
+				btn.OnClick(func() {
 					a.toggleChangesPanel(e, cwd)
-				}
+				})
 			}
 			if summary != nil {
-				more := ui.ButtonBase(c).Label("Thread actions").Tooltip("Thread actions").Padding(5).Radius(6)
+				more := ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").Style(style.Padding(5), style.Radius(6))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if more.Hovered() {
-					more.Background(t.SurfaceHover)
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					more.Background(style.Palette.SurfaceHover)
 				}
-				more.Children(func() { ui.Icon(c, iconMore).FontSize(15).TextColor(t.TextMuted) })
+				more.Children(func() { ui.Icon(iconMore).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted)) })
 				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary, itemID("thread", e.ID(), summary.ID)) })
 			}
 		})
 		composerRow := func() {
-			ui.Column(c).Padding(0, pad).Children(func() {
-				centered(c, func() {
+			ui.Column().Style(style.Padding(0, pad)).Children(func() {
+				centered(func() {
 					if th != nil && th.HasSnapshot {
-						a.requestCards(c, e, th)
-						a.queueView(c, e, th)
+						a.requestCards(e, th)
+						a.queueView(e, th)
 					}
-					a.composer(c, e, th)
+					a.composer(e, th)
 				})
 			})
 		}
@@ -164,40 +171,44 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		chat := func() {
 			switch {
 			case a.page == pageNewThread:
-				ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-					ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-					ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal().subtle))
+					ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
 				})
 			case th == nil || !th.HasSnapshot:
-				ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 			default:
 				rows := th.Visible
 				list := a.listState(e.ID() + "/" + th.ID)
 				list.Key = func(i int) any { return rows[i].SourceItemID }
-				ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-					centered(c, func() { a.turnItem(c, e, rows[i].Item) })
-				}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
+				ui.List(list, len(rows), func(i int) {
+					centered(func() { a.turnItem(e, rows[i].Item) })
+				}).Key(e.ID()+"/"+th.ID).
+					Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
 				if !list.AtEnd() {
-					ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
-						b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
-							Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
+					ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
+						// TODO(mygo 1.0): .Background(pal().card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						b := ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal().card), style.BorderWidth(1), style.BorderColor(style.Palette.
+							Border), style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: style.RGBA(0, 0, 0, 0.08)}))
 						b.Children(func() {
-							ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
-							ui.Text(c, "Jump to latest").FontSize(12)
+							ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+							ui.Text("Jump to latest").Style(style.FontSize(12))
 						})
-						if b.Clicked() {
+						b.OnClick(func() {
 							list.ScrollToEnd()
-						}
+						})
 					})
 				}
 			}
 		}
 		room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case panelOpen && room < panelMinW+panelMinChatW:
 			// No room for both: the panel takes the chat's place until the
 			// header's toggle closes it.
-			a.changesPanel(c, e, cwd)
+			a.changesPanel(e, cwd)
 			composerRow()
 		case panelOpen:
 			// Grow (not Fill): the split takes the leftover height and can
@@ -209,15 +220,17 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			// The composer lives inside the chat pane, so resizing the panel
 			// moves the text and the input together.
 			chatPane := func() {
-				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
 					chat()
 					composerRow()
 				})
 			}
-			panel := func() { a.changesPanel(c, e, cwd) }
+			panel := func() { a.changesPanel(e, cwd) }
 			chatPct := chatPercent(room, fitPanel(room, a.rightPanelW))
 			shown := chatPct
-			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Grow(1).Shrink(1).MinHeight(0)
+			// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep chatPct in a *ui.Signal and pass it
+			// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
+			ui.SplitPercent(&chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
 			if chatPct != shown { // moved by the user; a window too small for the width does not change it
 				a.rightPanelW = fitPanel(room, panelWidthFromPercent(room, chatPct))
 			}
@@ -228,38 +241,38 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 	})
 }
 
-func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
+func (a *App) turnItem(e *Env, it state.TurnItem) {
 	switch it.Type {
 	case "user_message":
 		images := messageImages(it)
-		ui.Row(c).Children(func() {
-			ui.Spacer(c)
-			ui.Column(c).Gap(8).Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560).Children(func() {
+		ui.Row().Children(func() {
+			ui.Spacer()
+			// TODO(mygo 1.0): .Background(pal().message) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal().message), style.MaxWidth(560)).Children(func() {
 				for _, at := range images {
-					a.messageImage(c, e, at)
+					a.messageImage(e, at)
 				}
 				if strings.TrimSpace(it.Text) != "" {
-					markdown.View(c, it.Text, &a.md)
+					markdown.View(it.Text, &a.md)
 				}
 			})
 		})
 	case "assistant_message":
-		ui.Column(c).Children(func() {
+		ui.Column().Children(func() {
 			if it.Streaming {
-				markdown.Stream(c, it.Text, &a.md)
+				markdown.Stream(it.Text, &a.md)
 			} else {
-				markdown.View(c, it.Text, &a.md)
+				markdown.View(it.Text, &a.md)
 			}
 		})
 	case "error":
-		ui.Text(c, failureText(it.Raw)).Wrap().Selectable().TextColor(t.Danger)
+		ui.Text(failureText(it.Raw)).Selectable().Style(style.TextColor(style.Palette.Danger))
 	case "file_change", "checkpoint":
-		a.turnItemExpanded(c, e, it)
+		a.turnItemExpanded(e, it)
 	case "proposed_plan":
-		a.planCard(c, e, it)
+		a.planCard(e, it)
 	default:
-		a.workItem(c, e, it)
+		a.workItem(e, it)
 	}
 }
 

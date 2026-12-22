@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -56,8 +57,7 @@ func (a *App) rescueQueueEdit(key string, queued []state.QueuedMessage) {
 // queueView lists the messages waiting for this thread, in delivery order.
 // It runs before the composer is drawn, which may take over an edit.
 // Called with e.mu held.
-func (a *App) queueView(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) queueView(e *Env, th *state.Thread) {
 	key := a.draftKey(e)
 	queued, held := th.QueuedMessages(), th.QueueHeld()
 	a.rescueQueueEdit(key, queued)
@@ -71,67 +71,72 @@ func (a *App) queueView(c *ui.Context, e *Env, th *state.Thread) {
 			heldCount++
 		}
 	}
-	card(c.Key("queue|"+key)).Padding(4, 6, 4, 12).Margin(0, 0, 8, 0).Children(func() {
-		ui.Row(c).Wrap().GapX(8).GapY(4).Padding(4, 0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(8).Grow(1).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	card().Style(s.Padding(4, 6, 4, 12), s.Margin(0, 0, 8, 0)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Padding(4, 0), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Grow(1), s.Align(s.Center)).Children(func() {
 				title := fmt.Sprintf("%d queued", len(queued))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if held {
-					ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Warning))
 					title = "Queue paused"
 					if heldCount < len(queued) {
 						title = fmt.Sprintf("%d queued, %d paused", len(queued), heldCount)
 					}
 				}
-				ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(t.TextMuted).NoWrap()
+				ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
-			if held && ui.Button(c, "Resume").Tooltip("Let queued messages run again").FontSize(12).Padding(3, 10).Disabled(!enabled).Clicked() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if held && ui.Button("Resume").Tooltip("Let queued messages run again").Style(s.FontSize(12), s.Padding(3, 10)).Disabled(!enabled).Clicked() {
 				a.queueCommand(e, "queue.resume", th.ID, nil, "Not resumed: ", nil)
 			}
 		})
 		if len(queued) == 0 {
 			return
 		}
-		ui.Scroll(c).MaxHeight(220).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(220)).Children(func() {
 			for i, q := range queued {
 				if edit := a.queueEdits[key]; edit != nil && edit.runID == q.Run.ID {
-					a.queueEditRow(c, e, th.ID, key, edit, enabled)
+					a.queueEditRow(e, th.ID, key, edit, enabled)
 					continue
 				}
-				a.queueRow(c, e, th, key, queued, i, enabled, heldCount < len(queued))
+				a.queueRow(e, th, key, queued, i, enabled, heldCount < len(queued))
 			}
 		})
 	})
 }
 
-func (a *App) queueRow(c *ui.Context, e *Env, th *state.Thread, key string, queued []state.QueuedMessage, i int, enabled, tagHeld bool) {
-	t := c.Theme()
+func (a *App) queueRow(e *Env, th *state.Thread, key string, queued []state.QueuedMessage, i int, enabled, tagHeld bool) {
 	q := queued[i]
 	id := q.Run.ID
-	ui.Row(c.Key(id)).Wrap().GapX(8).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Row(c).Gap(8).Grow(1).Basis(140).MinWidth(0).Padding(5, 0).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key(id).Style(s.Wrap(true), s.GapX(8), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
 			if g := q.Message.Context.Guest; g != nil {
-				ui.Text(c, g.Name).FontSize(12).TextColor(t.TextMuted).NoWrap()
+				ui.Text(g.Name).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			}
-			ui.Text(c, firstLine(q.Text(), "Attachments")).SingleLine().Grow(1).Basis(0).MinWidth(0)
+			ui.Text(firstLine(q.Text(), "Attachments")).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			if n := len(q.Message.Attachments); n > 0 {
-				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconPaperclip).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, fmt.Sprint(n)).FontSize(12).TextColor(t.TextMuted)
+				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconPaperclip).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(fmt.Sprint(n)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			}
 			switch {
 			case q.Run.QueueHeld && tagHeld:
-				ui.Text(c, "Paused").FontSize(12).TextColor(t.Warning).NoWrap()
+				ui.Text("Paused").Style(s.FontSize(12), s.TextColor(s.Palette.Warning), s.NoWrap(true))
 			case q.Run.SteerWhenReadyRunID != nil:
-				ui.Text(c, "Sending…").FontSize(12).TextColor(t.TextMuted).NoWrap()
+				ui.Text("Sending…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			}
 		})
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			button := func(icon *ui.SVG, label string, on bool) bool {
-				b := iconButton(c, icon, fmt.Sprintf("%s %d", label, i+1)).Disabled(!on)
+				b := iconButton(icon, fmt.Sprintf("%s %d", label, i+1)).Disabled(!on)
 				if !on {
-					b.Opacity(0.35)
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					b.Style(ui.LiveOpacity(0.35))
 				}
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				return b.Clicked()
 			}
 			active := th.ActiveRun()
@@ -173,8 +178,7 @@ func (a *App) queueRow(c *ui.Context, e *Env, th *state.Thread, key string, queu
 	})
 }
 
-func (a *App) queueEditRow(c *ui.Context, e *Env, threadID, key string, edit *queueEdit, enabled bool) {
-	t := c.Theme()
+func (a *App) queueEditRow(e *Env, threadID, key string, edit *queueEdit, enabled bool) {
 	closeEdit := func() {
 		delete(a.queueEdits, key)
 		a.composerFocus.Focus()
@@ -198,8 +202,9 @@ func (a *App) queueEditRow(c *ui.Context, e *Env, threadID, key string, edit *qu
 			}
 		})
 	}
-	ui.Column(c.Key(edit.runID+"|edit")).Gap(6).Padding(8, 6, 8, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.TextArea(c, &edit.text).Label("Queued message").Lines(1, 6).AutoFocus().Disabled(edit.saving).
+	ui.Column().Key(edit.runID+"|edit").Style(s.Gap(6), s.Padding(8, 6, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep edit.text in a *ui.Signal and pass it
+		ui.TextArea(&edit.text).Lines(1, 6).
 			OnTextKey(func(k ui.TextKey) bool {
 				switch {
 				case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -210,17 +215,19 @@ func (a *App) queueEditRow(c *ui.Context, e *Env, threadID, key string, edit *qu
 					return false
 				}
 				return true
-			})
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+			}).Label("Queued message").AutoFocus().Disabled(edit.saving)
+
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if edit.saving {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
-			if ui.Button(c, "Cancel").Disabled(edit.saving).Clicked() {
+			ui.Button("Cancel").Disabled(edit.saving).OnClick(func() {
 				closeEdit()
-			}
-			if ui.PrimaryButton(c, "Save").Disabled(!enabled || edit.saving || strings.TrimSpace(edit.text) == "").Clicked() {
+			})
+			ui.PrimaryButton("Save").Disabled(!enabled || edit.saving || strings.TrimSpace(edit.text) == "").OnClick(func() {
 				save(edit.text)
-			}
+			})
 		})
 	})
 }

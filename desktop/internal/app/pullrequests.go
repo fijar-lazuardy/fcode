@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -501,74 +502,89 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 
 // prBadge renders the pull-requests button in the thread header and its
 // popover. projectID is the thread's project.
-func (a *App) prBadge(c *ui.Context, e *Env, projectID string) {
+func (a *App) prBadge(e *Env, projectID string) {
 	if projectID == "" {
 		return
 	}
-	t := c.Theme()
+
 	pp := a.getPRPanel(e, projectID)
 
-	b := ui.ButtonBase(c).Label("Pull requests").Tooltip("Pull requests").Padding(5).Radius(6)
+	b := ui.ButtonBase().Label("Pull requests").Tooltip("Pull requests").Style(style.Padding(5), style.Radius(6))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if pp.open {
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfacePressed)
 	} else if b.Hovered() {
-		b.Background(t.SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfaceHover)
 	}
 	b.Children(func() {
-		ui.Icon(c, iconGitPullRequest).FontSize(15).TextColor(t.TextMuted)
+		ui.Icon(iconGitPullRequest).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes pp.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		pp.open = !pp.open
 		if pp.open {
 			a.loadPRList(e, projectID)
 		}
-	}
-	a.prPopover(c, e, pp, projectID, b)
+	})
+	a.prPopover(e, pp, projectID, b)
 }
 
-func (a *App) prPopover(c *ui.Context, e *Env, pp *prPanel, projectID string, anchor ui.Element) {
-	p := ui.PopoverBase(c.Key("pr-panel"), anchor, &pp.open, func(panel ui.Element) {
-		panel.Margin(6, 0, 0, 0).Width(fitWindow(c, 540)).MaxWidth(720)
-		card(c.Key("pr-panel-card")).Gap(10).Padding(12, 14).Children(func() {
+func (a *App) prPopover(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep pp.open in a *ui.Signal and pass it
+	p := ui.PopoverBase(anchor, &pp.open, func(panel ui.Element) {
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		panel.Margin(6, 0, 0, 0).Width(fitWindow(540)).MaxWidth(720)
+		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+		card().Style(style.Gap(10), style.Padding(12, 14)).Children(func() {
 			if pp.selected != nil {
-				a.prDetailView(c, e, pp, projectID)
+				a.prDetailView(e, pp, projectID)
 			} else {
-				a.prListView(c, e, pp, projectID)
+				a.prListView(e, pp, projectID)
 			}
 		})
-	})
+	}).Key("pr-panel")
+
 	if p.Dismissed() {
 		pp.open = false
 	}
 }
 
-func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
-	t := c.Theme()
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconGitPullRequest).FontSize(14).TextColor(t.TextMuted)
-		ui.Text(c, "Pull requests").FontWeight(600).FontSize(13)
-		ui.Spacer(c)
+func (a *App) prListView(e *Env, pp *prPanel, projectID string) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Icon(iconGitPullRequest).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+		ui.Text("Pull requests").Style(style.FontWeight(600), style.FontSize(13))
+		ui.Spacer()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pp.loading {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
-		if iconButton(c, iconRefresh, "Refresh").Clicked() {
+		// TODO(mygo 1.0): this handler changes pp.entries, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		iconButton(iconRefresh, "Refresh").OnClick(func() {
 			pp.entries = nil
 			a.loadPRList(e, projectID)
-		}
-		if iconButton(c, iconX, "Close").Clicked() {
+		})
+		// TODO(mygo 1.0): this handler changes pp.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		iconButton(iconX, "Close").OnClick(func() {
 			pp.open = false
-		}
+		})
 	})
 
-	if segmented(c.Key("pr-state"), &pp.stateIdx, "Open", "All", "Closed", "Merged").Label("Filter").Changed() {
+	// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+	if segmented(&pp.stateIdx, "Open", "All", "Closed", "Merged").Label("Filter").Changed() {
 		pp.entries = nil
 		a.loadPRList(e, projectID)
 	}
 
-	a.prAuthorFilter(c, e, pp, projectID)
+	a.prAuthorFilter(e, pp, projectID)
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if pp.err != "" {
-		ui.Text(c, pp.err).Wrap().FontSize(12).TextColor(t.Danger)
+		ui.Text(pp.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		return
 	}
 
@@ -578,60 +594,65 @@ func (a *App) prListView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
 			configured = true
 		}
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !pp.loading && len(pp.providers) > 0 && !configured {
-		ui.Text(c, "No source control provider is configured for this project.").
-			Wrap().FontSize(12).TextColor(t.TextMuted)
+		ui.Text("No source control provider is configured for this project.").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !pp.loading && len(pp.entries) == 0 {
-		ui.Text(c, "No pull requests.").FontSize(12).TextColor(t.TextMuted)
+		ui.Text("No pull requests.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		return
 	}
 
 	list := a.listState("pr-list-" + projectID)
 	list.FollowEnd = false
-	ui.List(c.Key("pr-entries"), list, len(pp.entries), func(i int) {
-		a.prEntryRow(c, e, pp, projectID, pp.entries[i])
-	}).MaxHeight(420).Gap(2)
+	ui.List(list, len(pp.entries), func(i int) {
+		a.prEntryRow(e, pp, projectID, pp.entries[i])
+	}).Key("pr-entries").
+		Style(style.MaxHeight(420), style.Gap(2))
 }
 
 // prAuthorFilter renders the "who opened the PR" control in the top bar: an
 // anchored button showing the current choice, opening a picker of Anyone, Mine
 // and every author who has opened a PR in the project.
-func (a *App) prAuthorFilter(c *ui.Context, e *Env, pp *prPanel, projectID string) {
-	t := c.Theme()
+func (a *App) prAuthorFilter(e *Env, pp *prPanel, projectID string) {
 	label := "Anyone"
 	if pp.authorLogin == "@me" {
 		label = "Mine"
 	} else if pp.authorLogin != "" {
 		label = pp.authorLabel
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Author").FontSize(12).TextColor(t.TextMuted)
-		anchor := ui.ButtonBase(c.Key("pr-author-anchor")).Label(label).
-			Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center)
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text("Author").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		anchor := ui.ButtonBase().Key("pr-author-anchor").Label(label).
+			Style(style.Padding(5, 8), style.Radius(8), style.Gap(6), style.Align(style.Center))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if anchor.Hovered() {
-			anchor.Background(t.SurfaceHover)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			anchor.Background(style.Palette.SurfaceHover)
 		}
 		anchor.Children(func() {
-			ui.Text(c, label).FontSize(12).NoWrap()
-			ui.Icon(c, iconChevron).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(label).Style(style.FontSize(12), style.NoWrap(true))
+			ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		if anchor.Clicked() {
+		// TODO(mygo 1.0): this handler changes pp.authorPickerOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		anchor.OnClick(func() {
 			pp.authorPickerOpen = !pp.authorPickerOpen
 			if pp.authorPickerOpen {
 				a.loadPRAuthors(e, projectID)
 			}
-		}
-		a.prAuthorPicker(c, e, pp, projectID, anchor)
+		})
+		a.prAuthorPicker(e, pp, projectID, anchor)
 	})
 }
 
-func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID string, anchor ui.Element) {
+func (a *App) prAuthorPicker(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
 	if !pp.authorPickerOpen {
 		return
 	}
-	t := c.Theme()
+
 	choose := func(login, lbl string) {
 		pp.authorPickerOpen = false
 		if pp.authorLogin == login {
@@ -643,30 +664,37 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 		a.loadPRList(e, projectID)
 	}
 	row := func(key, login, lbl string) {
-		r := menuRow(c, key, lbl)
+		r := menuRow(key, lbl)
 		r.Children(func() {
-			ui.Text(c, lbl).FontSize(12).NoWrap().Grow(1)
+			ui.Text(lbl).Style(style.FontSize(12), style.NoWrap(true), style.Grow(1))
 			if pp.authorLogin == login {
-				ui.Icon(c, iconCheck).FontSize(14)
+				ui.Icon(iconCheck).Style(style.FontSize(14))
 			}
 		})
-		if r.Clicked() {
+		r.OnClick(func() {
 			choose(login, lbl)
-		}
+		})
 	}
-	ui.PopoverBase(c.Key("pr-author-pop"), anchor, &pp.authorPickerOpen, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep pp.authorPickerOpen in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &pp.authorPickerOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		panel.Margin(4, 0, 0, 0).Width(240)
-		card(c.Key("pr-author-card")).Gap(2).Padding(6).Children(func() {
+		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
 			row("pr-author-any", "", "Anyone")
 			row("pr-author-me", "@me", "Mine")
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pp.authorsLoading {
-				ui.Row(c).Gap(6).Padding(6).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, "Loading…").FontSize(12).TextColor(t.TextMuted)
+				ui.Row().Style(style.Gap(6), style.Padding(6), style.Align(style.Center)).Children(func() {
+					ui.Spinner()
+					ui.Text("Loading…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(pp.authors) > 0 {
-				sc := ui.Scroll(c)
+				sc := ui.ScrollView()
+				// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
 				sc.MaxHeight(260)
 				sc.Children(func() {
 					for i := range pp.authors {
@@ -676,187 +704,215 @@ func (a *App) prAuthorPicker(c *ui.Context, e *Env, pp *prPanel, projectID strin
 				})
 			}
 		})
-	})
+	}).Key("pr-author-pop")
+
 }
 
-func (a *App) prEntryRow(c *ui.Context, e *Env, pp *prPanel, projectID string, entry prListEntry) {
+func (a *App) prEntryRow(e *Env, pp *prPanel, projectID string, entry prListEntry) {
+	c := ui.Current()
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(fmt.Sprintf("pr-%d", entry.Number))).Label(entry.Title).
-		Padding(8, 10).Radius(8).Gap(8).AlignItems(ui.Start).Justify(ui.Start)
+	b := ui.ButtonBase().Key(fmt.Sprintf("pr-%d", entry.Number)).Label(entry.Title).
+		Style(style.Padding(8, 10), style.Radius(8), style.Gap(8), style.Align(style.Start), style.Justify(style.Start))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
-		b.Background(t.SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfaceHover)
 	}
 	b.Children(func() {
-		prStateIcon(c, entry.State, entry.IsDraft)
-		ui.Column(c).Gap(3).Grow(1).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf("#%d", entry.Number)).FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, entry.Title).FontSize(12).FontWeight(500).Grow(1).SingleLine()
+		prStateIcon(entry.State, entry.IsDraft)
+		ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Textf("#%d", entry.Number).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text(entry.Title).Style(style.FontSize(12), style.FontWeight(500), style.Grow(1), style.SingleLine(true))
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				if author := entry.Author.label(); author != "" {
-					ui.Text(c, author).FontSize(10).TextColor(pal(c).subtle).NoWrap()
+					// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(author).Style(style.FontSize(10), style.TextColor(pal().subtle), style.NoWrap(true))
 				}
 				if entry.ChecksState != "" {
-					prChecksStateBadge(c, entry.ChecksState)
+					prChecksStateBadge(entry.ChecksState)
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if label := reviewDecisionLabel(entry.ReviewDecision); label != "" {
-					ui.Text(c, label).FontSize(10).TextColor(reviewDecisionColor(t, entry.ReviewDecision)).NoWrap()
+					// TODO(mygo 1.0): .TextColor(reviewDecisionColor(t, entry.ReviewDecision)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(style.FontSize(10), style.TextColor(reviewDecisionColor(t, entry.ReviewDecision)), style.NoWrap(true))
 				}
 				if entry.Additions > 0 {
-					ui.Text(c, fmt.Sprintf("+%d", entry.Additions)).FontSize(10).TextColor(t.Success)
+					ui.Textf("+%d", entry.Additions).Style(style.FontSize(10), style.TextColor(style.Palette.Success))
 				}
 				if entry.Deletions > 0 {
-					ui.Text(c, fmt.Sprintf("-%d", entry.Deletions)).FontSize(10).TextColor(t.Danger)
+					ui.Textf("-%d", entry.Deletions).Style(style.FontSize(10), style.TextColor(style.Palette.Danger))
 				}
 				for _, l := range entry.Labels {
-					prLabelChip(c, l)
+					prLabelChip(l)
 				}
 			})
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.loadPRDetail(e, projectID, entry)
-	}
+	})
 }
 
-func (a *App) prDetailView(c *ui.Context, e *Env, pp *prPanel, projectID string) {
+func (a *App) prDetailView(e *Env, pp *prPanel, projectID string) {
+	c := ui.Current()
 	t := c.Theme()
 	entry := pp.selected
 
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		back := ui.ButtonBase(c).Label("Back to list").Tooltip("Back").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		back := ui.ButtonBase().Label("Back to list").Tooltip("Back").Style(style.Padding(4, 8), style.Radius(6), style.Gap(4), style.Align(style.Center))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if back.Hovered() {
-			back.Background(t.SurfaceHover)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			back.Background(style.Palette.SurfaceHover)
 		}
 		back.Children(func() {
-			ui.Icon(c, iconChevron).FontSize(12).TextColor(t.TextMuted).Rotate(90)
-			ui.Text(c, "Back").FontSize(12).TextColor(t.TextMuted)
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)).Rotate(90)
+			ui.Text("Back").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		if back.Clicked() {
+		// TODO(mygo 1.0): this handler changes pp.selected, pp.detail, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		back.OnClick(func() {
 			pp.selected = nil
 			pp.detail = nil
-		}
-		ui.Spacer(c)
+		})
+		ui.Spacer()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pp.detailLoading {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
 		url := entry.URL
 		if pp.detail != nil {
 			url = pp.detail.URL
 		}
 		if url != "" {
-			if openBtn := iconButton(c, iconEye, "Open in browser"); openBtn.Clicked() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
+			if openBtn := iconButton(iconEye, "Open in browser"); openBtn.Clicked() {
 				c.OpenURL(url)
 			}
 		}
-		if iconButton(c, iconX, "Close").Clicked() {
+		// TODO(mygo 1.0): this handler changes pp.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		iconButton(iconX, "Close").OnClick(func() {
 			pp.open = false
-		}
+		})
 	})
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if pp.detailErr != "" {
-		ui.Text(c, pp.detailErr).Wrap().FontSize(12).TextColor(t.Danger)
+		ui.Text(pp.detailErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		return
 	}
 	d := pp.detail
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d == nil {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			prStateIcon(c, entry.State, entry.IsDraft)
-			ui.Text(c, fmt.Sprintf("#%d  %s", entry.Number, entry.Title)).FontSize(13).FontWeight(600).Wrap()
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			prStateIcon(entry.State, entry.IsDraft)
+			ui.Textf("#%d  %s", entry.Number, entry.Title).Style(style.FontSize(13), style.FontWeight(600))
 		})
 		return
 	}
 
-	ui.Scroll(c).MaxHeight(440).Children(func() {
-		ui.Column(c).Gap(10).Padding(0, 2).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-				prStateIcon(c, d.State, d.IsDraft)
-				ui.Text(c, fmt.Sprintf("#%d  %s", d.Number, d.Title)).FontSize(14).FontWeight(600).Wrap().Grow(1)
+	ui.ScrollView().Style(style.MaxHeight(440)).Children(func() {
+		ui.Column().Style(style.Gap(10), style.Padding(0, 2)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+				prStateIcon(d.State, d.IsDraft)
+				ui.Textf("#%d  %s", d.Number, d.Title).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1))
 			})
 
 			// Metadata line
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-				prStateBadge(c, d.State, d.IsDraft)
+			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				prStateBadge(d.State, d.IsDraft)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if author := d.Author.label(); author != "" {
-					ui.Text(c, "by "+author).FontSize(11).TextColor(t.TextMuted).NoWrap()
+					ui.Text("by "+author).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 				}
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconGitBranch).FontSize(11).TextColor(t.TextMuted)
-					ui.Text(c, d.HeadBranch+" → "+d.BaseBranch).FontSize(11).TextColor(t.TextMuted).SingleLine().MaxWidth(260)
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					ui.Icon(iconGitBranch).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(d.HeadBranch+" → "+d.BaseBranch).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(260))
 				})
 			})
 
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, fmt.Sprintf("%d file%s changed", d.ChangedFiles, plural(d.ChangedFiles))).FontSize(11).TextColor(t.TextMuted)
+			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.Textf("%d file%s changed", d.ChangedFiles, plural(d.ChangedFiles)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if d.Additions > 0 {
-					ui.Text(c, fmt.Sprintf("+%d", d.Additions)).FontSize(11).TextColor(t.Success)
+					ui.Textf("+%d", d.Additions).Style(style.FontSize(11), style.TextColor(style.Palette.Success))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if d.Deletions > 0 {
-					ui.Text(c, fmt.Sprintf("-%d", d.Deletions)).FontSize(11).TextColor(t.Danger)
+					ui.Textf("-%d", d.Deletions).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if m := mergeabilityLabel(d.Mergeability); m != "" {
-					ui.Text(c, m).FontSize(11).TextColor(mergeabilityColor(t, d.Mergeability)).NoWrap()
+					// TODO(mygo 1.0): .TextColor(mergeabilityColor(t, d.Mergeability)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(m).Style(style.FontSize(11), style.TextColor(mergeabilityColor(t, d.Mergeability)), style.NoWrap(true))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if pp.writing {
-					ui.Spinner(c)
+					ui.Spinner()
 				}
 			})
 
-			a.prActionControls(c, e, pp, projectID, d)
+			a.prActionControls(e, pp, projectID, d)
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(d.Labels) > 0 {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					for _, l := range d.Labels {
-						prLabelChip(c, l)
+						prLabelChip(l)
 					}
 				})
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(d.Reviewers) > 0 {
-				ui.Column(c).Gap(4).Children(func() {
-					sectionLabel(c, "Reviewers")
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Reviewers")
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						for i := range d.Reviewers {
-							ui.Text(c, d.Reviewers[i].label()).FontSize(11).TextColor(t.Text).NoWrap()
+							ui.Text(d.Reviewers[i].label()).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
 						}
 					})
 				})
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(d.Checks) > 0 {
-				ui.Column(c).Gap(4).Children(func() {
-					sectionLabel(c, "Checks")
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Checks")
 					for _, ck := range d.Checks {
-						a.prCheckRow(c, ck)
+						a.prCheckRow(ck)
 					}
 				})
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(d.Body) != "" {
-				ui.Column(c).Gap(4).Children(func() {
-					sectionLabel(c, "Description")
-					ui.Column(c).Padding(8, 10).Radius(8).Background(t.SurfaceHover).Children(func() {
-						markdown.View(c, d.Body, &a.md)
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Description")
+					ui.Column().Style(style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+						markdown.View(d.Body, &a.md)
 					})
 				})
 			}
 
-			a.prConversation(c, pp, d)
+			a.prConversation(pp, d)
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pp.writeErr != "" {
-				ui.Text(c, pp.writeErr).Wrap().FontSize(12).TextColor(t.Danger)
+				ui.Text(pp.writeErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 			}
 
-			a.prReviewComposer(c, e, pp, projectID, d)
-			a.prCommentBox(c, e, pp, projectID, d)
+			a.prReviewComposer(e, pp, projectID, d)
+			a.prCommentBox(e, pp, projectID, d)
 		})
 	})
 }
 
 // prActionControls renders the pull-request actions the viewer may run (merge,
 // close, reopen, mark ready/draft). Merge gets a method picker.
-func (a *App) prActionControls(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+func (a *App) prActionControls(e *Env, pp *prPanel, projectID string, d *prDetail) {
 	merge := d.canAct("merge")
 	var others []string
 	for _, action := range []string{"ready", "draft", "close", "reopen"} {
@@ -867,77 +923,89 @@ func (a *App) prActionControls(c *ui.Context, e *Env, pp *prPanel, projectID str
 	if !merge && len(others) == 0 {
 		return
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 		if merge {
-			a.prMergeControl(c, e, pp, projectID, d)
+			a.prMergeControl(e, pp, projectID, d)
 		}
 		for _, action := range others {
 			act := action
-			if ui.Button(c, actionLabel(act)).Disabled(pp.writing).Clicked() {
+			ui.Button(actionLabel(act)).Disabled(pp.writing).OnClick(func() {
 				a.runPRAction(e, projectID, act, "")
-			}
+			})
 		}
 	})
 }
 
 // prMergeControl is the merge button; with more than one method it opens a
 // picker, otherwise it merges with the only method.
-func (a *App) prMergeControl(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+func (a *App) prMergeControl(e *Env, pp *prPanel, projectID string, d *prDetail) {
 	methods := d.mergeMethods()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(methods) == 1 {
-		if ui.PrimaryButton(c, "Merge").Disabled(pp.writing).Clicked() {
+		ui.PrimaryButton("Merge").Disabled(pp.writing).OnClick(func() {
 			a.runPRAction(e, projectID, "merge", methods[0])
-		}
+		})
 		return
 	}
-	anchor := ui.PrimaryButton(c, "Merge…").Disabled(pp.writing)
-	if anchor.Clicked() {
+	anchor := ui.PrimaryButton("Merge…").Disabled(pp.writing)
+	// TODO(mygo 1.0): this handler changes pp.mergeMenuOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	anchor.OnClick(func() {
 		pp.mergeMenuOpen = !pp.mergeMenuOpen
-	}
-	ui.PopoverBase(c.Key("pr-merge-pop"), anchor, &pp.mergeMenuOpen, func(panel ui.Element) {
+	})
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep pp.mergeMenuOpen in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &pp.mergeMenuOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		panel.Margin(4, 0, 0, 0).Width(240)
-		card(c.Key("pr-merge-card")).Gap(2).Padding(6).Children(func() {
+		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
 			for _, m := range methods {
 				method := m
-				if textMenuRow(c, "mm-"+method, mergeMethodLabel(method)).Clicked() {
+				textMenuRow("mm-"+method, mergeMethodLabel(method)).OnClick(func() {
 					pp.mergeMenuOpen = false
 					a.runPRAction(e, projectID, "merge", method)
-				}
+				})
 			}
 		})
-	})
+	}).Key("pr-merge-pop")
+
 }
 
 // prReviewComposer offers the review verdicts the viewer may submit, with an
 // optional body.
-func (a *App) prReviewComposer(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d *prDetail) {
 	verdicts := d.offeredVerdicts()
 	if len(verdicts) == 0 {
 		return
 	}
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			sectionLabel(c, "Review")
-			ui.Spacer(c)
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			sectionLabel("Review")
+			ui.Spacer()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !pp.reviewOpen {
-				if ui.Button(c, "Add a review").Disabled(pp.writing).Clicked() {
+				// TODO(mygo 1.0): this handler changes pp.reviewOpen, pp.reviewVerdictIdx, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Add a review").Disabled(pp.writing).OnClick(func() {
 					pp.reviewOpen = true
 					if pp.reviewVerdictIdx >= len(verdicts) {
 						pp.reviewVerdictIdx = 0
 					}
-				}
+				})
 			}
 		})
 		if !pp.reviewOpen {
 			return
 		}
-		ui.TextAreaBase(c.Key("pr-review-body"), &pp.reviewBody).
-			Placeholder("Leave a review comment (optional)…").Lines(2, 8).Disabled(pp.writing)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Spacer(c)
-			if ui.Button(c, "Cancel").Disabled(pp.writing).Clicked() {
+		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep pp.reviewBody in a *ui.Signal and pass it
+		ui.TextAreaBase(&pp.reviewBody).
+			Placeholder("Leave a review comment (optional)…").Lines(2, 8).Key("pr-review-body").
+			Disabled(pp.writing)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Spacer()
+			ui.Button("Cancel").Disabled(pp.writing).OnClick(func() {
 				pp.reviewOpen = false
-			}
+			})
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, v := range verdicts {
 				verdict := v
 				label := verdictLabel(verdict)
@@ -947,67 +1015,71 @@ func (a *App) prReviewComposer(c *ui.Context, e *Env, pp *prPanel, projectID str
 				}
 				var btn ui.Element
 				if verdict == "approve" {
-					btn = ui.PrimaryButton(c, label)
+					btn = ui.PrimaryButton(label)
 				} else {
-					btn = ui.Button(c, label)
+					btn = ui.Button(label)
 				}
-				if btn.Disabled(disabled).Clicked() {
+				btn.Disabled(disabled).OnClick(func() {
 					a.submitPRReview(e, projectID, verdict, pp.reviewBody)
-				}
+				})
 			}
 		})
 	})
 }
 
 // prCommentBox posts a conversation comment on the pull request.
-func (a *App) prCommentBox(c *ui.Context, e *Env, pp *prPanel, projectID string, d *prDetail) {
+func (a *App) prCommentBox(e *Env, pp *prPanel, projectID string, d *prDetail) {
 	if !d.canComment() {
 		return
 	}
-	ui.Column(c).Gap(6).Children(func() {
-		sectionLabel(c, "Add a comment")
-		ui.TextAreaBase(c.Key("pr-comment-draft"), &pp.commentDraft).
-			Placeholder("Write a comment…").Lines(2, 8).Disabled(pp.writing)
-		ui.Row(c).Children(func() {
-			ui.Spacer(c)
-			if ui.PrimaryButton(c, "Comment").
-				Disabled(pp.writing || strings.TrimSpace(pp.commentDraft) == "").Clicked() {
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		sectionLabel("Add a comment")
+		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep pp.commentDraft in a *ui.Signal and pass it
+		ui.TextAreaBase(&pp.commentDraft).
+			Placeholder("Write a comment…").Lines(2, 8).Key("pr-comment-draft").
+			Disabled(pp.writing)
+		ui.Row().Children(func() {
+			ui.Spacer()
+			ui.PrimaryButton("Comment").
+				Disabled(pp.writing || strings.TrimSpace(pp.commentDraft) == "").OnClick(func() {
 				a.addPRComment(e, projectID, strings.TrimSpace(pp.commentDraft))
-			}
+			})
 		})
 	})
 }
 
 // prConversation renders the pull request's comments timeline from its activity.
-func (a *App) prConversation(c *ui.Context, pp *prPanel, d *prDetail) {
+func (a *App) prConversation(pp *prPanel, d *prDetail) {
 	act := pp.activity
 	if act == nil || len(act.Comments) == 0 {
 		return
 	}
-	ui.Column(c).Gap(6).Children(func() {
-		sectionLabel(c, fmt.Sprintf("Conversation (%d)", len(act.Comments)))
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		sectionLabel(fmt.Sprintf("Conversation (%d)", len(act.Comments)))
 		for i := range act.Comments {
-			a.prCommentRow(c, act.Comments[i])
+			a.prCommentRow(act.Comments[i])
 		}
 	})
 }
 
-func (a *App) prCommentRow(c *ui.Context, cm prComment) {
-	t := c.Theme()
-	ui.Column(c.Key("pr-cmt-"+cm.ID)).Gap(3).Padding(8, 10).Radius(8).Background(t.SurfaceHover).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+func (a *App) prCommentRow(cm prComment) {
+	ui.Column().Key("pr-cmt-"+cm.ID).Style(style.Gap(3), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			if author := cm.Author.label(); author != "" {
-				ui.Text(c, author).FontSize(11).FontWeight(600).TextColor(t.Text)
+				ui.Text(author).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Text))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if label := prCommentKindLabel(cm); label != "" {
-				ui.Text(c, label).FontSize(10).TextColor(t.TextMuted).NoWrap()
+				ui.Text(label).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cm.Path != nil && *cm.Path != "" {
-				ui.Text(c, *cm.Path).FontSize(10).TextColor(pal(c).subtle).SingleLine().MaxWidth(240)
+				// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(*cm.Path).Style(style.FontSize(10), style.TextColor(pal().subtle), style.SingleLine(true), style.MaxWidth(240))
 			}
 		})
 		if strings.TrimSpace(cm.Body) != "" {
-			markdown.View(c, cm.Body, &a.md)
+			markdown.View(cm.Body, &a.md)
 		}
 	})
 }
@@ -1138,20 +1210,24 @@ func actionLabel(action string) string {
 	return action
 }
 
-func (a *App) prCheckRow(c *ui.Context, ck prCheck) {
+func (a *App) prCheckRow(ck prCheck) {
+	c := ui.Current()
 	t := c.Theme()
 	if ck.Placeholder {
 		return
 	}
-	ui.Row(c.Key("check-"+ck.Name)).Gap(8).AlignItems(ui.Center).Padding(3, 4).Children(func() {
+	ui.Row().Key("check-"+ck.Name).Style(style.Gap(8), style.Align(style.Center), style.Padding(3, 4)).Children(func() {
 		icon, color := checkStatusIcon(t, ck.Status)
-		ui.Icon(c, icon).FontSize(13).TextColor(color)
-		ui.Text(c, ck.Name).FontSize(12).Grow(1).SingleLine()
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(color))
+		ui.Text(ck.Name).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
 		if ck.Required {
-			ui.Text(c, "required").FontSize(10).TextColor(pal(c).subtle)
+			// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("required").Style(style.FontSize(10), style.TextColor(pal().subtle))
 		}
 		if ck.URL != nil && *ck.URL != "" {
-			if b := iconButton(c, iconEye, "Open check"); b.Clicked() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
+			if b := iconButton(iconEye, "Open check"); b.Clicked() {
 				c.OpenURL(*ck.URL)
 			}
 		}
@@ -1160,67 +1236,64 @@ func (a *App) prCheckRow(c *ui.Context, ck prCheck) {
 
 // --- small rendering helpers -------------------------------------------------
 
-func prStateIcon(c *ui.Context, state string, isDraft bool) {
-	t := c.Theme()
-	color := t.Success
+func prStateIcon(state string, isDraft bool) {
+	color := style.Palette.Success
 	switch state {
 	case "merged":
-		color = t.Accent
+		color = style.Palette.Accent
 	case "closed":
-		color = t.Danger
+		color = style.Palette.Danger
 	}
 	if isDraft {
-		color = t.TextMuted
+		color = style.Palette.TextMuted
 	}
-	ui.Icon(c, iconGitPullRequest).FontSize(14).TextColor(color)
+	ui.Icon(iconGitPullRequest).Style(style.FontSize(14), style.TextColor(color))
 }
 
-func prStateBadge(c *ui.Context, state string, isDraft bool) {
-	t := c.Theme()
-	label, color := "Open", t.Success
+func prStateBadge(state string, isDraft bool) {
+	label, color := "Open", style.Palette.Success
 	switch state {
 	case "merged":
-		label, color = "Merged", t.Accent
+		label, color = "Merged", style.Palette.Accent
 	case "closed":
-		label, color = "Closed", t.Danger
+		label, color = "Closed", style.Palette.Danger
 	}
 	if isDraft {
 		label = "Draft"
-		color = t.TextMuted
+		color = style.Palette.TextMuted
 	}
-	ui.Row(c).Padding(2, 8).Radius(999).Background(tintOf(color)).Children(func() {
-		ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(color)
+	// TODO(mygo 1.0): .Background(tintOf(color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
+		ui.Text(label).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(color))
 	})
 }
 
-func prChecksStateBadge(c *ui.Context, state string) {
-	t := c.Theme()
-	label, color := state, t.TextMuted
+func prChecksStateBadge(state string) {
+	label, color := state, style.Palette.TextMuted
 	switch state {
 	case "passing":
-		label, color = "checks pass", t.Success
+		label, color = "checks pass", style.Palette.Success
 	case "failing":
-		label, color = "checks fail", t.Danger
+		label, color = "checks fail", style.Palette.Danger
 	case "pending":
-		label, color = "checks running", t.Warning
+		label, color = "checks running", style.Palette.Warning
 	}
-	ui.Text(c, label).FontSize(10).TextColor(color).NoWrap()
+	ui.Text(label).Style(style.FontSize(10), style.TextColor(color), style.NoWrap(true))
 }
 
-func prLabelChip(c *ui.Context, l prLabel) {
-	t := c.Theme()
-	color := t.TextMuted
+func prLabelChip(l prLabel) {
+	color := style.Palette.TextMuted
 	if l.Color != nil {
 		if parsed, ok := parseHexColor(*l.Color); ok {
 			color = parsed
 		}
 	}
-	ui.Row(c.Key("lbl-"+l.Name)).Padding(1, 7).Radius(999).Border(1, color).Children(func() {
-		ui.Text(c, l.Name).FontSize(10).TextColor(color).NoWrap()
+	ui.Row().Key("lbl-"+l.Name).Style(style.Padding(1, 7), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
+		ui.Text(l.Name).Style(style.FontSize(10), style.TextColor(color), style.NoWrap(true))
 	})
 }
 
-func checkStatusIcon(t *ui.Theme, status string) (*ui.SVG, ui.Color) {
+func checkStatusIcon(t *ui.Theme, status string) (*ui.SVG, style.Color) {
 	switch status {
 	case "success":
 		return iconCheck, t.Success
@@ -1245,7 +1318,7 @@ func reviewDecisionLabel(d string) string {
 	return ""
 }
 
-func reviewDecisionColor(t *ui.Theme, d string) ui.Color {
+func reviewDecisionColor(t *ui.Theme, d string) style.Color {
 	switch d {
 	case "approved":
 		return t.Success
@@ -1262,7 +1335,7 @@ func mergeabilityLabel(m string) string {
 	return ""
 }
 
-func mergeabilityColor(t *ui.Theme, m string) ui.Color {
+func mergeabilityColor(t *ui.Theme, m string) style.Color {
 	if m == "conflicting" {
 		return t.Danger
 	}
@@ -1271,19 +1344,19 @@ func mergeabilityColor(t *ui.Theme, m string) ui.Color {
 
 // tintOf makes a faint fill from a foreground color for badges. A fresh Color
 // is built rather than copying fields, since Color caches a wide-gamut value.
-func tintOf(c ui.Color) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, 0.14)
+func tintOf(c style.Color) style.Color {
+	return style.RGBA(c.R, c.G, c.B, 0.14)
 }
 
 // parseHexColor parses "#rrggbb" or "rrggbb" into a ui.Color.
-func parseHexColor(s string) (ui.Color, bool) {
+func parseHexColor(s string) (style.Color, bool) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
 	if len(s) != 6 {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	var r, g, b int
 	if _, err := fmt.Sscanf(s, "%02x%02x%02x", &r, &g, &b); err != nil {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
-	return ui.RGBA(uint8(r), uint8(g), uint8(b), 1), true
+	return style.RGBA(uint8(r), uint8(g), uint8(b), 1), true
 }

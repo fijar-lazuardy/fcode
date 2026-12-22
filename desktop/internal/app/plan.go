@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -66,32 +67,35 @@ func planPreview(body string) string {
 }
 
 // planToggle switches between planning and building. Called with e.mu held.
-func (a *App) planToggle(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) planToggle(e *Env, th *state.Thread) {
 	modes, p, ok := a.currentModes(e, th)
 	on := modes.InteractionMode == state.PlanMode
 	// A thread left in plan mode keeps the way out, whatever it runs on now.
 	if !ok || (!on && !p.OffersPlanMode()) {
 		return
 	}
-	label, next, fg := "Turn plan mode on", state.PlanMode, t.TextMuted
+	label, next, fg := "Turn plan mode on", state.PlanMode, s.Palette.TextMuted
 	tip := "Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn."
 	if on {
-		label, next, fg = "Turn plan mode off", state.BuildMode, t.Accent
+		label, next, fg = "Turn plan mode off", state.BuildMode, s.Palette.Accent
 		tip = "Plan mode is on. Turn it off to build. Applies from the next turn."
 	}
 	enabled := e.conn.Kind == session.Ready && !a.changingMode(e, th) && !a.sending
-	b := ui.ButtonBase(c).Label(label).Tooltip(tip).Disabled(!enabled).Padding(5, 8).Radius(8).Gap(6).AlignItems(ui.Center)
+	b := ui.ButtonBase().Label(label).Tooltip(tip).Disabled(!enabled).Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if on || b.Hovered() {
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfacePressed)
 	}
 	b.Children(func() {
-		ui.Icon(c, iconListTodo).FontSize(15).TextColor(fg)
-		text := ui.Text(c, "Plan").TextColor(fg).NoWrap()
+		ui.Icon(iconListTodo).Style(s.FontSize(15), s.TextColor(fg))
+		text := ui.Text("Plan").Style(s.TextColor(fg), s.NoWrap(true))
 		if on {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			text.FontWeight(600)
 		}
 	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if !b.Clicked() {
 		return
 	}
@@ -133,8 +137,8 @@ func (a *App) implementPlan(e *Env, th *state.Thread, p state.Plan) {
 }
 
 // planCard is called with e.mu held.
-func (a *App) planCard(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
+func (a *App) planCard(e *Env, it state.TurnItem) {
+	c := ui.Current()
 	var th *state.Thread
 	if entry := e.threads[a.threadID]; entry != nil {
 		th = entry.data
@@ -142,39 +146,42 @@ func (a *App) planCard(c *ui.Context, e *Env, it state.TurnItem) {
 	title, body := planText(it.Markdown)
 	key := e.ID() + "/" + it.ID
 	long, open := longPlan(it.Markdown) && !it.Streaming, a.planOpen[key]
-	card(c).Gap(10).Padding(12, 14).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconListTodo).FontSize(15).TextColor(t.Accent)
-			ui.Text(c, title).SingleLine().FontWeight(600).Grow(1).Basis(0).MinWidth(0)
+	card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconListTodo).Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
+			ui.Text(title).Style(s.SingleLine(true), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			switch {
 			case it.Streaming:
-				ui.Text(c, "Writing…").FontSize(12).TextColor(t.TextMuted).NoWrap()
+				ui.Text("Writing…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			case th != nil && th.PlanImplemented(it.PlanID):
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconCheck).FontSize(12).TextColor(t.Success)
-					ui.Text(c, "Implemented").FontSize(12).TextColor(t.Success).NoWrap()
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+					ui.Text("Implemented").Style(s.FontSize(12), s.TextColor(s.Palette.Success), s.NoWrap(true))
 				})
 			case th != nil && th.PlanSuperseded(it.PlanID):
-				ui.Text(c, "Replaced").FontSize(12).TextColor(t.TextMuted).NoWrap()
+				ui.Text("Replaced").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			}
-			b := ui.ButtonBase(c).Label("Copy plan").Padding(2, 8).Radius(6)
+			b := ui.ButtonBase().Label("Copy plan").Style(s.Padding(2, 8), s.Radius(6))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
-				b.Background(t.SurfaceHover)
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				b.Background(s.Palette.SurfaceHover)
 			}
-			b.Children(func() { ui.Text(c, "Copy").FontSize(12).TextColor(t.TextMuted) })
-			if b.Clicked() {
+			b.Children(func() { ui.Text("Copy").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+			b.OnClick(func() {
 				c.WriteClipboard(strings.TrimRight(it.Markdown, " \t\r\n") + "\n")
 				c.Toast("Copied")
-			}
+			})
 		})
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case it.Streaming:
-			markdown.Stream(c, body, &a.md)
+			markdown.Stream(body, &a.md)
 		case long && !open:
 			// A few very long lines pass the line count, so cap the height too.
-			ui.Column(c).MaxHeight(416).Clip().Children(func() { markdown.View(c, planPreview(body), &a.md) })
+			ui.Column().Style(s.MaxHeight(416), s.Overflow(s.Clip)).Children(func() { markdown.View(planPreview(body), &a.md) })
 		default:
-			markdown.View(c, body, &a.md)
+			markdown.View(body, &a.md)
 		}
 		var plan state.Plan
 		canImplement := false
@@ -185,25 +192,27 @@ func (a *App) planCard(c *ui.Context, e *Env, it state.TurnItem) {
 		if !long && !canImplement {
 			return
 		}
-		ui.Row(c).Wrap().GapX(8).GapY(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if long {
 				label := "Show all"
 				if open {
 					label = "Show less"
 				}
-				if ui.Button(c, label).Clicked() {
+				// TODO(mygo 1.0): this handler changes a.planOpen[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(label).OnClick(func() {
 					a.planOpen[key] = !open
 					a.listState(e.ID() + "/" + a.threadID).HoldPlace()
-				}
+				})
 			}
 			if !canImplement {
 				return
 			}
-			ui.Row(c).Grow(1).Basis(110).Justify(ui.End).Children(func() {
+			ui.Row().Style(s.Grow(1), s.Basis(110), s.Justify(s.End)).Children(func() {
 				enabled := e.conn.Kind == session.Ready && !a.sending && !a.changingMode(e, th) && !a.implementing[plan.ID]
-				if ui.PrimaryButton(c, "Implement").Tooltip("Leave plan mode and build this plan").Disabled(!enabled).Clicked() {
+				ui.PrimaryButton("Implement").Tooltip("Leave plan mode and build this plan").Disabled(!enabled).OnClick(func() {
 					a.implementPlan(e, th, plan)
-				}
+				})
 			})
 		})
 	})

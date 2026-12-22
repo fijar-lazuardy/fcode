@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -114,29 +115,30 @@ func firstNonEmpty(s ...string) string {
 }
 
 // requestCards stays until the server marks the request resolved. Called with e.mu held.
-func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) requestCards(e *Env, th *state.Thread) {
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, p := range pendingRequests(th) {
 		busy := a.responding[p.id]
 		if p.kind == "user_input" && len(p.questions) > 0 {
-			a.userInputCard(c, e, th, p, busy)
+			a.userInputCard(e, th, p, busy)
 			continue
 		}
-		card(c.Key(p.id)).Gap(10).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
-				ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
+		// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+		card().Style(style.Gap(10), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
+				ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
 			})
 			if p.prompt != "" {
-				ui.Text(c, p.prompt).Wrap().Selectable().Font("monospace").FontSize(12.5).MaxLines(8).
-					Padding(8, 10).Radius(8).Background(t.SurfaceHover)
+				ui.Text(p.prompt).Selectable().Style(style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.
+					SurfaceHover))
 			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				if p.kind == "user_input" {
-					ui.Text(c, "No questions to show.").TextColor(t.TextMuted).Grow(1)
-					if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
+					ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
+					ui.Button("Dismiss").Disabled(busy).OnClick(func() {
 						a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
-					}
+					})
 					return
 				}
 				for _, o := range p.options {
@@ -144,19 +146,19 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 					if o.Decision == "accept" {
 						btn = ui.PrimaryButton
 					}
-					if btn(c, o.Label).Disabled(busy).Clicked() {
+					if btn(o.Label).Disabled(busy).Clicked() {
 						a.respond(e, p.id, map[string]any{
 							"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id, "decision": o.Decision,
 						})
 					}
 				}
 				if busy {
-					ui.Spinner(c)
+					ui.Spinner()
 				}
 			})
 			for _, o := range p.options {
 				if o.Warning != "" {
-					ui.Text(c, o.Label+": "+o.Warning).Wrap().FontSize(12).TextColor(t.TextMuted)
+					ui.Text(o.Label+": "+o.Warning).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
 			}
 		})
@@ -164,35 +166,35 @@ func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
 }
 
 // userInputCard renders a card with the agent's questions and selection controls.
-func (a *App) userInputCard(c *ui.Context, e *Env, th *state.Thread, p pendingRequest, busy bool) {
-	t := c.Theme()
+func (a *App) userInputCard(e *Env, th *state.Thread, p pendingRequest, busy bool) {
 	draft := a.questionDrafts[p.id]
 	if draft == nil {
 		draft = &questionDraft{}
 		a.questionDrafts[p.id] = draft
 	}
-	card(c.Key(p.id)).Gap(12).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
-			ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
+	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	card().Style(style.Gap(12), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
+			ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
 		})
 		for _, q := range p.questions {
-			a.questionCard(c, q, draft)
+			a.questionCard(q, draft)
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			answers := draft.answers(p.questions)
 			canSubmit := answers != nil
-			if ui.PrimaryButton(c, "Submit").Disabled(busy || !canSubmit).Clicked() {
+			ui.PrimaryButton("Submit").Disabled(busy || !canSubmit).OnClick(func() {
 				a.respond(e, p.id, map[string]any{
 					"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id,
 					"answers": answers,
 				})
-			}
-			if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
+			})
+			ui.Button("Dismiss").Disabled(busy).OnClick(func() {
 				a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
-			}
+			})
 			if busy {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
 		})
 	})

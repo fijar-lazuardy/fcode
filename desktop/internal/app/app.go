@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -65,6 +66,8 @@ const (
 	pageUsage
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
 	opts Options
 	win  Window
@@ -162,6 +165,7 @@ func New(opts Options) *App {
 	if opts.after == nil {
 		opts.after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
 	}
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a := &App{
 		opts:           opts,
 		sidebarWidth:   260,
@@ -188,7 +192,7 @@ func New(opts Options) *App {
 		prefs:          loadPrefs(opts.PrefsPath),
 	}
 	a.md.Extensions = parser.Default | parser.ExtDollarMath
-	a.md.Math = func(c *ui.Context, tex string) { mathBlock(c, tex) }
+	a.md.Math = func(tex string) { mathBlock(tex) }
 	return a
 }
 
@@ -255,7 +259,8 @@ func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, 
 	})
 }
 
-func (a *App) View(c *ui.Context) {
+func (a *App) View() {
+	c := ui.Current()
 	defer a.autosaveDrafts()
 	// The runtime hands back one pointer for every frame, so key on its contents.
 	if base := c.Theme(); a.theme == nil || (themeKey{base.Dark, base.FontSize}) != a.themeKey {
@@ -266,7 +271,7 @@ func (a *App) View(c *ui.Context) {
 		a.title = t
 		a.opts.SetTitle(t)
 	}
-	a.shortcuts(c)
+	a.shortcuts()
 	if open := a.HasOpenThread(); open != a.threadMenuOn {
 		a.threadMenuOn = open
 		if a.setThreadMenuEnabled != nil {
@@ -277,50 +282,55 @@ func (a *App) View(c *ui.Context) {
 		c.Toast(a.toast)
 		a.toast = ""
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.page == pagePair && len(a.envs) == 0 {
-		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { a.pairView() })
 		return
 	}
-	side := func() { a.sidebar(c) }
+	side := func() { a.sidebar() }
 	if a.page == pageSettings {
-		side = func() { a.settingsNav(c) }
+		side = func() { a.settingsNav() }
 	}
-	ui.Split(c, &a.sidebarWidth, side, func() { a.content(c) }).SplitReset(260).Fill()
+	// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep a.sidebarWidth in a *ui.Signal and pass it
+	// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
+	ui.Split(&a.sidebarWidth, side, func() { a.content() }).SplitReset(260).Style(style.Width(style.Fill), style.Height(style.Fill))
 	if a.confirmDelete != "" {
-		a.deleteDialog(c)
+		a.deleteDialog()
 	}
 }
 
-func (a *App) content(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
+func (a *App) content() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		if e := a.env(a.envID); e != nil {
-			a.banner(c, e)
+			a.banner(e)
 		}
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch a.page {
 		case pagePair:
-			ui.Column(c).Grow(1).Center().Children(func() { a.pairView(c) })
+			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { a.pairView() })
 		case pageAddProject:
-			a.addProjectView(c)
+			a.addProjectView()
 		case pageSettings:
-			a.settingsView(c)
+			a.settingsView()
 		case pageUsage:
-			a.usageView(c)
+			a.usageView()
 		case pageThread, pageNewThread:
 			if e := a.env(a.envID); e != nil {
-				a.threadView(c, e)
+				a.threadView(e)
 				return
 			}
-			a.emptyView(c)
+			a.emptyView()
 		default:
-			a.emptyView(c)
+			a.emptyView()
 		}
 	})
 }
 
-func (a *App) emptyView(c *ui.Context) {
-	ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-		ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-		ui.Text(c, "Pick a thread, or start one under a project.").TextColor(c.Theme().TextMuted)
+func (a *App) emptyView() {
+	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(pal().subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal().subtle))
+		ui.Text("Pick a thread, or start one under a project.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }
 

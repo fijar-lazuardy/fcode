@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -119,8 +120,7 @@ func persistAttachments(ctx context.Context, e *Env, threadID, messageID string,
 }
 
 // composer is called with e.mu held.
-func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
+func (a *App) composer(e *Env, th *state.Thread) {
 	key := a.draftKey(e)
 	draft := a.drafts[key]
 	var active *state.Run
@@ -136,19 +136,23 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 		a.send(e, text, active != nil)
 	}
 	var ta ui.Element
-	ui.Column(c).Gap(8).Padding(4, 0, 16, 0).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(4, 0, 16, 0)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.sendErr != "" {
-			ui.Text(c, a.sendErr).Wrap().TextColor(t.Danger)
+			ui.Text(a.sendErr).Style(style.TextColor(style.Palette.Danger))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.page == pageNewThread {
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() { a.workspacePicker(c, e) })
+			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() { a.workspacePicker(e) })
 		}
-		a.modeNote(c, e, th)
-		card(c).Gap(10).Padding(12, 10, 8, 14).Radius(16).BorderColor(pal(c).input).Children(func() {
+		a.modeNote(e, th)
+		// TODO(mygo 1.0): .BorderColor(pal().input) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		card().Style(style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.BorderColor(pal().input)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if atts := a.attachments[key]; len(atts) > 0 {
-				ui.Row(c).Wrap().Gap(6).Children(func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, at := range atts {
-						a.attachmentChip(c, key, at)
+						a.attachmentChip(key, at)
 					}
 				})
 			}
@@ -164,8 +168,10 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 			if active != nil {
 				placeholder = "Queue a follow-up for after this turn"
 			}
-			ta = ui.TextAreaBase(c.Key(key), &draft).Placeholder(placeholder).Label("Message").Lines(2, 10).AutoFocus().Bind(&a.composerFocus).
-				OnPaste(func(string) bool { return a.pasteImage(c, key) }).
+			// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			ta = ui.TextAreaBase(&draft).Placeholder(placeholder).Lines(2, 10).
+				OnPaste(func(string) bool { return a.pasteImage(key) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if a.mentionKey(k) {
 						return true
@@ -178,61 +184,65 @@ func (a *App) composer(c *ui.Context, e *Env, th *state.Thread) {
 						submit(text)
 					}
 					return true
-				})
+				}).Key(key).Label("Message").AutoFocus().Bind(&a.composerFocus)
+
 			if a.showPreview && strings.TrimSpace(draft) != "" {
-				a.draftPreview(c, draft)
+				a.draftPreview(draft)
 			}
-			ui.Row(c).Wrap().GapX(6).GapY(4).AlignItems(ui.Center).Children(func() {
-				if a.opts.PickImages != nil && iconButton(c, iconPaperclip, "Attach images").Clicked() {
+			ui.Row().Style(style.Wrap(true), style.GapX(6), style.GapY(4), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if a.opts.PickImages != nil && iconButton(iconPaperclip, "Attach images").Clicked() {
 					a.attach(key)
 				}
-				if toggleIconButton(c, iconEye, "Toggle Markdown preview", a.showPreview).Clicked() {
+				// TODO(mygo 1.0): this handler changes a.showPreview, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				toggleIconButton(iconEye, "Toggle Markdown preview", a.showPreview).OnClick(func() {
 					a.showPreview = !a.showPreview
-				}
-				a.permissionButton(c, e, th)
-				a.planToggle(c, e, th)
-				ui.Row(c).Gap(6).Grow(1).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					a.modelButton(c, e, th)
+				})
+				a.permissionButton(e, th)
+				a.planToggle(e, th)
+				ui.Row().Style(style.Gap(6), style.Grow(1), style.Justify(style.End), style.Align(style.Center)).Children(func() {
+					a.modelButton(e, th)
 					switch {
 					case active != nil:
 						stopping := a.stopping[active.ID]
-						if roundButton(c, iconStop, "Stop", ready && !stopping, stopping).Clicked() {
+						roundButton(iconStop, "Stop", ready && !stopping, stopping).OnClick(func() {
 							a.stop(e, a.threadID, active.ID)
-						}
+						})
 					default:
-						if roundButton(c, iconArrowUp, "Send", canSend, a.sending).Clicked() {
+						roundButton(iconArrowUp, "Send", canSend, a.sending).OnClick(func() {
 							submit(strings.TrimSpace(draft))
-						}
+						})
 					}
 				})
 			})
 		})
-		a.mentionMenu(c, e, ta, key, cwd, curModel.InstanceID, &draft)
+		a.mentionMenu(e, ta, key, cwd, curModel.InstanceID, &draft)
 	})
 	if a.drafts[key] != "" || draft != "" {
 		a.drafts[key] = draft
 	}
 }
 
-func (a *App) attachmentChip(c *ui.Context, key string, at attachment) {
-	t := c.Theme()
-	ui.Row(c.Key(fmt.Sprint("att-", at.id))).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 4).Radius(8).Background(t.SurfaceHover).Children(func() {
+func (a *App) attachmentChip(key string, at attachment) {
+	ui.Row().Key(fmt.Sprint("att-", at.id)).Style(style.Gap(6), style.Align(style.Center), style.Padding(4, 8, 4, 4), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		if at.thumb != nil {
-			ui.Image(c, at.thumb).Size(28, 28).Fit(ui.Cover).Radius(6).Clip()
+			ui.Image(at.thumb).Fit(ui.Cover).Style(style.Width(28), style.Height(28), style.Radius(6), style.Overflow(style.Clip))
 		} else {
-			ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
+			ui.Icon(iconImage).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
 		}
-		ui.Text(c, at.name).SingleLine().MaxWidth(180)
-		if iconButton(c, iconX, "Remove "+at.name).Clicked() {
+		ui.Text(at.name).Style(style.SingleLine(true), style.MaxWidth(180))
+		iconButton(iconX, "Remove "+at.name).OnClick(func() {
 			a.dropSent(key, []attachment{at})
-		}
+		})
 	})
 }
 
 // pasteImage attaches an image from the clipboard, returning whether it took
 // the paste (so text is not inserted). It runs between frames on the main
 // thread, as OnPaste requires.
-func (a *App) pasteImage(c *ui.Context, key string) bool {
+func (a *App) pasteImage(key string) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	items := c.Services().ReadClipboardData(transfer.PNG).Items()
 	if len(items) == 0 {
 		return false
@@ -256,55 +266,56 @@ func (a *App) pasteImage(c *ui.Context, key string) bool {
 
 // draftPreview renders the draft as Markdown below the input, so code fences
 // and other formatting show the way they will once sent.
-func (a *App) draftPreview(c *ui.Context, draft string) {
-	t := c.Theme()
-	ui.Column(c).Gap(6).Padding(8, 2, 2, 2).Margin(2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		sectionLabel(c, "Preview")
-		markdown.View(c, draft, &a.md)
+func (a *App) draftPreview(draft string) {
+	ui.Column().Style(style.Gap(6), style.Padding(8, 2, 2, 2), style.Margin(2, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		sectionLabel("Preview")
+		markdown.View(draft, &a.md)
 	})
 }
 
 // toggleIconButton is a quiet icon button that stays lit while active.
-func toggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
-	fg := t.TextMuted
+func toggleIconButton(icon *ui.SVG, label string, active bool) ui.Element {
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Padding(6), style.Radius(8))
+	fg := style.Palette.TextMuted
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case active:
-		b.Background(t.SurfacePressed)
-		fg = t.Text
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfacePressed)
+		fg = style.Palette.Text
 	case b.Hovered():
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfacePressed)
 	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(16).TextColor(fg) })
+	b.Children(func() { ui.Icon(icon).Style(style.FontSize(16), style.TextColor(fg)) })
 	return b
 }
 
 // iconButton is a quiet square button showing only an icon.
-func iconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(6).Radius(8)
+func iconButton(icon *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Padding(6), style.Radius(8))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
-		b.Background(t.SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfacePressed)
 	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(16).TextColor(t.TextMuted) })
+	b.Children(func() { ui.Icon(icon).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted)) })
 	return b
 }
 
 // roundButton is the composer's send or stop button.
-func roundButton(c *ui.Context, icon *ui.SVG, label string, enabled, busy bool) ui.Element {
-	t := c.Theme()
-	bg, fg := t.SurfacePressed, t.TextMuted
+func roundButton(icon *ui.SVG, label string, enabled, busy bool) ui.Element {
+	bg, fg := style.Palette.SurfacePressed, style.Palette.TextMuted
 	if enabled {
-		bg, fg = t.Text, t.Background
+		bg, fg = style.Palette.Text, style.Palette.Background
 	}
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(32, 32).Radius(999).Center().Disabled(!enabled).Background(bg)
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(32), style.Height(32), style.Radius(999), style.Align(style.Center), style.Justify(style.Center), style.Background(bg)).Disabled(!enabled)
 	b.Children(func() {
 		if busy {
-			ui.Spinner(c)
+			ui.Spinner()
 			return
 		}
-		ui.Icon(c, icon).FontSize(16).TextColor(fg)
+		ui.Icon(icon).Style(style.FontSize(16), style.TextColor(fg))
 	})
 	return b
 }

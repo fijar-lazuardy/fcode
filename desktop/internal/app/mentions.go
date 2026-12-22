@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -141,7 +142,7 @@ func detectPathTrigger(runes []rune, caret int) (query string, start int, ok boo
 
 // mentionMenu runs the composer's trigger menus below (above) the message box.
 // cwd is where @-files are searched; inst is the current provider instance.
-func (a *App) mentionMenu(c *ui.Context, e *Env, ta ui.Element, key, cwd, inst string, draft *string) {
+func (a *App) mentionMenu(e *Env, ta ui.Element, key, cwd, inst string, draft *string) {
 	m := &a.mention
 	if m.key != key {
 		*m = mentionState{key: key}
@@ -179,7 +180,7 @@ func (a *App) mentionMenu(c *ui.Context, e *Env, ta ui.Element, key, cwd, inst s
 
 	m.popOpen = a.mentionVisible()
 	wasVisible := m.popOpen
-	a.mentionPopover(c, ta)
+	a.mentionPopover(ta)
 	if wasVisible && !m.popOpen { // a press outside closed it
 		m.dismissed, m.dismissedFor = true, m.query
 	}
@@ -349,30 +350,41 @@ func (a *App) mentionSearch(e *Env, key, cwd, query string) {
 	})
 }
 
-func (a *App) mentionPopover(c *ui.Context, ta ui.Element) {
-	t := c.Theme()
+func (a *App) mentionPopover(ta ui.Element) {
 	m := &a.mention
-	ui.PopoverBase(c, ta, &m.popOpen, func(panel ui.Element) {
-		panel.AttachTo(ta, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).
-			MinWidth(340).MaxWidth(fitWindow(c, 560)).Radius(12).Background(t.Background).Border(1, t.Border).
-			Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.3)).Clip()
-		ui.Scroll(c).MaxHeight(260).Children(func() {
-			ui.Column(c).Gap(2).Padding(6).Children(func() {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep m.popOpen in a *ui.Signal and pass it
+	ui.PopoverBase(ta, &m.popOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		panel.AttachTo(ta, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 6, 0).
+			MinWidth(340).MaxWidth(fitWindow(560)).Radius(12).Background(style.Palette.Background).Border(1, style.Palette.Border).
+			Shadow(0, 12, 32, 0, style.RGBA(0, 0, 0, 0.3)).Clip()
+		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Padding(6)).Children(func() {
+				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case m.err != "":
-					ui.Text(c, m.err).Wrap().TextColor(t.Danger).Padding(8)
+					ui.Text(m.err).Style(style.TextColor(style.Palette.Danger), style.Padding(8))
 				case len(m.items) == 0 && m.loading:
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8).Children(func() {
-						ui.Spinner(c)
-						ui.Text(c, "Searching files…").TextColor(t.TextMuted)
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(8)).Children(func() {
+						ui.Spinner()
+						ui.Text("Searching files…").Style(style.TextColor(style.Palette.TextMuted))
 					})
 				case len(m.items) == 0:
-					ui.Text(c, m.emptyLabel()).TextColor(t.TextMuted).Padding(8)
+					ui.Text(m.emptyLabel()).Style(style.TextColor(style.Palette.TextMuted), style.Padding(8))
 				default:
 					for i, item := range m.items {
-						if a.mentionRow(c, i, item).Clicked() {
+						// TODO(mygo 1.0): this handler changes m.index, m.accept, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						a.mentionRow(i, item).OnClick(func() {
 							m.index, m.accept = i, true
-						}
+						})
 					}
 				}
 			})
@@ -391,29 +403,30 @@ func (m *mentionState) emptyLabel() string {
 	}
 }
 
-func (a *App) mentionRow(c *ui.Context, i int, item menuItem) ui.Element {
-	t := c.Theme()
+func (a *App) mentionRow(i int, item menuItem) ui.Element {
 	m := &a.mention
-	r := ui.ButtonBase(c.Key("menu-"+item.label+"|"+item.insert)).Label(item.label).Padding(6, 8).Radius(8).Gap(8).AlignItems(ui.Center)
+	r := ui.ButtonBase().Key("menu-"+item.label+"|"+item.insert).Label(item.label).Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if i == m.index || r.Hovered() {
-		r.Background(t.SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		r.Background(style.Palette.SurfaceHover)
 	}
 	r.Children(func() {
 		if item.icon != nil {
-			ui.Icon(c, item.icon).FontSize(14).TextColor(t.TextMuted)
+			ui.Icon(item.icon).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
 		} else {
-			providerIcon(c, item.driver, item.provider, 14)
+			providerIcon(item.driver, item.provider, 14)
 		}
 		// Files often differ only in their ending or their nearest folder, so
 		// both are cut in the middle, and the name leaves the folder some room.
-		ui.Text(c, item.label).SingleLine().TruncateMiddle().MaxWidth(fitWindow(c, 560) - 200)
+		ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(fitWindow(560)-200)).TruncateMiddle()
 		if item.sub != "" {
-			sub := ui.Text(c, item.sub).TextColor(t.TextMuted).FontSize(12).SingleLine().Shrink(1)
+			sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.SingleLine(true), style.Shrink(1))
 			if item.icon == iconFile {
 				sub.TruncateMiddle()
 			}
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 	return r
 }
