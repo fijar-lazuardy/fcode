@@ -26,32 +26,32 @@ func (a *App) listState(key string) *ui.ListState {
 	return l
 }
 
-// panelWidthFromPercent converts a chat-pane percentage of winW back to the
-// panel's width in DIPs.
-func panelWidthFromPercent(winW, chatPct float32) float32 {
-	if winW <= 0 {
-		return 420
-	}
-	w := winW * (100 - chatPct) / 100
-	if w < 40 {
-		return 40
-	}
-	return w
+// The changes panel's width in DIPs: where it starts, and the least it and the
+// chat beside it keep.
+const (
+	panelDefaultW = 420
+	panelMinW     = 300
+	panelMinChatW = 238
+)
+
+// fitPanel limits a remembered panel width to what room, the width the chat and
+// the panel share, has to give.
+func fitPanel(room, panelW float32) float32 {
+	return max(min(panelW, room-panelMinChatW), panelMinW)
 }
 
-// chatResetPercent is the chat percentage for the default 420 DIP panel.
-func chatResetPercent(winW float32) float32 {
-	if winW <= 0 {
+// panelWidthFromPercent converts the chat's percentage of room to the panel's
+// width.
+func panelWidthFromPercent(room, chatPct float32) float32 {
+	return room * (100 - chatPct) / 100
+}
+
+// chatPercent is the chat's percentage of room beside a panel panelW wide.
+func chatPercent(room, panelW float32) float32 {
+	if room <= 0 {
 		return 50
 	}
-	p := 100 * (winW - 420) / winW
-	if p < 0 {
-		return 0
-	}
-	if p > 100 {
-		return 100
-	}
-	return p
+	return min(max(100*(room-panelW)/room, 0), 100)
 }
 
 func (a *App) threadView(c *ui.Context, e *Env) {
@@ -197,9 +197,8 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 			// shrink below the panel's content. Fill sized it to the full
 			// column height plus the panel's unbounded content, pushing the
 			// composer out of the window.
-			// Chat first, panel second: *a.rightPanelW is the CHAT width, so a
-			// drag right narrows the panel and a drag left widens it, and the
-			// percentage keeps the panel a sane share at any window width.
+			// Chat first, panel second: the split's percentage is the CHAT's, so
+			// a drag right narrows the panel and a drag left widens it.
 			// The composer lives inside the chat pane, so resizing the panel
 			// moves the text and the input together.
 			chatPane := func() {
@@ -209,16 +208,13 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 				})
 			}
 			panel := func() { a.changesPanel(c, e, cwd) }
-			_, winW := c.Size()
-			chatPct := float32(100)
-			if winW > 0 {
-				chatPct = 100 * (winW - a.rightPanelW) / winW
+			room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
+			chatPct := chatPercent(room, fitPanel(room, a.rightPanelW))
+			shown := chatPct
+			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Grow(1).Shrink(1).MinHeight(0)
+			if chatPct != shown { // moved by the user; a window too small for the width does not change it
+				a.rightPanelW = fitPanel(room, panelWidthFromPercent(room, chatPct))
 			}
-			if a.rightPanelW <= 0 {
-				chatPct = 100 * (winW - 420) / winW
-			}
-			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatResetPercent(winW)).Grow(1).Shrink(1).MinHeight(0)
-			a.rightPanelW = panelWidthFromPercent(winW, chatPct)
 		} else {
 			chat()
 			composerRow()

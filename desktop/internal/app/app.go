@@ -93,7 +93,7 @@ type App struct {
 	issuePanels    map[string]*issuePanel          // issue browser state per project
 	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
-	rightPanelW    float32                         // changes panel width, 420 when unset
+	rightPanelW    float32                         // changes panel width the user chose
 	queued         []func()                        // sidebar actions held until the env locks are released
 	rename         threadEdit                      // sidebar title being edited
 	renameDrawn    bool                            // the rename row was built this frame
@@ -146,7 +146,7 @@ func New(opts Options) *App {
 	a := &App{
 		opts:           opts,
 		sidebarWidth:   260,
-		rightPanelW:    420,
+		rightPanelW:    panelDefaultW,
 		lists:          map[string]*ui.ListState{},
 		drafts:         map[string]string{},
 		responding:     map[string]bool{},

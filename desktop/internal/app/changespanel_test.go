@@ -560,3 +560,60 @@ func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 	}
 	h.snapshot("panel-resized")
 }
+
+// The panel's width is measured against the room beside the sidebar: it opens
+// at its default, follows the pointer, resets, and keeps the chat usable
+// whatever the window's shape or the width it remembers.
+func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.click("Show changes panel")
+	win := func(w, height int) {
+		h.tt.SetSize(w, height)
+		h.settle()
+	}
+	divider := func() (x float32) {
+		for _, info := range h.tt.AccessAll() {
+			if info.Name == "Divider" {
+				x = max(x, info.Bounds.X)
+			}
+		}
+		return x
+	}
+	check := func(what string, winW, want float32) {
+		t.Helper()
+		if got := winW - divider() - 1; got < want-1 || got > want+1 {
+			t.Errorf("%s: the panel is %v wide, want %v", what, got, want)
+		}
+	}
+	h.snapshot("wide-panel-default")
+	check("default", 1100, 420)
+	win(1100, 480)
+	check("low window", 1100, 420)
+	win(1600, 1000)
+	check("large window", 1600, 420)
+
+	win(1100, 760)
+	x := divider()
+	h.tt.Press(x, 380)
+	h.tt.Move(x-100, 380)
+	h.tt.Release(x-100, 380)
+	h.settle()
+	check("dragged", 1100, 520)
+	win(900, 760)
+	h.snapshot("wide-panel-900")
+	check("dragged, less room", 900, 900-260-2-panelMinChatW)
+	win(1100, 760)
+	check("dragged, room again", 1100, 520)
+
+	x = divider()
+	h.tt.ClickAt(x, 380)
+	h.tt.ClickAt(x, 380)
+	h.settle()
+	check("reset", 1100, 420)
+
+	for _, w := range []float32{-300, 0, 40, 5000} { // what the wrong measure could have left behind
+		h.a.rightPanelW = w
+		h.settle()
+		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-2-panelMinChatW))
+	}
+}
