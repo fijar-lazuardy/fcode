@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -13,14 +14,171 @@ import (
 // of a source — the working tree or this thread — and the diff of the file
 // selected below the list. It also has a Files view showing the workspace tree.
 func (a *App) changesPanel(e *Env, cwd string) {
-	// PORT: changesPanel waits for its port to MyGo 1.0.
+	gp := a.getGitPanel(e)
+	inFiles := func() bool { return gp.viewIdx.Get() == 1 }
+
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Icon(iconFileDiff).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Changes").Style(s.FontWeight(600), s.Grow(1))
+			ui.Show(live(a, func() bool { return gp.loading || gp.diffLoading || gp.turnDiffLoading || gp.fileView.Loading }), func() { ui.Spinner() })
+			iconButton(iconRefresh, "Refresh").OnClick(a.do(func() {
+				if gp.viewIdx.Peek() == 1 {
+					a.refreshFiles(e, cwd)
+				} else {
+					a.refreshChanges(e, cwd)
+				}
+			}))
+		})
+
+		// The view selector: changes or files.
+		segmented(gp.viewIdx, "Changes", "Files")
+		shown := gp.viewIdx.Peek()
+		ui.Watch(gp.viewIdx.Get, func(view, _ int) {
+			if view == shown { // the panel shows again
+				return
+			}
+			shown = view
+			gp.selectedFile = ""
+			gp.fileView.Path = ""
+			if view == 1 && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
+				a.loadTreeFolder(e, cwd, "")
+			}
+			a.changed()
+		})
+		ui.Show(inFiles, func() { a.filesView(e, gp, cwd) }, func() { a.changesView(e, gp, cwd) })
+	})
+}
+
+// changesSources are the values of gitPanel.source by the selector's index.
+var changesSources = []string{"working", "thread", "branch"}
+
+// changesView picks a source and shows its files, or the diff of one.
+func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
+	// The source selector: the working tree, this thread, or a chosen
+	// branch. Branch shows committed changes since the merge-base with
+	// the picked base branch, not uncommitted edits.
+	segmented(gp.sourceIdx, "Working tree", "This thread", "Branch")
+	ui.Watch(gp.sourceIdx.Get, func(i, _ int) {
+		if gp.source == changesSources[i] { // not picked here
+			return
+		}
+		gp.source = changesSources[i]
+		gp.selectedFile = ""
+		a.loadChangesSource(e, cwd)
+		a.changed()
+	})
+
+	ui.Show(live(a, func() bool { return gp.source == "branch" }), func() { a.branchCompareRow(e, gp, cwd) })
+
+	files := live(a, func() []changedFile { return a.changesFiles(gp) })
+	ui.DynamicOn(live(a, func() string {
+		switch {
+		case gp.selectedFile != "":
+			return "diff"
+		case len(a.changesFiles(gp)) > 0:
+			return "files"
+		}
+		return ""
+	}), func(part string) {
+		switch part {
+		case "diff":
+			a.changesDiff(e, gp)
+			return
+		case "":
+			ui.DynamicOn(live(a, gp.changesEmptyMessage), func(msg string) {
+				if msg == "" {
+					return
+				}
+				centered(func() {
+					ui.Column().Style(s.Gap(6), s.Padding(16, 20), s.Align(s.Center)).Children(func() {
+						for _, line := range strings.Split(msg, "\n") {
+							ui.Text(line).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						}
+					})
+				})
+			})
+			return
+		}
+		ui.Show(live(a, func() bool { return gp.source != "thread" }), func() {
+			ui.Text(live(a, func() string {
+				files := a.changesFiles(gp)
+				ins, del := gp.insertions, gp.deletions
+				if gp.source == "branch" {
+					ins, del = 0, 0
+					for _, f := range files {
+						ins += f.Insertions
+						del += f.Deletions
+					}
+				}
+				return fmt.Sprintf("%d file%s changed  (+%d / -%d)", len(files), plural(len(files)), ins, del)
+			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12)).Children(func() {
+			ui.List(files, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
+				a.fileRow(e, gp, f)
+			}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(2)).TrackScroll(gp.listScroll)
+		})
+	})
 }
 
 // branchCompareRow picks the base branch for the Branch source. Until the
 // branch list lands it shows a spinner; after that it is a plain Select
 // over the local branches, defaulting to the repository default.
 func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
-	// PORT: branchCompareRow waits for its port to MyGo 1.0.
+	ui.Watch(gp.basePick.Get, func(ref, _ string) {
+		if ref == gp.baseRef { // not picked here
+			return
+		}
+		gp.baseRef = ref
+		gp.selectedFile = ""
+		gp.branchDiffText = ""
+		gp.branchDiffFiles = nil
+		a.loadBranchDiff(e, cwd)
+		a.changed()
+	})
+	note := func(text string) { ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }
+	failure := func(text func() string) {
+		ui.Show(func() bool { return text() != "" }, func() {
+			ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		})
+	}
+	ui.Row().Style(s.Gap(8), s.Padding(8, 12), s.Align(s.Center)).Children(func() {
+		note("Compare")
+		ui.DynamicOn(live(a, func() string {
+			switch {
+			case gp.branchRefsErr != "":
+				return "error"
+			case gp.branchRefs == nil:
+				return "loading"
+			case !gp.branchRefsRepo:
+				return "no repository"
+			case len(gp.branchRefs) == 0:
+				return "no branches"
+			}
+			return "branches"
+		}), func(state string) {
+			switch state {
+			case "error":
+				failure(live(a, func() string { return gp.branchRefsErr }))
+			case "loading":
+				ui.Spinner()
+				note("Loading branches…")
+			case "no repository":
+				note("Not a Git repository")
+			case "no branches":
+				note("No local branches")
+			default:
+				ui.Select(gp.basePick, live(a, func() []string { return gp.branchRefs }))
+			}
+		})
+		failure(live(a, func() string {
+			if gp.branchRefs == nil {
+				return ""
+			}
+			return gp.branchDiffErr
+		}))
+	})
 }
 
 // changesEmptyMessage says what was compared and what to do next, instead
@@ -60,8 +218,8 @@ func (a *App) refreshFiles(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
 	// Reload the root and any open folders.
 	dirs := []string{""}
-	for dir, openPtr := range gp.treeOpen {
-		if openPtr != nil && *openPtr && dir != "" {
+	for _, dir := range gp.treeOpen.PeekKeys() {
+		if dir != "" {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -106,19 +264,55 @@ func (a *App) changesFiles(gp *gitPanel) []changedFile {
 	return gp.files
 }
 
+// syncChanges has the open panel's viewers hold the file chosen in it.
+func (a *App) syncChanges() {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread || !a.rightPanelOpen[a.gitPanelKey(e)] {
+		return
+	}
+	gp := a.getGitPanel(e)
+	gp.basePick.Set(gp.baseRef)
+	if fd := gp.selectedDiff(); fd != nil {
+		a.diffViewerState(gp, fd)
+	}
+	if gp.fileView.Path != "" && gp.fileView.Contents != "" {
+		a.fileEditorState(gp)
+	}
+}
+
 // changesDiff shows the selected file's diff with gutters, tints and folded
 // context runs. The file list is gone while the diff shows; the back button
 // brings it back.
 func (a *App) changesDiff(e *Env, gp *gitPanel) {
-	// PORT: changesDiff waits for its port to MyGo 1.0.
+	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
+		if fd == nil {
+			ui.Text("File not found in this diff").Style(s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		back := a.do(func() { gp.selectedFile = "" })
+		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
+			backButton("Back to files").OnClick(back)
+			ui.Text(changeLabel(fd.ChangeType())).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {
+				return changeColor(ui.Current().Theme(), fd.ChangeType())
+			}))
+			ui.Text(fd.Path()).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
+		})
+		a.fileDiffView(gp, fd)
+	})
 }
 
 // fileDiffView renders one file's diff with MyGo's diff viewer: syntax
 // highlighting in the file's language, old/new gutters, and unchanged runs
 // collapsed behind separators that expand in place. SetPatch highlights
 // each hunk on its own from its first line, as git colors it.
-func (a *App) fileDiffView(e *Env, gp *gitPanel, fd *parsedFileDiff) {
-	// PORT: fileDiffView waits for its port to MyGo 1.0.
+func (a *App) fileDiffView(gp *gitPanel, fd *parsedFileDiff) {
+	st := a.diffViewerState(gp, fd)
+	if st == nil {
+		ui.Text("Could not render this diff").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	editor.DiffView(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 }
 
 // diffViewerState returns the panel's diff viewer state for fd, rebuilding
@@ -133,13 +327,16 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 			Wrap:           true,
 		}
 	}
-	key := fd.Path() + "\x00" + fd.RawDiff()
-	if gp.diffViewerKey == key {
+	if gp.diffViewerFile == fd {
+		if gp.diffUnreadable {
+			return nil
+		}
 		return gp.diffViewer
 	}
-	gp.diffViewerKey = key
+	gp.diffViewerFile = fd
 	patches, err := editor.ParsePatch(fd.RawDiff())
-	if err != nil || len(patches) == 0 {
+	gp.diffUnreadable = err != nil || len(patches) == 0
+	if gp.diffUnreadable {
 		return nil
 	}
 	gp.diffViewer.SetPatch(patches[0])
@@ -154,38 +351,47 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 	return gp.diffViewer
 }
 
-// selectedDiff is the parsed file whose path is gp.selectedFile, or nil.
+// diffPick is a file of a diff.
+type diffPick struct{ file, diff string }
+
+// selectedDiff is the parsed file whose path is gp.selectedFile, or nil. It is
+// parsed again only when the file or the diff changes, and stays the same
+// pointer until then.
 func (gp *gitPanel) selectedDiff() *parsedFileDiff {
-	diff := gp.diffText
+	pick := diffPick{gp.selectedFile, gp.diffText}
 	switch gp.source {
 	case "thread":
-		diff = gp.turnDiffText
+		pick.diff = gp.turnDiffText
 	case "branch":
-		diff = gp.branchDiffText
+		pick.diff = gp.branchDiffText
 	}
-	if gp.selectedFile == "" || diff == "" {
+	if pick.file == "" || pick.diff == "" {
 		return nil
 	}
-	files := parseUnifiedDiff(diff)
+	if pick == gp.parsedPick {
+		return gp.parsedDiff
+	}
+	gp.parsedPick, gp.parsedDiff = pick, nil
+	files := parseUnifiedDiff(pick.diff)
 	for i := range files {
-		if files[i].Path() == gp.selectedFile {
-			return &files[i]
+		if files[i].Path() == pick.file {
+			fd := files[i]
+			gp.parsedDiff = &fd
+			break
 		}
 	}
-	return nil
+	return gp.parsedDiff
 }
 
-// filesView renders the workspace file tree and the file viewer.
+// filesView renders the workspace file tree, or the viewer of a file opened
+// from it.
 func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
-	// If a file is being viewed, show the viewer.
-	if gp.fileView.Path != "" {
-		a.fileViewer(e, gp, cwd)
-		return
-	}
-
-	// Show the tree.
-	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12), s.Gap(2)).Children(func() {
-		ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+	ui.DynamicOn(live(a, func() string { return gp.fileView.Path }), func(path string) {
+		if path != "" {
+			a.fileViewer(e, gp, cwd, path)
+			return
+		}
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12), s.Gap(2)).Children(func() {
 			a.treeBody(e, gp, cwd)
 		})
 	})
@@ -193,43 +399,140 @@ func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
 
 // treeBody is the tree's content.
 func (a *App) treeBody(e *Env, gp *gitPanel, cwd string) {
-	{
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if gp.treeLoading[""] {
-			ui.Spinner()
-			return
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if gp.treeErr[""] != "" {
-			ui.Text(gp.treeErr[""]).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
-			return
-		}
-		children := gp.treeChildren[""]
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if children == nil {
-			centered(func() { ui.Text("No files").Style(s.TextColor(s.Palette.TextMuted)) })
-			return
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(children) == 0 {
-			centered(func() { ui.Text("Empty directory").Style(s.TextColor(s.Palette.TextMuted)) })
-			return
-		}
-		a.treeRender(e, gp, cwd, "")
+	muted := func(text string) {
+		centered(func() { ui.Text(text).Style(s.TextColor(s.Palette.TextMuted)) })
 	}
+	ui.DynamicOn(live(a, func() string {
+		children := gp.treeChildren[""]
+		switch {
+		case gp.treeLoading[""]:
+			return "loading"
+		case gp.treeErr[""] != "":
+			return "error"
+		case children == nil:
+			return "none"
+		case len(children) == 0:
+			return "empty"
+		}
+		return "tree"
+	}), func(state string) {
+		switch state {
+		case "loading":
+			ui.Spinner()
+		case "error":
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			})
+		case "none":
+			muted("No files")
+		case "empty":
+			muted("Empty directory")
+		default:
+			a.fileTree(e, gp, cwd)
+		}
+	})
 }
 
-// treeRender renders the loaded children of dir as tree items, with a
-// folder/file icon on every row.
-func (a *App) treeRender(e *Env, gp *gitPanel, cwd, dir string) {
-	// PORT: treeRender waits for its port to MyGo 1.0.
+// treeItem is a row of the file tree: an entry, or what a folder shows
+// instead of its entries or above them.
+type treeItem struct {
+	fileEntry
+	note string // "loading" or "truncated"
+	err  string
+}
+
+// treeItems are the rows below the folder dir, not nil even without any.
+func (gp *gitPanel) treeItems(dir string) []treeItem {
+	below := func(it treeItem) []treeItem {
+		it.Path = dir + "/"
+		return []treeItem{it}
+	}
+	items := []treeItem{}
+	if dir != "" {
+		switch {
+		case gp.treeLoading[dir]:
+			return below(treeItem{note: "loading"})
+		case gp.treeErr[dir] != "":
+			return below(treeItem{err: gp.treeErr[dir]})
+		case gp.treeTruncated[dir]:
+			items = below(treeItem{note: "truncated"})
+		}
+	}
+	for _, entry := range gp.treeChildren[dir] {
+		items = append(items, treeItem{fileEntry: entry})
+	}
+	return items
+}
+
+// fileTree renders the loaded folders as a tree, with a folder/file icon on
+// every row.
+func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
+	ui.TreeBase(live(a, func() []treeItem { return gp.treeItems("") }),
+		func(it treeItem) string { return it.Path },
+		func(it treeItem) []treeItem {
+			if !it.IsDir() {
+				return nil
+			}
+			return gp.treeItems(it.Path)
+		},
+		func(it treeItem, r ui.TreeRow) {
+			switch {
+			case it.err != "":
+				ui.Text(it.err).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+			case it.note == "loading":
+				ui.Spinner()
+			case it.note == "truncated":
+				ui.Text("list truncated").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			default:
+				a.treeNode(e, gp, cwd, it.fileEntry, r)
+			}
+		}).Expanded(gp.treeOpen).
+		Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.Scroll)).
+		FocusGroup(ui.Vertical).TrackScroll(gp.treeScroll)
 }
 
 // treeNode renders one tree row: chevron for folders, a colored file icon
 // for files, dimmed when the entry is gitignored. Clicking a file opens
 // the read-only viewer; clicking a folder toggles it (loading on first open).
-func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry) {
-	// PORT: treeNode waits for its port to MyGo 1.0.
+func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
+	row := r.Element().Focusable().
+		Style(s.Direction(s.Horizontal), s.Gap(6), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	arrow := ui.Row().Style(s.Width(14), s.Height(14))
+	if entry.IsDir() {
+		dir := entry.Path
+		arrow.Children(func() {
+			ui.Icon(iconChevron).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
+		})
+		ui.Icon(iconFolder).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		row.OnClick(a.do(func() {
+			if !gp.treeOpen.PeekHas(dir) && gp.treeChildren[dir] == nil && !gp.treeLoading[dir] {
+				a.loadTreeFolder(e, cwd, dir)
+			}
+			gp.treeOpen.Toggle(dir)
+		})).OnKey(func(k ui.KeyEvent) bool {
+			open := k.Key == ui.KeyRight
+			return k.Mods == 0 && (open || k.Key == ui.KeyLeft) && gp.treeOpen.Set(dir, open)
+		})
+	} else {
+		fIcon, fColor := fileIconFor(entry.Path)
+		if entry.Ignored {
+			fColor = s.Color{}
+		}
+		fileIcon(fIcon, fColor)
+		row.OnClick(a.do(func() { a.loadFileViewer(e, cwd, entry.Path) }))
+	}
+	label := ui.Text(entry.Name()).Style(s.FontSize(12), s.SingleLine(true))
+	if entry.Ignored {
+		label.Style(s.TextColor(pal.subtle))
+	}
+}
+
+// fileIcon shows an icon of fileIconFor, muted where it has no color.
+func fileIcon(icon *ui.SVG, color s.Color) {
+	if !color.IsSet() {
+		color = s.Palette.TextMuted
+	}
+	ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
 }
 
 // arrowAngle is the chevron rotation for a folder row: pointing right when
@@ -311,8 +614,50 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 
 // fileViewer renders the read-only file viewer: the code editor in
 // read-only mode, highlighted in the language the file's content gives.
-func (a *App) fileViewer(e *Env, gp *gitPanel, cwd string) {
-	// PORT: fileViewer waits for its port to MyGo 1.0.
+func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			backButton("Back to tree").OnClick(a.do(func() {
+				gp.fileView.Path = ""
+				gp.fileView.Contents = ""
+				gp.fileView.Truncated = false
+				gp.fileView.Err = ""
+			}))
+			fileIcon(fileIconFor(path))
+			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
+				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, cwd, path) }))
+			})
+			ui.Show(live(a, func() bool { return gp.fileView.Truncated }), func() {
+				ui.Text("truncated").Style(s.FontSize(10), s.TextColor(s.Palette.Warning))
+			})
+		})
+
+		ui.DynamicOn(live(a, func() string {
+			switch {
+			case gp.fileView.Loading:
+				return "loading"
+			case gp.fileView.Err != "":
+				return "error"
+			case gp.fileView.Contents == "":
+				return "empty"
+			}
+			return "text"
+		}), func(state string) {
+			switch state {
+			case "loading":
+				centered(func() { ui.Spinner() })
+			case "error":
+				centered(func() {
+					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				})
+			case "empty":
+				centered(func() { ui.Text("empty").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+			default:
+				editor.View(a.fileEditorState(gp)).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
+			}
+		})
+	})
 }
 
 // fileEditorState is the read-only editor state for the file being viewed,
@@ -332,13 +677,14 @@ func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 			gp.fileEditor.Buffer.SetLanguage(nil)
 		}
 	}
-	gp.fileEditor.ReadOnly = true
-	gp.fileEditor.SoftWrap = true
 	return gp.fileEditor
 }
 
 // backButton is a left-pointing chevron button (iconChevron points down).
 func backButton(label string) ui.Element {
-	// PORT: backButton waits for its port to MyGo 1.0.
-	return ui.Box()
+	return ui.ButtonBase().Label(label).Tooltip(label).
+		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfacePressed))).
+		Children(func() {
+			ui.Icon(iconChevron).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
+		})
 }
