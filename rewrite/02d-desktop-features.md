@@ -3,7 +3,8 @@
 Taken from the T3 web app source in git history (`git show 4d6764b5c9^:apps/web/src/...`). The server on
 this branch still has almost all of the backend for these features.
 
-How to use this file: tick `[x]` on the items you want implemented. Leave the rest unticked.
+How to use this file: `[x]` means it is in the Go client. An unticked item with a note is partly done.
+Last checked against `main` on 2026-12-22.
 Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = drop.
 **Not needed for now** = decided against; not planned.
 
@@ -19,9 +20,9 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 1. Threads and chat timeline
 
 - [x] **K** Answer an agent's question (`user_input`)
-- [ ] **K** Work log / tool-call rows, collapsed "background work" details
+- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
 - [ ] **K** Proposed-plan cards (plan mode)
-- [ ] **K** Queued messages: queue while a turn runs, edit or "steer" a queued message
+- [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [ ] **M** Find in thread (Cmd+F)
 - [ ] **M** Timeline minimap, "unread since last visit" marker
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
@@ -31,7 +32,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
-- [ ] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference
+- [ ] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference (regenerate title, settle, snooze, mark unread and delete land; undo and copy reference do not)
 - [ ] **M** Provider status / thread error banners
 
 ## 2. Composer
@@ -40,7 +41,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Skill and model mentions
 - [ ] **K** Rich editor: code blocks with a language picker, list continuation
 - [x] **K** Slash/command menu
-- [ ] **K** Draft per thread (survives switching threads or a restart)
+- [ ] **K** Draft per thread (survives switching threads; lost on a restart)
 - [ ] **M** Stash drafts (stash menu)
 - [ ] **K** Runtime mode / "Full access" toggle
 - [ ] **K** Paste images and drop files (paste lands; drag-and-drop does not)
@@ -58,7 +59,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Back/forward history, reopen closed view
 - [ ] **M** Saved views
 - [ ] **M** Search across project contents
-- [ ] **M** Thread status indicators (running, needs input, unread) — running/needs-you pills land; unread does not
+- [x] **M** Thread status indicators (running, needs input, unread) — see [06](06-sidebar-thread-list.md)
 
 ## 4. Diffs and checkpoints
 
@@ -74,13 +75,14 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 6. Pull requests page
 
-- [ ] **M** Link a PR to a thread / show it on the thread (`PR #N` shown in the git popover after creation)
-- [ ] **D** Full PR page: list, filters, detail tabs, review comments, checks, labels, reviewers, stacks
+- [ ] **M** Link a PR to a thread / show it on the thread (shown in the sidebar and the git popover; linking one by hand does not land)
+- [x] PR browser in the thread header: list, state and author filters, detail, checks, comments, reviews, merge/close — see [05](05-pr-review-actions.md)
+- [ ] **D** Rest of the PR page: line comments, editing labels and reviewers, stacks
 
 ## 7. Issues page
 
 - [ ] **M** Start a thread from an issue ("triage")
-- [ ] **D** Issue list and detail, Linear integration
+- [x] Issue browser in the thread header: list, detail, comments, create, edit; tracker setup in Settings — see [04](04-desktop-issue-ui.md)
 
 ## 8. Terminal
 
@@ -134,7 +136,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 15. Misc
 
-- [ ] **K** Connection status indicator (connected / reconnecting / auth required)
-- [ ] **M** Confirm dialogs for destructive actions (archive, delete, revert)
+- [x] **K** Connection status indicator (a banner while connecting, offline, or when pairing is needed)
+- [ ] **M** Confirm dialogs for destructive actions (delete asks; archive does not)
 - [ ] **D** Server/provider update toasts, slow-RPC and host-freeze toasts
 - [ ] **D** "Use in another app" (MCP for other clients), GitHub star prompt, onboarding/welcome
