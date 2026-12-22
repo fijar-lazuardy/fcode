@@ -127,8 +127,8 @@ func slicesContainsProvider(ps []state.Provider, id string) bool {
 
 // menuRow is an empty row; the caller draws its content.
 func menuRow(key, label string) ui.Element {
-	// PORT: menuRow waits for its port to MyGo 1.0.
-	return ui.Box()
+	return ui.ButtonBase().Key(key).Label(label).
+		Style(s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
 }
 
 // textMenuRow is a menuRow that shows only its label.

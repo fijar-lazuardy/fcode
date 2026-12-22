@@ -1,11 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"image"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 const longName = "Revive the disbursement flow for merchants with several settlement accounts and a very long tail of follow-up work"
@@ -48,7 +53,112 @@ func (h *harness) withinWindow(width float32) {
 // Names of any length give way to the counts and buttons beside them. The
 // narrow window is only drawn, for looking at.
 func TestLongNamesFitTheirRows(t *testing.T) {
-	t.Skip("PORT")
+	const git = `{"isRepo":true,"refName":"main","hasWorkingTreeChanges":true,"workingTree":{"insertions":21,"deletions":12,"files":[{"path":"%s","insertions":21,"deletions":12}]}}`
+	thread := func(t *testing.T, items ...any) *harness { return openThread(t, threadSnap{items: items}) }
+	panel := func(t *testing.T) (*harness, *gitPanel) {
+		h := thread(t)
+		h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+			return json.RawMessage(fmt.Sprintf(git, longPath)), nil
+		}
+		h.b.reply["projects.listEntries"] = func(map[string]any) (any, error) {
+			return map[string]any{"entries": []any{
+				map[string]any{"path": "dir_" + longFile, "kind": "directory"}, map[string]any{"path": longFile, "kind": "file"},
+			}}, nil
+		}
+		h.click("Show changes panel")
+		return h, h.a.getGitPanel(h.a.env(h.a.envID))
+	}
+	for _, tc := range []struct {
+		name  string
+		build func(t *testing.T) *harness
+		lines [][]string // each left to right; empty for scenes only drawn
+	}{
+		{"project", func(t *testing.T) *harness {
+			h := newHarness(t, true, nil)
+			h.shell([]state.Project{{ID: "p1", Title: longName}}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix"}}, 1)
+			return h
+		}, [][]string{{longName, "New thread"}}},
+		{"file-change", func(t *testing.T) *harness {
+			return thread(t, map[string]any{"id": "f1", "type": "file_change", "status": "running", "fileName": longPath, "additions": 21, "deletions": 12})
+		}, [][]string{{"Edited files: " + longPath, "+21", "-12", "· running"}}},
+		{"attachment", func(t *testing.T) *harness {
+			h := thread(t)
+			h.a.attachments[envID+"/t1"] = []attachment{{id: 1, name: longFile}}
+			return h
+		}, [][]string{{longFile, "Remove " + longFile}}},
+		{"changes", func(t *testing.T) *harness {
+			h, _ := panel(t)
+			return h
+		}, [][]string{{longFile, "+21", "-12", "Comment on " + longFile}}},
+		{"diff", func(t *testing.T) *harness {
+			h, gp := panel(t)
+			gp.source, gp.sourceIdx, gp.selectedFile = "thread", 1, longPath
+			gp.turnDiffText = fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1 +1 @@\n-old\n+new\n", longPath)
+			h.a.parseThreadDiffFiles(gp)
+			return h
+		}, [][]string{{longPath, "Comment on " + longPath}}},
+		{"files", func(t *testing.T) *harness {
+			h, _ := panel(t)
+			h.click("Files")
+			return h
+		}, [][]string{{"dir_" + longFile}, {longFile}}},
+		{"file-view", func(t *testing.T) *harness {
+			h, gp := panel(t)
+			h.click("Files")
+			gp.fileView.Path, gp.fileView.Contents, gp.fileView.Truncated = longPath, "package x\n", true
+			return h
+		}, [][]string{{longPath, "truncated"}}},
+		{"issue-settings", func(t *testing.T) *harness {
+			h := newHarness(t, true, nil)
+			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
+				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"credential":{"label":"API token"},"scopes":[]}]}`), nil
+			}
+			h.shell([]state.Project{{ID: "p1", Title: longName}}, nil, 1)
+			h.openSettingsPage("Source control & issues")
+			return h
+		}, [][]string{{longName, "Not bound"}}},
+		{"devices", func(t *testing.T) *harness {
+			h := newHarness(t, true, nil)
+			h.openSettingsPage("Paired devices")
+			h.b.push(t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 1, "type": "snapshot", "payload": map[string]any{
+				"pairingLinks": []any{}, "clientSessions": []any{device("s2", longFile, false, false)},
+			}})
+			h.settle()
+			return h
+		}, [][]string{{longFile, "Revoke"}}},
+		{"check", func(t *testing.T) *harness {
+			h := thread(t)
+			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
+			pp.open.Set(true)
+			pp.selected = &prListEntry{ProjectID: "p1", Number: 1}
+			pp.detail = &prDetail{Number: 1, Title: "x", State: "open", HeadBranch: longFile, BaseBranch: "main",
+				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
+			pp.activity = &prActivity{Comments: []prComment{{ID: "c", Body: "Rename this", Path: ptr(longPath), Kind: "review-comment"}}}
+			return h
+		}, [][]string{{longFile, "required", "Open check"}}},
+		{"mention", func(t *testing.T) *harness {
+			h := mentionThread(t, []map[string]any{{"path": longPath, "kind": "file"}, {"path": longName + "/a.go", "kind": "file"}})
+			h.click("Message")
+			h.tt.Type("@a")
+			h.settle()
+			return h
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := tc.build(t)
+			h.settle()
+			h.snapshot("long-" + tc.name)
+			for _, line := range tc.lines {
+				edge := float32(1100)
+				if tc.name == "project" {
+					edge = h.a.sidebarWidth.Peek()
+				}
+				h.inOrder(edge, line...)
+			}
+			h.resize(480, 760)
+			h.snapshot("long-" + tc.name + "-narrow")
+		})
+	}
 }
 
 // blank reports whether the window shows a single color in r.
@@ -90,7 +200,8 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 		if !h.blank(ui.Rect{X: row.X + row.W - 9, Y: row.Y + 4, W: 8, H: row.H - 8}) {
 			t.Errorf("%s: the title is drawn into its row's padding", panel)
 		}
-		h.a.getPRPanel(e, "p1").open, h.a.getIssuePanel(e, "p1").open = false, false
+		h.a.getPRPanel(e, "p1").open.Set(false)
+		h.a.getIssuePanel(e, "p1").open = false
 		h.settle()
 	}
 
@@ -108,5 +219,36 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 // Long names in the @ menu are cut in the middle, with a "…", so that files
 // differing in their ending or folder can still be told apart.
 func TestMentionMenuShowsWhereLongNamesAreCut(t *testing.T) {
-	t.Skip("PORT")
+	for _, width := range []int{1100, 480} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			menu := func(path string) []byte {
+				h := mentionThread(t, []map[string]any{{"path": path, "kind": "file"}})
+				h.resize(float32(width), 760)
+				h.click("Message")
+				h.tt.Type("@a")
+				h.settle()
+				h.withinWindow(float32(width))
+				if r, ok := h.tt.Find(pathDir(path)); !ok || r.W < 50 {
+					t.Fatalf("the folder has %v; texts %q", r, h.tt.Texts())
+				}
+				return h.tt.Image().Pix
+			}
+			base := strings.Repeat("unbroken_file_name_", 7)
+			one := menu("services/a/" + base + "handler.go")
+			for _, other := range []string{"services/a/" + base + "handler.ts", "services/b/" + base + "handler.go"} {
+				if bytes.Equal(one, menu(other)) {
+					t.Errorf("%s looks the same as the first file", other)
+				}
+			}
+		})
+	}
+
+	h := mentionThread(t, []map[string]any{{"path": longPath, "kind": "file"}, {"path": strings.Replace(longPath, "end.go", "end_test.go", 1), "kind": "file"},
+		{"path": "src/app.go", "kind": "file"}, {"path": "src/app_test.go", "kind": "file"}})
+	h.click("Message")
+	h.tt.Type("@a")
+	h.settle()
+	h.snapshot("mention-long")
+	h.resize(480, 760)
+	h.snapshot("mention-long-narrow")
 }

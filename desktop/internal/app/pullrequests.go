@@ -17,14 +17,15 @@ import (
 // labels. The server's source-control provider is authoritative; the client
 // only reads.
 type prPanel struct {
-	open      bool
+	open      *ui.Signal[bool]
 	loading   bool
 	err       string
-	stateIdx  int // segmented control: 0 open, 1 all, 2 closed, 3 merged
+	stateIdx  *ui.Signal[int] // segmented control: 0 open, 1 all, 2 closed, 3 merged
 	entries   []prListEntry
 	providers []prProvider
 	loadKey   string // the filter the list was last requested for
 	loadSeq   int    // numbers list requests; only the newest one's reply counts
+	scroll    *ui.ScrollState
 
 	// Author filter: "" = anyone, "@me" = the signed-in viewer, else a login.
 	// Options are fetched lazily the first time the picker opens.
@@ -33,7 +34,7 @@ type prPanel struct {
 	authors          []prActor
 	authorsLoaded    bool
 	authorsLoading   bool
-	authorPickerOpen bool
+	authorPickerOpen *ui.Signal[bool]
 
 	// detail view: non-empty selected opens the detail of entries[selected-1-equivalent]
 	selected      *prListEntry
@@ -47,18 +48,30 @@ type prPanel struct {
 	activityLoading bool
 
 	// Writes, gated on the detail's capabilities + viewerPermissions.
-	commentDraft string
+	commentDraft *ui.Signal[string]
 	writing      bool // a comment/review/action is in flight for the open PR
 	writeErr     string
 
 	// Review composer.
 	reviewOpen       bool
 	reviewVerdictIdx int
-	reviewBody       string
+	reviewBody       *ui.Signal[string]
 
 	// Action menu and merge-method picker.
 	actionMenuOpen bool
-	mergeMenuOpen  bool
+	mergeMenuOpen  *ui.Signal[bool]
+}
+
+func newPRPanel() *prPanel {
+	return &prPanel{
+		open:             ui.NewSignal(false),
+		stateIdx:         ui.NewSignal(0),
+		scroll:           ui.NewScrollState(),
+		authorPickerOpen: ui.NewSignal(false),
+		commentDraft:     ui.NewSignal(""),
+		reviewBody:       ui.NewSignal(""),
+		mergeMenuOpen:    ui.NewSignal(false),
+	}
 }
 
 type prActor struct {
@@ -217,7 +230,7 @@ func (a *App) getPRPanel(e *Env, projectID string) *prPanel {
 	}
 	pp := a.prPanels[key]
 	if pp == nil {
-		pp = &prPanel{}
+		pp = newPRPanel()
 		a.prPanels[key] = pp
 	}
 	return pp
@@ -225,10 +238,9 @@ func (a *App) getPRPanel(e *Env, projectID string) *prPanel {
 
 // loadPRList fetches the project's pull requests for the chosen state and
 // author, replacing any load still running for an older choice.
-// Never takes e.mu, so the view may call it while holding it.
 func (a *App) loadPRList(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
-	wantState := prStateFilters[pp.stateIdx]
+	wantState := prStateFilters[pp.stateIdx.Peek()]
 	wantAuthor := pp.authorLogin
 	wantKey := wantState + "/" + wantAuthor
 	if pp.loadKey == wantKey && (pp.loading || pp.entries != nil) {
@@ -264,6 +276,7 @@ func (a *App) loadPRList(e *Env, projectID string) {
 			return
 		}
 		pp.entries = res.Entries
+		pp.scroll.ScrollTo(0, 0)
 		pp.providers = res.Providers
 		if len(res.Errors) > 0 && len(res.Entries) == 0 {
 			pp.err = res.Errors[0].Message
@@ -273,7 +286,7 @@ func (a *App) loadPRList(e *Env, projectID string) {
 
 // loadPRAuthors fetches the authors who have opened pull requests in the
 // project, to populate the author filter. Non-fatal: on failure the picker
-// still offers Anyone and Mine. Never takes e.mu.
+// still offers Anyone and Mine.
 func (a *App) loadPRAuthors(e *Env, projectID string) {
 	pp := a.getPRPanel(e, projectID)
 	if pp.authorsLoading || pp.authorsLoaded {
@@ -332,11 +345,11 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp.detailLoading = true
 	pp.activity = nil
 	pp.writeErr = ""
-	pp.commentDraft = ""
+	pp.commentDraft.Set("")
 	pp.reviewOpen = false
-	pp.reviewBody = ""
+	pp.reviewBody.Set("")
 	pp.actionMenuOpen = false
-	pp.mergeMenuOpen = false
+	pp.mergeMenuOpen.Set(false)
 	a.refreshPRDetail(e, projectID)
 }
 
@@ -422,7 +435,7 @@ func (a *App) addPRComment(e *Env, projectID, body string) {
 			pp.writeErr = friendly(err)
 			return
 		}
-		pp.commentDraft = ""
+		pp.commentDraft.Set("")
 		a.refreshPRDetail(e, projectID)
 	})
 }
@@ -457,7 +470,7 @@ func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 			return
 		}
 		pp.reviewOpen = false
-		pp.reviewBody = ""
+		pp.reviewBody.Set("")
 		a.refreshPRDetail(e, projectID)
 	})
 }
@@ -495,7 +508,7 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 			return
 		}
 		pp.actionMenuOpen = false
-		pp.mergeMenuOpen = false
+		pp.mergeMenuOpen.Set(false)
 		a.refreshPRDetail(e, projectID)
 	})
 }
@@ -503,111 +516,492 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 // prBadge renders the pull-requests button in the thread header and its
 // popover. projectID is the thread's project.
 func (a *App) prBadge(e *Env, projectID string) {
-	// PORT: prBadge waits for its port to MyGo 1.0.
+	if projectID == "" {
+		return
+	}
+	pp := a.getPRPanel(e, projectID)
+	b := ui.ButtonBase().Label("Pull requests").Tooltip("Pull requests").
+		Style(style.Padding(5), style.Radius(6), lit(pp.open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+		Children(func() {
+			ui.Icon(iconGitPullRequest).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
+		}).
+		OnClick(a.do(func() {
+			pp.open.Set(!pp.open.Peek())
+			if pp.open.Peek() {
+				a.loadPRList(e, projectID)
+			}
+		}))
+	a.prPopover(e, pp, projectID, b)
 }
 
 func (a *App) prPopover(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
-	// PORT: prPopover waits for its port to MyGo 1.0.
+	ui.PopoverBase(anchor, pp.open, func(panel ui.Element) {
+		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720))
+		card().Style(style.Gap(10), style.Padding(12, 14)).Children(func() {
+			ui.DynamicOn(live(a, func() string { return pp.selected.key() }), func(key string) {
+				if key != "" {
+					a.prDetailView(e, pp, projectID, *pp.selected)
+				} else {
+					a.prListView(e, pp, projectID)
+				}
+			})
+		})
+	}, ui.Placement{Align: style.End, Offset: 6})
+}
+
+// reloadPRList asks again, for a filter that changed or a refresh.
+func (a *App) reloadPRList(e *Env, pp *prPanel, projectID string) {
+	pp.entries = nil
+	a.loadPRList(e, projectID)
 }
 
 func (a *App) prListView(e *Env, pp *prPanel, projectID string) {
-	// PORT: prListView waits for its port to MyGo 1.0.
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Icon(iconGitPullRequest).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+		ui.Text("Pull requests").Style(style.FontWeight(600), style.FontSize(13))
+		ui.Spacer()
+		ui.Show(live(a, func() bool { return pp.loading }), func() { ui.Spinner() })
+		iconButton(iconRefresh, "Refresh").OnClick(a.do(func() { a.reloadPRList(e, pp, projectID) }))
+		iconButton(iconX, "Close").OnClick(func() { pp.open.Set(false) })
+	})
+
+	segmented(pp.stateIdx, "Open", "All", "Closed", "Merged").Label("Filter").
+		OnChange(a.do(func() { a.reloadPRList(e, pp, projectID) }))
+
+	a.prAuthorFilter(e, pp, projectID)
+
+	failure := live(a, func() string { return pp.err })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+	}, func() {
+		notice := live(a, pp.listNotice)
+		ui.Show(func() bool { return notice() != "" }, func() {
+			ui.Text(notice).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}, func() {
+			ui.List(live(a, func() []prListEntry { return pp.entries }), func(entry prListEntry) string { return entry.key() },
+				func(entry prListEntry, _ ui.ListRow) { a.prEntryRow(e, projectID, entry) }).
+				Style(style.MaxHeight(420), style.Gap(2)).TrackScroll(pp.scroll)
+		})
+	})
+}
+
+// listNotice is what the list says when it has nothing to show, else "".
+func (pp *prPanel) listNotice() string {
+	configured := slices.ContainsFunc(pp.providers, func(p prProvider) bool { return p.Configured })
+	switch {
+	case pp.loading:
+		return ""
+	case len(pp.providers) > 0 && !configured:
+		return "No source control provider is configured for this project."
+	case len(pp.entries) == 0:
+		return "No pull requests."
+	}
+	return ""
 }
 
 // prAuthorFilter renders the "who opened the PR" control in the top bar: an
 // anchored button showing the current choice, opening a picker of Anyone, Mine
 // and every author who has opened a PR in the project.
 func (a *App) prAuthorFilter(e *Env, pp *prPanel, projectID string) {
-	// PORT: prAuthorFilter waits for its port to MyGo 1.0.
+	label := live(a, func() string {
+		switch pp.authorLogin {
+		case "":
+			return "Anyone"
+		case "@me":
+			return "Mine"
+		}
+		return pp.authorLabel
+	})
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text("Author").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		anchor := ui.ButtonBase().Label(label).
+			Style(style.Padding(5, 8), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover))).
+			Children(func() {
+				ui.Text(label).Style(style.FontSize(12), style.NoWrap(true))
+				ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(a.do(func() {
+				pp.authorPickerOpen.Set(!pp.authorPickerOpen.Peek())
+				if pp.authorPickerOpen.Peek() {
+					a.loadPRAuthors(e, projectID)
+				}
+			}))
+		a.prAuthorPicker(e, pp, projectID, anchor)
+	})
 }
 
 func (a *App) prAuthorPicker(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
-	// PORT: prAuthorPicker waits for its port to MyGo 1.0.
+	row := func(key, login, lbl string) {
+		menuRow(key, lbl).Children(func() {
+			ui.Text(lbl).Style(style.FontSize(12), style.NoWrap(true), style.Grow(1))
+			ui.Show(live(a, func() bool { return pp.authorLogin == login }), func() {
+				ui.Icon(iconCheck).Style(style.FontSize(14))
+			})
+		}).OnClick(a.do(func() {
+			pp.authorPickerOpen.Set(false)
+			if pp.authorLogin == login {
+				return
+			}
+			pp.authorLogin = login
+			pp.authorLabel = lbl
+			a.reloadPRList(e, pp, projectID)
+		}))
+	}
+	ui.PopoverBase(anchor, pp.authorPickerOpen, func(panel ui.Element) {
+		panel.Style(style.Width(240))
+		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
+			row("pr-author-any", "", "Anyone")
+			row("pr-author-me", "@me", "Mine")
+			ui.Show(live(a, func() bool { return pp.authorsLoading }), func() {
+				ui.Row().Style(style.Gap(6), style.Padding(6), style.Align(style.Center)).Children(func() {
+					ui.Spinner()
+					ui.Text("Loading…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+			})
+			ui.Show(live(a, func() bool { return len(pp.authors) > 0 }), func() {
+				ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+					ui.For(live(a, func() []prActor { return pp.authors }), func(ac prActor) string { return ac.Login },
+						func(ac prActor) { row("pr-author-"+ac.Login, ac.Login, ac.label()) })
+				})
+			})
+		})
+	}, ui.Placement{Offset: 4})
 }
 
-func (a *App) prEntryRow(e *Env, pp *prPanel, projectID string, entry prListEntry) {
-	// PORT: prEntryRow waits for its port to MyGo 1.0.
+func (a *App) prEntryRow(e *Env, projectID string, entry prListEntry) {
+	ui.ButtonBase().Label(entry.Title).
+		Style(style.Padding(8, 10), style.Radius(8), style.Gap(8), style.Align(style.Start), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		Children(func() {
+			prStateIcon(entry.State, entry.IsDraft).Style(style.AlignSelf(style.Start)) // icons center themselves
+			ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Textf("#%d", entry.Number).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(entry.Title).Style(style.FontSize(12), style.FontWeight(500), style.Grow(1), style.SingleLine(true))
+				})
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					if author := entry.Author.label(); author != "" {
+						ui.Text(author).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
+					}
+					if entry.ChecksState != "" {
+						prChecksStateBadge(entry.ChecksState)
+					}
+					if label := reviewDecisionLabel(entry.ReviewDecision); label != "" {
+						ui.Text(label).Style(style.FontSize(10), style.TextColor(reviewDecisionColor(entry.ReviewDecision)), style.NoWrap(true))
+					}
+					if entry.Additions > 0 {
+						ui.Textf("+%d", entry.Additions).Style(style.FontSize(10), style.TextColor(style.Palette.Success))
+					}
+					if entry.Deletions > 0 {
+						ui.Textf("-%d", entry.Deletions).Style(style.FontSize(10), style.TextColor(style.Palette.Danger))
+					}
+					for _, l := range entry.Labels {
+						prLabelChip(l)
+					}
+				})
+			})
+		}).
+		OnClick(a.do(func() { a.loadPRDetail(e, projectID, entry) }))
 }
 
-func (a *App) prDetailView(e *Env, pp *prPanel, projectID string) {
-	// PORT: prDetailView waits for its port to MyGo 1.0.
+// prDetailView shows the pull request opened from entry.
+func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEntry) {
+	c := ui.Current()
+	url := live(a, func() string {
+		if pp.detail != nil {
+			return pp.detail.URL
+		}
+		return entry.URL
+	})
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.ButtonBase().Label("Back to list").Tooltip("Back").
+			Style(style.Padding(4, 8), style.Radius(6), style.Gap(4), style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover))).
+			Children(func() {
+				ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(90))
+				ui.Text("Back").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(a.do(func() { pp.selected, pp.detail = nil, nil }))
+		ui.Spacer()
+		ui.Show(live(a, func() bool { return pp.detailLoading }), func() { ui.Spinner() })
+		ui.Show(func() bool { return url() != "" }, func() {
+			iconButton(iconEye, "Open in browser").OnClick(func() { c.OpenURL(url()) })
+		})
+		iconButton(iconX, "Close").OnClick(func() { pp.open.Set(false) })
+	})
+
+	failure := live(a, func() string { return pp.detailErr })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+	}, func() {
+		ui.Show(live(a, func() bool { return pp.detail != nil }), func() {
+			a.prDetailBody(e, pp, projectID)
+		}, func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				prStateIcon(entry.State, entry.IsDraft)
+				ui.Textf("#%d  %s", entry.Number, entry.Title).Style(style.FontSize(13), style.FontWeight(600))
+			})
+		})
+	})
+}
+
+// prStatus is what a pull request's icon and badge depend on.
+type prStatus struct {
+	state string
+	draft bool
+}
+
+// prDetailBody shows the loaded detail. A refresh replaces it, so everything
+// follows it in bindings and what is typed or scrolled stays.
+func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string) {
+	last := pp.detail // shown until the body of a closed detail goes
+	d := live(a, func() *prDetail {
+		if pp.detail != nil {
+			last = pp.detail
+		}
+		return last
+	})
+	status := func() prStatus { return prStatus{d().State, d().IsDraft} }
+	// optional shows text while there is any.
+	optional := func(text func() string, attrs ...style.Attr) {
+		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(append(attrs, style.FontSize(11))...) })
+	}
+	count := func(sign string, n func() int) func() string {
+		return func() string {
+			if n := n(); n > 0 {
+				return fmt.Sprintf("%s%d", sign, n)
+			}
+			return ""
+		}
+	}
+
+	ui.ScrollView().Style(style.MaxHeight(440)).Children(func() {
+		ui.Column().Style(style.Gap(10), style.Padding(0, 2)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+				ui.DynamicOn(status, func(st prStatus) { prStateIcon(st.state, st.draft).Style(style.AlignSelf(style.Start)) })
+				ui.Text(func() string { return fmt.Sprintf("#%d  %s", d().Number, d().Title) }).
+					Style(style.FontSize(14), style.FontWeight(600), style.Grow(1))
+			})
+
+			// Metadata line
+			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.DynamicOn(status, func(st prStatus) { prStateBadge(st.state, st.draft) })
+				optional(func() string {
+					if author := d().Author.label(); author != "" {
+						return "by " + author
+					}
+					return ""
+				}, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					ui.Icon(iconGitBranch).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(func() string { return d().HeadBranch + " → " + d().BaseBranch }).
+						Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(260))
+				})
+			})
+
+			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.Text(func() string { n := d().ChangedFiles; return fmt.Sprintf("%d file%s changed", n, plural(n)) }).
+					Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				optional(count("+", func() int { return d().Additions }), style.TextColor(style.Palette.Success))
+				optional(count("-", func() int { return d().Deletions }), style.TextColor(style.Palette.Danger))
+				optional(func() string { return mergeabilityLabel(d().Mergeability) },
+					style.TextColor(func() style.Color { return mergeabilityColor(d().Mergeability) }), style.NoWrap(true))
+				ui.Show(live(a, func() bool { return pp.writing }), func() { ui.Spinner() })
+			})
+
+			a.prActionControls(e, pp, projectID, d)
+
+			ui.Show(func() bool { return len(d().Labels) > 0 }, func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.For(func() []prLabel { return d().Labels }, func(l prLabel) string { return l.Name }, prLabelChip)
+				})
+			})
+
+			ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Reviewers")
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+						ui.For(func() []prActor { return d().Reviewers }, func(r prActor) string { return r.Login }, func(r prActor) {
+							ui.Text(r.label()).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
+						})
+					})
+				})
+			})
+
+			ui.Show(func() bool { return len(d().Checks) > 0 }, func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Checks")
+					ui.For(func() []checkLine { return checkLines(d().Checks) }, func(ck checkLine) int { return ck.index }, prCheckRow)
+				})
+			})
+
+			body := func() string { return d().Body }
+			ui.Show(func() bool { return strings.TrimSpace(body()) != "" }, func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					sectionLabel("Description")
+					ui.Column().Style(style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+						markdown.View(body, &a.md)
+					})
+				})
+			})
+
+			a.prConversation(pp)
+
+			failure := live(a, func() string { return pp.writeErr })
+			ui.Show(func() bool { return failure() != "" }, func() {
+				ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			})
+
+			a.prReviewComposer(e, pp, projectID, d)
+			a.prCommentBox(e, pp, projectID, d)
+		})
+	})
 }
 
 // prActionControls renders the pull-request actions the viewer may run (merge,
 // close, reopen, mark ready/draft). Merge gets a method picker.
-func (a *App) prActionControls(e *Env, pp *prPanel, projectID string, d *prDetail) {
-	merge := d.canAct("merge")
-	var others []string
-	for _, action := range []string{"ready", "draft", "close", "reopen"} {
-		if d.canAct(action) {
-			others = append(others, action)
-		}
+func (a *App) prActionControls(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	actions := func() []string {
+		return slices.DeleteFunc([]string{"merge", "ready", "draft", "close", "reopen"}, func(act string) bool { return !d().canAct(act) })
 	}
-	if !merge && len(others) == 0 {
-		return
-	}
-	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-		if merge {
-			a.prMergeControl(e, pp, projectID, d)
-		}
-		for _, action := range others {
-			act := action
-			ui.Button(actionLabel(act)).Disabled(pp.writing).OnClick(func() {
-				a.runPRAction(e, projectID, act, "")
+	ui.Show(func() bool { return len(actions()) > 0 }, func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.For(actions, func(act string) string { return act }, func(act string) {
+				if act == "merge" {
+					a.prMergeControl(e, pp, projectID, d)
+					return
+				}
+				ui.Button(actionLabel(act)).Disabled(live(a, func() bool { return pp.writing })).
+					OnClick(a.do(func() { a.runPRAction(e, projectID, act, "") }))
 			})
-		}
+		})
 	})
 }
 
 // prMergeControl is the merge button; with more than one method it opens a
 // picker, otherwise it merges with the only method.
-func (a *App) prMergeControl(e *Env, pp *prPanel, projectID string, d *prDetail) {
-	// PORT: prMergeControl waits for its port to MyGo 1.0.
+func (a *App) prMergeControl(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	writing := live(a, func() bool { return pp.writing })
+	ui.DynamicOn(func() string { return strings.Join(d().mergeMethods(), " ") }, func(joined string) {
+		methods := strings.Fields(joined)
+		if len(methods) == 1 {
+			ui.PrimaryButton("Merge").Disabled(writing).
+				OnClick(a.do(func() { a.runPRAction(e, projectID, "merge", methods[0]) }))
+			return
+		}
+		anchor := ui.PrimaryButton("Merge…").Disabled(writing).
+			OnClick(func() { pp.mergeMenuOpen.Set(!pp.mergeMenuOpen.Peek()) })
+		ui.PopoverBase(anchor, pp.mergeMenuOpen, func(panel ui.Element) {
+			panel.Style(style.Width(240))
+			card().Style(style.Gap(2), style.Padding(6)).Children(func() {
+				for _, method := range methods {
+					textMenuRow("mm-"+method, mergeMethodLabel(method)).OnClick(a.do(func() {
+						pp.mergeMenuOpen.Set(false)
+						a.runPRAction(e, projectID, "merge", method)
+					}))
+				}
+			})
+		}, ui.Placement{Offset: 4})
+	})
 }
 
 // prReviewComposer offers the review verdicts the viewer may submit, with an
 // optional body.
-func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d *prDetail) {
-	// PORT: prReviewComposer waits for its port to MyGo 1.0.
-}
-
-// prCommentBox posts a conversation comment on the pull request.
-func (a *App) prCommentBox(e *Env, pp *prPanel, projectID string, d *prDetail) {
-	// PORT: prCommentBox waits for its port to MyGo 1.0.
-}
-
-// prConversation renders the pull request's comments timeline from its activity.
-func (a *App) prConversation(pp *prPanel, d *prDetail) {
-	act := pp.activity
-	if act == nil || len(act.Comments) == 0 {
-		return
-	}
-	ui.Column().Style(style.Gap(6)).Children(func() {
-		sectionLabel(fmt.Sprintf("Conversation (%d)", len(act.Comments)))
-		for i := range act.Comments {
-			a.prCommentRow(act.Comments[i])
-		}
+func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	verdicts := func() []string { return d().offeredVerdicts() }
+	writing := live(a, func() bool { return pp.writing })
+	open := live(a, func() bool { return pp.reviewOpen })
+	ui.Show(func() bool { return len(verdicts()) > 0 }, func() {
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				sectionLabel("Review")
+				ui.Spacer()
+				ui.Show(open, func() {}, func() {
+					ui.Button("Add a review").Disabled(writing).OnClick(a.do(func() {
+						pp.reviewOpen = true
+						if pp.reviewVerdictIdx >= len(verdicts()) {
+							pp.reviewVerdictIdx = 0
+						}
+					}))
+				})
+			})
+			ui.Show(open, func() {
+				ui.TextAreaBase(pp.reviewBody).
+					Placeholder("Leave a review comment (optional)…").Lines(2, 8).Disabled(writing)
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.Spacer()
+					ui.Button("Cancel").Disabled(writing).OnClick(a.do(func() { pp.reviewOpen = false }))
+					ui.For(verdicts, func(v string) string { return v }, func(verdict string) {
+						button := ui.Button[string]
+						if verdict == "approve" {
+							button = ui.PrimaryButton[string]
+						}
+						button(verdictLabel(verdict)).Disabled(func() bool {
+							// a plain comment review needs a body
+							return writing() || verdict == "comment" && strings.TrimSpace(pp.reviewBody.Get()) == ""
+						}).OnClick(a.do(func() { a.submitPRReview(e, projectID, verdict, pp.reviewBody.Peek()) }))
+					})
+				})
+			})
+		})
 	})
 }
 
-func (a *App) prCommentRow(cm prComment) {
-	ui.Column().Key("pr-cmt-"+cm.ID).Style(style.Gap(3), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+// prCommentBox posts a conversation comment on the pull request.
+func (a *App) prCommentBox(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	writing := live(a, func() bool { return pp.writing })
+	ui.Show(func() bool { return d().canComment() }, func() {
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			sectionLabel("Add a comment")
+			ui.TextAreaBase(pp.commentDraft).
+				Placeholder("Write a comment…").Lines(2, 8).Disabled(writing)
+			ui.Row().Children(func() {
+				ui.Spacer()
+				ui.PrimaryButton("Comment").
+					Disabled(func() bool { return writing() || strings.TrimSpace(pp.commentDraft.Get()) == "" }).
+					OnClick(a.do(func() { a.addPRComment(e, projectID, strings.TrimSpace(pp.commentDraft.Peek())) }))
+			})
+		})
+	})
+}
+
+// commentLine is what a comment's row shows, comparable so that a refresh
+// keeps the rows of the comments that stayed the same.
+type commentLine struct{ id, author, kind, path, body string }
+
+// prConversation renders the pull request's comments timeline from its activity.
+func (a *App) prConversation(pp *prPanel) {
+	comments := live(a, func() []commentLine {
+		if pp.activity == nil {
+			return nil
+		}
+		lines := make([]commentLine, len(pp.activity.Comments))
+		for i, cm := range pp.activity.Comments {
+			lines[i] = commentLine{cm.ID, cm.Author.label(), prCommentKindLabel(cm), deref(cm.Path), cm.Body}
+		}
+		return lines
+	})
+	ui.Show(func() bool { return len(comments()) > 0 }, func() {
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			ui.DynamicOn(func() int { return len(comments()) }, func(n int) { sectionLabel(fmt.Sprintf("Conversation (%d)", n)) })
+			ui.For(comments, func(cm commentLine) string { return cm.id }, a.prCommentRow)
+		})
+	})
+}
+
+func (a *App) prCommentRow(cm commentLine) {
+	ui.Column().Style(style.Gap(3), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			if author := cm.Author.label(); author != "" {
-				ui.Text(author).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Text))
+			if cm.author != "" {
+				ui.Text(cm.author).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Text))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if label := prCommentKindLabel(cm); label != "" {
-				ui.Text(label).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			if cm.kind != "" {
+				ui.Text(cm.kind).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if cm.Path != nil && *cm.Path != "" {
-				// TODO(mygo 1.0): .TextColor(pal.subtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(*cm.Path).Style(style.FontSize(10), style.TextColor(pal.subtle), style.SingleLine(true), style.MaxWidth(240))
+			if cm.path != "" {
+				ui.Text(cm.path).Style(style.FontSize(10), style.TextColor(pal.subtle), style.SingleLine(true), style.MaxWidth(240))
 			}
 		})
-		if strings.TrimSpace(cm.Body) != "" {
-			markdown.View(cm.Body, &a.md)
+		if strings.TrimSpace(cm.body) != "" {
+			markdown.View(cm.body, &a.md)
 		}
 	})
 }
@@ -738,13 +1132,42 @@ func actionLabel(action string) string {
 	return action
 }
 
-func (a *App) prCheckRow(ck prCheck) {
-	// PORT: prCheckRow waits for its port to MyGo 1.0.
+// checkLine is what a check's row shows. Checks may share a name, so rows
+// are told apart by their place.
+type checkLine struct {
+	index             int
+	name, status, url string
+	required          bool
+}
+
+func checkLines(checks []prCheck) []checkLine {
+	var lines []checkLine
+	for i, ck := range checks {
+		if !ck.Placeholder {
+			lines = append(lines, checkLine{i, ck.Name, ck.Status, deref(ck.URL), ck.Required})
+		}
+	}
+	return lines
+}
+
+func prCheckRow(ck checkLine) {
+	c := ui.Current()
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(3, 4)).Children(func() {
+		icon, color := checkStatusIcon(ck.status)
+		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(color))
+		ui.Text(ck.name).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
+		if ck.required {
+			ui.Text("required").Style(style.FontSize(10), style.TextColor(pal.subtle))
+		}
+		if ck.url != "" {
+			iconButton(iconEye, "Open check").OnClick(func() { c.OpenURL(ck.url) })
+		}
+	})
 }
 
 // --- small rendering helpers -------------------------------------------------
 
-func prStateIcon(state string, isDraft bool) {
+func prStateIcon(state string, isDraft bool) ui.Element {
 	color := style.Palette.Success
 	switch state {
 	case "merged":
@@ -755,7 +1178,7 @@ func prStateIcon(state string, isDraft bool) {
 	if isDraft {
 		color = style.Palette.TextMuted
 	}
-	ui.Icon(iconGitPullRequest).Style(style.FontSize(14), style.TextColor(color))
+	return ui.Icon(iconGitPullRequest).Style(style.FontSize(14), style.TextColor(color))
 }
 
 func prStateBadge(state string, isDraft bool) {
@@ -770,7 +1193,6 @@ func prStateBadge(state string, isDraft bool) {
 		label = "Draft"
 		color = style.Palette.TextMuted
 	}
-	// TODO(mygo 1.0): .Background(tintOf(color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
 		ui.Text(label).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(color))
 	})
@@ -796,21 +1218,21 @@ func prLabelChip(l prLabel) {
 			color = parsed
 		}
 	}
-	ui.Row().Key("lbl-"+l.Name).Style(style.Padding(1, 7), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
+	ui.Row().Style(style.Padding(1, 7), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
 		ui.Text(l.Name).Style(style.FontSize(10), style.TextColor(color), style.NoWrap(true))
 	})
 }
 
-func checkStatusIcon(t *ui.Theme, status string) (*ui.SVG, style.Color) {
+func checkStatusIcon(status string) (*ui.SVG, style.Color) {
 	switch status {
 	case "success":
-		return iconCheck, t.Success
+		return iconCheck, style.Palette.Success
 	case "failure", "action-required":
-		return iconX, t.Danger
+		return iconX, style.Palette.Danger
 	case "cancelled", "skipped", "neutral":
-		return iconX, t.TextMuted
+		return iconX, style.Palette.TextMuted
 	default: // pending
-		return iconRefresh, t.Warning
+		return iconRefresh, style.Palette.Warning
 	}
 }
 
@@ -826,14 +1248,14 @@ func reviewDecisionLabel(d string) string {
 	return ""
 }
 
-func reviewDecisionColor(t *ui.Theme, d string) style.Color {
+func reviewDecisionColor(d string) style.Color {
 	switch d {
 	case "approved":
-		return t.Success
+		return style.Palette.Success
 	case "changes-requested":
-		return t.Danger
+		return style.Palette.Danger
 	}
-	return t.TextMuted
+	return style.Palette.TextMuted
 }
 
 func mergeabilityLabel(m string) string {
@@ -843,17 +1265,22 @@ func mergeabilityLabel(m string) string {
 	return ""
 }
 
-func mergeabilityColor(t *ui.Theme, m string) style.Color {
+func mergeabilityColor(m string) style.Color {
 	if m == "conflicting" {
-		return t.Danger
+		return style.Palette.Danger
 	}
-	return t.TextMuted
+	return style.Palette.TextMuted
 }
 
-// tintOf makes a faint fill from a foreground color for badges. A fresh Color
-// is built rather than copying fields, since Color caches a wide-gamut value.
-func tintOf(c style.Color) style.Color {
-	return style.RGBA(c.R, c.G, c.B, 0.14)
+// tintOf makes a faint fill from a foreground color for badges.
+func tintOf(c style.Color) style.Color { return c.Alpha(0.14) }
+
+// deref is s's string, "" for nil.
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // parseHexColor parses "#rrggbb" or "rrggbb" into a ui.Color.

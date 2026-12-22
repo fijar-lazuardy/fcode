@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -32,7 +33,70 @@ func repoThread(t *testing.T) *harness {
 
 // The window may be as narrow as 480, with the sidebar beside the page.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
-	t.Skip("PORT")
+	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	for _, tc := range []struct {
+		name string
+		open func(*harness)
+	}{
+		{"thread", func(*harness) {}},
+		{"changes", press("Show changes panel")},
+		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"attachments", func(h *harness) {
+			for i := range 6 {
+				h.a.attachments[envID+"/t1"] = append(h.a.attachments[envID+"/t1"], attachment{id: i + 1, name: fmt.Sprint(i, "-", longFile)})
+			}
+			h.settle()
+		}},
+		{"model", press("Model")},
+		{"git", press("Git operations")},
+		{"prs", press("Pull requests")},
+		{"issues", press("Issues")},
+		{"pr", func(h *harness) {
+			h.click("Pull requests")
+			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
+			pp.selected = &prListEntry{ProjectID: "p1", Number: 1}
+			pp.detail = &prDetail{Number: 1, Title: longName, State: "open", HeadBranch: longFile, BaseBranch: "main", Body: longName,
+				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
+			h.settle()
+		}},
+		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
+		{"usage", press("Usage")},
+		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
+		{"settings-appearance", func(h *harness) { h.openSettings() }},
+		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
+		{"settings-issues", func(h *harness) {
+			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
+				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"account":"someone@example.com","credential":{"label":"API token"},"scopes":[]},
+					{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":false,"credential":{"label":"API key","helpUrl":"https://x"},"scopes":[]}]}`), nil
+			}
+			h.openSettingsPage("Source control & issues")
+		}},
+		{"settings-servers", func(h *harness) { h.openSettingsPage("Servers") }},
+		{"settings-devices", func(h *harness) {
+			h.openSettingsPage("Paired devices")
+			h.b.push(h.t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 1, "type": "snapshot", "payload": map[string]any{
+				"pairingLinks": []any{}, "clientSessions": []any{device("s1", "This laptop", true, true), device("s2", longFile, false, false)},
+			}})
+			h.settle()
+		}},
+	} {
+		for _, width := range []int{1100, 480} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := repoThread(t)
+				h.resize(float32(width), 760)
+				tc.open(h)
+				name := "narrow-" + tc.name
+				if width == 1100 {
+					name = "wide-" + tc.name
+				}
+				h.snapshot(name)
+				h.withinWindow(float32(width))
+				if box, ok := h.tt.Find("Message"); ok {
+					h.inOrder(box.X+box.W+4, "Attach images", "Toggle Markdown preview", "Model", "Send")
+				}
+			})
+		}
+	}
 }
 
 // In a narrow window the changes panel stands in for the chat, so its toggle
@@ -42,7 +106,6 @@ func TestNarrowChangesPanelGivesWayAgain(t *testing.T) {
 	h.thread("t1", threadSnap{items: []any{map[string]any{"id": "m1", "type": "assistant_message", "text": "Hello there"}}})
 	h.click("Show changes panel")
 	h.resize(480, 760)
-	h.settle()
 	if h.tt.HasText("Hello there") || !h.tt.HasText("Working tree") {
 		t.Fatalf("the panel does not take the chat's place: %q", h.tt.Texts())
 	}
@@ -51,12 +114,10 @@ func TestNarrowChangesPanelGivesWayAgain(t *testing.T) {
 		t.Error("no comment was started")
 	}
 	h.resize(1100, 760)
-	h.settle()
 	if !h.tt.HasText("Hello there") || !h.tt.HasText("Working tree") {
 		t.Errorf("a wide window does not show both: %q", h.tt.Texts())
 	}
 	h.resize(480, 760)
-	h.settle()
 	h.click("Hide changes panel")
 	if !h.tt.HasText("Hello there") || h.tt.HasText("Working tree") {
 		t.Errorf("the chat did not come back: %q", h.tt.Texts())
