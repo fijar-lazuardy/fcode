@@ -186,6 +186,8 @@ func New(opts Options) *App {
 		rename:         threadEdit{title: ui.NewSignal("")},
 		deleting:       ui.NewSignal(false),
 		pair:           newPairForm(),
+		project:        newProjectForm(),
+		usage:          newUsagePage(),
 		prefs:          loadPrefs(opts.PrefsPath),
 	}
 	a.md.Extensions = parser.Default | parser.ExtDollarMath

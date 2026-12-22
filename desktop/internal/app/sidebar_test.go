@@ -2,8 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -48,5 +53,131 @@ func TestSidebarGroupsAndRowMetadata(t *testing.T) {
 // the time, and a long title gives way to the pin and the status mark: those are
 // what the user scans the sidebar for, so they stay whole and inside the row.
 func TestSidebarRowsFitTheirWidth(t *testing.T) {
-	t.Skip("PORT")
+	h := newHarness(t, true, nil)
+	h.b.opts.OnConfig(json.RawMessage(twoModels))
+	const long = "Revive the disbursement flow for merchants with several settlement accounts"
+	run, pinned := "r1", ptr("2026-11-28T10:00:00Z")
+	ago := func(d int) string {
+		return time.Now().Add(-time.Duration(d)*24*time.Hour - time.Hour).UTC().Format(time.RFC3339)
+	}
+	pr := func(n int) *state.LinkedPR { return &state.LinkedPR{Repository: "acme/app", Number: n} }
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "A " + long, UpdatedAt: ago(11), PinnedAt: pinned, ActiveRunID: &run,
+			Branch: ptr("improvement/revive-disbursement-flow"), BranchPullRequest: pr(3928)},
+		{ID: "t2", ProjectID: "p1", Title: "B " + long, UpdatedAt: ago(12), PendingRuntimeRequest: &state.PendingRequest{},
+			Branch: ptr("feature/kiosbank-disbursement"), BranchPullRequest: pr(3884)},
+		{ID: "t3", ProjectID: "p1", Title: "C " + long, UpdatedAt: ago(13), PinnedAt: pinned,
+			Branch: ptr("feature/a-branch-without-a-pull-request")},
+		{ID: "t4", ProjectID: "p1", Title: "D " + long, UpdatedAt: ago(14), BranchPullRequest: pr(3777)},
+		{ID: "t5", ProjectID: "p1", Title: strings.Repeat("unbroken", 8), UpdatedAt: ago(15)},
+		{ID: "t6", ProjectID: "p1", Title: "Short", UpdatedAt: ago(16), Branch: ptr("main"), BranchPullRequest: pr(12)},
+		{ID: "t7", ProjectID: "p1", Title: "Tiny", UpdatedAt: ago(17),
+			Branch: ptr("improvement/short-title-long-branch"), BranchPullRequest: pr(3929)},
+	}, 1)
+	h.snapshot("sidebar-long-rows")
+	// Each list is one line of a row, left to right.
+	for _, line := range [][]string{
+		{"Pinned", "running"},
+		{"improvement/revive-disbursement-flow", "#3928", "11d"},
+		{"needs you"},
+		{"feature/kiosbank-disbursement", "#3884", "12d"},
+		{"feature/a-branch-without-a-pull-request", "13d"},
+		{"#3777", "14d"},
+		{"15d"},
+		{"main", "#12", "16d"},
+		{"improvement/short-title-long-branch", "#3929", "17d"},
+	} {
+		var end float32
+		for _, text := range line {
+			r, ok := h.tt.Find(text)
+			if !ok || r.W == 0 {
+				t.Errorf("%q is not shown: %+v", text, r)
+			}
+			if r.X < end {
+				t.Errorf("%q starts at %v, over what ends at %v", text, r.X, end)
+			}
+			end = r.X + r.W
+		}
+		if want := h.a.sidebarWidth.Peek() - 18; end != want { // the list's and the row's padding
+			t.Errorf("%q ends at %v, want the row's edge at %v", line[len(line)-1], end, want)
+		}
+	}
+}
+
+// A snooze ends by the clock, with no news from the server.
+func TestSnoozedMarkGoesWhenTheTimePasses(t *testing.T) {
+	h := newHarness(t, true, nil)
+	until := time.Now().Add(300 * time.Millisecond)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Later", SnoozedUntil: ptr(until.UTC().Format(time.RFC3339Nano))}}, 1)
+	if !h.tt.HasText("snoozed") {
+		t.Fatalf("not marked: %q", h.tt.Texts())
+	}
+	time.Sleep(time.Until(until) + 10*time.Millisecond)
+	h.tt.Advance(31 * time.Second) // the view's own tick
+	if h.tt.HasText("snoozed") {
+		t.Fatal("still marked snoozed")
+	}
+}
+
+// The banner counts down only while it shows.
+func TestOfflineCountdownStopsWithTheBanner(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.click("Fix the bug")
+	h.b.opts.OnState(session.State{Kind: session.Offline, RetryAt: time.Now().Add(time.Minute)})
+	h.settle()
+	rev := h.a.rev.Peek()
+	for range 3 {
+		h.tt.Advance(1100 * time.Millisecond)
+	}
+	if h.a.rev.Peek() < rev+3 {
+		t.Fatal("the countdown stands still")
+	}
+	h.b.opts.OnState(session.State{Kind: session.Ready})
+	h.settle()
+	rev = h.a.rev.Peek()
+	for range 3 {
+		h.tt.Advance(1100 * time.Millisecond)
+	}
+	if got := h.a.rev.Peek(); got != rev {
+		t.Fatalf("%d updates after the banner went", got-rev)
+	}
+}
+
+// What the keyboard is on survives the changes around it.
+func TestSidebarKeepsTheFocus(t *testing.T) {
+	h := newHarness(t, true, nil)
+	archived := ptr("2026-11-27T10:00:00Z")
+	run := "r1"
+	threads := []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "One", UpdatedAt: "2026-11-28T10:00:00Z"},
+		{ID: "t2", ProjectID: "p1", Title: "Two", UpdatedAt: "2026-11-27T10:00:00Z"},
+		{ID: "t3", ProjectID: "p1", Title: "Shelved", ArchivedAt: archived},
+	}
+	h.shell([]state.Project{project}, threads, 1)
+
+	h.menu("Two", "Rename")
+	h.tt.Type(" and more")
+	threads[1].ActiveRunID, threads[1].UpdatedAt = &run, "2026-11-29T10:00:00Z" // moves to Working, above One
+	h.shell([]state.Project{project}, threads, 2)
+	if !h.tt.Focused("Thread title") || h.a.rename.title.Peek() != "Two and more" {
+		t.Fatalf("the rename lost the focus or its text: %q", h.a.rename.title.Peek())
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.settle()
+	if h.a.rename.id != "" {
+		t.Fatal("Escape did not end the rename")
+	}
+
+	for range 40 {
+		if h.tt.Focused("Show archived") {
+			break
+		}
+		h.tt.Key(0, ui.KeyTab)
+	}
+	h.tt.Key(0, ui.KeySpace)
+	h.settle()
+	if !h.tt.Focused("Hide archived") {
+		t.Fatalf("the toggle lost the focus: %q", h.tt.Texts())
+	}
 }

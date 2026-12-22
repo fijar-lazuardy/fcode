@@ -143,133 +143,164 @@ var settingsGroups = []settingsGroup{
 
 // settingsNav stands in for the sidebar while settings are open.
 func (a *App) settingsNav() {
-	// PORT: settingsNav waits for its port to MyGo 1.0.
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
+				ghostRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
+				for _, g := range settingsGroups {
+					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
+					if g.heading != "" {
+						gap.Children(func() { sectionLabel(g.heading).Style(style.FontSize(12), style.Padding(0, 10, 4, 10)) })
+					}
+					for _, p := range g.pages {
+						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() {
+							a.settings.page, a.settings.err, a.settings.confirmRemove = p.title, "", ""
+						}))
+					}
+				}
+			})
+		})
+	})
 }
 
 func (a *App) settingsView() {
-	// PORT: settingsView waits for its port to MyGo 1.0.
+	size := ui.Current().Size()
+	failure := live(a, func() string { return a.settings.err })
+	ui.DynamicOn(live(a, func() string { return a.settings.page }), func(title string) {
+		for _, g := range settingsGroups {
+			for _, p := range g.pages {
+				if p.title != title {
+					continue
+				}
+				ui.ScrollView().Style(style.Grow(1)).Children(func() {
+					ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
+						if size.Get().Width-a.sidebarWidth.Get() < 480 {
+							return style.Padding(32, 12)
+						}
+						return style.Padding(32, 24)
+					})).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(func() {
+							ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
+							ui.Show(func() bool { return failure() != "" }, func() {
+								ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
+							})
+							p.view(a)
+						})
+					})
+				})
+			}
+		}
+	})
 }
 
 func (a *App) appearanceSettings() {
-	// PORT: appearanceSettings waits for its port to MyGo 1.0.
+	theme := ui.NewSignal(slices.Index(themes, a.prefs.Theme))
+	card().Style(style.Padding(12, 16)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
+				ui.Text("Theme")
+				ui.Text("Follow the system, or always use one.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			segmented(theme, "System", "Light", "Dark").Label("Theme").
+				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
+		})
+	})
 }
 
 func (a *App) serverSettings() {
 	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Text("The machines that run your agents.").Style(style.Grow(1), style.Basis(120), style.TextColor(style.Palette.TextMuted))
-		ui.Button("Pair a server").OnClick(func() {
-			a.openPair("")
-		})
+		ui.Button("Pair a server").OnClick(a.do(func() { a.openPair("") }))
 	})
-	for _, e := range slices.Clone(a.envs) {
-		a.envSettings(e)
-	}
+	a.eachEnv(a.envSettings)
+}
+
+// eachEnv makes a part of the page for every paired server.
+func (a *App) eachEnv(view func(e *Env)) {
+	ui.For(live(a, func() []*Env { return slices.Clone(a.envs) }), func(e *Env) *Env { return e }, view)
 }
 
 func (a *App) keybindingSettings() {
-	// PORT: keybindingSettings waits for its port to MyGo 1.0.
+	card().Children(func() {
+		for i, s := range shortcutHelp() {
+			row := ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(4), style.Padding(10, 16), style.Align(style.Center))
+			if i > 0 {
+				row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
+			}
+			row.Children(func() {
+				ui.Text(s[1]).Style(style.Grow(1), style.Basis(80))
+				keycap(s[0])
+			})
+		}
+	})
 }
 
 // keycap shows a key combination as T3's <kbd>.
 func keycap(keys string) {
-	ui.Text(keys).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5), style.Background(style.Palette.
-		SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.
-		Border))
+	ui.Text(keys).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5),
+		style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
 func (a *App) envSettings(e *Env) {
-	e.lock()
-	conn := e.conn
-	e.unlock()
-
-	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
+	address := strings.TrimSuffix(e.cred.HTTPBase, "/")
+	confirming := live(a, func() bool { return a.settings.confirmRemove == e.ID() })
 	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
 				ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
-				ui.Text(strings.TrimSuffix(e.cred.HTTPBase, "/")+" · "+connectionStatus(conn)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text(live(a, func() string { return address + " · " + connectionStatus(e.conn) })).
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
-			if a.settings.confirmRemove == e.ID() {
-				return
-			}
-			ui.Button("Pair again").OnClick(func() {
-				a.openPair(strings.TrimSuffix(e.cred.HTTPBase, "/"))
-			})
-			// TODO(mygo 1.0): this handler changes a.settings.confirmRemove, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			ui.Button("Remove").OnClick(func() {
-				a.settings.confirmRemove = e.ID()
+			ui.Show(func() bool { return !confirming() }, func() {
+				ui.Button("Pair again").OnClick(a.do(func() { a.openPair(address) }))
+				ui.Button("Remove").OnClick(a.do(func() { a.settings.confirmRemove = e.ID() }))
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.settings.confirmRemove == e.ID() {
+		ui.Show(confirming, func() {
 			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
 				"The server keeps listing this device until another client revokes it.")
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				ui.PrimaryButton("Remove " + e.Label()).OnClick(func() {
-					a.removeEnv(e.ID())
-				})
-				ui.Button("Keep it").OnClick(func() {
-					a.settings.confirmRemove = ""
-				})
+				ui.PrimaryButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
+				ui.Button("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
 			})
-		}
+		})
 	})
 }
 
 func (a *App) deviceSettings() {
 	ui.Text("Devices that can control each server. Revoke one to sign it out.").Style(style.TextColor(style.Palette.TextMuted))
-	for _, e := range a.envs {
-		a.envDevices(e)
-	}
+	a.eachEnv(a.envDevices)
 }
 
 func (a *App) envDevices(e *Env) {
-	e.lock()
-	conn := e.conn
-	loaded := e.access.loaded
-	clients := slices.Clone(e.access.clients)
-	e.unlock()
-	slices.SortStableFunc(clients, func(x, y deviceSession) int {
-		switch {
-		case x.Current != y.Current:
-			return boolOrder(x.Current)
-		case x.Connected != y.Connected:
-			return boolOrder(x.Connected)
-		}
-		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
-	})
-
-	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
 	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
 		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !loaded {
+		ui.Show(live(a, func() bool { return e.access.loaded }), func() {
+			ui.For(live(a, e.access.order), func(id string) string { return id }, func(id string) { a.deviceRow(e, id) })
+		}, func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Spinner()
 				ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
 			})
-			return
-		}
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, d := range clients {
-			ui.Row().Key(d.SessionID).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-					ui.Text(d.name()).Style(style.SingleLine(true))
-					ui.Text(d.details()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-				})
-				if d.Current {
-					ui.Badge("This device")
-					return
-				}
-				busy := a.settings.revoking[d.SessionID]
-				ui.Button("Revoke").Disabled(busy || conn.Kind != session.Ready).OnClick(func() {
-					a.revoke(e, d.SessionID)
-				})
-				if busy {
-					ui.Spinner()
-				}
-			})
-		}
+		})
+	})
+}
+
+func (a *App) deviceRow(e *Env, id string) {
+	busy := live(a, func() bool { return a.settings.revoking[id] })
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+			ui.Text(live(a, func() string { return e.access.device(id).name() })).Style(style.SingleLine(true))
+			ui.Text(live(a, func() string { return e.access.device(id).details() })).
+				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+		})
+		ui.Show(live(a, func() bool { return e.access.device(id).Current }), func() {
+			ui.Badge("This device")
+		}, func() {
+			ui.Button("Revoke").Disabled(live(a, func() bool { return a.settings.revoking[id] || e.conn.Kind != session.Ready })).
+				OnClick(a.do(func() { a.revoke(e, id) }))
+			ui.Show(busy, func() { ui.Spinner() })
+		})
 	})
 }
 
@@ -420,6 +451,36 @@ func (s *accessState) apply(raw json.RawMessage) error {
 		s.remove(d.SessionID)
 	}
 	return nil
+}
+
+// order lists the session ids for reading: this device, then the connected
+// ones, then by when they were last seen.
+func (s *accessState) order() []string {
+	clients := slices.Clone(s.clients)
+	slices.SortStableFunc(clients, func(x, y deviceSession) int {
+		switch {
+		case x.Current != y.Current:
+			return boolOrder(x.Current)
+		case x.Connected != y.Connected:
+			return boolOrder(x.Connected)
+		}
+		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
+	})
+	ids := make([]string, len(clients))
+	for i, d := range clients {
+		ids[i] = d.SessionID
+	}
+	return ids
+}
+
+// device is a session of the list, zero once it is gone.
+func (s *accessState) device(id string) deviceSession {
+	for _, d := range s.clients {
+		if d.SessionID == id {
+			return d
+		}
+	}
+	return deviceSession{}
 }
 
 func (s *accessState) remove(sessionID string) {

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -68,7 +70,7 @@ func fcodeTheme(base *ui.Theme) *ui.Theme {
 
 // ghostRow is a full-width sidebar action: icon and label, a background only
 // on hover or while active, which it follows.
-func ghostRow(icon *ui.SVG, label string, active func() bool) ui.Element {
+func ghostRow[V ui.StringValue](icon *ui.SVG, label V, active func() bool) ui.Element {
 	fg := func() style.Color {
 		if active() {
 			return style.Palette.Text
@@ -173,4 +175,19 @@ func roundButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Eleme
 				ui.Icon(icon).Style(style.FontSize(16), style.TextColor(pick(style.Palette.Background, style.Palette.TextMuted)))
 			})
 		})
+}
+
+// keepFocus gives the focus back to one of els once busy ends, as disabling
+// takes it away. Call what it returns before busy begins.
+func keepFocus(busy func() bool, els ...ui.Element) func() {
+	held := -1
+	ui.Watch(busy, func(on, _ bool) {
+		if !on && held >= 0 {
+			els[held].Focus()
+			held = -1
+		}
+	})
+	return func() {
+		held = slices.IndexFunc(els, ui.Element.Focused)
+	}
 }
