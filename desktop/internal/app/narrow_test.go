@@ -61,13 +61,19 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		}},
 		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
 		{"usage", press("Usage")},
-		{"remove-server", func(h *harness) { h.openSettings(); h.click("Remove") }},
-		{"settings", func(h *harness) {
+		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
+		{"settings-appearance", func(h *harness) { h.openSettings() }},
+		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
+		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"account":"someone@example.com","credential":{"label":"API token"},"scopes":[]},
 					{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":false,"credential":{"label":"API key","helpUrl":"https://x"},"scopes":[]}]}`), nil
 			}
-			h.openSettings()
+			h.openSettingsPage("Source control & issues")
+		}},
+		{"settings-servers", func(h *harness) { h.openSettingsPage("Servers") }},
+		{"settings-devices", func(h *harness) {
+			h.openSettingsPage("Paired devices")
 			h.b.push(h.t, subscribeAuthAccessRPC, map[string]any{"version": 1, "revision": 1, "type": "snapshot", "payload": map[string]any{
 				"pairingLinks": []any{}, "clientSessions": []any{device("s1", "This laptop", true, true), device("s2", longFile, false, false)},
 			}})
@@ -85,11 +91,6 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 					name = "wide-" + tc.name
 				}
 				h.snapshot(name)
-				if tc.name == "settings" {
-					h.tt.SetSize(width, 1500) // the whole page, without scrolling
-					h.settle()
-					h.snapshot(name + "-tall")
-				}
 				h.withinWindow(float32(width))
 				if box, ok := h.tt.Find("Message"); ok {
 					h.inOrder(box.X+box.W+4, "Attach images", "Toggle Markdown preview", "Model", "Send")

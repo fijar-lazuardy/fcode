@@ -177,8 +177,8 @@ func (a *App) bindProject(e *Env, projectID, tracker, scope string) {
 	})
 }
 
-func (a *App) issueTrackersSection(c *ui.Context) {
-	sectionLabel(c, "Issue trackers").Margin(16, 0, 0, 0)
+func (a *App) issueTrackerSettings(c *ui.Context) {
+	sectionLabel(c, "Issue trackers")
 	for _, e := range slices.Clone(a.envs) {
 		a.issueTrackerEnv(c, e)
 	}

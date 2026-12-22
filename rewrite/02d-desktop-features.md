@@ -116,6 +116,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 14. Settings
 
+- [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
 - [ ] **M** Providers: add/configure instances, auth from the client
 - [ ] **K** Chat/thread defaults (default model, runtime mode, etc.)

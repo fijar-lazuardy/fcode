@@ -28,6 +28,12 @@ func (h *harness) openSettings() {
 	}
 }
 
+func (h *harness) openSettingsPage(title string) {
+	h.t.Helper()
+	h.openSettings()
+	h.click(title)
+}
+
 func (h *harness) accessSub() *fakeSub {
 	for _, s := range h.b.subs {
 		if s.tag == subscribeAuthAccessRPC && !s.closed {
@@ -40,7 +46,7 @@ func (h *harness) accessSub() *fakeSub {
 func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, nil, 1)
-	h.openSettings()
+	h.openSettingsPage("Paired devices")
 	if !h.tt.HasText("Loading…") {
 		t.Fatalf("texts %q before the snapshot", h.tt.Texts())
 	}
@@ -73,7 +79,7 @@ func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
 	}
 
 	sub := h.accessSub()
-	h.click("New thread")
+	h.click("Back")
 	if !sub.closed {
 		t.Fatal("device stream left open after leaving settings")
 	}
@@ -82,7 +88,7 @@ func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
 func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, nil, 1)
-	h.openSettings()
+	h.openSettingsPage("Servers")
 	h.click("Remove")
 	if creds, _ := h.store.Load(); len(creds) != 1 {
 		t.Fatal("removed before confirming")
@@ -98,9 +104,27 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	}
 }
 
+func TestSettingsGoBackToWhatWasOpen(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.openSettings()
+	h.a.RunCommand(CmdSettings) // again, which must not forget the thread
+	h.settle()
+	h.click("Back")
+	if h.a.page != pageThread || h.a.threadID != "t1" || h.a.selected != itemID("thread", envID, "t1") {
+		t.Fatalf("page %d thread %q", h.a.page, h.a.threadID)
+	}
+
+	h.openSettings()
+	h.shell([]state.Project{project}, nil, 2) // deleted on another device
+	h.click("Back")
+	if h.a.page != pageNone {
+		t.Fatalf("went back to a deleted thread: page %d", h.a.page)
+	}
+}
+
 func TestPairAgainPrefillsTheServer(t *testing.T) {
 	h := newHarness(t, true, nil)
-	h.openSettings()
+	h.openSettingsPage("Servers")
 	h.click("Pair again")
 	if h.a.page != pagePair || h.a.pair.host != "http://box:3773" {
 		t.Fatalf("page %d host %q", h.a.page, h.a.pair.host)

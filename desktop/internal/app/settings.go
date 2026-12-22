@@ -61,18 +61,34 @@ func savePrefs(path string, p prefs) error {
 }
 
 type settingsForm struct {
+	page          string // title of the page shown
+	returnTo      string // sidebar item id that was open before
 	confirmRemove string // environment id waiting for a second click
 	revoking      map[string]bool
 	err           string
 }
 
 func (a *App) openSettings() {
+	if a.page == pageSettings {
+		return
+	}
 	a.leavePage()
+	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}}
 	a.page, a.selected = pageSettings, ""
-	a.settings = settingsForm{revoking: map[string]bool{}}
 	for _, e := range a.envs {
 		e.watchAccess()
 	}
+}
+
+// closeSettings goes back to the thread settings were opened over.
+func (a *App) closeSettings() {
+	if a.settings.returnTo == "" {
+		a.leavePage()
+		a.page = pageNone
+		return
+	}
+	a.choose(a.settings.returnTo)
+	a.shellChanged(a.envID, nil) // closes a thread deleted in the meantime
 }
 
 func (a *App) openPair(host string) {
@@ -96,6 +112,57 @@ func (a *App) setTheme(theme string) {
 	})
 }
 
+type settingsPage struct {
+	title string
+	icon  *ui.SVG
+	view  func(a *App, c *ui.Context)
+}
+
+type settingsGroup struct {
+	heading string // empty sets the group apart by space alone
+	pages   []settingsPage
+}
+
+// settingsGroups follows T3's order and headings
+// (SettingsSidebarNav.tsx), with only the pages this client can fill.
+var settingsGroups = []settingsGroup{
+	{"", []settingsPage{
+		{"Appearance", iconPalette, (*App).appearanceSettings},
+		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
+	}},
+	{"Code", []settingsPage{
+		{"Source control & issues", iconGitBranch, (*App).issueTrackerSettings},
+	}},
+	{"Connections", []settingsPage{
+		{"Servers", iconServer, (*App).serverSettings},
+		{"Paired devices", iconShieldCheck, (*App).deviceSettings},
+	}},
+}
+
+// settingsNav stands in for the sidebar while settings are open.
+func (a *App) settingsNav(c *ui.Context) {
+	ui.Column(c).Fill().Background(pal(c).sidebar).Children(func() {
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Gap(2).Padding(10, 8).Children(func() {
+				if ghostRow(c, iconArrowLeft, "Back", false).Clicked() {
+					a.closeSettings()
+				}
+				for _, g := range settingsGroups {
+					gap := ui.Column(c).Padding(12, 0, 0, 0)
+					if g.heading != "" {
+						gap.Children(func() { sectionLabel(c, g.heading).FontSize(12).Padding(0, 10, 4, 10) })
+					}
+					for _, p := range g.pages {
+						if ghostRow(c, p.icon, p.title, a.settings.page == p.title).Clicked() {
+							a.settings.page, a.settings.err, a.settings.confirmRemove = p.title, "", ""
+						}
+					}
+				}
+			})
+		})
+	})
+}
+
 func (a *App) settingsView(c *ui.Context) {
 	t := c.Theme()
 	winW, _ := c.Size()
@@ -103,28 +170,28 @@ func (a *App) settingsView(c *ui.Context) {
 	if winW-a.sidebarWidth < 480 {
 		pad = 12
 	}
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Row(c).Justify(ui.Center).Padding(32, pad).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(640).Gap(10).Children(func() {
-				ui.Text(c, "Settings").FontSize(20).FontWeight(600).Margin(0, 0, 8, 0)
-				if a.settings.err != "" {
-					ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
-				}
-
-				a.appearanceSection(c)
-				a.serversSection(c)
-				a.issueTrackersSection(c)
-				a.shortcutsSection(c)
-				// Future sections (notifications I, appearance L, keybindings M) hook in here
-				// as their own methods to keep merge conflicts local to this orchestrator.
+	for _, g := range settingsGroups {
+		for _, p := range g.pages {
+			if p.title != a.settings.page {
+				continue
+			}
+			ui.Scroll(c.Key("settings|" + p.title)).Grow(1).Children(func() {
+				ui.Row(c).Justify(ui.Center).Padding(32, pad).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).MaxWidth(640).Gap(10).Children(func() {
+						ui.Text(c, p.title).FontSize(20).FontWeight(600).Margin(0, 0, 8, 0)
+						if a.settings.err != "" {
+							ui.Text(c, a.settings.err).Wrap().TextColor(t.Danger)
+						}
+						p.view(a, c)
+					})
+				})
 			})
-		})
-	})
+		}
+	}
 }
 
-func (a *App) appearanceSection(c *ui.Context) {
+func (a *App) appearanceSettings(c *ui.Context) {
 	t := c.Theme()
-	sectionLabel(c, "Appearance").Margin(8, 0, 0, 0)
 	card(c).Padding(12, 16).Children(func() {
 		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Basis(120).Gap(2).Children(func() {
@@ -139,9 +206,9 @@ func (a *App) appearanceSection(c *ui.Context) {
 	})
 }
 
-func (a *App) serversSection(c *ui.Context) {
-	ui.Row(c).Wrap().GapY(8).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
-		sectionLabel(c, "Servers").Grow(1)
+func (a *App) serverSettings(c *ui.Context) {
+	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "The machines that run your agents.").Wrap().Grow(1).Basis(120).TextColor(c.Theme().TextMuted)
 		if ui.Button(c, "Pair a server").Clicked() {
 			a.openPair("")
 		}
@@ -151,9 +218,8 @@ func (a *App) serversSection(c *ui.Context) {
 	}
 }
 
-func (a *App) shortcutsSection(c *ui.Context) {
+func (a *App) keybindingSettings(c *ui.Context) {
 	t := c.Theme()
-	sectionLabel(c, "Shortcuts").Margin(16, 0, 0, 0)
 	card(c).Children(func() {
 		for i, s := range shortcutHelp() {
 			row := ui.Row(c).Wrap().GapX(12).GapY(4).Padding(10, 16).AlignItems(ui.Center)
@@ -179,18 +245,7 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 	t := c.Theme()
 	e.mu.Lock()
 	conn := e.conn
-	loaded := e.access.loaded
-	clients := slices.Clone(e.access.clients)
 	e.mu.Unlock()
-	slices.SortStableFunc(clients, func(x, y deviceSession) int {
-		switch {
-		case x.Current != y.Current:
-			return boolOrder(x.Current)
-		case x.Connected != y.Connected:
-			return boolOrder(x.Connected)
-		}
-		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
-	})
 
 	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
 		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -219,9 +274,36 @@ func (a *App) envSettings(c *ui.Context, e *Env) {
 					a.settings.confirmRemove = ""
 				}
 			})
-			return
 		}
-		ui.Text(c, "Paired devices").FontSize(12).TextColor(t.TextMuted).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+	})
+}
+
+func (a *App) deviceSettings(c *ui.Context) {
+	ui.Text(c, "Devices that can control each server. Revoke one to sign it out.").Wrap().TextColor(c.Theme().TextMuted)
+	for _, e := range a.envs {
+		a.envDevices(c, e)
+	}
+}
+
+func (a *App) envDevices(c *ui.Context, e *Env) {
+	t := c.Theme()
+	e.mu.Lock()
+	conn := e.conn
+	loaded := e.access.loaded
+	clients := slices.Clone(e.access.clients)
+	e.mu.Unlock()
+	slices.SortStableFunc(clients, func(x, y deviceSession) int {
+		switch {
+		case x.Current != y.Current:
+			return boolOrder(x.Current)
+		case x.Connected != y.Connected:
+			return boolOrder(x.Connected)
+		}
+		return strings.Compare(y.LastConnectedAt, x.LastConnectedAt)
+	})
+
+	card(c.Key(e.ID())).Gap(10).Padding(14, 16).Children(func() {
+		ui.Text(c, e.Label()).Bold()
 		if !loaded {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c)
@@ -304,6 +386,9 @@ func (a *App) removeEnv(id string) {
 		a.envs = slices.Delete(a.envs, i, i+1)
 		a.forgetDrafts(func(key string) bool { return strings.HasPrefix(key, id+"/") })
 		a.shellChanged(id, nil)
+		if parts := strings.SplitN(a.settings.returnTo, "|", 3); len(parts) == 3 && parts[1] == id {
+			a.settings.returnTo = ""
+		}
 		if a.envID == id {
 			a.envID, a.threadID, a.projectID = "", "", ""
 		}
