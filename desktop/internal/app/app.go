@@ -88,6 +88,8 @@ type App struct {
 	permissions    bool                            // the permissions menu is open
 	planOpen       map[string]bool                 // long plans shown whole, by env/item id
 	implementing   map[string]bool                 // plan ids sent to be implemented
+	modelCommands  map[string]string               // command id of the last model pick, per draft key
+	modelSeqs      map[string]int                  // the thread's stream has that pick from here on; 0 until the server answers
 	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
 	attachments    map[string][]attachment         // images per draft key
 	images         map[string]*imageState          // decoded chat images, by env/attachment id
@@ -160,6 +162,8 @@ func New(opts Options) *App {
 		queueBusy:      map[string]bool{},
 		questionDrafts: map[string]*questionDraft{},
 		models:         map[string]state.ModelSelection{},
+		modelCommands:  map[string]string{},
+		modelSeqs:      map[string]int{},
 		modes:          map[string]state.Modes{},
 		modeChanges:    map[string]*modeChange{},
 		planOpen:       map[string]bool{},

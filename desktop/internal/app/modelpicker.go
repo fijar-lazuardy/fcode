@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -67,14 +70,32 @@ func choiceLabel(d *state.OptionDescriptor, id string) string {
 func (a *App) setModel(e *Env, sel state.ModelSelection) {
 	key := a.draftKey(e)
 	a.models[key] = sel
-	if a.page == pageThread {
-		a.command(e, map[string]any{"type": "thread.model-selection.set", "threadId": a.threadID, "modelSelection": sel},
-			"Model not changed: ", func(err error) {
-				if err != nil {
-					delete(a.models, key)
-				}
-			})
+	if a.page != pageThread {
+		return
 	}
+	a.modelSeqs[key] = 0
+	id := session.NewID()
+	a.modelCommands[key] = id
+	cmd := map[string]any{"type": "thread.model-selection.set", "commandId": id, "threadId": a.threadID, "modelSelection": sel}
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Dispatch(ctx, cmd)
+	}, func(raw json.RawMessage, err error) {
+		if err != nil {
+			a.sendErr = "Model not changed: " + friendly(err)
+		}
+		if a.modelCommands[key] != id {
+			return // a newer pick is on its way
+		}
+		if err != nil {
+			delete(a.models, key)
+			return
+		}
+		var res struct {
+			Sequence int `json:"sequence"`
+		}
+		_ = json.Unmarshal(raw, &res)
+		a.modelSeqs[key] = res.Sequence
+	})
 }
 
 // modelButton is called with e.mu held.

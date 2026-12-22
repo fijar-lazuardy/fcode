@@ -153,6 +153,29 @@ func TestModelPickerSetsTheThreadModel(t *testing.T) {
 	}
 }
 
+// Another client can change the model right after this one did. Both changes
+// can arrive before a frame is drawn, and the last one is what the thread runs.
+func TestModelPickGivesWayToANewerChange(t *testing.T) {
+	haiku := &state.ModelSelection{InstanceID: "claude", Model: "haiku"}
+	h := openThread(t, threadSnap{model: haiku})
+	seq := 6
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) { seq++; return map[string]any{"sequence": seq}, nil }
+	event := func(seq int, model string) {
+		h.event(seq, "thread.model-selection-updated", map[string]any{"id": "t1", "projectId": "p1",
+			"modelSelection": map[string]any{"instanceId": "claude", "model": model}})
+	}
+	h.pickModel("Claude Sonnet") // sequence 7
+	h.click("Model")
+	event(6, "haiku") // older than the pick
+	if !h.tt.HasText("Sonnet") {
+		t.Fatalf("pick lost to an older event: %q", h.tt.Texts())
+	}
+	event(8, "haiku") // the pick's own event was never drawn
+	if !h.tt.HasText("Haiku") || h.tt.HasText("Sonnet") {
+		t.Fatalf("still shows the replaced pick: %q", h.tt.Texts())
+	}
+}
+
 func TestNewThreadRunsThePickedModel(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.b.opts.OnConfig(json.RawMessage(twoModels))

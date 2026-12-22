@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -40,6 +41,12 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"thread", func(*harness) {}},
 		{"changes", press("Show changes panel")},
 		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"attachments", func(h *harness) {
+			for i := range 6 {
+				h.a.attachments[envID+"/t1"] = append(h.a.attachments[envID+"/t1"], attachment{id: i + 1, name: fmt.Sprint(i, "-", longFile)})
+			}
+			h.settle()
+		}},
 		{"model", press("Model")},
 		{"git", press("Git operations")},
 		{"prs", press("Pull requests")},
