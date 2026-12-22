@@ -584,8 +584,9 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 	})
 }
 
-// gitBranchBadge renders the git branch indicator in the thread header.
-func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
+// gitBranchBadge renders the git branch indicator in the thread header. When
+// narrow it leaves out the branch and count, which its popover shows too.
+func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string, narrow bool) {
 	t := c.Theme()
 	gp := a.getGitPanel(e)
 	if !gp.isRepo && !gp.loading {
@@ -596,7 +597,7 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 		label = "git"
 	}
 
-	b := ui.ButtonBase(c).Label("Git operations").Tooltip("Git operations").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Label("Git operations").Tooltip("Git operations").Padding(4, 8).Radius(6).Gap(4).AlignItems(ui.Center).Shrink(1)
 	if gp.open {
 		b.Background(t.SurfacePressed)
 	} else if b.Hovered() {
@@ -604,11 +605,13 @@ func (a *App) gitBranchBadge(c *ui.Context, e *Env, cwd string) {
 	}
 	b.Children(func() {
 		ui.Icon(c, iconGitBranch).FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).NoWrap()
+		if !narrow {
+			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+		}
 		if gp.hasChanges {
 			ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
 		}
-		if gp.aheadCount > 0 {
+		if gp.aheadCount > 0 && !narrow {
 			ui.Text(c, fmt.Sprintf("↑%d", gp.aheadCount)).FontSize(10).TextColor(t.TextMuted)
 		}
 	})

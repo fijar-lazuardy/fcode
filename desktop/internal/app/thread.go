@@ -104,23 +104,29 @@ func (a *App) threadView(c *ui.Context, e *Env) {
 		}
 	}
 
+	winW, _ := c.Size()
+	narrow := winW-a.sidebarWidth < 480
+	gap, pad, minTitle := float32(10), float32(20), float32(80)
+	if narrow {
+		gap, pad, minTitle = 4, 12, 0
+	}
 	ui.Column(c).Grow(1).Children(func() {
-		ui.Row(c).Gap(10).Padding(0, 20).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, title).FontWeight(600).SingleLine().Grow(1)
-			if cwd != "" {
+		ui.Row(c).Gap(gap).Padding(0, pad).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			ui.Text(c, title).FontWeight(600).SingleLine().Grow(1).MinWidth(minTitle)
+			if cwd != "" && !narrow {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
 					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, shortenPath(cwd)).FontSize(11).TextColor(t.TextMuted).NoWrap()
+					ui.Text(c, shortenPath(cwd)).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 			}
 			if cwd != "" && a.page == pageThread {
-				a.gitBranchBadge(c, e, cwd)
+				a.gitBranchBadge(c, e, cwd, narrow)
 				if project != nil {
 					a.prBadge(c, e, project.ID)
 					a.issueBadge(c, e, project.ID)
 				}
 			}
-			if status != "" && status != "idle" {
+			if status != "" && status != "idle" && !narrow {
 				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
 			}
 			if cwd != "" && a.page == pageThread {
