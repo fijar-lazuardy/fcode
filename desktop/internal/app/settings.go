@@ -133,7 +133,7 @@ var settingsGroups = []settingsGroup{
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
-		{"Source control & issues", iconGitBranch, (*App).issueTrackerSettings},
+		{issueTrackerPage, iconGitBranch, (*App).issueTrackerSettings},
 	}},
 	{"Connections", []settingsPage{
 		{"Servers", iconServer, (*App).serverSettings},

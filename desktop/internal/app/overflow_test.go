@@ -201,7 +201,7 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 			t.Errorf("%s: the title is drawn into its row's padding", panel)
 		}
 		h.a.getPRPanel(e, "p1").open.Set(false)
-		h.a.getIssuePanel(e, "p1").open = false
+		h.a.getIssuePanel(e, "p1").open.Set(false)
 		h.settle()
 	}
 

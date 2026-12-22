@@ -66,6 +66,7 @@ func (a *App) changed() {
 // pick the server has caught up with. Bindings only read, so it goes here.
 func (a *App) reconcile() {
 	a.dropRename()
+	a.loadShownTrackers()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

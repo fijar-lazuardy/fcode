@@ -56,7 +56,7 @@ func TestIssueBrowserListsAndOpensDetail(t *testing.T) {
 	h.settle()
 
 	ip := h.a.getIssuePanel(e, "p1")
-	if !ip.open {
+	if !ip.open.Peek() {
 		t.Fatal("issue popover did not open")
 	}
 	if got := h.b.last("issues.list"); got == nil || got["state"] != "open" || got["projectId"] != "p1" || got["involvement"] != "all" {
@@ -109,7 +109,7 @@ func TestIssueInvolvementFilterRequeries(t *testing.T) {
 	h.settle()
 
 	ip := h.a.getIssuePanel(e, "p1")
-	ip.involvementIdx = 1 // "assigned"
+	ip.involvementIdx.Set(1) // "assigned"
 	ip.entries = nil
 	h.a.loadIssueList(e, "p1")
 	h.settle()
@@ -134,15 +134,15 @@ func TestIssueCommentAndSetState(t *testing.T) {
 		return json.RawMessage(`{"tracker":"jira","host":"acme.atlassian.net","scope":"ENG","key":"ENG-7","displayKey":"ENG-7","title":"x","url":"","author":null,"state":{"category":"open","name":"In Progress"},"assignees":[],"labels":[],"projectId":"p1","projectTitle":"App","writable":true,"capabilities":{"create":true,"edit":true,"comment":true,"labels":true,"assignees":true,"reactions":false,"templates":false,"linkedPullRequests":false,"events":true,"search":true},"viewerPermissions":{"setState":true,"comment":true,"edit":true,"labels":true,"assignees":true},"states":[{"category":"open","name":"In Progress"},{"category":"closed","name":"Done","closeReason":"done"}],"viewer":"a1","body":"","comments":[],"commentsCursor":null,"events":[],"linkedPullRequests":[]}`), nil
 	}
 
-	ip.commentDraft = "Looks good, shipping."
+	ip.commentDraft.Set("Looks good, shipping.")
 	h.a.addIssueComment(e, "p1", "Looks good, shipping.")
 	h.settle()
 	got := h.b.last("issues.comment")
 	if got == nil || got["tracker"] != "jira" || got["key"] != "ENG-7" || got["body"] != "Looks good, shipping." {
 		t.Fatalf("comment payload %v", got)
 	}
-	if ip.commentDraft != "" {
-		t.Fatalf("comment draft should clear after posting, got %q", ip.commentDraft)
+	if got := ip.commentDraft.Peek(); got != "" {
+		t.Fatalf("comment draft should clear after posting, got %q", got)
 	}
 	if h.b.last("issues.detail") == nil {
 		t.Fatal("comment should refresh the issue detail")
@@ -466,5 +466,39 @@ func TestIssueListLoadsAgainOnlyWhenNeeded(t *testing.T) {
 	h.settle()
 	if n := count(); n != 4 {
 		t.Fatalf("%d list requests after creating an issue while one was loading, want 4", n)
+	}
+}
+
+// An issue refreshes under the user, after a write or while its thread runs, so
+// that must not take the focus, what is typed or an open picker away.
+func TestIssueRefreshKeepsWhatTheUserIsDoing(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.b.reply["issues.detail"] = func(map[string]any) (any, error) { return json.RawMessage(issueWritableDetail), nil }
+	h.b.reply["issues.candidates"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"labels":[{"name":"ui"},{"name":"bug"}]}`), nil
+	}
+	e := h.a.env(h.a.envID)
+	ip := h.a.getIssuePanel(e, "p1")
+	ip.open.Set(true)
+	h.a.loadIssueDetail(e, "p1", issueListEntry{ProjectID: "p1", Tracker: "jira", Scope: "ENG", Key: "ENG-7"})
+	h.settle()
+
+	h.click("Write a comment…")
+	h.tt.Type("half ")
+	h.a.refreshIssueDetail(e, "p1")
+	h.settle()
+	h.tt.Type("done")
+	h.settle()
+	if got := ip.commentDraft.Peek(); got != "half done" {
+		t.Errorf("comment %q", got)
+	}
+
+	h.click("Edit labels")
+	h.click("bug")
+	h.a.refreshIssueDetail(e, "p1")
+	h.settle()
+	h.click("Apply")
+	if got := h.b.last("issues.update"); got == nil || len(got["labels"].([]any)) != 1 || got["labels"].([]any)[0] != "bug" {
+		t.Errorf("update %v", got)
 	}
 }

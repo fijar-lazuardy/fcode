@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -16,16 +19,17 @@ import (
 // to) and opens one for its detail, comments and events. The server's issue
 // service is authoritative; this step only reads.
 type issuePanel struct {
-	open           bool
+	open           *ui.Signal[bool]
 	loading        bool
 	err            string
-	stateIdx       int // segmented: 0 open, 1 all, 2 closed
-	involvementIdx int // segmented: 0 all, 1 assigned, 2 authored
+	stateIdx       *ui.Signal[int] // segmented: 0 open, 1 all, 2 closed
+	involvementIdx *ui.Signal[int] // segmented: 0 all, 1 assigned, 2 authored
 	entries        []issueListEntry
 	trackers       []issueTracker
 	scopes         []issueScopeRef
 	loadKey        string // the filter the list was last requested for
 	loadSeq        int    // numbers list requests; only the newest one's reply counts
+	scroll         *ui.ScrollState
 
 	selected      *issueListEntry
 	detail        *issueDetail
@@ -34,9 +38,9 @@ type issuePanel struct {
 	detailErr     string
 
 	// Writes (gated on the detail's capabilities + viewerPermissions).
-	commentDraft    string
+	commentDraft    *ui.Signal[string]
 	writing         bool // a comment/setState/update is in flight for the open issue
-	statePickerOpen bool
+	statePickerOpen *ui.Signal[bool]
 	writeErr        string
 
 	// Comment pagination: cursor for the next older page ("" once whole).
@@ -46,25 +50,43 @@ type issuePanel struct {
 
 	// Title/body edit mode.
 	editing   bool
-	editTitle string
-	editBody  string
+	editTitle *ui.Signal[string]
+	editBody  *ui.Signal[string]
 
 	// Label / assignee candidate pickers.
 	candidates         *issueCandidates
 	candidatesLoading  bool
-	labelPickerOpen    bool
+	labelPickerOpen    *ui.Signal[bool]
 	labelDraft         map[string]bool // label name -> selected
-	assigneePickerOpen bool
-	assigneeDraft      map[string]bool // candidate id -> selected
+	assigneePickerOpen *ui.Signal[bool]
+	assigneeDraft      map[string]bool // candidate id -> selected; nil until candidates are known
 
 	// New-issue composer (list view).
 	composing     bool
-	newTitle      string
-	newBody       string
+	newTitle      *ui.Signal[string]
+	newBody       *ui.Signal[string]
 	createScope   string // scope key the new issue is filed under
 	creating      bool
-	scopePickOpen bool
+	scopePickOpen *ui.Signal[bool]
 	createErr     string
+}
+
+func newIssuePanel() *issuePanel {
+	return &issuePanel{
+		open:               ui.NewSignal(false),
+		stateIdx:           ui.NewSignal(0),
+		involvementIdx:     ui.NewSignal(0),
+		scroll:             ui.NewScrollState(),
+		commentDraft:       ui.NewSignal(""),
+		statePickerOpen:    ui.NewSignal(false),
+		editTitle:          ui.NewSignal(""),
+		editBody:           ui.NewSignal(""),
+		labelPickerOpen:    ui.NewSignal(false),
+		assigneePickerOpen: ui.NewSignal(false),
+		newTitle:           ui.NewSignal(""),
+		newBody:            ui.NewSignal(""),
+		scopePickOpen:      ui.NewSignal(false),
+	}
 }
 
 type issueState struct {
@@ -211,19 +233,18 @@ func (a *App) getIssuePanel(e *Env, projectID string) *issuePanel {
 	}
 	ip := a.issuePanels[key]
 	if ip == nil {
-		ip = &issuePanel{}
+		ip = newIssuePanel()
 		a.issuePanels[key] = ip
 	}
 	return ip
 }
 
 // loadIssueList fetches the project's issues for the chosen filters, replacing
-// any load still running for older ones. Never takes e.mu, so the view may call
-// it while holding it.
+// any load still running for older ones.
 func (a *App) loadIssueList(e *Env, projectID string) {
 	ip := a.getIssuePanel(e, projectID)
-	wantState := issueStateFilters[ip.stateIdx]
-	wantInvolvement := issueInvolvementFilters[ip.involvementIdx]
+	wantState := issueStateFilters[ip.stateIdx.Peek()]
+	wantInvolvement := issueInvolvementFilters[ip.involvementIdx.Peek()]
 	wantKey := wantState + "/" + wantInvolvement
 	if ip.loadKey == wantKey && (ip.loading || ip.entries != nil) {
 		return
@@ -272,13 +293,13 @@ func (a *App) loadIssueDetail(e *Env, projectID string, entry issueListEntry) {
 	ip.detailLoading = true
 	ip.editing = false
 	ip.writeErr = ""
-	ip.commentDraft = ""
+	ip.commentDraft.Set("")
 	ip.commentsCursor = ""
 	ip.commentsErr = ""
 	ip.candidates = nil
 	ip.candidatesLoading = false
-	ip.labelPickerOpen = false
-	ip.assigneePickerOpen = false
+	ip.labelPickerOpen.Set(false)
+	ip.assigneePickerOpen.Set(false)
 	a.refreshIssueDetail(e, projectID)
 }
 
@@ -402,7 +423,7 @@ func (a *App) addIssueComment(e *Env, projectID, body string) {
 			ip.writeErr = friendly(err)
 			return
 		}
-		ip.commentDraft = ""
+		ip.commentDraft.Set("")
 		a.refreshIssueDetail(e, projectID)
 	})
 }
@@ -464,8 +485,8 @@ func (a *App) createIssue(e *Env, projectID string, scope issueScopeRef, title, 
 			return
 		}
 		ip.composing = false
-		ip.newTitle = ""
-		ip.newBody = ""
+		ip.newTitle.Set("")
+		ip.newBody.Set("")
 		ip.entries = nil
 		ip.loadKey = "" // a list already loading may predate the new issue
 		a.loadIssueList(e, projectID)
@@ -540,44 +561,463 @@ func (a *App) loadIssueCandidates(e *Env, projectID string) {
 			return
 		}
 		ip.candidates = &res
+		ip.seedAssignees()
 	})
+}
+
+// seedAssignees starts the open assignee picker from the current assignees,
+// once candidates are known.
+func (ip *issuePanel) seedAssignees() {
+	if !ip.assigneePickerOpen.Peek() || ip.assigneeDraft != nil || ip.candidates == nil || ip.detail == nil {
+		return
+	}
+	ip.assigneeDraft = map[string]bool{}
+	for _, cur := range ip.detail.Assignees {
+		for _, cand := range ip.candidates.Assignees {
+			if cand.Login == cur.Login || cand.ID == cur.Login {
+				ip.assigneeDraft[cand.ID] = true
+			}
+		}
+	}
 }
 
 // issueBadge renders the issues button in the thread header and its popover.
 func (a *App) issueBadge(e *Env, projectID string) {
-	// PORT: issueBadge waits for its port to MyGo 1.0.
+	if projectID == "" {
+		return
+	}
+	ip := a.getIssuePanel(e, projectID)
+	b := ui.ButtonBase().Label("Issues").Tooltip("Issues").
+		Style(style.Padding(5), style.Radius(6), lit(ip.open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+		Children(func() { ui.Icon(iconCircleDot).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted)) }).
+		OnClick(a.do(func() {
+			ip.open.Set(!ip.open.Peek())
+			if ip.open.Peek() {
+				a.loadIssueList(e, projectID)
+			}
+		}))
+	a.issuePopover(e, ip, projectID, b)
 }
 
 func (a *App) issuePopover(e *Env, ip *issuePanel, projectID string, anchor ui.Element) {
-	// PORT: issuePopover waits for its port to MyGo 1.0.
+	ui.PopoverBase(anchor, ip.open, func(panel ui.Element) {
+		panel.Style(style.Width(fitWindow(540)), style.MaxWidth(720))
+		card().Style(style.Gap(10), style.Padding(12, 14)).Children(func() {
+			// The pointer is new each time an issue is opened.
+			ui.DynamicOn(live(a, func() *issueListEntry { return ip.selected }), func(entry *issueListEntry) {
+				if entry != nil {
+					a.issueDetailView(e, ip, projectID, entry)
+				} else {
+					a.issueListView(e, ip, projectID)
+				}
+			})
+		})
+	}, ui.Placement{Align: style.End, Offset: 6})
 }
 
 func (a *App) issueListView(e *Env, ip *issuePanel, projectID string) {
-	// PORT: issueListView waits for its port to MyGo 1.0.
+	reload := a.do(func() {
+		ip.entries = nil
+		a.loadIssueList(e, projectID)
+	})
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Icon(iconCircleDot).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+		ui.Text("Issues").Style(style.FontWeight(600), style.FontSize(13))
+		ui.Spacer()
+		ui.Show(live(a, func() bool { return ip.loading }), func() { ui.Spinner() })
+		ui.Show(live(a, func() bool { return len(ip.scopes) > 0 }), func() {
+			iconButton(iconNewThread, "New issue").OnClick(a.do(func() {
+				ip.composing = !ip.composing
+				ip.createErr = ""
+				if ip.composing && ip.createScope == "" {
+					ip.createScope = ip.scopes[0].Scope
+				}
+			}))
+		})
+		iconButton(iconRefresh, "Refresh").OnClick(reload)
+		iconButton(iconX, "Close").OnClick(func() { ip.open.Set(false) })
+	})
+
+	ui.Show(live(a, func() bool { return ip.composing }), func() { a.issueComposer(e, ip, projectID) })
+
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		segmented(ip.stateIdx, "Open", "All", "Closed").Label("State").OnChange(reload)
+		segmented(ip.involvementIdx, "All", "Assigned", "Authored").Label("Involvement").OnChange(reload)
+	})
+
+	ui.DynamicOn(live(a, ip.listNote), func(n issueListNote) {
+		if n.text != "" {
+			color := style.Palette.TextMuted
+			if n.failed {
+				color = style.Palette.Danger
+			}
+			ui.Text(n.text).Style(style.FontSize(12), style.TextColor(color))
+			return
+		}
+		ui.List(live(a, func() []issueListEntry { return ip.entries }),
+			func(entry issueListEntry) string { return entry.key() },
+			func(entry issueListEntry, _ ui.ListRow) { a.issueEntryRow(e, projectID, entry) }).
+			Style(style.MaxHeight(420), style.Gap(2)).TrackScroll(ip.scroll)
+	})
 }
 
-func (a *App) issueEntryRow(e *Env, ip *issuePanel, projectID string, entry issueListEntry) {
-	// PORT: issueEntryRow waits for its port to MyGo 1.0.
+// issueListNote is what the issue list says in place of issues.
+type issueListNote struct {
+	text   string // empty while the list shows
+	failed bool
 }
 
-func (a *App) issueDetailView(e *Env, ip *issuePanel, projectID string) {
-	// PORT: issueDetailView waits for its port to MyGo 1.0.
+func (ip *issuePanel) listNote() issueListNote {
+	switch {
+	case ip.err != "":
+		return issueListNote{ip.err, true}
+	case ip.loading:
+		return issueListNote{}
+	case len(ip.trackers) == 0:
+		return issueListNote{text: "No issue tracker is connected for this project. Connect one in Settings."}
+	case !slices.ContainsFunc(ip.trackers, func(tr issueTracker) bool { return tr.Configured }):
+		for _, tr := range ip.trackers {
+			if tr.Detail != "" {
+				return issueListNote{text: tr.Detail}
+			}
+		}
+		return issueListNote{text: "The connected tracker is not reachable right now."}
+	case len(ip.entries) == 0:
+		return issueListNote{text: "No issues."}
+	}
+	return issueListNote{}
+}
+
+func (a *App) issueEntryRow(e *Env, projectID string, entry issueListEntry) {
+	ui.ButtonBase().Label(entry.Title).
+		Style(style.Padding(8, 10), style.Radius(8), style.Gap(8), style.Align(style.Start), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		Children(func() {
+			issueStateIcon(entry.State).Style(style.AlignSelf(style.Start))
+			ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(entry.DisplayKey).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(entry.Title).Style(style.FontSize(12), style.FontWeight(500), style.Grow(1), style.SingleLine(true))
+				})
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					if author := entry.Author.label(); author != "" {
+						ui.Text(author).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
+					}
+					for i := range entry.Assignees {
+						if name := entry.Assignees[i].label(); name != "" {
+							ui.Text("→ "+name).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
+						}
+					}
+					if entry.CommentCount > 0 {
+						ui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
+							ui.Icon(iconMessageCircle).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+							ui.Text(strconv.Itoa(entry.CommentCount)).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+						})
+					}
+					for _, l := range entry.Labels {
+						prLabelChip(l)
+					}
+				})
+			})
+		}).
+		OnClick(a.do(func() { a.loadIssueDetail(e, projectID, entry) }))
+}
+
+func (a *App) issueDetailView(e *Env, ip *issuePanel, projectID string, entry *issueListEntry) {
+	last := &issueDetail{} // shown until a view that lost its issue goes
+	detail := func() *issueDetail {
+		if ip.detail != nil {
+			last = ip.detail
+		}
+		return last
+	}
+	url := func() string {
+		if ip.detail != nil {
+			return ip.detail.URL
+		}
+		return entry.URL
+	}
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.ButtonBase().Label("Back to list").Tooltip("Back").
+			Style(style.Padding(4, 8), style.Radius(6), style.Gap(4), style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover))).
+			Children(func() {
+				ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(90))
+				ui.Text("Back").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(a.do(func() { ip.selected, ip.detail = nil, nil }))
+		ui.Spacer()
+		ui.Show(live(a, func() bool { return ip.detailLoading }), func() { ui.Spinner() })
+		ui.Show(live(a, func() bool {
+			d := ip.detail
+			return d != nil && d.Writable && d.Capabilities.Edit && d.ViewerPermissions.Edit && !ip.editing
+		}), func() {
+			iconButton(iconNewThread, "Edit title and description").OnClick(a.do(func() {
+				d := detail()
+				ip.editing = true
+				ip.editTitle.Set(d.Title)
+				ip.editBody.Set(d.Body)
+				ip.writeErr = ""
+			}))
+		})
+		ui.Show(live(a, func() bool { return url() != "" }), func() {
+			iconButton(iconEye, "Open in browser").OnClick(func() { ui.Current().OpenURL(url()) })
+		})
+		iconButton(iconX, "Close").OnClick(func() { ip.open.Set(false) })
+	})
+
+	const (
+		loading = iota
+		failed
+		loaded
+	)
+	ui.DynamicOn(live(a, func() int {
+		switch {
+		case ip.detailErr != "":
+			return failed
+		case ip.detail == nil:
+			return loading
+		}
+		return loaded
+	}), func(phase int) {
+		switch phase {
+		case failed:
+			ui.Text(live(a, func() string { return ip.detailErr })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		case loading:
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				issueStateIcon(entry.State)
+				ui.Text(entry.DisplayKey+"  "+entry.Title).Style(style.FontSize(13), style.FontWeight(600))
+			})
+		case loaded:
+			ui.ScrollView().Style(style.MaxHeight(440)).Children(func() {
+				ui.Column().Style(style.Gap(10), style.Padding(0, 2)).Children(func() { a.issueDetailBody(e, ip, projectID, detail) })
+			})
+		}
+	})
+}
+
+// issueDetailBody shows a loaded issue; detail is read in bindings only, as a
+// refresh replaces it while the view, with what is typed in it, stays.
+func (a *App) issueDetailBody(e *Env, ip *issuePanel, projectID string, detail func() *issueDetail) {
+	state := live(a, func() issueState { return detail().State })
+	ui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+		ui.DynamicOn(state, func(st issueState) { issueStateIcon(st).Style(style.AlignSelf(style.Start)) })
+		ui.Text(live(a, func() string {
+			if d := detail(); !ip.editing {
+				return d.DisplayKey + "  " + d.Title
+			}
+			return detail().DisplayKey
+		})).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1))
+	})
+
+	author := live(a, func() string { return detail().Author.label() })
+	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		a.issueStateControl(e, ip, projectID, detail)
+		ui.Show(func() bool { return author() != "" }, func() {
+			ui.Text(func() string { return "by " + author() }).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+		})
+		ui.Show(live(a, func() bool { return ip.writing }), func() { ui.Spinner() })
+	})
+
+	canAssignees := live(a, func() bool {
+		d := detail()
+		return d.Writable && d.Capabilities.Assignees && d.ViewerPermissions.Assignees
+	})
+	assignees := live(a, func() []prActor { return detail().Assignees })
+	ui.Show(func() bool { return len(assignees()) > 0 || canAssignees() }, func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			sectionLabel("Assignees")
+			forEach(assignees, func(as prActor) {
+				ui.Text(as.label()).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
+			})
+			ui.Show(func() bool { return len(assignees()) == 0 }, func() {
+				ui.Text("none").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Show(canAssignees, func() { a.issueAssigneePicker(e, ip, projectID) })
+		})
+	})
+
+	canLabels := live(a, func() bool {
+		d := detail()
+		return d.Writable && d.Capabilities.Labels && d.ViewerPermissions.Labels
+	})
+	labels := live(a, func() []prLabel { return detail().Labels })
+	ui.Show(func() bool { return len(labels()) > 0 || canLabels() }, func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			forEach(labels, prLabelChip)
+			ui.Show(canLabels, func() { a.issueLabelPicker(e, ip, projectID) })
+		})
+	})
+
+	body := live(a, func() string { return detail().Body })
+	ui.Show(live(a, func() bool { return ip.editing }), func() { a.issueEditForm(e, ip, projectID) }, func() {
+		ui.Show(func() bool { return strings.TrimSpace(body()) != "" }, func() {
+			ui.Column().Style(style.Gap(4)).Children(func() {
+				sectionLabel("Description")
+				ui.Column().Style(style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+					markdown.View(body, &a.md)
+				})
+			})
+		})
+	})
+
+	comments := live(a, func() []issueComment { return detail().Comments })
+	ui.Show(func() bool { return len(comments()) > 0 }, func() {
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			ui.DynamicOn(func() int { return len(comments()) }, func(n int) { sectionLabel(fmt.Sprintf("Comments (%d)", n)) })
+			forEach(comments, a.issueCommentRow)
+			ui.Show(live(a, func() bool { return ip.commentsCursor != "" }), func() {
+				ui.Show(live(a, func() bool { return ip.commentsLoading }), func() {
+					ui.Row().Style(style.Gap(6)).Children(func() {
+						ui.Spinner()
+						ui.Text("Loading older comments…").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					})
+				}, func() {
+					ui.Button("Load older comments").OnClick(a.do(func() { a.loadMoreComments(e, projectID) }))
+				})
+			})
+			ui.Show(live(a, func() bool { return ip.commentsErr != "" }), func() {
+				ui.Text(live(a, func() string { return ip.commentsErr })).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
+			})
+		})
+	})
+
+	events := live(a, func() []issueEvent { return detail().Events })
+	ui.Show(func() bool { return len(events()) > 0 }, func() {
+		ui.Column().Style(style.Gap(3)).Children(func() {
+			sectionLabel("Activity")
+			forEach(events, func(ev issueEvent) {
+				ui.Text(issueEventLine(ev)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			})
+		})
+	})
+
+	ui.Show(live(a, func() bool { return ip.writeErr != "" }), func() {
+		ui.Text(live(a, func() string { return ip.writeErr })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+	})
+
+	ui.Show(live(a, func() bool {
+		d := detail()
+		return d.Writable && d.Capabilities.Comment && d.ViewerPermissions.Comment
+	}), func() {
+		writing := live(a, func() bool { return ip.writing })
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			sectionLabel("Add a comment")
+			ui.TextAreaBase(ip.commentDraft).Placeholder("Write a comment…").Lines(2, 8).Disabled(writing)
+			ui.Row().Children(func() {
+				ui.Spacer()
+				ui.PrimaryButton("Comment").
+					Disabled(func() bool { return writing() || strings.TrimSpace(ip.commentDraft.Get()) == "" }).
+					OnClick(a.do(func() { a.addIssueComment(e, projectID, strings.TrimSpace(ip.commentDraft.Peek())) }))
+			})
+		})
+	})
+}
+
+// forEach makes a row for each item, in order. Rows are kept by place, as what
+// the server lists need not have ids of its own.
+func forEach[T any](items func() []T, row func(T)) {
+	type placed struct {
+		at   int
+		item T
+	}
+	ui.For(func() []placed {
+		var out []placed
+		for i, item := range items() {
+			out = append(out, placed{i, item})
+		}
+		return out
+	}, func(p placed) int { return p.at }, func(p placed) { row(p.item) })
 }
 
 // issueStateControl renders the current state: a picker when the viewer may
 // change it, a plain badge otherwise.
-func (a *App) issueStateControl(e *Env, ip *issuePanel, projectID string, d *issueDetail) {
-	// PORT: issueStateControl waits for its port to MyGo 1.0.
+func (a *App) issueStateControl(e *Env, ip *issuePanel, projectID string, detail func() *issueDetail) {
+	state := live(a, func() issueState { return detail().State })
+	ui.Show(live(a, func() bool {
+		d := detail()
+		return d.Writable && d.ViewerPermissions.SetState && len(d.States) > 0
+	}), func() {
+		label := func() string {
+			if name := state().Name; name != "" {
+				return name
+			}
+			return "State"
+		}
+		color := func() style.Color { return issueStateColor(state()) }
+		anchor := ui.ButtonBase().Label(label).Disabled(live(a, func() bool { return ip.writing })).
+			Style(style.Padding(2, 8), style.Radius(999), style.Gap(4), style.Align(style.Center),
+				style.Background(func() style.Color { return color().Alpha(0.14) })).
+			Children(func() {
+				ui.Text(label).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(color))
+				ui.Icon(iconChevron).Style(style.FontSize(9), style.TextColor(color))
+			}).
+			OnClick(func() { ip.statePickerOpen.Set(!ip.statePickerOpen.Peek()) })
+		ui.PopoverBase(anchor, ip.statePickerOpen, func(panel ui.Element) {
+			panel.Style(style.Width(220))
+			card().Style(style.Gap(2), style.Padding(6)).Children(func() {
+				forEach(live(a, func() []issueState { return detail().States }), func(st issueState) {
+					textMenuRow("st-"+st.Name, st.Name).OnClick(a.do(func() {
+						ip.statePickerOpen.Set(false)
+						if st.Name != detail().State.Name {
+							a.setIssueState(e, projectID, st.Name)
+						}
+					}))
+				})
+			})
+		}, ui.Placement{Offset: 4})
+	}, func() { ui.DynamicOn(state, issueStateBadge) })
 }
 
 // issueComposer is the new-issue form in the list view.
 func (a *App) issueComposer(e *Env, ip *issuePanel, projectID string) {
-	// PORT: issueComposer waits for its port to MyGo 1.0.
+	creating := live(a, func() bool { return ip.creating })
+	card().Style(style.Gap(8), style.Padding(10, 12), style.Background(style.Palette.SurfaceHover)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text("New issue").Style(style.FontWeight(600), style.FontSize(12), style.Grow(1))
+			ui.Show(creating, func() { ui.Spinner() })
+		})
+		ui.Show(live(a, func() bool { return len(ip.scopes) > 1 }), func() { a.issueScopeSelect(ip) })
+		ui.TextInput(ip.newTitle).Placeholder("Short summary").Label("Title").Disabled(creating).AutoFocus()
+		ui.TextAreaBase(ip.newBody).Placeholder("Describe the issue (optional)").Lines(3, 10).Disabled(creating)
+		ui.Show(live(a, func() bool { return ip.createErr != "" }), func() {
+			ui.Text(live(a, func() string { return ip.createErr })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		})
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Spacer()
+			ui.Button("Cancel").Disabled(creating).OnClick(a.do(func() { ip.composing = false }))
+			ui.PrimaryButton("Create").
+				Disabled(func() bool { return creating() || strings.TrimSpace(ip.newTitle.Get()) == "" }).
+				OnClick(a.do(func() {
+					if scope, ok := ip.scopeByKey(ip.createScope); ok {
+						a.createIssue(e, projectID, scope, strings.TrimSpace(ip.newTitle.Peek()), ip.newBody.Peek())
+					}
+				}))
+		})
+	})
 }
 
 // issueScopeSelect picks which scope a new issue is filed under.
-func (a *App) issueScopeSelect(e *Env, ip *issuePanel) {
-	// PORT: issueScopeSelect waits for its port to MyGo 1.0.
+func (a *App) issueScopeSelect(ip *issuePanel) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text("In").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		anchor := ui.Button(live(a, func() string {
+			if sc, ok := ip.scopeByKey(ip.createScope); ok {
+				return sc.Scope
+			}
+			return ip.createScope
+		})).Disabled(live(a, func() bool { return ip.creating })).
+			OnClick(func() { ip.scopePickOpen.Set(!ip.scopePickOpen.Peek()) })
+		ui.PopoverBase(anchor, ip.scopePickOpen, func(panel ui.Element) {
+			panel.Style(style.Width(220))
+			card().Style(style.Gap(2), style.Padding(6)).Children(func() {
+				forEach(live(a, func() []issueScopeRef { return ip.scopes }), func(sc issueScopeRef) {
+					textMenuRow("nsc-"+sc.Scope, sc.Scope).OnClick(a.do(func() {
+						ip.createScope = sc.Scope
+						ip.scopePickOpen.Set(false)
+					}))
+				})
+			})
+		}, ui.Placement{Offset: 4})
+	})
 }
 
 func (ip *issuePanel) scopeByKey(key string) (issueScopeRef, bool) {
@@ -593,7 +1033,7 @@ func (ip *issuePanel) scopeByKey(key string) (issueScopeRef, bool) {
 }
 
 func (a *App) issueCommentRow(cm issueComment) {
-	ui.Column().Key("cmt-"+cm.ID).Style(style.Gap(3), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(3), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		if author := cm.Author.label(); author != "" {
 			ui.Text(author).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Text))
 		}
@@ -605,23 +1045,139 @@ func (a *App) issueCommentRow(cm issueComment) {
 
 // issueEditForm swaps the title and description for editable fields.
 func (a *App) issueEditForm(e *Env, ip *issuePanel, projectID string) {
-	// PORT: issueEditForm waits for its port to MyGo 1.0.
+	writing := live(a, func() bool { return ip.writing })
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.TextInput(ip.editTitle).Placeholder("Short summary").Label("Title").Disabled(writing).AutoFocus()
+		ui.TextAreaBase(ip.editBody).Placeholder("Description (markdown)").Lines(3, 12).Disabled(writing)
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Spacer()
+			ui.Button("Cancel").Disabled(writing).OnClick(a.do(func() { ip.editing = false }))
+			ui.PrimaryButton("Save").
+				Disabled(func() bool { return writing() || strings.TrimSpace(ip.editTitle.Get()) == "" }).
+				OnClick(a.do(func() {
+					a.updateIssue(e, projectID, map[string]any{
+						"title": strings.TrimSpace(ip.editTitle.Peek()),
+						"body":  ip.editBody.Peek(),
+					}, func() { ip.editing = false })
+				}))
+		})
+	})
 }
 
 // issueLabelPicker toggles the issue's labels against the scope's candidates.
-func (a *App) issueLabelPicker(e *Env, ip *issuePanel, projectID string, d *issueDetail) {
-	// PORT: issueLabelPicker waits for its port to MyGo 1.0.
+func (a *App) issueLabelPicker(e *Env, ip *issuePanel, projectID string) {
+	anchor := ui.Button("Edit labels").Disabled(live(a, func() bool { return ip.writing })).OnClick(a.do(func() {
+		ip.labelPickerOpen.Set(!ip.labelPickerOpen.Peek())
+		if !ip.labelPickerOpen.Peek() || ip.detail == nil {
+			return
+		}
+		ip.labelDraft = map[string]bool{}
+		for _, l := range ip.detail.Labels {
+			ip.labelDraft[l.Name] = true
+		}
+		a.loadIssueCandidates(e, projectID)
+	}))
+	options := func() []issueOption {
+		var out []issueOption
+		if ip.candidates != nil {
+			for _, l := range ip.candidates.Labels {
+				out = append(out, issueOption{l.Name, l.Name})
+			}
+		}
+		return out
+	}
+	a.issueCheckPicker(ip, anchor, ip.labelPickerOpen, "No labels available.", options, func() map[string]bool { return ip.labelDraft }, func() {
+		a.updateIssue(e, projectID, map[string]any{"labels": selectedKeys(ip.labelDraft)}, nil)
+	})
 }
 
 // issueAssigneePicker toggles the issue's assignees against the candidates.
-func (a *App) issueAssigneePicker(e *Env, ip *issuePanel, projectID string, d *issueDetail) {
-	// PORT: issueAssigneePicker waits for its port to MyGo 1.0.
+func (a *App) issueAssigneePicker(e *Env, ip *issuePanel, projectID string) {
+	anchor := ui.Button("Edit").Disabled(live(a, func() bool { return ip.writing })).OnClick(a.do(func() {
+		ip.assigneePickerOpen.Set(!ip.assigneePickerOpen.Peek())
+		if ip.assigneePickerOpen.Peek() {
+			ip.assigneeDraft = nil
+			ip.seedAssignees()
+			a.loadIssueCandidates(e, projectID)
+		}
+	}))
+	options := func() []issueOption {
+		var out []issueOption
+		if ip.candidates != nil {
+			for _, cand := range ip.candidates.Assignees {
+				out = append(out, issueOption{cand.ID, cand.label()})
+			}
+		}
+		return out
+	}
+	a.issueCheckPicker(ip, anchor, ip.assigneePickerOpen, "No assignable people.", options, func() map[string]bool { return ip.assigneeDraft }, func() {
+		a.updateIssue(e, projectID, map[string]any{"assignees": selectedKeys(ip.assigneeDraft)}, nil)
+	})
+}
+
+// issueOption is a candidate of a label or assignee picker.
+type issueOption struct{ id, label string }
+
+// issueCheckPicker is the popover both pickers share: the candidates to toggle
+// in the draft, and Apply.
+func (a *App) issueCheckPicker(ip *issuePanel, anchor ui.Element, open *ui.Signal[bool], none string, options func() []issueOption, draft func() map[string]bool, apply func()) {
+	const (
+		loading = iota
+		empty
+		ready
+	)
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		panel.Style(style.Width(260))
+		card().Style(style.Gap(4), style.Padding(8)).Children(func() {
+			ui.DynamicOn(live(a, func() int {
+				switch {
+				case ip.candidatesLoading && ip.candidates == nil:
+					return loading
+				case len(options()) == 0:
+					return empty
+				}
+				return ready
+			}), func(phase int) {
+				switch phase {
+				case loading:
+					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Spinner()
+						ui.Text("Loading…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					})
+				case empty:
+					ui.Text(none).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				case ready:
+					ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+						forEach(live(a, options), func(o issueOption) {
+							issueCheckRow(o.label, live(a, func() bool { return draft()[o.id] })).
+								OnClick(a.do(func() { draft()[o.id] = !draft()[o.id] }))
+						})
+					})
+					ui.Row().Children(func() {
+						ui.Spacer()
+						ui.PrimaryButton("Apply").Disabled(live(a, func() bool { return ip.writing })).OnClick(a.do(func() {
+							open.Set(false)
+							apply()
+						}))
+					})
+				}
+			})
+		})
+	}, ui.Placement{Offset: 4})
 }
 
 // issueCheckRow is a menu row with a leading check when selected.
-func issueCheckRow(key, label string, selected bool) ui.Element {
-	// PORT: issueCheckRow waits for its port to MyGo 1.0.
-	return ui.Box()
+func issueCheckRow(label string, selected func() bool) ui.Element {
+	return ui.ButtonBase().Label(label).
+		Style(style.Padding(6, 8), style.Radius(6), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		Children(func() {
+			ui.Show(selected, func() {
+				ui.Icon(iconCheck).Style(style.FontSize(13), style.TextColor(style.Palette.Accent))
+			}, func() {
+				ui.Box().Style(style.Width(13))
+			})
+			ui.Text(label).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
+		})
 }
 
 // selectedKeys returns the keys whose value is true, sorted for stable payloads.
@@ -638,24 +1194,24 @@ func selectedKeys(m map[string]bool) []string {
 
 // --- small rendering helpers -------------------------------------------------
 
-func issueStateIcon(s issueState) {
-	color := style.Palette.Success
+func issueStateColor(s issueState) style.Color {
 	if s.Category == "closed" {
-		color = style.Palette.Accent
+		return style.Palette.Accent
 	}
-	ui.Icon(iconCircleDot).Style(style.FontSize(14), style.TextColor(color))
+	return style.Palette.Success
+}
+
+func issueStateIcon(s issueState) ui.Element {
+	return ui.Icon(iconCircleDot).Style(style.FontSize(14), style.TextColor(issueStateColor(s)))
 }
 
 func issueStateBadge(s issueState) {
-	color := style.Palette.Success
-	if s.Category == "closed" {
-		color = style.Palette.Accent
-	}
+	color := issueStateColor(s)
 	label := s.Name
 	if label == "" {
 		label = strings.ToUpper(s.Category[:1]) + s.Category[1:]
 	}
-	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
+	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(color.Alpha(0.14))).Children(func() {
 		ui.Text(label).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(color))
 	})
 }
