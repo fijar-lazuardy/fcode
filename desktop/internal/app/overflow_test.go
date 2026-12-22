@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"fmt"
 	"image"
 	"strings"
 	"testing"
@@ -108,5 +110,38 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 // Long names in the @ menu are cut in the middle, with a "…", so that files
 // differing in their ending or folder can still be told apart.
 func TestMentionMenuShowsWhereLongNamesAreCut(t *testing.T) {
-	t.Skip("PORT")
+	for _, width := range []int{1100, 480} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			menu := func(path string) []byte {
+				h := mentionThread(t, []map[string]any{{"path": path, "kind": "file"}})
+				h.resize(float32(width), 760)
+				h.settle()
+				h.click("Message")
+				h.tt.Type("@a")
+				h.settle()
+				h.withinWindow(float32(width))
+				if r, ok := h.tt.Find(pathDir(path)); !ok || r.W < 50 {
+					t.Fatalf("the folder has %v; texts %q", r, h.tt.Texts())
+				}
+				return h.tt.Image().Pix
+			}
+			base := strings.Repeat("unbroken_file_name_", 7)
+			one := menu("services/a/" + base + "handler.go")
+			for _, other := range []string{"services/a/" + base + "handler.ts", "services/b/" + base + "handler.go"} {
+				if bytes.Equal(one, menu(other)) {
+					t.Errorf("%s looks the same as the first file", other)
+				}
+			}
+		})
+	}
+
+	h := mentionThread(t, []map[string]any{{"path": longPath, "kind": "file"}, {"path": strings.Replace(longPath, "end.go", "end_test.go", 1), "kind": "file"},
+		{"path": "src/app.go", "kind": "file"}, {"path": "src/app_test.go", "kind": "file"}})
+	h.click("Message")
+	h.tt.Type("@a")
+	h.settle()
+	h.snapshot("mention-long")
+	h.resize(480, 760)
+	h.settle()
+	h.snapshot("mention-long-narrow")
 }

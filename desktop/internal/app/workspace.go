@@ -5,17 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // workspaceChoice is where a new thread runs: the project folder, or a fresh
 // server-side worktree branched from base. It sticks per project.
 type workspaceChoice struct {
-	worktree bool
-	base     string
-	refs     []string // local branches; nil until loaded
-	notRepo  bool
-	loading  bool
-	err      string
+	where   *ui.Signal[int]    // 0 for the project folder, 1 for a new worktree
+	base    *ui.Signal[string] // branch
+	refs    []string           // local branches; nil until loaded
+	notRepo bool
+	loading bool
+	err     string
 }
 
 type refsResult struct {
@@ -27,10 +30,12 @@ type refsResult struct {
 	} `json:"refs"`
 }
 
+func (w *workspaceChoice) worktree() bool { return w.where.Peek() == 1 }
+
 func (a *App) workspace(key string) *workspaceChoice {
 	w := a.workspaces[key]
 	if w == nil {
-		w = &workspaceChoice{}
+		w = &workspaceChoice{where: ui.NewSignal(0), base: ui.NewSignal("")}
 		a.workspaces[key] = w
 	}
 	return w
@@ -42,7 +47,7 @@ func (a *App) refreshRefs() {
 	if e == nil || a.page != pageNewThread {
 		return
 	}
-	if w := a.workspaces[a.draftKey(e)]; w != nil && w.worktree {
+	if w := a.workspaces[a.draftKey(e)]; w != nil && w.worktree() {
 		e.lock()
 		root := a.projectRoot(e)
 		e.unlock()
@@ -60,7 +65,6 @@ func (a *App) projectRoot(e *Env) string {
 	return ""
 }
 
-// loadRefs never takes e.mu, so the view may call it while holding it.
 func (a *App) loadRefs(e *Env, root string) {
 	w := a.workspace(a.draftKey(e))
 	if root == "" || w.loading {
@@ -93,31 +97,66 @@ func (a *App) loadRefs(e *Env, root string) {
 				current = r.Name
 			}
 		}
-		if !slices.Contains(w.refs, w.base) {
-			w.base = firstNonEmpty(def, current, firstOf(w.refs))
+		if !slices.Contains(w.refs, w.base.Peek()) {
+			w.base.Set(firstNonEmpty(def, current, firstOf(w.refs)))
 		}
 	})
 }
 
-// workspacePicker sits in the composer toolbar of the new-thread page.
-// Called with e.mu held.
+// workspacePicker sits above the composer of the new-thread page.
 func (a *App) workspacePicker(e *Env) {
-	// PORT: workspacePicker waits for its port to MyGo 1.0.
+	w := a.workspace(a.draftKey(e))
+	segmented(w.where, "Project folder", "New worktree").Label("Run in").OnChange(a.do(func() {
+		if w.worktree() {
+			e.lock()
+			root := a.projectRoot(e)
+			e.unlock()
+			a.loadRefs(e, root)
+		}
+		a.refs.composer.Focus()
+	}))
+	ui.Show(func() bool { return w.where.Get() == 1 }, func() {
+		ui.DynamicOn(live(a, func() string {
+			switch {
+			case w.loading:
+				return "loading"
+			case w.err != "":
+				return "error"
+			case w.notRepo:
+				return "none"
+			case len(w.refs) > 0:
+				return "refs"
+			}
+			return ""
+		}), func(show string) {
+			switch show {
+			case "loading":
+				ui.Spinner()
+			case "error":
+				ui.Text(live(a, func() string { return w.err })).Style(s.TextColor(s.Palette.Danger))
+			case "none":
+				ui.Text("Not a Git repository").Style(s.TextColor(s.Palette.TextMuted))
+			case "refs":
+				ui.Select(w.base, live(a, func() []string { return slices.Clone(w.refs) })).Label("Branch from").
+					OnChange(a.do(func() { a.refs.composer.Focus() }))
+			}
+		})
+	})
 }
 
 // workspaceStrategy is the launch's workspaceStrategy for the page's choice.
 func (a *App) workspaceStrategy(key string) (map[string]any, error) {
 	w := a.workspaces[key]
-	if w == nil || !w.worktree {
+	if w == nil || !w.worktree() {
 		return map[string]any{"type": "root"}, nil
 	}
 	switch {
 	case w.notRepo:
 		return nil, errors.New("this project is not a Git repository, so it cannot have worktrees")
-	case w.base == "":
+	case w.base.Peek() == "":
 		return nil, errors.New("pick a branch to start the worktree from")
 	}
-	return map[string]any{"type": "worktree", "baseRef": w.base}, nil
+	return map[string]any{"type": "worktree", "baseRef": w.base.Peek()}, nil
 }
 
 func firstOf(list []string) string {

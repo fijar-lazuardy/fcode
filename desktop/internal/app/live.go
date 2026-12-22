@@ -66,6 +66,7 @@ func (a *App) changed() {
 // pick the server has caught up with. Bindings only read, so it goes here.
 func (a *App) reconcile() {
 	a.dropRename()
+	a.reconcileComposer()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.
@@ -90,4 +91,5 @@ func (a *App) syncWindow() {
 type viewRefs struct {
 	window   *ui.Context
 	composer ui.Element
+	message  *ui.TextAreaElement // composer, for its caret
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -34,8 +36,8 @@ type menuItem struct {
 	provider string
 	label    string
 	sub      string
-	insert   string                // text put in place of the trigger word
-	picker   *state.ModelSelection // set for the /model built-in: open the picker
+	insert   string // text put in place of the trigger word
+	picker   bool   // the /model built-in: open the model picker instead
 }
 
 // mentionState drives the composer's trigger menus (@ files/models, / commands,
@@ -47,7 +49,6 @@ type mentionState struct {
 	start int // rune offset of the trigger in the draft
 	end   int // rune offset of the caret
 	index int
-	items []menuItem // rebuilt each frame for the active trigger
 
 	// Only the path trigger searches the server for files.
 	loading  bool
@@ -59,18 +60,13 @@ type mentionState struct {
 
 	dismissed    bool
 	dismissedFor string
-	accept       bool
-	popOpen      bool
+	open         *ui.Signal[bool] // whether it shows, see reconcileComposer
 }
 
-func (a *App) mentionOpen() bool {
+// mentionVisible reports whether the menu shows. Called with e.mu held.
+func (a *App) mentionVisible(e *Env) bool {
 	m := &a.mention
-	return m.kind != trigNone && !m.dismissed && len(m.items) > 0
-}
-
-func (a *App) mentionVisible() bool {
-	m := &a.mention
-	return m.kind != trigNone && !m.dismissed && (m.loading || len(m.items) > 0 || m.err != "")
+	return m.kind != trigNone && m.key == a.draftKey(e) && !m.dismissed && (m.loading || m.err != "" || len(a.menuItems(e)) > 0)
 }
 
 func isTriggerSpace(r rune) bool {
@@ -139,15 +135,81 @@ func detectPathTrigger(runes []rune, caret int) (query string, start int, ok boo
 	return q, s, true
 }
 
-// mentionMenu runs the composer's trigger menus below (above) the message box.
-// cwd is where @-files are searched; inst is the current provider instance.
-func (a *App) mentionMenu(e *Env, ta ui.Element, key, cwd, inst string, draft *string) {
-	// PORT: mentionMenu waits for its port to MyGo 1.0.
+// mentionMenu shows the composer's trigger menus above its text area.
+func (a *App) mentionMenu(e *Env, key string, area *ui.TextAreaElement) {
+	// The text area tells no one that its caret moved.
+	ui.AfterFrame(func() { a.trackMention(e, key, area) })
+	ui.Watch(a.mention.open.Get, func(open, _ bool) {
+		if open {
+			return
+		}
+		e.lock()
+		pressedOutside := a.mentionVisible(e)
+		e.unlock()
+		if pressedOutside {
+			a.dismissMention()
+		}
+	})
+	a.mentionPopover(e, area)
 }
 
-// buildMenuItems lists the rows for the active trigger. Only the path trigger's
-// file rows arrive asynchronously; the rest come from the config.
-func (a *App) buildMenuItems(e *Env, inst string) []menuItem {
+// trackMention brings the menu to the word at the caret.
+func (a *App) trackMention(e *Env, key string, area *ui.TextAreaElement) {
+	m := &a.mention
+	from, caret := area.TextSelection()
+	kind, query, start := trigNone, "", 0
+	if from == caret { // a caret, not a selection
+		kind, query, start = detectTrigger([]rune(a.draft(key).Peek()), caret)
+	}
+	cwd := ""
+	if kind != trigNone {
+		e.lock()
+		cwd = a.composerCwd(e, a.loaded(e))
+		if kind == trigPath && cwd == "" || kind == trigSkill && !a.hasInvocableSkills(e, a.composerInstance(e)) {
+			kind = trigNone
+		}
+		e.unlock()
+	}
+	switch {
+	case kind == trigNone:
+		if m.kind != trigNone || m.key != key {
+			a.resetMention(key)
+			a.changed()
+		}
+		return
+	case m.key != key:
+		a.resetMention(key)
+	case m.kind == kind && m.query == query && m.start == start && m.end == caret:
+		return
+	}
+	if m.dismissed && query != m.dismissedFor {
+		m.dismissed = false
+	}
+	m.kind, m.query, m.start, m.end = kind, query, start, caret
+	if kind == trigPath && !m.dismissed && (!m.queried || query != m.searched) {
+		a.mentionSearch(e, key, cwd, query)
+	}
+	a.changed()
+}
+
+// resetMention leaves no menu; a search on its way still counts as an old one.
+func (a *App) resetMention(key string) {
+	a.mention = mentionState{key: key, open: a.mention.open, reqSeq: a.mention.reqSeq}
+}
+
+func (a *App) dismissMention() {
+	a.mention.dismissed, a.mention.dismissedFor = true, a.mention.query
+}
+
+// composerInstance is the provider instance the composer runs on. Called with
+// e.mu held.
+func (a *App) composerInstance(e *Env) string {
+	sel, _ := a.currentModel(e, a.loaded(e))
+	return sel.InstanceID
+}
+
+// menuItems lists the rows for the active trigger. Called with e.mu held.
+func (a *App) menuItems(e *Env) []menuItem {
 	m := &a.mention
 	switch m.kind {
 	case trigPath:
@@ -157,11 +219,23 @@ func (a *App) buildMenuItems(e *Env, inst string) []menuItem {
 		}
 		return items
 	case trigSlash:
-		return a.slashItems(e, inst, m.query)
+		return a.slashItems(e, a.composerInstance(e), m.query)
 	case trigSkill:
-		return a.skillItems(e, inst, m.query)
+		return a.skillItems(e, a.composerInstance(e), m.query)
 	}
 	return nil
+}
+
+// acceptMention puts item in place of the trigger word.
+func (a *App) acceptMention(e *Env, area *ui.TextAreaElement, item menuItem) {
+	m := &a.mention
+	if item.picker {
+		area.ReplaceText(m.start, m.end, "")
+		a.openPicker(e)
+	} else {
+		area.ReplaceText(m.start, m.end, item.insert+" ")
+	}
+	a.resetMention(m.key)
 }
 
 const menuItemLimit = 10
@@ -200,8 +274,7 @@ func (a *App) modelItems(e *Env, query string) []menuItem {
 func (a *App) slashItems(e *Env, inst, query string) []menuItem {
 	var out []menuItem
 	if containsFold("model", query) {
-		sel := state.ModelSelection{InstanceID: inst}
-		out = append(out, menuItem{icon: iconZap, label: "/model", sub: "Switch the model", picker: &sel})
+		out = append(out, menuItem{icon: iconZap, label: "/model", sub: "Switch the model", picker: true})
 	}
 	if p := providerByID(e, inst); p != nil {
 		for _, sc := range p.SlashCommands {
@@ -295,8 +368,53 @@ func (a *App) mentionSearch(e *Env, key, cwd, query string) {
 	})
 }
 
-func (a *App) mentionPopover(ta ui.Element) {
-	// PORT: mentionPopover waits for its port to MyGo 1.0.
+func (a *App) mentionPopover(e *Env, area *ui.TextAreaElement) {
+	width := fitWindow(560)
+	ui.PopoverBase(area.Element, a.mention.open, func(panel ui.Element) {
+		items := ui.NewMemoFunc(live(a, func() []menuItem { return a.menuItems(e) }), slices.Equal)
+		picked := func() menuItem {
+			if list := items.Get(); a.mention.index < len(list) {
+				return list[a.mention.index]
+			}
+			return menuItem{}
+		}
+		lead := live(a, func() string { return a.mention.lead(len(items.Get())) })
+		panel.Style(panelLook, style.MinWidth(340), style.MaxWidth(width))
+		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Padding(6)).Children(func() {
+				ui.DynamicOn(live(a, func() bool { return a.mention.err != "" }), func(failed bool) {
+					if failed {
+						ui.Text(lead).Style(style.TextColor(style.Palette.Danger), style.Padding(8))
+						return
+					}
+					ui.Show(func() bool { return lead() != "" }, func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(8)).Children(func() {
+							ui.Show(live(a, func() bool { return a.mention.loading }), func() { ui.Spinner() })
+							ui.Text(lead).Style(style.TextColor(style.Palette.TextMuted))
+						})
+					})
+					ui.For(items, func(it menuItem) menuItem { return it }, func(it menuItem) {
+						a.mentionRow(it, width, live(a, func() bool { return picked() == it })).
+							OnClick(a.do(func() { a.acceptMention(e, area, it) }))
+					})
+				})
+			})
+		})
+	}, ui.Placement{Side: ui.SideTop, Offset: 6})
+}
+
+// lead is what the menu says in place of its n rows: that it failed, or why
+// there are none.
+func (m *mentionState) lead(n int) string {
+	switch {
+	case m.err != "":
+		return m.err
+	case n > 0:
+		return ""
+	case m.loading:
+		return "Searching files…"
+	}
+	return m.emptyLabel()
 }
 
 func (m *mentionState) emptyLabel() string {
@@ -310,40 +428,56 @@ func (m *mentionState) emptyLabel() string {
 	}
 }
 
-func (a *App) mentionRow(i int, item menuItem) ui.Element {
-	// PORT: mentionRow waits for its port to MyGo 1.0.
-	return ui.Box()
+func (a *App) mentionRow(item menuItem, width func() style.Length, picked func() bool) ui.Element {
+	return ui.ButtonBase().Label(item.label).
+		Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), lit(picked, style.Palette.SurfaceHover, style.Palette.SurfaceHover)).
+		Children(func() {
+			if item.icon != nil {
+				ui.Icon(item.icon).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+			} else {
+				providerIcon(item.driver, item.provider, 14)
+			}
+			// Files often differ only in their ending or their nearest folder, so
+			// both are cut in the middle, and the name leaves the folder some room.
+			ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(func() style.Length { return width() - 200 })).TruncateMiddle()
+			if item.sub != "" {
+				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.SingleLine(true), style.Shrink(1))
+				if item.icon == iconFile {
+					sub.TruncateMiddle()
+				}
+			}
+			ui.Spacer()
+		})
 }
 
 // mentionKey lets the text area's OnTextKey drive the menu while it is open.
-func (a *App) mentionKey(k ui.TextKey) bool {
+func (a *App) mentionKey(e *Env, key string, area *ui.TextAreaElement, k ui.TextKey) bool {
+	a.trackMention(e, key, area)
 	m := &a.mention
-	if a.mentionOpen() {
-		switch k.Key {
-		case ui.KeyDown:
-			if k.Mods == 0 {
-				m.index = min(m.index+1, len(m.items)-1)
-				return true
-			}
-		case ui.KeyUp:
-			if k.Mods == 0 {
-				m.index = max(m.index-1, 0)
-				return true
-			}
-		case ui.KeyEnter, ui.KeyTab:
-			if k.Mods == 0 {
-				m.accept = true
-				return true
-			}
-		case ui.KeyEscape:
-			m.dismissed, m.dismissedFor = true, m.query
-			return true
-		}
-	} else if a.mentionVisible() && k.Key == ui.KeyEscape {
-		m.dismissed, m.dismissedFor = true, m.query
+	e.lock()
+	visible, items := a.mentionVisible(e), a.menuItems(e)
+	e.unlock()
+	if !visible || k.Mods != 0 && k.Key != ui.KeyEscape {
+		return false
+	}
+	if k.Key == ui.KeyEscape {
+		a.dismissMention()
 		return true
 	}
-	return false
+	if len(items) == 0 {
+		return false
+	}
+	switch k.Key {
+	case ui.KeyDown:
+		m.index = min(m.index+1, len(items)-1)
+	case ui.KeyUp:
+		m.index = max(m.index-1, 0)
+	case ui.KeyEnter, ui.KeyTab:
+		a.acceptMention(e, area, items[min(m.index, len(items)-1)])
+	default:
+		return false
+	}
+	return true
 }
 
 // composerCwd is the folder @-mentions search. Called with e.mu held.

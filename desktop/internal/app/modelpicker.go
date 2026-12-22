@@ -3,8 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
-
+	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -15,19 +16,17 @@ import (
 )
 
 type pickerState struct {
-	open     bool
+	open     *ui.Signal[bool]
 	provider string // instance id shown in the list
-	query    string
-	search   ui.Element
+	query    *ui.Signal[string]
 }
+
+type pickerProvider struct{ instance, driver, name string }
 
 type pickerModel struct {
-	provider state.Provider
-	model    state.Model
-}
-
-func (m pickerModel) selection() state.ModelSelection {
-	return state.ModelSelection{InstanceID: m.provider.InstanceID, Model: m.model.Slug}
+	provider   pickerProvider
+	slug, name string
+	index      int
 }
 
 func usableProviders(cfg *state.Config) []state.Provider {
@@ -51,7 +50,7 @@ func pickerModels(providers []state.Provider, shown, query string) []pickerModel
 		}
 		for _, m := range p.Models {
 			if query == "" || strings.Contains(strings.ToLower(m.Name+" "+m.Slug+" "+p.Name()), query) {
-				out = append(out, pickerModel{p, m})
+				out = append(out, pickerModel{pickerProvider{p.InstanceID, p.Driver, p.Name()}, m.Slug, firstNonEmpty(m.Name, m.Slug), len(out)})
 			}
 		}
 	}
@@ -99,9 +98,60 @@ func (a *App) setModel(e *Env, sel state.ModelSelection) {
 	})
 }
 
-// modelButton is called with e.mu held.
-func (a *App) modelButton(e *Env, th *state.Thread) {
-	// PORT: modelButton waits for its port to MyGo 1.0.
+// panelLook is that of the composer's menus.
+var panelLook = s.Of(s.Radius(12), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.3)}), s.Overflow(s.Clip))
+
+// pageModel is currentModel with its provider and model. Called with e.mu held.
+func (a *App) pageModel(e *Env) (state.ModelSelection, state.Provider, state.Model) {
+	sel, _ := a.currentModel(e, a.loaded(e))
+	p, m, _ := e.config.Model(sel)
+	return sel, p, m
+}
+
+// openPicker opens the model picker at the provider in use.
+func (a *App) openPicker(e *Env) {
+	e.lock()
+	a.picker.provider = a.composerInstance(e)
+	e.unlock()
+	a.picker.query.Set("")
+	a.picker.open.Set(true)
+}
+
+func (a *App) modelButton(e *Env) {
+	// While no model is known there is nothing honest to show.
+	ui.Show(live(a, func() bool { _, ok := a.currentModel(e, a.loaded(e)); return ok }), func() {
+		b := ui.ButtonBase().Label("Model").
+			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Shrink(1), lit(a.picker.open.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Children(func() {
+				ui.DynamicOn(live(a, func() pickerProvider {
+					_, p, _ := a.pageModel(e)
+					return pickerProvider{p.InstanceID, p.Driver, p.Name()}
+				}), func(p pickerProvider) { providerIcon(p.driver, p.name, 15) })
+				ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+				effort := live(a, func() string {
+					sel, _, m := a.pageModel(e)
+					if d := m.Reasoning(); d != nil {
+						return choiceLabel(d, sel.Effort(m))
+					}
+					return ""
+				})
+				ui.Show(func() bool { return effort() != "" }, func() {
+					ui.Text(effort).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(12), s.Shrink(100))
+				})
+				ui.Show(live(a, func() bool { sel, _, m := a.pageModel(e); return sel.Fast(m) }), func() {
+					ui.Icon(iconZap).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				})
+			}).
+			OnClick(a.do(func() {
+				if a.picker.open.Peek() {
+					a.picker.open.Set(false)
+					return
+				}
+				a.openPicker(e)
+			}))
+		a.modelPopover(e, b)
+	})
 }
 
 func shortcutPrefix() string {
@@ -111,24 +161,186 @@ func shortcutPrefix() string {
 	return "Ctrl+"
 }
 
-// modelPopover is called with e.mu held.
-func (a *App) modelPopover(e *Env, anchor ui.Element, current state.ModelSelection) {
-	// PORT: modelPopover waits for its port to MyGo 1.0.
+func (a *App) modelPopover(e *Env, anchor ui.Element) {
+	width := fitWindow(720)
+	ui.PopoverBase(anchor, a.picker.open, func(panel ui.Element) {
+		providers := live(a, func() []pickerProvider {
+			var out []pickerProvider
+			for _, p := range usableProviders(&e.config) {
+				out = append(out, pickerProvider{p.InstanceID, p.Driver, p.Name()})
+			}
+			return out
+		})
+		shown := live(a, func() string {
+			list := providers()
+			if len(list) > 0 && !slices.ContainsFunc(list, func(p pickerProvider) bool { return p.instance == a.picker.provider }) {
+				return list[0].instance
+			}
+			return a.picker.provider
+		})
+		models := ui.NewMemoFunc(live(a, func() []pickerModel {
+			return pickerModels(usableProviders(&e.config), shown(), a.picker.query.Get())
+		}), slices.Equal)
+		current := live(a, func() [2]string {
+			sel, _ := a.currentModel(e, a.loaded(e))
+			return [2]string{sel.InstanceID, sel.Model}
+		})
+		pick := func(m pickerModel) {
+			if current() != [2]string{m.provider.instance, m.slug} {
+				a.setModel(e, state.ModelSelection{InstanceID: m.provider.instance, Model: m.slug})
+			}
+		}
+		for i := range 9 {
+			ui.Shortcut(ui.Cmd, ui.Key1+ui.Key(i), a.do(func() {
+				if list := models.Peek(); i < len(list) {
+					pick(list[i])
+				}
+			}))
+		}
+
+		panel.Style(panelLook, s.MaxWidth(width))
+		ui.Column().Children(func() {
+			ui.Row().Children(func() {
+				var search ui.Element
+				ui.Column().Style(s.Gap(4), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+					ui.For(providers, func(p pickerProvider) string { return p.instance }, func(p pickerProvider) {
+						on := func() bool { return shown() == p.instance && a.picker.query.Get() == "" }
+						ui.ButtonBase().Label(p.name).Tooltip(p.name).
+							Style(s.Width(36), s.Height(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), lit(on, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
+							Children(func() { providerIcon(p.driver, p.name, 18) }).
+							OnClick(a.do(func() {
+								a.picker.provider = p.instance
+								a.picker.query.Set("")
+								search.Focus()
+							}))
+					})
+				})
+				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.Padding(8)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+						ui.Icon(iconSearch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+						search = ui.TextInputBase(a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(s.Grow(1), s.CaretColor(s.Palette.Accent))
+					})
+					ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+						ui.Column().Style(s.Gap(2)).Children(func() {
+							ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
+								ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
+							})
+							ui.For(models, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
+								modelRow(m, func() bool { return current() == [2]string{m.provider.instance, m.slug} }).
+									OnClick(a.do(func() { pick(m) }))
+							})
+						})
+					})
+				})
+				ui.Column().Style(s.Width(190), s.Gap(2), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() { a.modelOptions(e) })
+			})
+			ui.Show(live(a, func() bool { _, _, m := a.pageModel(e); return m.Boolean(fastMode) != nil }), func() {
+				ui.Row().Style(s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.speedPicker(e) })
+			})
+		})
+	}, ui.Placement{Align: s.End, Offset: 6})
 }
 
-func slicesContainsProvider(ps []state.Provider, id string) bool {
-	for _, p := range ps {
-		if p.InstanceID == id {
-			return true
+// fastMode is the id of the setting that trades cost for speed.
+const fastMode = "fastMode"
+
+func (a *App) speedPicker(e *Env) {
+	speed := ui.NewSignal(0)
+	ui.Watch(live(a, func() bool { sel, _, m := a.pageModel(e); return sel.Fast(m) }), func(fast, _ bool) {
+		if fast {
+			speed.Set(1)
+		} else {
+			speed.Set(0)
 		}
+	})
+	segmented(speed, "Standard", "Fast").Label("Speed").OnChange(a.do(func() { a.setOption(e, fastMode, speed.Peek() == 1) }))
+}
+
+// setOption picks a setting of the model in use.
+func (a *App) setOption(e *Env, id string, value any) {
+	e.lock()
+	sel, _ := a.currentModel(e, a.loaded(e))
+	e.unlock()
+	a.setModel(e, sel.WithOption(id, value))
+}
+
+// modelOptions lists the settings of the model in use: its reasoning, then
+// other selects like contextWindow.
+func (a *App) modelOptions(e *Env) {
+	ui.Row().Style(s.Padding(6, 8), s.Gap(8)).Children(func() {
+		ui.Text("Reasoning").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Spacer()
+		ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).
+			Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.SingleLine(true))
+	})
+	ui.DynamicOn(live(a, func() string {
+		if _, _, m := a.pageModel(e); m.Reasoning() != nil {
+			return m.Reasoning().ID
+		}
+		return ""
+	}), func(id string) {
+		if id == "" {
+			ui.Text("This model has no reasoning levels.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
+			return
+		}
+		a.optionRows(e, id)
+	})
+	type section struct{ id, label string }
+	ui.For(live(a, func() []section {
+		_, _, m := a.pageModel(e)
+		var out []section
+		for _, d := range m.SelectOptions() {
+			out = append(out, section{d.ID, d.Label})
+		}
+		return out
+	}), func(o section) string { return o.id }, func(o section) {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Padding(6, 8), s.Gap(8), s.Margin(8, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Text(o.label).Style(s.TextColor(s.Palette.TextMuted))
+			})
+			a.optionRows(e, o.id)
+		})
+	})
+}
+
+// optionRows lists the choices of the current model's select setting id.
+func (a *App) optionRows(e *Env, id string) {
+	// setting is the setting's descriptor and the choice in effect.
+	setting := func() (d state.OptionDescriptor, chosen string) {
+		sel, _, m := a.pageModel(e)
+		all := m.SelectOptions()
+		if r := m.Reasoning(); r != nil {
+			all = append(all, *r)
+		}
+		if i := slices.IndexFunc(all, func(d state.OptionDescriptor) bool { return d.ID == id }); i >= 0 {
+			d = all[i]
+		}
+		chosen, _ = sel.Option(id).(string)
+		return d, firstNonEmpty(chosen, d.Default())
 	}
-	return false
+	chosen := live(a, func() string { _, c := setting(); return c })
+	ui.For(live(a, func() []state.OptionChoice { d, _ := setting(); return slices.Clone(d.Options) }),
+		func(o state.OptionChoice) string { return o.ID },
+		func(o state.OptionChoice) {
+			menuRow(id+"-"+o.ID, o.Label).Children(func() {
+				ui.Text(o.Label).Style(s.NoWrap(true))
+				ui.Spacer()
+				if o.IsDefault {
+					ui.Text("Default").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}
+				ui.Show(func() bool { return chosen() == o.ID }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+			}).OnClick(a.do(func() {
+				if chosen() != o.ID {
+					a.setOption(e, id, o.ID)
+				}
+			}))
+		})
 }
 
 // menuRow is an empty row; the caller draws its content.
 func menuRow(key, label string) ui.Element {
-	// PORT: menuRow waits for its port to MyGo 1.0.
-	return ui.Box()
+	return ui.ButtonBase().Key(key).Label(label).
+		Style(s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
 }
 
 // textMenuRow is a menuRow that shows only its label.
@@ -138,24 +350,14 @@ func textMenuRow(key, label string) ui.Element {
 	return r
 }
 
-// selectOptionSection renders a select option like contextWindow.
-func (a *App) selectOptionSection(e *Env, opt state.OptionDescriptor, current state.ModelSelection) {
-	// PORT: selectOptionSection waits for its port to MyGo 1.0.
-}
-
-func (a *App) modelRow(m pickerModel, i int, current state.ModelSelection) ui.Element {
-	name := firstNonEmpty(m.model.Name, m.model.Slug)
-	r := menuRow("model-"+m.provider.InstanceID+"/"+m.model.Slug, name)
-	r.Children(func() {
-		providerIcon(m.provider.Driver, m.provider.Name(), 16)
-		ui.Text(name).Style(s.SingleLine(true), s.Shrink(1))
-		if m.provider.InstanceID == current.InstanceID && m.model.Slug == current.Model {
-			ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
-		}
+func modelRow(m pickerModel, current func() bool) ui.Element {
+	return menuRow("model-"+m.provider.instance+"/"+m.slug, m.name).Children(func() {
+		providerIcon(m.provider.driver, m.provider.name, 16)
+		ui.Text(m.name).Style(s.SingleLine(true), s.Shrink(1))
+		ui.Show(current, func() { ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted)) })
 		ui.Spacer()
-		if i < 9 {
-			ui.Textf("%s%d", shortcutPrefix(), i+1).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+		if m.index < 9 {
+			ui.Text(fmt.Sprintf("%s%d", shortcutPrefix(), m.index+1)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 		}
 	})
-	return r
 }

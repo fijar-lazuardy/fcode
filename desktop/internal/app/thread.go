@@ -343,8 +343,8 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
-			if a.drafts[key] == "" {
-				a.drafts[key] = text
+			if a.draftText(key) == "" {
+				a.putBack(key, text)
 			}
 		}
 	}

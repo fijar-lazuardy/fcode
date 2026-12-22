@@ -192,19 +192,26 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 			}
 		}
 	}
-	if pick, picked := a.models[key]; picked {
-		if ok && a.page == pageThread {
-			// Once the stream is past the pick, what the server has is newer: another
-			// client may have changed the model since.
-			if seq := a.modelSeqs[key]; seq > 0 && th.Sequence >= seq {
-				delete(a.models, key)
-				return server, true
-			}
-			if pick.Same(server) {
-				delete(a.models, key) // the server caught up
-			}
-		}
+	if pick, picked := a.models[key]; picked && !(ok && a.modelReplaced(key, th)) {
 		return pick, true
 	}
 	return server, ok
+}
+
+// modelReplaced reports that the stream is past the pick, so what the server
+// has is newer: another client may have changed the model since.
+func (a *App) modelReplaced(key string, th *state.Thread) bool {
+	seq := a.modelSeqs[key]
+	return a.page == pageThread && seq > 0 && th.Sequence >= seq
+}
+
+// modelCaughtUp reports a pick on the open thread that is over: the server has
+// it, or something newer. Called with e.mu held.
+func (a *App) modelCaughtUp(key string, th *state.Thread) bool {
+	pick, picked := a.models[key]
+	var server state.ModelSelection
+	if !picked || json.Unmarshal(th.Info.ModelSelection, &server) != nil || server.Model == "" {
+		return false
+	}
+	return a.modelReplaced(key, th) || pick.Same(server)
 }

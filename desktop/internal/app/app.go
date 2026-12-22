@@ -83,10 +83,10 @@ type App struct {
 	projectID      string
 	sidebarWidth   *ui.Signal[float32]
 	md             markdown.Options
-	drafts         map[string]string
-	savedDrafts    map[string]savedDraft // drafts as last written to disk
-	draftsSaving   bool                  // a save is waiting or being written
-	draftsFailed   bool                  // the last save did not make it to disk
+	drafts         map[string]*ui.Signal[string] // by draft key, see draft
+	savedDrafts    map[string]savedDraft         // drafts as last written to disk
+	draftsSaving   bool                          // a save is waiting or being written
+	draftsFailed   bool                          // the last save did not make it to disk
 	draftWrites    sync.WaitGroup
 	sendErr        string
 	sending        bool
@@ -98,7 +98,7 @@ type App struct {
 	models         map[string]state.ModelSelection // model picked per draft key
 	modes          map[string]state.Modes          // modes picked for a new thread, per draft key; "" is the default
 	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
-	permissions    bool                            // the permissions menu is open
+	permissions    *ui.Signal[bool]                // the permissions menu is open
 	planOpen       map[string]bool                 // long plans shown whole, by env/item id
 	implementing   map[string]bool                 // plan ids sent to be implemented
 	modelCommands  map[string]string               // command id of the last model pick, per draft key
@@ -165,7 +165,10 @@ func New(opts Options) *App {
 		sidebarWidth:   ui.NewSignal[float32](260),
 		rightPanelW:    ui.NewSignal[float32](panelDefaultW),
 		rev:            ui.NewSignal(0),
-		drafts:         map[string]string{},
+		drafts:         map[string]*ui.Signal[string]{},
+		permissions:    ui.NewSignal(false),
+		picker:         pickerState{open: ui.NewSignal(false), query: ui.NewSignal("")},
+		mention:        mentionState{open: ui.NewSignal(false)},
 		responding:     map[string]bool{},
 		stopping:       map[string]bool{},
 		queueEdits:     map[string]*queueEdit{},

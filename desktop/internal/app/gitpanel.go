@@ -709,8 +709,8 @@ func (a *App) diffBlockWithComments(e *Env, diff string) {
 
 // prefillComposerWithLine sets the composer draft to reference a specific line in a file.
 func (a *App) prefillComposerWithLine(e *Env, filePath string, lineNum int, lineContent string) {
-	key := a.draftKey(e)
-	existing := a.drafts[key]
+	draft := a.draft(a.draftKey(e))
+	existing := draft.Peek()
 
 	// Format: `filepath:lineNum`: ```content```
 	ref := fmt.Sprintf("`%s:%d`", filePath, lineNum)
@@ -724,22 +724,22 @@ func (a *App) prefillComposerWithLine(e *Env, filePath string, lineNum int, line
 	}
 
 	if existing == "" {
-		a.drafts[key] = ref
+		draft.Set(ref)
 	} else if !strings.Contains(existing, fmt.Sprintf("%s:%d", filePath, lineNum)) {
-		a.drafts[key] = existing + "\n" + ref
+		draft.Set(existing + "\n" + ref)
 	}
 	a.refs.composer.Focus()
 }
 
 // prefillComposer sets the composer draft to reference a file path.
 func (a *App) prefillComposer(e *Env, filePath string) {
-	key := a.draftKey(e)
-	existing := a.drafts[key]
+	draft := a.draft(a.draftKey(e))
+	existing := draft.Peek()
 	ref := "`" + filePath + "`: "
 	if existing == "" {
-		a.drafts[key] = ref
+		draft.Set(ref)
 	} else if !strings.Contains(existing, filePath) {
-		a.drafts[key] = existing + "\n" + ref
+		draft.Set(existing + "\n" + ref)
 	}
 	a.refs.composer.Focus()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -87,13 +88,14 @@ func (a *App) afterModeChange(key string, fn func(error)) {
 // changingMode reports a mode change the open thread does not show yet.
 // Called with e.mu held.
 func (a *App) changingMode(e *Env, th *state.Thread) bool {
-	key := a.draftKey(e)
-	ch := a.modeChanges[key]
-	if ch != nil && ch.acked && th != nil && th.Sequence >= ch.sequence {
-		delete(a.modeChanges, key)
-		return false
-	}
-	return ch != nil
+	ch := a.modeChanges[a.draftKey(e)]
+	return ch != nil && !(ch.acked && th != nil && th.Sequence >= ch.sequence)
+}
+
+// modesOffered reports whether the user can change the modes now. Called with
+// e.mu held.
+func (a *App) modesOffered(e *Env) bool {
+	return e.conn.Kind == session.Ready && !a.changingMode(e, a.loaded(e)) && !a.sending
 }
 
 // currentModes are the modes in force on the open thread, or those a new
@@ -120,8 +122,7 @@ func (a *App) currentModes(e *Env, th *state.Thread) (modes state.Modes, p state
 	return state.Modes{RuntimeMode: p.EffectiveRuntimeMode(th.Info.RuntimeMode), InteractionMode: th.Info.InteractionMode}, p, true
 }
 
-// setPermission is called with e.mu held.
-func (a *App) setPermission(e *Env, th *state.Thread, mode string) {
+func (a *App) setPermission(e *Env, mode string) {
 	if a.page == pageNewThread {
 		key := a.draftKey(e)
 		pick := a.modes[key]
@@ -129,20 +130,87 @@ func (a *App) setPermission(e *Env, th *state.Thread, mode string) {
 		a.modes[key] = pick
 		return
 	}
-	if mode != th.Info.RuntimeMode {
-		a.changeMode(e, th.ID, "thread.runtime-mode.set", "runtimeMode", mode, "Permissions not changed: ")
+	e.lock()
+	th := a.loaded(e)
+	changes := th != nil && mode != th.Info.RuntimeMode
+	e.unlock()
+	if changes {
+		a.changeMode(e, a.threadID, "thread.runtime-mode.set", "runtimeMode", mode, "Permissions not changed: ")
 	}
 }
 
 // permissionButton shows the mode in force and opens the menu that changes it.
-// Called with e.mu held.
-func (a *App) permissionButton(e *Env, th *state.Thread) {
-	// PORT: permissionButton waits for its port to MyGo 1.0.
+func (a *App) permissionButton(e *Env) {
+	mode := live(a, func() string { modes, _, _ := a.currentModes(e, a.loaded(e)); return modes.RuntimeMode })
+	ui.Show(live(a, func() bool { _, _, ok := a.currentModes(e, a.loaded(e)); return ok }), func() {
+		fg := s.TextColor(func() s.Color { return permissionColor(mode()) })
+		label := func() string { return "Permissions: " + permission(mode()).label }
+		b := ui.ButtonBase().Label(label).Tooltip(label).
+			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), lit(a.permissions.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Children(func() {
+				ui.Show(live(a, func() bool { return a.changingMode(e, a.loaded(e)) }), func() {
+					ui.Spinner().Style(s.Width(14), s.Height(14))
+				}, func() {
+					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(s.FontSize(15), fg)
+				})
+				ui.Text(func() string { return permission(mode()).label }).Style(fg, s.NoWrap(true))
+			}).
+			OnClick(a.do(func() { a.permissions.Set(!a.permissions.Peek()) }))
+		a.permissionMenu(e, b, mode)
+	})
 }
 
-// permissionMenu is called with e.mu held.
-func (a *App) permissionMenu(e *Env, th *state.Thread, anchor ui.Element, current string, p state.Provider) {
-	// PORT: permissionMenu waits for its port to MyGo 1.0.
+// permissionColor makes Full access stand out.
+func permissionColor(mode string) s.Color {
+	if mode == state.FullAccess {
+		return s.Palette.Warning
+	}
+	return s.Palette.TextMuted
+}
+
+func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
+	stops := live(a, func() bool { th := a.loaded(e); return th != nil && th.RuntimeModeChangeStopsTurn() })
+	ui.PopoverBase(anchor, a.permissions, func(panel ui.Element) {
+		panel.Style(panelLook, s.Width(320), s.Padding(8))
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.For(live(a, func() []string {
+				_, p, _ := a.currentModes(e, a.loaded(e))
+				return slices.Clone(p.RuntimeModes())
+			}), func(mode string) string { return mode }, func(mode string) {
+				m := permission(mode)
+				denied := live(a, func() bool { return !e.config.Policy.Allows(mode) })
+				description := live(a, func() string {
+					if denied() {
+						return policyLimit(e.config.Policy)
+					}
+					return m.description
+				})
+				menuRow("permission-"+mode, m.label).Description(description).Disabled(func() bool { return denied() || stops() }).
+					Children(func() {
+						ui.Icon(m.icon).Style(s.FontSize(16), s.TextColor(permissionColor(mode)))
+						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+							ui.Text(m.label)
+							ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						})
+						ui.Show(func() bool { return current() == mode }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+					}).
+					OnClick(a.do(func() {
+						a.permissions.Set(false)
+						a.setPermission(e, mode)
+					}))
+			})
+			ui.Text(live(a, func() string {
+				switch {
+				case stops():
+					return "Changing this now would end the running turn. Wait for it, or stop it first."
+				case a.loaded(e) == nil:
+					return "Applies to this thread only."
+				}
+				return "Applies from the next turn, to queued messages too."
+			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
+		})
+	}, ui.Placement{Offset: 6})
 }
 
 func policyLimit(p *state.ManagedPolicy) string {
@@ -151,13 +219,14 @@ func policyLimit(p *state.ManagedPolicy) string {
 
 // modeNote says where the modes the composer shows are not what runs right
 // now. Called with e.mu held.
-func (a *App) modeNote(e *Env, th *state.Thread) {
+func (a *App) modeNote(e *Env) string {
+	th := a.loaded(e)
 	if th == nil {
-		return
+		return ""
 	}
 	modes, p, ok := a.currentModes(e, th)
 	if !ok {
-		return
+		return ""
 	}
 	note := ""
 	if turn := th.TurnModes(); turn != nil {
@@ -176,7 +245,5 @@ func (a *App) modeNote(e *Env, th *state.Thread) {
 	if !e.config.Policy.Allows(th.Info.RuntimeMode) {
 		note = policyLimit(e.config.Policy) + " Change this thread's permissions to continue."
 	}
-	if note != "" {
-		ui.Text(strings.TrimSpace(note)).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
-	}
+	return strings.TrimSpace(note)
 }

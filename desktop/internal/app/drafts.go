@@ -35,10 +35,28 @@ type savedImage struct {
 	data     []byte
 }
 
+// draft is the text of a composer. Its signal is never replaced, as a text
+// area may be editing it.
+func (a *App) draft(key string) *ui.Signal[string] {
+	d := a.drafts[key]
+	if d == nil {
+		d = ui.NewSignal("")
+		a.drafts[key] = d
+	}
+	return d
+}
+
+func (a *App) draftText(key string) string {
+	if d := a.drafts[key]; d != nil {
+		return d.Peek()
+	}
+	return ""
+}
+
 func (a *App) currentDrafts() map[string]savedDraft {
 	out := map[string]savedDraft{}
-	for key, text := range a.drafts {
-		if text != "" {
+	for key, draft := range a.drafts {
+		if text := draft.Peek(); text != "" {
 			out[key] = savedDraft{Text: text}
 		}
 	}
@@ -58,8 +76,8 @@ func sameDrafts(x, y map[string]savedDraft) bool {
 	})
 }
 
-// autosaveDrafts runs after every frame, so whatever changed a draft is
-// covered. A message on its way has left the composer but may still fail, so
+// autosaveDrafts runs after every change of the app's state and every edit of
+// a draft. A message on its way has left the composer but may still fail, so
 // the file keeps it until the server answers.
 func (a *App) autosaveDrafts() {
 	if a.opts.DraftsDir == "" || a.draftsSaving || a.sending || sameDrafts(a.currentDrafts(), a.savedDrafts) {
@@ -115,7 +133,7 @@ func (a *App) restoreDrafts() {
 	}
 	for key, d := range drafts {
 		if d.Text != "" {
-			a.drafts[key] = d.Text
+			a.draft(key).Set(d.Text)
 		}
 		for _, img := range d.Images {
 			a.nextAttachment++
@@ -139,7 +157,11 @@ func (a *App) restoreDrafts() {
 // forgetDrafts drops the drafts whose key matches, as their thread or server
 // is gone for good.
 func (a *App) forgetDrafts(gone func(key string) bool) {
-	maps.DeleteFunc(a.drafts, func(key, _ string) bool { return gone(key) })
+	for key, draft := range a.drafts {
+		if gone(key) {
+			draft.Set("")
+		}
+	}
 	maps.DeleteFunc(a.attachments, func(key string, _ []attachment) bool { return gone(key) })
 }
 
