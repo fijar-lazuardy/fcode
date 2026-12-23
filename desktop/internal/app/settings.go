@@ -23,8 +23,12 @@ type prefs struct {
 	Version int    `json:"version"`
 	Theme   string `json:"theme"`
 
+	// Muted lists the events that do not notify, rather than those that do,
+	// so that a file without it keeps them all on.
+	Muted []noticeKind `json:"mutedNotifications,omitempty"`
+
 	// Future settings (F2 scaffolding): keep zero values compatible.
-	// Notifications, appearance, keybindings will add fields here without
+	// Appearance, keybindings will add fields here without
 	// breaking older files. Each section owns its fields and migration.
 }
 
@@ -44,7 +48,7 @@ func loadPrefs(path string) prefs {
 	return p
 }
 
-func savePrefs(path string, p prefs) error {
+func writePrefs(path string, p prefs) error {
 	if path == "" {
 		return nil
 	}
@@ -58,7 +62,7 @@ func savePrefs(path string, p prefs) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return replaceFile(path, data)
 }
 
 type settingsForm struct {
@@ -108,14 +112,17 @@ func (a *App) setTheme(theme string) {
 	if a.opts.SetTheme != nil {
 		a.opts.SetTheme(theme)
 	}
-	p := a.prefs
-	later(a, func(context.Context) (struct{}, error) {
-		return struct{}{}, savePrefs(a.opts.PrefsPath, p)
-	}, func(_ struct{}, err error) {
-		if err != nil {
-			a.settings.err = "The theme applies now but was not saved: " + err.Error()
-		}
-	})
+	a.savePrefs("The theme")
+}
+
+// savePrefs writes the settings after what was changed. It does so on the main
+// thread: the file is tiny, and writes in the background could land out of
+// order or be cut off by quitting.
+func (a *App) savePrefs(what string) {
+	a.settings.err = ""
+	if err := writePrefs(a.opts.PrefsPath, a.prefs); err != nil {
+		a.settings.err = what + " applies now but was not saved: " + err.Error()
+	}
 }
 
 type settingsPage struct {
@@ -134,6 +141,7 @@ type settingsGroup struct {
 var settingsGroups = []settingsGroup{
 	{"", []settingsPage{
 		{"Appearance", iconPalette, (*App).appearanceSettings},
+		{"Notifications", iconBell, (*App).notificationSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
