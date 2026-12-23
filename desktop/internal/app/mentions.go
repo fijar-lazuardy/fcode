@@ -159,7 +159,11 @@ func (a *App) trackMention(e *Env, key string, area *ui.TextAreaElement) {
 	from, caret := area.TextSelection()
 	kind, query, start := trigNone, "", 0
 	if from == caret { // a caret, not a selection
-		kind, query, start = detectTrigger([]rune(a.draft(key).Peek()), caret)
+		text := a.draft(key).Peek()
+		kind, query, start = detectTrigger([]rune(text), caret)
+		if kind != trigNone && inCode(text, caret) {
+			kind = trigNone // $PATH and @decorators are code
+		}
 	}
 	cwd := ""
 	if kind != trigNone {

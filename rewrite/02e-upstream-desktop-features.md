@@ -177,7 +177,7 @@ Update 2026-12-20: added a read-only pull request browser (§7) — a popover on
 | PR references with `#`                                       | ✅       | ❌                                                                                             |             |
 | Slash-command menu                                           | ✅       | ✅ Provider slash commands plus built-in `/model`                                              |             |
 | Skill menu                                                   | ✅       | ✅ `$` skill menu for invocable provider skills                                                |             |
-| Rich editor: code blocks, language picker, list continuation | ✅       | ◐ Plain textarea with live Markdown preview; no WYSIWYG, language picker, or list continuation |             |
+| Rich editor: code blocks, language picker, list continuation | ✅       | ✅ Styled Markdown source, language picker, list continuation; marks stay visible               |             |
 | Stash drafts                                                 | ✅       | ❌                                                                                             |             |
 | Queue follow-up while active                                 | ✅       | ✅                                                                                             |             |
 | Steer/edit queued message                                    | ✅       | ❌                                                                                             |             |

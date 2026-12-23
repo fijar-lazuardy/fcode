@@ -39,7 +39,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** File @-mentions (project file picker)
 - [x] **K** Skill and model mentions
-- [ ] **K** Rich editor: code blocks with a language picker, list continuation
+- [x] **K** Rich editor: code blocks with a language picker, list continuation (Markdown marks stay visible; code is not monospaced, as MyGo's text area has one font)
 - [x] **K** Slash/command menu
 - [x] **K** Draft per thread, text and images (survives switching threads and a restart)
 - [ ] **M** Stash drafts (stash menu)

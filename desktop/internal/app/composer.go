@@ -189,25 +189,32 @@ func (a *App) composer(e *Env) {
 					ui.For(chips, func(c chip) int { return c.id }, func(c chip) { a.attachmentChip(key, c) })
 				})
 			})
-			area := ui.TextAreaBase(draft)
-			area.Placeholder(placeholder).Lines(2, 10).
-				OnChange(a.autosaveDrafts).
-				OnPaste(func(string) bool {
-					defer a.changed()
-					return a.pasteImage(key)
-				}).
-				OnTextKey(func(k ui.TextKey) bool {
-					took := a.mentionKey(e, key, area, k)
-					if !took && k.Key == ui.KeyEnter && k.Mods == 0 {
-						submit()
-						took = true
-					}
-					if took {
-						a.changed()
-					}
-					return took
-				}).
-				Label("Message").AutoFocus().Ref(&a.refs.composer)
+			var area *ui.TextAreaElement
+			a.codeFrame(draft, func() *ui.TextAreaElement {
+				area = ui.TextAreaBase(draft)
+				area.Placeholder(placeholder).Lines(2, 10).
+					OnChange(a.autosaveDrafts).
+					OnPaste(func(string) bool {
+						defer a.changed()
+						return a.pasteImage(key)
+					}).
+					OnTextKey(func(k ui.TextKey) bool {
+						took := a.mentionKey(e, key, area, k)
+						if !took {
+							took = editMarkdown(area, draft.Peek(), k)
+						}
+						if !took && k.Key == ui.KeyEnter && k.Mods == 0 {
+							submit()
+							took = true
+						}
+						if took {
+							a.changed()
+						}
+						return took
+					}).
+					Label("Message").AutoFocus().Ref(&a.refs.composer)
+				return area
+			})
 			a.refs.message = area
 			a.mentionMenu(e, key, area)
 
