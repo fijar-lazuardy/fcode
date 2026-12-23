@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,6 +37,9 @@ var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".
 
 const maxImageBytes = 10 << 20
 
+// maxReasons is how many files left out are named with the reason; the rest are counted.
+const maxReasons = 3
+
 var ImageExtensions = []string{"png", "jpg", "jpeg", "gif", "webp"}
 
 func loadImage(path string) (attachment, error) {
@@ -58,21 +62,28 @@ func loadImage(path string) (attachment, error) {
 	return makeImageAttachment(name, mime, data), nil
 }
 
-func (a *App) attach(key string) {
-	if a.opts.PickImages == nil {
-		return
-	}
+// attach adds the images pick returns to a draft, leaving out what is not one.
+func (a *App) attach(key string, pick func() ([]string, error)) {
 	later(a, func(context.Context) ([]attachment, error) {
-		paths, err := a.opts.PickImages()
+		paths, err := pick()
+		if err != nil {
+			return nil, err
+		}
 		var out []attachment
+		var bad []string
 		for _, p := range paths {
+			at, err := loadImage(p)
 			if err != nil {
-				break
+				bad = append(bad, err.Error())
+				continue
 			}
-			var at attachment
-			if at, err = loadImage(p); err == nil {
-				out = append(out, at)
-			}
+			out = append(out, at)
+		}
+		if more := len(bad) - maxReasons; more > 0 {
+			bad = append(bad[:maxReasons], fmt.Sprintf("and %d more", more))
+		}
+		if len(bad) > 0 {
+			err = errors.New(strings.Join(bad, "; "))
 		}
 		return out, err
 	}, func(got []attachment, err error) {
@@ -176,7 +187,19 @@ func (a *App) composer(e *Env) {
 		ui.Show(func() bool { return note() != "" }, func() {
 			ui.Text(note).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
 		})
-		card().Style(style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.BorderColor(pal.input)).Children(func() {
+		filesOver := ui.NewSignal(false)
+		box := card().Style(style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.BorderColor(func() style.Color {
+			if filesOver.Get() {
+				return style.Palette.Accent
+			}
+			return pal.input
+		}))
+		if a.opts.PickImages != nil {
+			box.OnFileDragOver(filesOver.Set).OnFileDrop(func(files []string) {
+				a.attach(key, func() ([]string, error) { return files, nil })
+			})
+		}
+		box.Children(func() {
 			chips := live(a, func() []chip {
 				var chips []chip
 				for _, at := range a.attachments[key] {
@@ -222,7 +245,7 @@ func (a *App) composer(e *Env) {
 			ui.Show(func() bool { return preview() && written() }, func() { a.draftPreview(draft) })
 			ui.Row().Style(style.Wrap(true), style.GapX(6), style.GapY(4), style.Align(style.Center)).Children(func() {
 				if a.opts.PickImages != nil {
-					iconButton(iconPaperclip, "Attach images").OnClick(a.do(func() { a.attach(key) }))
+					iconButton(iconPaperclip, "Attach images").OnClick(a.do(func() { a.attach(key, a.opts.PickImages) }))
 				}
 				toggleIconButton(iconEye, "Toggle Markdown preview", preview).
 					OnClick(a.do(func() { a.showPreview = !a.showPreview }))
