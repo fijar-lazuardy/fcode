@@ -18,6 +18,10 @@ import (
 func (a *App) sidebar() {
 	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
+		ui.Column().Style(style.Padding(10, 8, 0, 8)).Children(func() {
+			ghostRow(iconSearch, "Search", never).Tooltip("Search threads, projects and commands (" + shortcutPrefix() + "K)").
+				OnClick(a.do(func() { a.run(CmdPalette) }))
+		})
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
 			ui.Column().Style(style.Gap(1), style.Padding(10, 8)).Children(func() {
 				ui.For(live(a, a.sidebarRows), func(r sideRow) string { return r.key }, a.sideRow)

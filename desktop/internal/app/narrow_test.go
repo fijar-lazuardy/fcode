@@ -60,6 +60,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
+		{"palette", press("Search")},
 		{"usage", press("Usage")},
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},

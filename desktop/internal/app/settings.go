@@ -81,6 +81,10 @@ func (a *App) openSettings() {
 	}
 }
 
+func (a *App) showSettingsPage(title string) {
+	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+}
+
 // closeSettings goes back to the thread settings were opened over.
 func (a *App) closeSettings() {
 	if a.settings.returnTo == "" {
@@ -153,9 +157,7 @@ func (a *App) settingsNav() {
 						gap.Children(func() { sectionLabel(g.heading).Style(style.FontSize(12), style.Padding(0, 10, 4, 10)) })
 					}
 					for _, p := range g.pages {
-						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() {
-							a.settings.page, a.settings.err, a.settings.confirmRemove = p.title, "", ""
-						}))
+						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
 					}
 				}
 			})

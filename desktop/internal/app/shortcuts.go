@@ -21,6 +21,7 @@ const (
 	CmdPinThread
 	CmdArchiveThread
 	CmdToggleChangesPanel
+	CmdPalette
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -51,6 +52,12 @@ func (a *App) run(cmd Command) {
 	if len(a.envs) == 0 {
 		return
 	}
+	if cmd == CmdPalette {
+		// The menu bar's accelerator works over a dialog too.
+		a.commands.Open.Set(!a.commands.Open.Peek() && !a.deleting.Peek())
+		return
+	}
+	a.commands.Open.Set(false)
 	switch cmd {
 	case CmdNewThread:
 		a.newThreadHere()
@@ -92,6 +99,7 @@ func shortcutHelp() [][2]string {
 		cmd = "⌘"
 	}
 	return [][2]string{
+		{cmd + "K", "Search threads, projects and commands"},
 		{cmd + "N", "New thread in the current project"},
 		{cmd + "L", "Focus the message box"},
 		{cmd + ".", "Stop the running turn"},
@@ -106,6 +114,7 @@ func (a *App) shortcuts() {
 	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
 		ui.Shortcut(mods, key, a.do(func() { a.run(cmd) }))
 	}
+	bind(ui.Cmd, ui.KeyK, CmdPalette)
 	bind(ui.Cmd, ui.KeyN, CmdNewThread)
 	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
 	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
