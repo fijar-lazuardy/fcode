@@ -44,7 +44,7 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			}
 			gp.view = view
 			gp.selectedFile = ""
-			gp.fileView.Path = ""
+			gp.closeFile()
 			if view == 1 && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
 				a.loadTreeFolder(e, cwd, "")
 			}
@@ -272,9 +272,11 @@ func (a *App) changesFiles(gp *gitPanel) []changedFile {
 func (a *App) syncChanges() {
 	e := a.env(a.envID)
 	if e == nil || a.page != pageThread || !a.rightPanelOpen[a.gitPanelKey(e)] {
+		a.syncPreviews(e, nil)
 		return
 	}
 	gp := a.getGitPanel(e)
+	a.syncPreviews(e, gp)
 	gp.basePick.Set(gp.baseRef)
 	if fd := gp.selectedDiff(); fd != nil {
 		a.diffViewerState(gp, fd)
@@ -622,17 +624,12 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 	return iconFile, s.Color{}
 }
 
-// fileViewer renders the read-only file viewer: the code editor in
-// read-only mode, highlighted in the language the file's content gives.
+// fileViewer renders the read-only file viewer: the file's preview, or its
+// text in the code editor, highlighted in the language its content gives.
 func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			backButton("Back to tree").OnClick(a.do(func() {
-				gp.fileView.Path = ""
-				gp.fileView.Contents = ""
-				gp.fileView.Truncated = false
-				gp.fileView.Err = ""
-			}))
+			backButton("Back to tree").OnClick(a.do(gp.closeFile))
 			fileIcon(fileIconFor(path))
 			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
@@ -643,17 +640,8 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 			})
 		})
 
-		ui.DynamicOn(live(a, func() string {
-			switch {
-			case gp.fileView.Loading:
-				return "loading"
-			case gp.fileView.Err != "":
-				return "error"
-			case gp.fileView.Contents == "":
-				return "empty"
-			}
-			return "text"
-		}), func(state string) {
+		a.previewBar(gp)
+		ui.DynamicOn(live(a, gp.fileViewState), func(state string) {
 			switch state {
 			case "loading":
 				centered(func() { ui.Spinner() })
@@ -663,8 +651,10 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 				})
 			case "empty":
 				centered(func() { ui.Text("empty").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
-			default:
+			case "text":
 				editor.View(a.fileEditorState(gp)).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
+			default:
+				a.previewBody(e, gp, cwd, path, previewKind(state))
 			}
 		})
 	})
