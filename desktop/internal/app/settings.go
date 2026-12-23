@@ -70,6 +70,8 @@ type settingsForm struct {
 	returnTo      string // sidebar item id that was open before
 	confirmRemove string // environment id waiting for a second click
 	revoking      map[string]bool
+	menus         map[string]*ui.Signal[bool] // open menus of the New threads page, by environment id and setting
+	modelQuery    *ui.Signal[string]
 	err           string
 }
 
@@ -78,7 +80,7 @@ func (a *App) openSettings() {
 		return
 	}
 	a.leavePage()
-	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}}
+	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal("")}
 	a.page, a.selected = pageSettings, ""
 	for _, e := range a.envs {
 		e.watchAccess()
@@ -142,6 +144,7 @@ var settingsGroups = []settingsGroup{
 	{"", []settingsPage{
 		{"Appearance", iconPalette, (*App).appearanceSettings},
 		{"Notifications", iconBell, (*App).notificationSettings},
+		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{

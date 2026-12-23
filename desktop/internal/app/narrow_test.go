@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -77,6 +78,16 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
 		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
+		{"settings-new-threads", func(h *harness) {
+			h.b.opts.OnConfig(json.RawMessage(strings.Replace(longModel, `"settings":{}`, `"settings":{"defaultModelSelection":{"instanceId":"claude","model":"opus"}}`, 1)))
+			h.openSettingsPage("New threads")
+		}},
+		{"settings-new-threads-model", func(h *harness) { h.openSettingsPage("New threads"); h.click("Default model: Automatic") }},
+		{"settings-new-threads-permissions", func(h *harness) {
+			h.b.opts.OnConfig(modeConfig(`"defaultRuntimeMode":"auto-accept-edits","defaultModelSelection":{"instanceId":"gone","model":"`+longFile+`"}`, acme))
+			h.openSettingsPage("New threads")
+			h.click("Default permissions: Auto-accept edits")
+		}},
 		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
