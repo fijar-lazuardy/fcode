@@ -26,7 +26,11 @@ const (
 )
 
 type usagePage struct {
-	back       string             // sidebar item to return to
+	back       string          // sidebar item to return to
+	view       *ui.Signal[int] // usageCost, usageTokens or usageLimits
+	window     *ui.Signal[int] // index into spendingDays
+	breakdown  *ui.Signal[int] // by model, or by hour or day
+	reads      map[spendKey]*spendRead
 	server     *ui.Signal[string] // label picked in the filter
 	provider   *ui.Signal[string]
 	refreshing map[string]bool // env ids being refreshed
@@ -35,7 +39,11 @@ type usagePage struct {
 }
 
 func newUsagePage() usagePage {
-	return usagePage{server: ui.NewSignal(allServers), provider: ui.NewSignal(allProviders)}
+	return usagePage{
+		server: ui.NewSignal(allServers), provider: ui.NewSignal(allProviders),
+		view: ui.NewSignal(usageLimits), window: ui.NewSignal(0), breakdown: ui.NewSignal(0),
+		reads: map[spendKey]*spendRead{},
+	}
 }
 
 // usageAccount is one subscription, with every server signed in to it.
@@ -55,11 +63,7 @@ func (a *App) openUsage() {
 	if u.refreshing == nil {
 		u.refreshing, u.refreshed, u.failed = map[string]bool{}, map[string]time.Time{}, map[string]string{}
 	}
-	for _, e := range a.envs {
-		if time.Since(u.refreshed[e.ID()]) > usageAutoRefresh {
-			a.refreshUsage(e)
-		}
-	}
+	a.showUsage()
 }
 
 func (a *App) closeUsage() {
@@ -164,7 +168,8 @@ func (a *App) dropUsageFilters() {
 	if !slices.Contains(a.usageServers(), u.server.Peek()) {
 		u.server.Set(allServers)
 	}
-	if !slices.Contains(usageProviders(a.usageAccounts()), u.provider.Peek()) {
+	// The other views keep the provider picked, see spendProviders.
+	if !u.spending() && !slices.Contains(usageProviders(a.usageAccounts()), u.provider.Peek()) {
 		u.provider.Set(allProviders)
 	}
 }
@@ -204,8 +209,19 @@ func (a *App) usageSections() map[int]usageSection {
 func (a *App) usageView() {
 	u := &a.usage
 	servers := live(a, a.usageServers)
-	names := live(a, func() []string { return usageProviders(a.usageAccounts()) })
-	sections := ui.NewMemoFunc(live(a, a.usageSections), func(x, y map[int]usageSection) bool { return reflect.DeepEqual(x, y) })
+	limits := func() bool { return u.view.Get() == usageLimits }
+	names := live(a, func() []string {
+		if limits() {
+			return usageProviders(a.usageAccounts())
+		}
+		return a.spendProviders()
+	})
+	busy := live(a, func() bool {
+		if limits() {
+			return len(u.refreshing) > 0
+		}
+		return a.spendStatus().loading
+	})
 
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
@@ -215,35 +231,63 @@ func (a *App) usageView() {
 		ui.Show(func() bool { return len(names()) > 2 }, func() {
 			ui.Select(u.provider, names).Label("Provider").OnChange(a.changed)
 		})
-		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
-			ui.Show(live(a, func() bool { return len(u.refreshing) > 0 }), func() { ui.Spinner() }, func() {
-				usageButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
-					for _, e := range a.envs {
+		ui.Box().Style(s.Grow(1))
+		ui.Show(func() bool { return !limits() }, func() {
+			segmented(u.window, "Past 24h", "7 days", "30 days").Label("Time").OnChange(a.do(a.showUsage))
+		})
+		shown := u.view.Peek()
+		segmented(u.view, "Cost", "Tokens", "Limits").Label("View").OnChange(a.do(func() {
+			// Limits names providers its own way, so a pick does not carry over.
+			if v := u.view.Peek(); (v == usageLimits) != (shown == usageLimits) {
+				u.provider.Set(allProviders)
+			}
+			shown = u.view.Peek()
+			a.showUsage()
+		}))
+		ui.Show(busy, func() { ui.Spinner() }, func() {
+			usageButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
+				for _, e := range a.envs {
+					if u.spending() {
+						a.loadSpending(e, true)
+					} else {
 						a.refreshUsage(e)
 					}
-				}))
-			})
-			usageButton(iconX, "Close usage").OnClick(a.do(a.closeUsage))
+				}
+			}))
 		})
+		usageButton(iconX, "Close usage").OnClick(a.do(a.closeUsage))
 	})
 
 	ui.ScrollView().Style(s.Grow(1)).Children(func() {
 		ui.Row().Style(s.Justify(s.Center), s.Padding(24, 12)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MaxWidth(976), s.Gap(28)).Children(func() {
-				a.eachEnv(func(e *Env) {
-					failed := live(a, func() string { return u.failed[e.ID()] })
-					ui.Show(func() bool { return failed() != "" }, func() {
-						ui.Text(func() string { return "Could not refresh " + e.Label() + ": " + failed() }).Style(s.TextColor(s.Palette.Danger))
-					})
-				})
-				ui.For(func() []int { return slices.Sorted(maps.Keys(sections.Get())) }, func(i int) int { return i }, func(i int) {
-					a.usageSection(func() usageSection { return sections.Get()[i] })
-				})
-				ui.Show(func() bool { return len(sections.Get()) == 0 }, func() {
-					ui.Text("No provider reports subscription limits yet.").Style(s.TextColor(s.Palette.TextMuted))
+				ui.DynamicOn(u.view.Get, func(view int) {
+					if view == usageLimits {
+						a.limitsView()
+					} else {
+						a.spendingView(view)
+					}
 				})
 			})
 		})
+	})
+}
+
+// limitsView is what each subscription has left.
+func (a *App) limitsView() {
+	u := &a.usage
+	sections := ui.NewMemoFunc(live(a, a.usageSections), func(x, y map[int]usageSection) bool { return reflect.DeepEqual(x, y) })
+	a.eachEnv(func(e *Env) {
+		failed := live(a, func() string { return u.failed[e.ID()] })
+		ui.Show(func() bool { return failed() != "" }, func() {
+			ui.Text(func() string { return "Could not refresh " + e.Label() + ": " + failed() }).Style(s.TextColor(s.Palette.Danger))
+		})
+	})
+	ui.For(func() []int { return slices.Sorted(maps.Keys(sections.Get())) }, func(i int) int { return i }, func(i int) {
+		a.usageSection(func() usageSection { return sections.Get()[i] })
+	})
+	ui.Show(func() bool { return len(sections.Get()) == 0 }, func() {
+		ui.Text("No provider reports subscription limits yet.").Style(s.TextColor(s.Palette.TextMuted))
 	})
 }
 

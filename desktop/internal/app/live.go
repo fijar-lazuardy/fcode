@@ -69,6 +69,7 @@ func (a *App) reconcile() {
 	a.loadShownTrackers()
 	a.openCreated()
 	a.dropUsageFilters()
+	a.loadMissingSpending()
 	a.syncChanges()
 	a.reconcileComposer()
 }

@@ -62,9 +62,11 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.
 
-## Usage limits
+## Usage
 
-**Usage** in the sidebar shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once.
+**Usage** in the sidebar has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. A model without a known price shows **No price**; give it one under `usagePriceOverrides` in the server's `settings.json`.
+
+**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once.
 
 ## Measure memory
 
