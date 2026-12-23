@@ -287,11 +287,11 @@ func (a *App) putBack(key, text string) {
 // pasteImage attaches an image from the clipboard, returning whether it took
 // the paste (so text is not inserted).
 func (a *App) pasteImage(key string) bool {
-	items := ui.Current().Clipboard().Data(transfer.PNG).Items()
-	if len(items) == 0 {
-		return false
+	data := ui.Current().Clipboard().Data(transfer.PNG)
+	if !slices.Contains(data.Formats(), transfer.PNG) {
+		return false // Data falls back to the text when there is no image
 	}
-	for _, item := range items {
+	for _, item := range data.Items() {
 		b, err := item.Read(transfer.PNG)
 		if err != nil || len(b) == 0 {
 			continue
