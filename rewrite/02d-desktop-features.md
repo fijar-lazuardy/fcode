@@ -112,7 +112,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 13. Usage
 
 - [x] **M** Usage limits page (per provider) — see [07](07-usage-limits.md)
-- [ ] **D** Full usage page: tokens/cost charts by day/week/month, price overrides
+- [x] **D** Cost and token charts over 24 hours, 7 days and 30 days, by provider and model
+- [ ] **D** Price overrides editor
 
 ## 14. Settings
 

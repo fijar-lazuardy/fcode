@@ -103,11 +103,13 @@ type Config struct {
 	DefaultRuntimeMode  string            // for new threads; "" when the server did not say
 	ProjectRuntimeModes map[string]string // the project's own default, by project id
 	Policy              *ManagedPolicy
+	UsageModelFilter    json.RawMessage // passed back when asking for usage
 }
 
 type configSettings struct {
 	DefaultModelSelection    *ModelSelection `json:"defaultModelSelection"`
 	DefaultRuntimeMode       string          `json:"defaultRuntimeMode"`
+	UsageModelFilter         json.RawMessage `json:"usageModelFilter"`
 	ProjectSettingsOverrides map[string]struct {
 		DefaultRuntimeMode string `json:"defaultRuntimeMode"`
 	} `json:"projectSettingsOverrides"`
@@ -115,6 +117,7 @@ type configSettings struct {
 
 func (c *Config) applySettings(s configSettings) {
 	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
+	c.UsageModelFilter = s.UsageModelFilter
 	c.ProjectRuntimeModes = map[string]string{}
 	for id, o := range s.ProjectSettingsOverrides {
 		c.ProjectRuntimeModes[id] = o.DefaultRuntimeMode
