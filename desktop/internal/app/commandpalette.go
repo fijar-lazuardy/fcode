@@ -174,6 +174,7 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	if entry := e.threads[th.ID]; entry != nil && entry.data.ActiveRun() != nil {
 		cmd(CmdStop, "Stop the running turn", "cancel interrupt").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyPeriod}
 	}
+	cmd(CmdFind, "Find in thread", "search text messages").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
 	// A title is edited in its sidebar row, which a collapsed group hides.
 	if slices.ContainsFunc(a.sidebarRows(), func(r sideRow) bool { return r.key == a.selected }) {

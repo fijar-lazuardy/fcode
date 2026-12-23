@@ -71,6 +71,7 @@ func (a *App) reconcile() {
 	a.dropUsageFilters()
 	a.loadMissingSpending()
 	a.syncChanges()
+	a.syncFind()
 	a.reconcileComposer()
 }
 
@@ -98,4 +99,5 @@ type viewRefs struct {
 	composer ui.Element
 	timeline *ui.ListElement[string, string]
 	message  *ui.TextAreaElement // composer, for its caret
+	find     *ui.TextInputElement
 }

@@ -131,9 +131,19 @@ func (a *App) threadView(e *Env) {
 					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
 			})
 		})
+		covered := func() bool { return panelOpen() && tight() }
 		chat := func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
-				ui.Show(func() bool { return panelOpen() && tight() }, panel, func() { a.timeline(e) })
+				a.findBar()
+				finding := live(a, func() bool { return a.find.open })
+				ui.Show(func() bool { return covered() && !finding() }, panel, func() { a.timeline(e) })
+				// The panel opened last goes before the bar, which goes before
+				// one that was there.
+				ui.Watch(covered, func(on, _ bool) {
+					if on && finding() {
+						a.do(a.closeFindBar)()
+					}
+				})
 				ui.Column().Style(pad).Children(func() {
 					centered(func() {
 						a.requestCards(e)
@@ -221,6 +231,7 @@ func (a *App) timeline(e *Env) {
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
 			Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
+		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
 		ui.Show(func() bool { return !list.AtEnd() }, func() {
@@ -273,12 +284,12 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageImages(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) { a.messageImage(e, at) })
-				ui.Show(func() bool { return strings.TrimSpace(text()) != "" }, func() { markdown.View(text, &a.md) })
+				ui.Show(func() bool { return strings.TrimSpace(text()) != "" }, func() { markdown.View(text, &a.md).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md)
+			markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md).HighlightText(a.found(item.Peek().ID))
 		})
 	case "error":
 		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
