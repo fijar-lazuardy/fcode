@@ -1,9 +1,24 @@
 package app
 
-import "github.com/fijar-lazuardy/fcode/desktop/internal/state"
+import (
+	"slices"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// noticeKind is what a notice is about, as the settings file names it.
+type noticeKind string
+
+const (
+	noticeFinished noticeKind = "finished"
+	noticeFailed   noticeKind = "failed"
+	noticeApproval noticeKind = "approval"
+	noticeQuestion noticeKind = "question"
+)
 
 // notice is a thread change worth a desktop notification.
 type notice struct {
+	kind                  noticeKind
 	threadID, title, body string
 }
 
@@ -21,20 +36,20 @@ func shellNotices(before, after []state.ThreadSummary) []notice {
 			continue
 		}
 		if r := t.PendingRuntimeRequest; r != nil && (p.PendingRuntimeRequest == nil || p.PendingRuntimeRequest.ID != r.ID) {
-			body := "Needs your approval"
+			kind, body := noticeApproval, "Needs your approval"
 			if r.Kind == "user_input" {
-				body = "The agent asked a question"
+				kind, body = noticeQuestion, "The agent asked a question"
 			}
-			out = append(out, notice{t.ID, t.Title, body})
+			out = append(out, notice{kind, t.ID, t.Title, body})
 			continue
 		}
 		if p.ActiveRunID != nil && t.ActiveRunID == nil {
 			switch t.Status {
 			case "interrupted", "cancelled", "rolled_back": // the user ended it
 			case "failed":
-				out = append(out, notice{t.ID, t.Title, "Turn failed"})
+				out = append(out, notice{noticeFailed, t.ID, t.Title, "Turn failed"})
 			default:
-				out = append(out, notice{t.ID, t.Title, "Turn finished"})
+				out = append(out, notice{noticeFinished, t.ID, t.Title, "Turn finished"})
 			}
 		}
 	}
@@ -85,6 +100,9 @@ func (a *App) shellChanged(envID string, notes []notice) {
 		return
 	}
 	for _, n := range notes {
+		if slices.Contains(a.prefs.Muted, n.kind) {
+			continue
+		}
 		id := itemID("thread", envID, n.threadID)
 		a.opts.Notify(n.title, n.body, func() { a.win.Update(func() { a.choose(id) }) })
 	}

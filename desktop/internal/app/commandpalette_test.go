@@ -70,6 +70,7 @@ func TestPaletteRunsCommands(t *testing.T) {
 		{"add project", func(h *harness) bool { return h.a.page == pageAddProject }},
 		{"usage", func(h *harness) bool { return h.a.page == pageUsage }},
 		{"settings servers", func(h *harness) bool { return h.a.page == pageSettings && h.a.settings.page == "Servers" }},
+		{"settings notifications", func(h *harness) bool { return h.a.page == pageSettings && h.a.settings.page == "Notifications" }},
 		{"theme dark", func(h *harness) bool { return h.a.prefs.Theme == "dark" && slices.Contains(h.themes, "dark") }},
 		{"archive thread", func(h *harness) bool {
 			cmd := h.b.lastOfType("thread.archive")

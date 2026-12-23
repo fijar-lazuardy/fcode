@@ -64,6 +64,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"usage", press("Usage")},
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
+		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
 		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
