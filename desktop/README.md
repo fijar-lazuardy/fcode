@@ -70,6 +70,14 @@ Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter
 
 Drag image files from your file manager onto the message box to attach them, paste them, or pick them with the paperclip. PNG, JPEG, GIF and WebP images up to 10 MB each are accepted; the app names any file it leaves out and why.
 
+## File previews
+
+The **Files** tab of the changes panel previews images, Markdown, CSV and TSV tables, and Jupyter notebooks, with a switch to the source for text files. Other files, such as PDFs and Office documents, show their type and size, with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
+
+## Defaults for new threads
+
+**Settings → New threads** sets the model and permission mode that new threads start with on each server. The defaults are saved on the server, so your other devices use them too, and you can still choose something else for a single thread.
+
 ## Notifications
 
 While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.

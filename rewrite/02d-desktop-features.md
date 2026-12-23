@@ -93,7 +93,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** File browser / explorer pane
 - [x] **M** Read-only source preview with syntax highlighting
-- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files
+- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, CSV and notebooks land; the rest are a card with a download)
 
 ## 10. Preview browser
 
@@ -120,7 +120,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
 - [ ] **M** Providers: add/configure instances, auth from the client
-- [ ] **K** Chat/thread defaults (default model, runtime mode, etc.)
+- [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)
 - [ ] **M** Worktrees layout + branch naming
