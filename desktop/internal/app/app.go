@@ -77,6 +77,7 @@ type App struct {
 	// Everything below is touched only on the main thread.
 	rev            *ui.Signal[int] // see live.go
 	refs           viewRefs
+	find           findState
 	selected       string // sidebar item id
 	page           int
 	envID          string // environment of the page
@@ -168,6 +169,7 @@ func New(opts Options) *App {
 		sidebarWidth:   ui.NewSignal[float32](260),
 		rightPanelW:    ui.NewSignal[float32](panelDefaultW),
 		rev:            ui.NewSignal(0),
+		find:           findState{query: ui.NewSignal("")},
 		drafts:         map[string]*ui.Signal[string]{},
 		permissions:    ui.NewSignal(false),
 		commands:       newCommandPalette(),

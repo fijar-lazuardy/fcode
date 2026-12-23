@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -61,6 +63,16 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		}},
 		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
 		{"palette", press("Search")},
+		{"find", func(h *harness) {
+			h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "opus"}, items: []any{
+				map[string]any{"id": "u1", "type": "user_message", "text": "Why does the settlement fail?"},
+				map[string]any{"id": "m1", "type": "assistant_message", "text": "The **settle**ment job reads `settlement.go` first.\n\n- Settlement runs at night\n- It locks the ledger"},
+			}})
+			h.find("settlement")
+			h.tt.Key(0, ui.KeyEnter)
+			h.settle()
+		}},
+		{"find-nothing", func(h *harness) { h.find("nowhere") }},
 		{"usage", press("Usage")},
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
