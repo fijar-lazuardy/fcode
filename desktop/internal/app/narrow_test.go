@@ -37,6 +37,15 @@ func repoThread(t *testing.T) *harness {
 // The window may be as narrow as 480, with the sidebar beside the page.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	preview := func(name string, data []byte) func(*harness) {
+		return func(h *harness) {
+			serveFiles(h, map[string][]byte{name: data})
+			h.click("Show changes panel")
+			h.click("Files")
+			h.click(name)
+			h.settle() // a notebook's plots, decoded once their rows show
+		}
+	}
 	for _, tc := range []struct {
 		name string
 		open func(*harness)
@@ -44,6 +53,13 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"thread", func(*harness) {}},
 		{"changes", press("Show changes panel")},
 		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"file-image", preview("chart.png", plotPNG(900, 500))},
+		{"file-markdown", preview("notes.md", []byte("# Settlement\n\nRuns **nightly**, see `settle.go`.\n\n| Step | Took |\n|---|---|\n| Lock | 2 s |\n| Post | 40 s |\n\n```go\nfunc settle() error { return nil }\n```\n\n- [x] Lock\n- [ ] Post\n"))},
+		{"file-table", preview("data.csv", []byte("id,customer,note,amount,currency,settled\n"+strings.Repeat("1042,Acme Trading Company,\"Paid late, twice\",120.50,EUR,yes\n7,Bo,,3\n", 40)))},
+		{"file-table-broken", preview("broken.csv", []byte("id,note\n1,\"never closed\n2,b\n"))},
+		{"file-notebook", preview("plot.ipynb", sampleNotebook())},
+		{"file-card", preview(longFile+".pdf", []byte("%PDF"))},
+		{"file-card-broken", preview("broken.png", []byte("no image"))},
 		{"attachments", func(h *harness) {
 			for i := range 6 {
 				h.a.attachments[envID+"/t1"] = append(h.a.attachments[envID+"/t1"], attachment{id: i + 1, name: fmt.Sprint(i, "-", longFile)})
