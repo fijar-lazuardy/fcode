@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
@@ -121,6 +122,7 @@ type App struct {
 	showArchived   bool
 	groupCollapse  map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr     string
+	commands       *command.State
 	picker         pickerState
 	mention        mentionState
 	prefs          prefs
@@ -168,6 +170,7 @@ func New(opts Options) *App {
 		rev:            ui.NewSignal(0),
 		drafts:         map[string]*ui.Signal[string]{},
 		permissions:    ui.NewSignal(false),
+		commands:       newCommandPalette(),
 		picker:         pickerState{open: ui.NewSignal(false), query: ui.NewSignal("")},
 		mention:        mentionState{open: ui.NewSignal(false)},
 		responding:     map[string]bool{},
@@ -283,6 +286,7 @@ func (a *App) View() {
 		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret)
 	})
 	a.deleteDialog()
+	a.commandPalette()
 }
 
 // place is what the content shows. A change of it makes the page anew, so

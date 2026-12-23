@@ -134,6 +134,7 @@ func appMenu(a *app.App) *mygo.Menu {
 		}},
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			item("New Thread", "CmdOrCtrl+N", app.CmdNewThread),
+			item("Command Palette…", "CmdOrCtrl+K", app.CmdPalette),
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
 		}},

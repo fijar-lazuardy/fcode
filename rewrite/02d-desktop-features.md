@@ -14,7 +14,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] Model + effort picker, image attachments (paperclip)
 - [x] New thread: project folder / new worktree + base branch
 - [x] Settings: theme, servers/pairing, paired devices + revoke
-- [x] Shortcuts (Cmd+N, Cmd+L, Cmd+., Ctrl+Tab, Cmd+,), app menu
+- [x] Shortcuts (Cmd+K, Cmd+N, Cmd+L, Cmd+., Ctrl+Tab, Cmd+,), app menu
 - [x] Notifications + badge, `fcode://` deep links
 
 ## 1. Threads and chat timeline
@@ -52,7 +52,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 3. Sidebar and navigation
 
-- [ ] **K** Command palette (threads, projects, themes, add project)
+- [x] **K** Command palette, Cmd+K (threads, projects, themes, settings, add project; does not search message text)
 - [ ] **M** Project folders/groups, drag to reorder
 - [ ] **M** Pinned threads section
 - [ ] **M** Project favicons / icons

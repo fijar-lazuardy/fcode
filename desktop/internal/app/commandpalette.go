@@ -1,0 +1,191 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+// recentThreads is how many threads lead the palette before anything is typed.
+const recentThreads = 6
+
+// paletteEntry is a row of the command palette and what choosing it does.
+type paletteEntry struct {
+	command.Item
+	run func()
+}
+
+func newCommandPalette() *command.State {
+	s := command.NewState()
+	s.Label, s.Placeholder, s.EmptyText = "Command palette", "Search threads, projects and commands…", "Nothing matches."
+	return s
+}
+
+func (a *App) commandPalette() {
+	command.Palette(a.commands, live(a, func() []command.Item {
+		entries := a.paletteEntries()
+		items := make([]command.Item, len(entries))
+		for i, e := range entries {
+			items[i] = e.Item
+		}
+		return items
+	}), func(id string) {
+		entries := live(a, a.paletteEntries)()
+		if i := slices.IndexFunc(entries, func(e paletteEntry) bool { return e.ID == id }); i >= 0 {
+			a.do(entries[i].run)()
+		}
+	})
+}
+
+// paletteEntries lists the palette before anything is typed: the latest
+// threads besides the open one, the commands, a new thread per project, then
+// the older threads and the archived ones. Called with every env locked.
+func (a *App) paletteEntries() []paletteEntry {
+	threads, projects := a.paletteThreads()
+	recent := min(recentThreads, len(threads))
+	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:])
+}
+
+func (a *App) paletteThreads() (threads, projects []paletteEntry) {
+	type row struct {
+		e       *Env
+		th      state.ThreadSummary
+		project string
+	}
+	var rows []row
+	for _, e := range a.envs {
+		list, _ := e.sorted()
+		titles := map[string]string{}
+		for _, p := range list {
+			titles[p.ID] = p.Title
+			id := itemID("new", e.ID(), p.ID)
+			projects = append(projects, paletteEntry{command.Item{
+				ID: id, Title: "New thread in " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "project",
+			}, func() { a.choose(id) }})
+		}
+		for _, th := range e.shell.Threads {
+			if itemID("thread", e.ID(), th.ID) != a.selected {
+				rows = append(rows, row{e, th, titles[th.ProjectID]})
+			}
+		}
+	}
+	slices.SortStableFunc(rows, func(x, y row) int {
+		if x.th.IsArchived() != y.th.IsArchived() {
+			return boolOrder(y.th.IsArchived())
+		}
+		return strings.Compare(y.th.UpdatedAt, x.th.UpdatedAt)
+	})
+	for _, r := range rows {
+		id := itemID("thread", r.e.ID(), r.th.ID)
+		detail, keywords := []string{}, []string{r.project}
+		if r.project != "" {
+			detail = append(detail, r.project)
+		}
+		if r.th.Branch != nil && *r.th.Branch != "" {
+			detail, keywords = append(detail, *r.th.Branch), append(keywords, *r.th.Branch)
+		}
+		if pr, ok := r.th.LinkedPullRequest(); ok {
+			number := fmt.Sprintf("#%d", pr.Number)
+			detail, keywords = append(detail, number), append(keywords, number)
+		}
+		switch {
+		case r.th.PendingRuntimeRequest != nil:
+			detail = append(detail, "needs you")
+		case r.th.ActiveRunID != nil:
+			detail = append(detail, "running")
+		case r.th.IsArchived():
+			detail = append(detail, "archived")
+		}
+		threads = append(threads, paletteEntry{command.Item{
+			ID: id, Title: threadTitle(r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
+		}, func() { a.choose(id) }})
+	}
+	return threads, projects
+}
+
+// onServer adds the server's name to a detail when there are several.
+func (a *App) onServer(e *Env, detail string) string {
+	if len(a.envs) < 2 {
+		return detail
+	}
+	if detail == "" {
+		return e.Label()
+	}
+	return detail + " · " + e.Label()
+}
+
+func (a *App) paletteCommands() []paletteEntry {
+	var out []paletteEntry
+	add := func(id, title, detail, keywords string, run func()) *command.Item {
+		out = append(out, paletteEntry{command.Item{ID: id, Title: title, Detail: detail, Keywords: keywords}, run})
+		return &out[len(out)-1].Item
+	}
+	cmd := func(c Command, title, keywords string) *command.Item {
+		return add(fmt.Sprintf("cmd|%d", c), title, "", keywords, func() { a.run(c) })
+	}
+
+	cmd(CmdNewThread, "New thread", "create chat").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyN}
+	if a.page == pageThread {
+		if e := a.env(a.envID); e != nil {
+			if th, ok := e.summary(a.threadID); ok {
+				a.paletteThreadCommands(e, th, cmd)
+			}
+		}
+	}
+	add("add-project", "Add project", "", "folder workspace", a.openAddProject)
+	add("usage", "Usage", "", "cost tokens limits", func() {
+		if a.page != pageUsage {
+			a.openUsage()
+		}
+	})
+	cmd(CmdSettings, "Settings", "preferences").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyComma}
+	for _, g := range settingsGroups {
+		for _, p := range g.pages {
+			add("settings|"+p.title, "Settings: "+p.title, "", "preferences", func() {
+				a.openSettings()
+				a.showSettingsPage(p.title)
+			})
+		}
+	}
+	for _, t := range themes {
+		detail := ""
+		if t == a.prefs.Theme {
+			detail = "In use"
+		}
+		add("theme|"+t, "Theme: "+strings.ToUpper(t[:1])+t[1:], detail, "appearance mode", func() { a.setTheme(t) })
+	}
+	if a.hasArchived() {
+		title := "Show archived threads"
+		if a.showArchived {
+			title = "Hide archived threads"
+		}
+		add("archived", title, "In the sidebar", "", func() { a.showArchived = !a.showArchived })
+	}
+	return out
+}
+
+// paletteThreadCommands adds what can be done to the open thread.
+func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c Command, title, keywords string) *command.Item) {
+	if entry := e.threads[th.ID]; entry != nil && entry.data.ActiveRun() != nil {
+		cmd(CmdStop, "Stop the running turn", "cancel interrupt").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyPeriod}
+	}
+	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
+	// A title is edited in its sidebar row, which a collapsed group hides.
+	if slices.ContainsFunc(a.sidebarRows(), func(r sideRow) bool { return r.key == a.selected }) {
+		cmd(CmdRenameThread, "Rename thread", "title")
+	}
+	pin, archive := "Pin thread", "Archive thread"
+	if th.IsPinned() {
+		pin = "Unpin thread"
+	}
+	if th.IsArchived() {
+		archive = "Unarchive thread"
+	}
+	cmd(CmdPinThread, pin, "")
+	cmd(CmdArchiveThread, archive, "")
+}
