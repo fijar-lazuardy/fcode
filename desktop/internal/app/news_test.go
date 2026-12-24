@@ -62,6 +62,17 @@ func TestNewsOutOfViewIsOneClickAway(t *testing.T) {
 	h.shows("Jump to latest")
 }
 
+// Rows just above the view are made too; the line in one is still out of sight.
+func TestNewsJustAboveTheViewIsOffered(t *testing.T) {
+	h := openNews(t, "2026-12-24T10:01:30.000Z", 22)
+	h.shows("Go to what's new")
+	h.stale = true // a new view starts at the end
+	h.click("Go to what's new")
+	h.tt.Advance(time.Second)
+	h.settle()
+	h.hides("Go to what's new")
+}
+
 func TestSeenThreadHasNoNews(t *testing.T) {
 	openNews(t, "2026-12-24T11:00:00.000Z", 5).hides(newsLabel)
 }

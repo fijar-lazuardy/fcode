@@ -220,7 +220,7 @@ func TestGoneFileSaysSo(t *testing.T) {
 func TestDownloadGoesThroughASignedURL(t *testing.T) {
 	files := map[string][]byte{"report.pdf": []byte("%PDF")}
 	h, _ := openFiles(t, files, "report.pdf")
-	if h.b.last("projects.readFile") != nil {
+	if p := h.b.last("projects.readFile"); p != nil && p["relativePath"] != "t3.json" {
 		t.Error("read a PDF as text")
 	}
 	h.click("Download")

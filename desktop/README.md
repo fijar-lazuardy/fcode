@@ -100,6 +100,12 @@ When you open a thread that has news, a line marks what is new since your last v
 
 A banner warns you when the model's provider has a tenth or less of a limit left, and when it has run out, with when it resets.
 
+## Run a project's scripts
+
+The play button at the top of a thread runs the project's scripts in the folder the thread works in: those saved for the project, and those its `t3.json` suggests. They are in Cmd/Ctrl+K too. A `t3.json` comes with the repository, so check what a script does before you run one from a repository you don't trust; Cmd/Ctrl+K shows its command.
+
+What a script prints shows under **Output** in the changes panel, where you can stop it or run it again. You can't type there, so a script that asks a question has to be answered from the mobile app's terminal. To add or change a script, ask an agent to save it to the project.
+
 ## What an agent shows you
 
 A chart, report or mockup an agent makes shows as a card in the thread. **Open** shows it in your browser, which has to reach the server, as over Tailscale. The link works for an hour; press **Open** again for a new one.

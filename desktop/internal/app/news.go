@@ -42,15 +42,9 @@ func (a *App) firstNew(e *Env) func() string {
 	})).Get
 }
 
-// newsLine goes above the first new row. made turns true once the row is
-// within reach of the view.
-func newsLine(made *ui.Signal[bool]) {
-	ui.AfterFrame(func() {
-		if !made.Peek() {
-			made.Set(true)
-		}
-	})
-	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Margin(0, 0, 12, 0)).Children(func() {
+// newsLine goes above the first new row.
+func newsLine() ui.Element {
+	return ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Margin(0, 0, 12, 0)).Children(func() {
 		line := func() { ui.Column().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Accent)) }
 		line()
 		ui.Text("New since your last visit").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Accent), style.NoWrap(true))

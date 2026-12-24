@@ -46,8 +46,9 @@ type gitPanel struct {
 	// changes view of the right panel
 	source            string          // "working", "thread" or "branch": which diff the panel shows
 	sourceIdx         *ui.Signal[int] // the segmented control's index: 0 working, 1 thread, 2 branch
-	viewIdx           *ui.Signal[int] // the segmented control's index: 0 changes, 1 files
+	viewIdx           *ui.Signal[int] // the segmented control's index: 0 changes, 1 files, 2 output
 	view              int             // the view shown; behind viewIdx only as the user picks one
+	terminal          string          // the one picked in the output view
 	threadDiffFiles   []changedFile   // the thread's diff's files, parsed once on load
 	branchDiffFiles   []changedFile   // the branch comparison's files, parsed once on load
 	branchDiffText    string

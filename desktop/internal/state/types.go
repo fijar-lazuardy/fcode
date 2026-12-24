@@ -18,6 +18,7 @@ type Project struct {
 	Title                 string          `json:"title"`
 	WorkspaceRoot         string          `json:"workspaceRoot"`
 	DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
+	Scripts               []Script        `json:"scripts"`
 }
 
 type PendingRequest struct {
@@ -55,6 +56,7 @@ type ThreadSummary struct {
 	// Context the sidebar shows per row. All optional so older servers decode.
 	ProviderInstanceID string     `json:"providerInstanceId"`
 	Branch             *string    `json:"branch"`
+	WorktreePath       *string    `json:"worktreePath"`
 	BranchPullRequest  *LinkedPR  `json:"branchPullRequest"`
 	PullRequests       []LinkedPR `json:"pullRequests"`
 

@@ -134,7 +134,7 @@ func (a *App) paletteCommands() []paletteEntry {
 	if a.page == pageThread {
 		if e := a.env(a.envID); e != nil {
 			if th, ok := e.summary(a.threadID); ok {
-				a.paletteThreadCommands(e, th, cmd)
+				a.paletteThreadCommands(e, th, cmd, add)
 			}
 		}
 	}
@@ -177,12 +177,17 @@ func (a *App) paletteCommands() []paletteEntry {
 }
 
 // paletteThreadCommands adds what can be done to the open thread.
-func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c Command, title, keywords string) *command.Item) {
+func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c Command, title, keywords string) *command.Item, add func(id, title, detail, keywords string, run func()) *command.Item) {
 	if entry := e.threads[th.ID]; entry != nil && entry.data.ActiveRun() != nil {
 		cmd(CmdStop, "Stop the running turn", "cancel interrupt").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyPeriod}
 	}
 	cmd(CmdFind, "Find in thread", "search text messages").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
+	if a.canRun(e) {
+		for _, sc := range a.scripts(e) {
+			add("script|"+scriptTerminalID(sc), "Run "+sc.Name, sc.Command, "script command", func() { a.runScript(e, sc) })
+		}
+	}
 	label, _ := threadReference(e, th)
 	cmd(CmdCopyReference, label, "reference url share")
 	if !th.IsListed() {

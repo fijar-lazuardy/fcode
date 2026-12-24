@@ -88,7 +88,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 8. Terminal
 
 - [ ] **Not needed for now** Terminal drawer per thread, with splits (a big job in MyGo)
-- [ ] **M** Project scripts (run buttons in the toolbar)
+- [x] **M** Project scripts (a run menu, with output in the changes panel; no typing, editing scripts or opening their preview page)
 
 ## 9. Files
 
