@@ -92,6 +92,16 @@ In a new thread, Cmd/Ctrl+Enter starts it in the background and leaves you with 
 
 Star a model in the model picker to keep it under **Favorites**, where the picker then opens. Favorites are saved on the server, so your other devices have them too.
 
+A provider's older models are behind **Show more** at the end of its list. Models you hid on another device are left out.
+
+## Go back, undo and copy a link
+
+Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you opened, as do the side buttons of a mouse.
+
+After you archive, settle, snooze or unpin a thread, **Undo** shows for a few seconds and reverses it. Deleting cannot be undone.
+
+**Copy Thread Link** in a thread's menu copies a link you can paste into a message to point an agent at that thread. A thread with a pull request has **Copy PR Link** instead.
+
 ## Scheduled tasks
 
 **Settings → Scheduled tasks** lists the prompts each server runs by itself, with when they run next and why the last run failed. You can run one now, pause it, delete it, or open the thread it runs in. To add or change one, ask an agent in a thread.

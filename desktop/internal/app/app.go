@@ -82,6 +82,8 @@ type App struct {
 	openRow        string          // the row lit for it: a child thread's is its listed ancestor's
 	childrenOpen   map[string]bool // child lists the user opened or closed, by env/thread id
 	page           int
+	history        history
+	reopen         string // sidebar item id of the thread an undo brings back
 	envID          string // environment of the page
 	threadID       string
 	projectID      string

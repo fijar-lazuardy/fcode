@@ -146,11 +146,14 @@ func appMenu(a *app.App) *mygo.Menu {
 			find,
 			item("Stop Turn", "CmdOrCtrl+.", app.CmdStop),
 			mygo.Separator(),
+			item("Back", "CmdOrCtrl+[", app.CmdBack),
+			item("Forward", "CmdOrCtrl+]", app.CmdForward),
 			item("Next Thread", "Ctrl+Tab", app.CmdNextThread),
 			item("Previous Thread", "Ctrl+Shift+Tab", app.CmdPrevThread),
 			mygo.Separator(),
 			// Greyed while no thread is open; the click also no-ops.
 			threadItem("thread-rename", "Rename Thread…", app.CmdRenameThread),
+			threadItem("thread-copy", "Copy Link", app.CmdCopyReference),
 			threadItem("thread-pin", "Pin or Unpin Thread", app.CmdPinThread),
 			threadItem("thread-archive", "Archive or Unarchive Thread", app.CmdArchiveThread),
 			mygo.Separator(),
@@ -163,7 +166,7 @@ func appMenu(a *app.App) *mygo.Menu {
 // setThreadMenuEnabled greys the Thread actions in or out, as the view
 // reports whether a thread is open.
 func setThreadMenuEnabled(m *mygo.Menu, on bool) {
-	for _, id := range []string{"thread-find", "thread-rename", "thread-pin", "thread-archive"} {
+	for _, id := range []string{"thread-find", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
 		if it := m.ItemByID(id); it != nil {
 			it.SetEnabled(on)
 		}

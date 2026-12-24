@@ -74,6 +74,8 @@ func (a *App) reconcile() {
 	a.syncFind()
 	a.syncChildren()
 	a.reconcileComposer()
+	a.openRestored()
+	a.syncHistory()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

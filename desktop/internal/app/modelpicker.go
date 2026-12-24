@@ -19,6 +19,7 @@ type pickerState struct {
 	open     *ui.Signal[bool]
 	provider string // instance id shown in the list, or favoritesTab
 	query    *ui.Signal[string]
+	older    bool // the provider's older models are shown too
 }
 
 // favoritesTab stands for the starred models in place of a provider. It is not
@@ -30,13 +31,18 @@ type pickerProvider struct{ instance, driver, name string }
 type pickerModel struct {
 	provider   pickerProvider
 	slug, name string
+	legacy     bool // an older model that is not starred
 	index      int
 }
 
 // usableProviders are those the threads of a project can run on, or of the
-// whole server for "".
+// whole server for "", with the models to choose from.
 func usableProviders(cfg *state.Config, projectID string) []state.Provider {
-	return slices.DeleteFunc(cfg.ProvidersFor(projectID), func(p state.Provider) bool { return !p.Usable() })
+	out := slices.DeleteFunc(cfg.ProvidersFor(projectID), func(p state.Provider) bool { return !p.Usable() })
+	for i := range out {
+		out[i].Models = cfg.OfferedModels(out[i])
+	}
+	return out
 }
 
 // pickerModels lists the shown provider's models, or every provider's
@@ -50,7 +56,7 @@ func pickerModels(providers []state.Provider, shown, query string) []pickerModel
 		}
 		for _, m := range p.Models {
 			if query == "" || strings.Contains(strings.ToLower(m.Name+" "+m.Slug+" "+p.Name()), query) {
-				out = append(out, pickerModel{pickerProvider{p.InstanceID, p.Driver, p.Name()}, m.Slug, firstNonEmpty(m.Name, m.Slug), len(out)})
+				out = append(out, pickerModel{pickerProvider{p.InstanceID, p.Driver, p.Name()}, m.Slug, firstNonEmpty(m.Name, m.Slug), m.IsLegacy, len(out)})
 			}
 		}
 	}
@@ -69,6 +75,28 @@ func favoriteModels(providers []state.Provider, favorites []state.ModelFavorite)
 		}
 	}
 	return out
+}
+
+// olderLast moves the older models behind the others, starred ones aside, and
+// counts them.
+func olderLast(models []pickerModel, favorites []state.ModelFavorite) ([]pickerModel, int) {
+	var now, older []pickerModel
+	for _, m := range models {
+		m.legacy = m.legacy && !slices.Contains(favorites, state.ModelFavorite{Provider: m.provider.instance, Model: m.slug})
+		if m.legacy {
+			older = append(older, m)
+		} else {
+			now = append(now, m)
+		}
+	}
+	if len(now) == 0 {
+		return models, 0 // nothing to fold them behind
+	}
+	out := append(now, older...)
+	for i := range out {
+		out[i].index = i
+	}
+	return out, len(older)
 }
 
 // setFavorite stars a model or takes its star away. The server applies the
@@ -144,6 +172,8 @@ func (a *App) openPicker(e *Env) {
 	if len(favoriteModels(usableProviders(&e.config, a.pageProjectKey(e)), e.config.Favorites)) > 0 {
 		a.picker.provider = favoritesTab
 	}
+	_, _, m := a.pageModel(e)
+	a.picker.older = m.IsLegacy // or the model in use would be out of sight
 	e.unlock()
 	a.picker.query.Set("")
 	a.picker.open.Set(true)
@@ -209,13 +239,23 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 			}
 			return a.picker.provider
 		})
-		models := ui.NewMemoFunc(live(a, func() []pickerModel {
-			usable, query := usableProviders(&e.config, a.pageProjectKey(e)), a.picker.query.Get()
-			if shown() == favoritesTab && strings.TrimSpace(query) == "" {
-				return favoriteModels(usable, e.config.Favorites)
+		// list is what the picker offers, and how many older models it could add.
+		list := func() ([]pickerModel, int) {
+			usable, query := usableProviders(&e.config, a.pageProjectKey(e)), strings.TrimSpace(a.picker.query.Get())
+			switch {
+			case query != "":
+				return pickerModels(usable, "", query), 0
+			case shown() == favoritesTab:
+				return favoriteModels(usable, e.config.Favorites), 0
 			}
-			return pickerModels(usable, shown(), query)
-		}), slices.Equal)
+			all, older := olderLast(pickerModels(usable, shown(), ""), e.config.Favorites)
+			if !a.picker.older {
+				all = all[:len(all)-older]
+			}
+			return all, older
+		}
+		models := ui.NewMemoFunc(live(a, func() []pickerModel { m, _ := list(); return m }), slices.Equal)
+		older := live(a, func() int { _, n := list(); return n })
 		current := live(a, func() [2]string {
 			sel, _ := a.currentModel(e, a.loaded(e))
 			return [2]string{sel.InstanceID, sel.Model}
@@ -276,6 +316,18 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 										OnClick(a.do(func() { pick(m) }))
 									a.favoriteButton(e, m)
 								})
+							})
+							ui.Show(func() bool { return older() > 0 }, func() {
+								label := live(a, func() string {
+									if a.picker.older {
+										return "Show less"
+									}
+									return "Show more"
+								})
+								ui.ButtonBase().Label(label).
+									Style(s.Padding(6, 8), s.Radius(8), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover))).
+									Children(func() { ui.Text(label).Style(s.FontSize(12)) }).
+									OnClick(a.do(func() { a.picker.older = !a.picker.older }))
 							})
 						})
 					})
