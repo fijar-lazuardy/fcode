@@ -78,7 +78,9 @@ type App struct {
 	rev            *ui.Signal[int] // see live.go
 	refs           viewRefs
 	find           findState
-	selected       string // sidebar item id
+	selected       string          // sidebar item id
+	openRow        string          // the row lit for it: a child thread's is its listed ancestor's
+	childrenOpen   map[string]bool // child lists the user opened or closed, by env/thread id
 	page           int
 	envID          string // environment of the page
 	threadID       string
@@ -102,6 +104,8 @@ type App struct {
 	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
 	permissions    *ui.Signal[bool]                // the permissions menu is open
 	planOpen       map[string]bool                 // long plans shown whole, by env/item id
+	failuresSeen   map[string]string               // the failure dismissed in each thread, by env/thread id
+	bannerOpen     string                          // the banner message shown whole
 	implementing   map[string]bool                 // plan ids sent to be implemented
 	modelCommands  map[string]string               // command id of the last model pick, per draft key
 	modelSeqs      map[string]int                  // the thread's stream has that pick from here on; 0 until the server answers
@@ -114,6 +118,7 @@ type App struct {
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
 	prPanels       map[string]*prPanel             // pull request browser state per project
 	issuePanels    map[string]*issuePanel          // issue browser state per project
+	draftIssues    map[string][]*issueDetail       // issues a new thread is to be linked to, per draft key; not saved
 	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
 	rightPanelW    *ui.Signal[float32]             // changes panel width the user chose
@@ -186,9 +191,12 @@ func New(opts Options) *App {
 		modes:          map[string]state.Modes{},
 		modeChanges:    map[string]*modeChange{},
 		planOpen:       map[string]bool{},
+		failuresSeen:   map[string]string{},
+		childrenOpen:   map[string]bool{},
 		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
+		draftIssues:    map[string][]*issueDetail{},
 		images:         map[string]*imageState{},
 		openWork:       map[string]*openWork{},
 		places:         map[string]*timelinePlace{},

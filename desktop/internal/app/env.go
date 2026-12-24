@@ -50,7 +50,8 @@ type Env struct {
 	shell   state.Shell
 	config  state.Config
 	threads map[string]*threadEntry
-	opened  []string // thread ids, least recently opened first
+	opened  []string                // thread ids, least recently opened first
+	asking  map[string]*threadEntry // threads below the open one with a request, see watchAsking
 	access  accessState
 	pending int // threads waiting on the user
 
@@ -72,7 +73,7 @@ func realBackend(hc *http.Client) backendFactory {
 }
 
 func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), onShell func(*Env, []notice)) *Env {
-	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}, savingDefaults: map[string]bool{}}
+	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}, asking: map[string]*threadEntry{}, savingDefaults: map[string]bool{}}
 	e.onShell = func(notes []notice) { onShell(e, notes) }
 	e.backend = makeBackend(cred, session.Options{
 		OnState: func(s session.State) {
@@ -104,9 +105,9 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), o
 			if err != nil {
 				e.shell.Reset()
 			} else if had {
-				notes = shellNotices(before, e.shell.Threads)
+				notes = shellNotices(before, &e.shell)
 			}
-			pending := pendingCount(e.shell.Threads)
+			pending := pendingCount(&e.shell)
 			e.pending = pending
 			e.mu.Unlock()
 			e.redraw()
@@ -161,6 +162,9 @@ func (e *Env) stop() {
 			t.sub.Close()
 		}
 	}
+	for _, t := range e.asking {
+		t.sub.Close()
+	}
 	if e.access.sub != nil {
 		e.access.sub.Close()
 	}
@@ -182,6 +186,11 @@ func (e *Env) openThread(id string) {
 	if entry.sub != nil {
 		return
 	}
+	e.follow(entry)
+}
+
+// follow starts the live stream of a thread. Called with e locked.
+func (e *Env) follow(entry *threadEntry) {
 	entry.sub = e.backend.Subscribe(state.SubscribeThreadRPC,
 		func() any {
 			e.mu.Lock()

@@ -197,6 +197,7 @@ type issueEvent struct {
 }
 
 type issueDetail struct {
+	ProjectID      string         `json:"projectId"`
 	Tracker        string         `json:"tracker"`
 	Host           string         `json:"host"`
 	Scope          string         `json:"scope"`
@@ -750,6 +751,10 @@ func (a *App) issueDetailView(e *Env, ip *issuePanel, projectID string, entry *i
 			OnClick(a.do(func() { ip.selected, ip.detail = nil, nil }))
 		ui.Spacer()
 		ui.Show(live(a, func() bool { return ip.detailLoading }), func() { ui.Spinner() })
+		ui.Show(live(a, func() bool { return ip.detail != nil }), func() {
+			ui.Button("Start thread").Tooltip("Write to an agent about this issue in a new thread").
+				OnClick(a.do(func() { a.startIssueThread(e, projectID, detail()) }))
+		})
 		ui.Show(live(a, func() bool {
 			d := ip.detail
 			return d != nil && d.Writable && d.Capabilities.Edit && d.ViewerPermissions.Edit && !ip.editing

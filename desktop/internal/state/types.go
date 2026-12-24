@@ -23,6 +23,8 @@ type Project struct {
 type PendingRequest struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	// Secret and link cards, which no coordinating agent can answer.
+	UserOnly bool `json:"userOnly"`
 }
 
 type ThreadSummary struct {
@@ -54,6 +56,20 @@ type ThreadSummary struct {
 	Branch             *string    `json:"branch"`
 	BranchPullRequest  *LinkedPR  `json:"branchPullRequest"`
 	PullRequests       []LinkedPR `json:"pullRequests"`
+
+	// Why the latest run failed. LastError alone is also set by a broken
+	// provider session, whatever the latest run's status.
+	LatestRunID       string `json:"latestRunId"`
+	LastError         string `json:"lastError"`
+	LastErrorClass    string `json:"lastErrorClass"`
+	LastErrorCode     string `json:"lastErrorCode"`
+	UsageLimitResetAt string `json:"usageLimitResetAt"`
+
+	Lineage           Lineage `json:"lineage"`
+	CreationSource    string  `json:"creationSource"`
+	ActivityRunStatus *string `json:"activityRunStatus"` // set while a run is live, even behind a queued one
+
+	ChildNeedsUser bool `json:"-"` // a thread below this one waits on the user; kept by Shell
 }
 
 // LinkedPR is a pull request linked to a thread, as the shell carries it. The
@@ -80,7 +96,7 @@ func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
 
 // IsWorking reports a thread with a live run or one waiting on the user.
 func (t ThreadSummary) IsWorking() bool {
-	return t.ActiveRunID != nil || t.PendingRuntimeRequest != nil
+	return t.ActiveRunID != nil || t.NeedsUser()
 }
 
 // LinkedPullRequest returns the PR to show in the sidebar: the branch's PR if
@@ -224,6 +240,8 @@ type TurnItem struct {
 	PlanID      string          `json:"planId"`   // plans only
 	Markdown    string          `json:"markdown"` // proposed plans only
 	Raw         json.RawMessage `json:"-"`
+
+	ChildThreadID string `json:"childThreadId"` // subagents only
 }
 
 func (t *TurnItem) UnmarshalJSON(b []byte) error {

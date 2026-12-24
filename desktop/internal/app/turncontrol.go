@@ -51,6 +51,8 @@ var defaultApprovalOptions = []approvalOption{
 }
 
 type pendingRequest struct {
+	threadID         string // the thread that asks
+	from             string // its title when that is a child of the open one
 	id, kind, prompt string
 	options          []approvalOption
 	questions        []question // non-nil for user_input requests
@@ -86,7 +88,7 @@ func pendingRequests(th *state.Thread) []pendingRequest {
 		if r.Status != "pending" || approvalHeadings[r.Kind] == "" {
 			continue
 		}
-		p := pendingRequest{id: r.ID, kind: r.Kind}
+		p := pendingRequest{threadID: th.ID, id: r.ID, kind: r.Kind}
 		if r.Kind == "user_input" {
 			if it, ok := questionItems[r.ID]; ok {
 				p.questions = parseQuestions(it)
@@ -125,47 +127,52 @@ func (a *App) requestCards(e *Env) {
 			return pendingRequests(th)
 		}
 		return nil
-	}), func(p pendingRequest) string { return p.id }, func(p pendingRequest) {
-		busy := live(a, func() bool { return a.responding[p.id] })
-		if p.kind == "user_input" && len(p.questions) > 0 {
-			a.userInputCard(e, p, busy)
-			return
+	}), func(p pendingRequest) string { return p.id }, func(p pendingRequest) { a.answerCard(e, p) })
+}
+
+func (a *App) answerCard(e *Env, p pendingRequest) {
+	busy := live(a, func() bool { return a.responding[p.id] })
+	if p.kind == "user_input" && len(p.questions) > 0 {
+		a.userInputCard(e, p, busy)
+		return
+	}
+	requestCard(p, 10, func() {
+		if p.prompt != "" {
+			ui.Text(p.prompt).Selectable().Style(style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
+				style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
 		}
-		requestCard(p, 10, func() {
-			if p.prompt != "" {
-				ui.Text(p.prompt).Selectable().Style(style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
-					style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			if p.kind == "user_input" {
+				ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				a.dismissButton(e, p, busy)
+				return
 			}
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				if p.kind == "user_input" {
-					ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
-					a.dismissButton(e, p, busy)
-					return
-				}
-				for _, o := range p.options {
-					btn := ui.Button[string]
-					if o.Decision == "accept" {
-						btn = ui.PrimaryButton[string]
-					}
-					btn(o.Label).Disabled(busy).OnClick(a.do(func() {
-						a.respond(e, p.id, map[string]any{
-							"type": "runtime-request.respond", "threadId": a.threadID, "requestId": p.id, "decision": o.Decision,
-						})
-					}))
-				}
-				ui.Show(busy, func() { ui.Spinner() })
-			})
 			for _, o := range p.options {
-				if o.Warning != "" {
-					ui.Text(o.Label+": "+o.Warning).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				btn := ui.Button[string]
+				if o.Decision == "accept" {
+					btn = ui.PrimaryButton[string]
 				}
+				btn(o.Label).Disabled(busy).OnClick(a.do(func() {
+					a.respond(e, p.id, map[string]any{
+						"type": "runtime-request.respond", "threadId": p.threadID, "requestId": p.id, "decision": o.Decision,
+					})
+				}))
 			}
+			ui.Show(busy, func() { ui.Spinner() })
 		})
+		for _, o := range p.options {
+			if o.Warning != "" {
+				ui.Text(o.Label+": "+o.Warning).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+		}
 	})
 }
 
 func requestCard(p pendingRequest, gap float32, children func()) {
 	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+		if p.from != "" {
+			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
 			ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
@@ -176,7 +183,7 @@ func requestCard(p pendingRequest, gap float32, children func()) {
 
 func (a *App) dismissButton(e *Env, p pendingRequest, busy func() bool) {
 	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
-		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": a.threadID, "requestId": p.id})
+		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id})
 	}))
 }
 
@@ -194,7 +201,7 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || draft.answers(p.questions) == nil }).OnClick(a.do(func() {
 				a.respond(e, p.id, map[string]any{
-					"type": "runtime-request.respond", "threadId": a.threadID, "requestId": p.id,
+					"type": "runtime-request.respond", "threadId": p.threadID, "requestId": p.id,
 					"answers": draft.answers(p.questions),
 				})
 			}))

@@ -53,19 +53,19 @@ func (a *App) sidebar() {
 
 func (a *App) hasArchived() bool {
 	return slices.ContainsFunc(a.envs, func(e *Env) bool {
-		return slices.ContainsFunc(e.shell.Threads, state.ThreadSummary.IsArchived)
+		return slices.ContainsFunc(e.shell.Threads, func(t state.ThreadSummary) bool { return t.IsArchived() && t.IsListed() })
 	})
 }
 
 // sorted is the sidebar's order: projects by title, then pinned threads
-// before the rest, each newest first. Archived threads are left out.
+// before the rest, each newest first. Archived and child threads are left out.
 // Called with e.mu held.
 func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	projects := slices.Clone(e.shell.Projects)
 	slices.SortFunc(projects, func(x, y state.Project) int {
 		return strings.Compare(strings.ToLower(x.Title), strings.ToLower(y.Title))
 	})
-	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), state.ThreadSummary.IsArchived)
+	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), func(t state.ThreadSummary) bool { return t.IsArchived() || !t.IsListed() })
 	// ISO timestamps sort as strings.
 	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int {
 		if x.IsPinned() != y.IsPinned() {
@@ -80,7 +80,7 @@ func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 func (e *Env) archived(projectID string) []state.ThreadSummary {
 	var out []state.ThreadSummary
 	for _, t := range e.shell.Threads {
-		if t.IsArchived() && t.ProjectID == projectID {
+		if t.IsArchived() && t.IsListed() && t.ProjectID == projectID {
 			out = append(out, t)
 		}
 	}
@@ -209,7 +209,7 @@ func (a *App) threadGroup(r sideRow) {
 	count := live(a, func() string {
 		n := 0
 		for _, th := range r.env.shell.Threads {
-			if th.ProjectID == r.id && !th.IsArchived() &&
+			if th.ProjectID == r.id && !th.IsArchived() && th.IsListed() &&
 				(r.label == "Working" && th.IsWorking() || r.label == "Settled" && !th.IsWorking() && th.IsSettled() && !th.IsPinned()) {
 				n++
 			}
@@ -286,7 +286,7 @@ type threadShown struct {
 
 func (a *App) threadRow(e *Env, threadID string) {
 	id := itemID("thread", e.ID(), threadID)
-	selected := live(a, func() bool { return a.selected == id })
+	selected := live(a, func() bool { return a.openRow == id })
 	th := ui.NewMemoFunc(live(a, func() threadShown {
 		out := threadShown{}
 		out.ThreadSummary, _ = e.summary(threadID)
@@ -352,7 +352,7 @@ func (a *App) threadRowContent(th threadShown) {
 // work, or an unread dot.
 func threadStatusMark(th threadShown) {
 	switch {
-	case th.PendingRuntimeRequest != nil:
+	case th.NeedsUser():
 		statusPill("needs you", style.Palette.Warning)
 	case th.ActiveRunID != nil:
 		statusPill("running", style.Palette.Accent)

@@ -23,15 +23,23 @@ type notice struct {
 }
 
 // shellNotices compares the thread list before and after a shell update:
-// a new request for the user, or a turn that ended on its own.
-func shellNotices(before, after []state.ThreadSummary) []notice {
+// a new request for the user, or a turn that ended on its own. Child threads
+// report to their parent, so only their requests count, under the listed
+// thread the user knows them by.
+func shellNotices(before []state.ThreadSummary, shell *state.Shell) []notice {
 	prev := make(map[string]state.ThreadSummary, len(before))
 	for _, t := range before {
 		prev[t.ID] = t
 	}
 	var out []notice
-	for _, t := range after {
+	for _, t := range shell.Threads {
 		p, ok := prev[t.ID]
+		if !t.IsListed() {
+			if t.AsksUser() && !(p.AsksUser() && p.PendingRuntimeRequest.ID == t.PendingRuntimeRequest.ID) {
+				out = append(out, childNotice(t, shell.ListedAncestor(t)))
+			}
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -56,10 +64,21 @@ func shellNotices(before, after []state.ThreadSummary) []notice {
 	return out
 }
 
-func pendingCount(threads []state.ThreadSummary) int {
+// childNotice opens root, whose page shows the child's request to answer.
+func childNotice(t, root state.ThreadSummary) notice {
+	kind, body := noticeApproval, "needs your approval"
+	if t.PendingRuntimeRequest.Kind == "user_input" {
+		kind, body = noticeQuestion, "asked a question"
+	}
+	return notice{kind, root.ID, root.Title, "“" + childTitle(t) + "” " + body}
+}
+
+// pendingCount counts the threads the user finds something to answer on: a
+// parent once however many children ask, and a child without a listed parent.
+func pendingCount(shell *state.Shell) int {
 	n := 0
-	for _, t := range threads {
-		if t.PendingRuntimeRequest != nil {
+	for _, t := range shell.Threads {
+		if t.IsListed() && t.NeedsUser() || t.AsksUser() && shell.ListedAncestor(t).ID == t.ID {
 			n++
 		}
 	}

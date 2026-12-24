@@ -66,6 +66,18 @@ Press Cmd/Ctrl+K, or **Search** at the top of the sidebar, to jump to a thread o
 
 Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter go to the next and previous match, and Escape returns you to the message box. Tool output is not searched.
 
+## Subagent threads
+
+When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
+
+## When a provider or run fails
+
+A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. Sign in to a provider on the server.
+
+## Start a thread from an issue
+
+Open an issue from the thread's header and press **Start thread**. A new thread opens with the issue's key, title and link in the message box, for you to edit and send. Keep the link in the message to have the thread linked to the issue.
+
 ## Images
 
 Drag image files from your file manager onto the message box to attach them, paste them, or pick them with the paperclip. PNG, JPEG, GIF and WebP images up to 10 MB each are accepted; the app names any file it leaves out and why.
