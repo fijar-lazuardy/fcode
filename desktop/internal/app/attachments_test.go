@@ -449,7 +449,7 @@ func TestTooLongMessageStaysInTheBox(t *testing.T) {
 func TestQuotesCountTowardsTheLength(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	h.stale = true
-	h.a.draft(draftKeyT1).Set(strings.Repeat("a", maxMessageChars-100))
+	h.a.draft(draftKeyT1).Set(strings.Repeat("abcd ", maxMessageChars/5-20) + "end")
 	comment := ui.NewSignal("")
 	h.a.quotes[draftKeyT1] = []quote{{Citation: state.Citation{EnvironmentID: envID, ThreadID: "t1", MessageID: "m1", Text: "x"}, id: 1, comment: comment}}
 	h.settle()

@@ -144,9 +144,7 @@ func (a *App) restoreDrafts() {
 		a.toast = "Your saved drafts could not be read: " + err.Error()
 	}
 	for key, d := range drafts {
-		if d.Text != "" {
-			a.draft(key).Set(d.Text)
-		}
+		a.draft(key).Set(d.Text) // even without text, as the stash lists the keys
 		for _, c := range d.Quotes {
 			a.nextQuote++
 			comment := c.Comment

@@ -66,3 +66,23 @@ func TestStashShortcutListsWhenNothingIsWritten(t *testing.T) {
 		t.Fatalf("draft %q, stashed %q", h.a.draftText(draftKeyT1), h.a.stashed())
 	}
 }
+
+// Files alone can be stashed, and the list goes by the drafts' keys.
+func TestStashedFilesWithoutTextOutliveTheApp(t *testing.T) {
+	h := draftHarness(t)
+	h.stale = true
+	file := filepath.Join(t.TempDir(), "table.csv")
+	if err := os.WriteFile(file, []byte("a,b"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.picked = []string{file}
+	h.click("Attach files")
+	h.key(ui.Cmd, ui.KeyS)
+	h.relaunch()
+	h.stale = true
+	h.click("Stashed messages (1)")
+	h.click("Bring back 1 file")
+	if atts := h.a.attachments[draftKeyT1]; len(atts) != 1 || atts[0].name != "table.csv" {
+		t.Fatalf("brought back %v", atts)
+	}
+}

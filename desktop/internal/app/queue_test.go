@@ -192,7 +192,7 @@ func TestTooLongEditIsNotSaved(t *testing.T) {
 	h := openThread(t, queueSnap(activeRun, queuedRun("qb", 1, false)))
 	h.stale = true // a view made anew is not scrolled
 	h.startEdit("x")
-	h.a.queueEdits[draftKeyT1].text.Set(strings.Repeat("a", maxMessageChars+1))
+	h.a.queueEdits[draftKeyT1].text.Set(strings.Repeat("abcd ", maxMessageChars/5) + "e")
 	h.settle()
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
