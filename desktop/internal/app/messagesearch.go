@@ -260,6 +260,7 @@ func (a *App) jumpToMessage() {
 		})
 		if row >= 0 {
 			item = th.Visible[row].Item.ID
+			row = rowAt(a.timelineRows(th), row)
 		}
 		return true
 	})()

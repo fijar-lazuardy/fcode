@@ -66,7 +66,7 @@ func (a *App) composing() (string, bool) {
 func (a *App) stashHere() {
 	key, ok := a.composing()
 	switch {
-	case !ok || a.sending:
+	case !ok || a.isSending(key):
 		return
 	case a.draftEmpty(key) && len(a.stashed()) == 0:
 		a.toast = "Nothing is stashed. Write a message to put it aside."
@@ -89,7 +89,7 @@ func (a *App) stashHere() {
 
 func (a *App) unstash(from string) {
 	key, ok := a.composing()
-	if !ok || a.sending || a.drafts[from] == nil {
+	if !ok || a.isSending(key) || a.drafts[from] == nil {
 		return
 	}
 	a.moveDraft(from, key)
@@ -142,7 +142,7 @@ func (a *App) stashButton(key string) {
 			}
 			return "Stash this message"
 		}
-		b := ui.ButtonBase().Label(label).Tooltip(func() string { return label() + " · " + shortcutPrefix() + "S" }).
+		b := ui.ButtonBase().Label(label).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
 			Style(s.Padding(6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(a.stashOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
 				ui.Icon(iconInbox).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted))

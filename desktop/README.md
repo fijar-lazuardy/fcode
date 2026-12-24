@@ -64,6 +64,12 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 The window reopens at the size it had when you closed it, maximized or in full screen if it was. It also returns to its place on the screen, except under Wayland, where the compositor places windows. To start over, delete `window-state.json` next to the client's `settings.json` while the client is closed.
 
+## Size, times and other display options
+
+Cmd/Ctrl and plus, minus or 0 make everything in the window larger, smaller, or its normal size, from 75% to 200%. A window too small for the zoom you chose shows as much of it as leaves room to work, and the rest once you make the window larger.
+
+**Settings → Appearance** has the zoom too, and lets you choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
+
 ## Command palette
 
 Press Cmd/Ctrl+K, or **Search** at the top of the sidebar, to jump to a thread or run a command. It finds threads by title, project, branch or pull request number, archived ones included. Before you type, it lists your latest threads, so Cmd/Ctrl+K and Enter goes to the most recent one besides the open one.
@@ -88,7 +94,7 @@ When an agent hands work to subagents, their threads are listed above the messag
 
 A side chat lets you ask about a thread without adding to it, also while the thread is working. Choose **Start Side Chat** in the thread's menu or in Cmd/Ctrl+K, or select text in a reply and press **Ask in a side chat** to ask about that text.
 
-The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted. Side chats and subagents cannot start side chats.
+The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted, or the next time you start the app if you quit in it. Side chats and subagents cannot start side chats.
 
 ## When an agent asks for a secret or a machine
 
@@ -98,7 +104,7 @@ An agent can also ask to link another machine, so agents on this server can work
 
 ## When a provider or run fails
 
-A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. Sign in to a provider on the server.
+A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. **Settings → Providers**, described below, says how to fix it.
 
 ## Start a thread from an issue
 
@@ -150,17 +156,43 @@ What a script prints shows under **Output** in the changes panel, where you can 
 
 Add or change a project's scripts in its settings, described next. Those from `t3.json` are changed in that file.
 
+## Open a dev server's page
+
+A link to `localhost` in a reply or in a script's output means the server's machine. Click it and the page opens in your own browser, also when the server is somewhere else: the client brings that port to this computer over its connection to the server, hot reload included. **Thread details** and Cmd/Ctrl+K also list the dev servers that the open thread is running.
+
+The page keeps its port number unless that port is in use on this computer. It then gets another, which can break a sign-in that returns to a fixed address. A page stays open to this computer until you stop it, in **Thread details** or with **Stop opening** in Cmd/Ctrl+K, or quit the client. Only web pages work, not databases or other services, and other users of this computer can't reach them.
+
+If the server doesn't allow it, the client says so. Opening pages needs a server with its preview tunnel turned on, as it is by default, and a device that was paired with full access.
+
+## Arrange your projects
+
+Click a project in the sidebar to fold it away; it stays so after a restart. A folded project still shows the thread you have open, and says **needs you** or **running** when a hidden thread does. Of a project with many threads you see the most recent ones first, then **Show more**.
+
+Projects are sorted by name. **Sort Projects By** in a project's menu, also in Cmd/Ctrl+K, changes that to the project you last wrote in or to your own order. **Move Up** and **Move Down** make the order shown your own and change it. This arrangement belongs to this computer, not to the server, so your other devices keep theirs.
+
+A project shows the icon picked for it on another client, or the favicon the server finds in its folder.
+
 ## Project settings
 
 Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.
 
-A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut, icon and preview page, set from another client, are kept but not shown here.
+A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's icon and preview page, set from another client, are kept but not shown here. Its shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
 Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
+
+## Change the keyboard shortcuts
+
+**Settings → Keybindings** lists the shortcuts. Click one and press the keys you want; they work at once, in the menus too. You can also give keys to commands that have none, such as renaming or pinning a thread. Keys that another command, a text box or the window needs are refused. Your shortcuts stay on this computer, so another device keeps its own.
 
 ## Pictures in a thread
 
 Pictures you sent, and those an agent shows from files on the server, open in a viewer when you click them. Scroll to zoom, drag to move, double-click for full size, and press 0 to see all of it again. A picture on the web shows as a button that opens it in your browser, so reading a thread never contacts other sites.
+
+## Diagrams
+
+A Mermaid code block, in a reply, a plan or a Markdown file, shows as its diagram once it is written to the end: flowcharts, sequence, state, class, entity and Gantt diagrams, pie charts and the other kinds of Mermaid 12. Click it to open it large, with the same zoom as a picture. **Show code** switches to its text, and **Copy** copies that. While the find bar has a match in a diagram, its code shows instead.
+
+A diagram that cannot be drawn shows its code and the reason. Links and pictures within a diagram are left out.
 
 ## What an agent shows you
 
@@ -184,11 +216,13 @@ After you archive, settle, snooze or unpin a thread, **Undo** shows for a few se
 
 ## Attachments
 
-Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why.
+Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why. Files can go without a message.
 
-The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. In a sent message, click a file to download it in your browser.
+To answer an agent's question with files, use the paperclip next to the answer.
 
-A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits.
+The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. The app shows how far it is, and **Cancel** gives you the message back. You can write and send in other threads meanwhile. In a sent message, click a file to download it in your browser.
+
+A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits. A pasted text that is too long by itself is attached as a file instead.
 
 ## File previews
 
@@ -203,6 +237,26 @@ The **Files** tab of the changes panel previews images, Markdown, CSV and TSV ta
 **Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
 
 Deleting worktrees is off until you turn a rule on. The server then clears them away within the hour, and right after a change here. Commits and branches stay, but files that Git ignores, such as `.env`, are gone for good unless you choose to keep worktrees with **any file not in Git**. A project with rules of its own keeps using those.
+
+## Look after a server
+
+**Settings → Maintenance** shows, for each connected server, how large its database is, which provider CLIs are installed, and which programs it runs with what CPU and memory they use.
+
+**Clean up now** runs the cleanup that otherwise runs every hour, by the rules under **Settings → Worktrees**. It says what the rules delete before you confirm, and **Details** shows what the last run deleted or kept, and why. The size of attachments is not shown, and that of a worktree only where the last run measured it.
+
+**Update** installs the newest version of a provider's CLI once its running work is done. Where the server cannot do that itself, you see the command to run on it. The server itself is updated on its machine, with `git pull` and `packaging/install.sh`.
+
+**Stop** asks a program to end; one that keeps running can be forced. Listing programs needs the resource monitor, which `packaging/install.sh` does not build. On the server, in the folder of the repository, run `cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml`, then restart the server.
+
+**Show errors** reads the server's log for its latest errors. **Copy report** puts versions, load, programs and errors on the clipboard for a bug report. It leaves out commands and folders and hides what looks like a password, key or address, but read it through before you share it.
+
+## Providers
+
+**Settings → Providers** lists the agents each server can run, with their version and whether they are signed in. Open one to see what is wrong with it, rename it, set the path of its program or its home folder, and choose which of its models the pickers show and in what order. Turning a provider off, removing it, or changing its program or folder stops the threads working with it; the app says so first.
+
+Some providers, such as Cursor, can be signed in from here: open the page on this computer, and if its last step does not load, paste that page's address back. For the others, copy the command shown and run it on the server, then **Check again**.
+
+For a second account of Codex or Claude, add another provider and give it a home folder of its own before you sign in. Keys saved for a provider stay on the server and are never shown.
 
 ## Notifications
 

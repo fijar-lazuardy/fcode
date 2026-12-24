@@ -28,7 +28,8 @@ type ManagedPolicy struct {
 	Organization   string   `json:"organization"`
 	LockedSettings []string `json:"lockedSettings"`
 	Limits         struct {
-		MaxRuntimeMode string `json:"maxRuntimeMode"`
+		MaxRuntimeMode string         `json:"maxRuntimeMode"`
+		Providers      ProviderLimits `json:"providers"`
 	} `json:"limits"`
 }
 

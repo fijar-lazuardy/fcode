@@ -272,6 +272,10 @@ func (a *App) setThreadDefault(e *Env, key string, value any, what string) {
 // failure leaves nothing to undo. While a change of key is on its way,
 // another one is not sent.
 func (a *App) changeSettings(e *Env, key string, patch map[string]any, done func(error)) {
+	a.updateSettings(e, key, map[string]any{"patch": patch}, done)
+}
+
+func (a *App) updateSettings(e *Env, key string, payload map[string]any, done func(error)) {
 	if e.saving[key] {
 		return
 	}
@@ -280,7 +284,7 @@ func (a *App) changeSettings(e *Env, key string, patch map[string]any, done func
 	seq := e.config.SettingsSeq
 	e.unlock()
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
-		return e.backend.Call(ctx, "server.updateSettings", map[string]any{"patch": patch})
+		return e.backend.Call(ctx, "server.updateSettings", payload)
 	}, func(raw json.RawMessage, err error) {
 		delete(e.saving, key)
 		if err == nil {

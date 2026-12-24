@@ -157,7 +157,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
 			ui.Show(isGuest, func() { ui.Text(guest).Style(small, s.TextColor(s.Palette.TextMuted)) })
 			ui.Text(live(a, func() string {
-				quotes, text := state.Citations(message().Text())
+				quotes, text := state.Citations(sentText(message().Text()))
 				if text == "" && len(quotes) > 0 {
 					text = firstNonEmpty(quotes[0].Comment, quotes[0].Text)
 				}
@@ -243,7 +243,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 			ui.Show(func() bool { return !isGuest() }, func() {
 				button(iconPencil, "Edit message", func() bool { return enabled() && !editing() }, func() {
 					e.lock()
-					text := message().Message.Text
+					text := sentText(message().Message.Text)
 					e.unlock()
 					a.queueEdits[key] = &queueEdit{runID: id, original: text, text: ui.NewSignal(text)}
 				})
@@ -296,7 +296,7 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 				}
 				a.changed()
 				return true
-			}).Label("Queued message").AutoFocus().Disabled(saving)
+			}).Label("Queued message").AutoFocus().Disabled(saving).Style(breakLong(edit.text.Get))
 		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)) })
 		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Show(saving, func() { ui.Spinner() })

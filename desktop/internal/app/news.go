@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -39,6 +40,21 @@ func (a *App) firstNew(e *Env) func() string {
 			found = r.SourceItemID
 		}
 		return found
+	})).Get
+}
+
+// newsRow is the id of the timeline's row that has firstNew.
+func (a *App) newsRow(e *Env, rows *ui.Memo[[]timelineRow]) func() string {
+	news := a.firstNew(e)
+	return ui.NewMemo(live(a, func() string {
+		id, th, rows := news(), a.loaded(e), rows.Get()
+		if id == "" || th == nil {
+			return id
+		}
+		if i := rowAt(rows, slices.IndexFunc(th.Visible, func(r state.Row) bool { return r.SourceItemID == id })); i >= 0 {
+			return rows[i].id
+		}
+		return ""
 	})).Get
 }
 

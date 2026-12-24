@@ -247,7 +247,7 @@ func (a *App) detailsContent(e *Env) {
 		fact("Started", func() string {
 			th, _ := e.summary(a.threadID)
 			if at, err := time.Parse(time.RFC3339, th.CreatedAt); err == nil {
-				return at.Local().Format("Jan 2, 2006, 15:04")
+				return at.Local().Format("Jan 2, 2006, ") + state.Clock(at.Local())
 			}
 			return ""
 		})
@@ -268,6 +268,25 @@ func (a *App) detailsContent(e *Env) {
 			}
 		})
 	}
+
+	pages := live(a, func() []devPage { return a.devPages(e) })
+	ui.Show(func() bool { return len(pages()) > 0 }, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			detailHeading("Web pages")
+			ui.For(pages, func(p devPage) string { return p.url }, func(p devPage) {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+						row("Open "+p.title, func() {
+							ui.Icon(iconServer).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+						}, p.title, p.note, func() { a.openDevLink(p.url) }, nil)
+					})
+					if p.local != 0 {
+						iconButton(iconX, "Stop opening "+p.title+" on this computer").OnClick(a.do(func() { e.stopForward(p.port) }))
+					}
+				})
+			})
+		})
+	})
 
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		detailHeading("Pull requests")

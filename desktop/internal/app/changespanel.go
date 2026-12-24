@@ -351,9 +351,9 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 			Layout:         editor.DiffUnified,
 			ContextLines:   3,
 			ExpansionLines: 100,
-			Wrap:           true,
 		}
 	}
+	gp.diffViewer.Wrap = !a.prefs.NoWrap
 	if gp.diffViewerFile == fd {
 		if gp.diffUnreadable {
 			return nil
@@ -690,9 +690,10 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 // rebuilt only when the file or its contents change.
 func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 	if gp.fileEditor == nil {
-		gp.fileEditor = &editor.State{ReadOnly: true, SoftWrap: true, Label: "File contents"}
+		gp.fileEditor = &editor.State{ReadOnly: true, Label: "File contents"}
 		gp.fileEditor.Buffer = editor.NewBuffer("")
 	}
+	gp.fileEditor.SoftWrap = !a.prefs.NoWrap
 	if gp.fileEditorPath != gp.fileView.Path || gp.fileEditorText != gp.fileView.Contents {
 		gp.fileEditorPath = gp.fileView.Path
 		gp.fileEditorText = gp.fileView.Contents

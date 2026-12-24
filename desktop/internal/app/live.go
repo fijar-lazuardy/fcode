@@ -68,6 +68,8 @@ func (a *App) reconcile() {
 	a.dropRename()
 	a.loadShownTrackers()
 	a.syncServerSettings()
+	a.syncProviderSignIn()
+	a.loadProjectIcons()
 	a.openCreated()
 	a.syncSideChats()
 	a.leaveGoneProject()
@@ -76,11 +78,13 @@ func (a *App) reconcile() {
 	a.syncWorkFolder()
 	a.syncChanges()
 	a.syncRuns()
+	a.syncDevServers()
 	a.syncFind()
 	a.syncChildren()
 	a.reconcileComposer()
 	a.openRestored()
 	a.syncHistory()
+	a.syncUpkeep()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

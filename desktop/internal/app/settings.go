@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 var themes = []string{"system", "light", "dark"}
@@ -28,8 +29,21 @@ type prefs struct {
 	// so that a file without it keeps them all on.
 	Muted []noticeKind `json:"mutedNotifications,omitempty"`
 
+	// SideChats are the item ids of side chats opened here that may still be
+	// unused, so that the next start deletes those a quit left behind.
+	SideChats []string     `json:"openedSideChats,omitempty"`
+	Zoom      int          `json:"zoom,omitempty"`  // percent
+	Clock     string       `json:"clock,omitempty"` // one of clocks
+	NoWrap    bool         `json:"noWrap,omitempty"`
+	FoldWork  bool         `json:"foldWork,omitempty"`
+	Sidebar   sidebarPrefs `json:"sidebar,omitzero"`
+
+	// Shortcuts are the keys the user gave commands, by shortcutCommand.id:
+	// an accelerator, or noKeys. The others have their defaults.
+	Shortcuts map[string]string `json:"shortcuts,omitempty"`
+
 	// Future settings (F2 scaffolding): keep zero values compatible.
-	// Appearance, keybindings will add fields here without
+	// Appearance will add fields here without
 	// breaking older files. Each section owns its fields and migration.
 }
 
@@ -42,6 +56,9 @@ func loadPrefs(path string) prefs {
 	}
 	if !slices.Contains(themes, p.Theme) {
 		p.Theme = "system"
+	}
+	if !slices.Contains(clocks, p.Clock) {
+		p.Clock = ""
 	}
 	if p.Version == 0 {
 		p.Version = prefsVersion
@@ -77,6 +94,7 @@ type settingsForm struct {
 	failed        map[string]string        // why a server setting was not saved, by settingID
 	drafts        map[string]*settingDraft // text of server settings being written, by settingID
 	snooze        *snoozePresetForm        // the preset being edited or added
+	providers     providersForm
 	err           string
 }
 
@@ -159,6 +177,7 @@ var settingsGroups = []settingsGroup{
 		{"Notifications", iconBell, (*App).notificationSettings},
 		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
 		{threadsPage, iconMessage, (*App).threadSettings},
+		{providersPage, iconSparkles, (*App).providerSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
@@ -169,6 +188,7 @@ var settingsGroups = []settingsGroup{
 	{"Connections", []settingsPage{
 		{"Servers", iconServer, (*App).serverSettings},
 		{"Paired devices", iconShieldCheck, (*App).deviceSettings},
+		{maintenancePage, iconWrench, (*App).maintenanceSettings},
 	}},
 	{"", []settingsPage{
 		{"About", iconInfo, (*App).aboutSettings},
@@ -242,6 +262,7 @@ func (a *App) appearanceSettings() {
 				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
 		})
 	})
+	a.displaySettings()
 }
 
 func (a *App) serverSettings() {
@@ -255,21 +276,6 @@ func (a *App) serverSettings() {
 // eachEnv makes a part of the page for every paired server.
 func (a *App) eachEnv(view func(e *Env)) {
 	ui.For(live(a, func() []*Env { return slices.Clone(a.envs) }), func(e *Env) *Env { return e }, view)
-}
-
-func (a *App) keybindingSettings() {
-	card().Children(func() {
-		for i, s := range shortcutHelp() {
-			row := ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(4), style.Padding(10, 16), style.Align(style.Center))
-			if i > 0 {
-				row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
-			}
-			row.Children(func() {
-				ui.Text(s[1]).Style(style.Grow(1), style.Basis(80))
-				keycap(s[0])
-			})
-		}
-	})
 }
 
 // keycap shows a key combination as T3's <kbd>.
@@ -297,7 +303,7 @@ func (a *App) envSettings(e *Env) {
 			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
 				"The server keeps listing this device until another client revokes it.")
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				ui.PrimaryButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
+				dangerButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
 				ui.Button("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
 			})
 		})
@@ -441,7 +447,7 @@ func (d deviceSession) details() string {
 	case d.Connected:
 		parts = append(parts, "Connected now")
 	case err == nil:
-		parts = append(parts, "Last seen "+at.Local().Format("Jan 2, 15:04"))
+		parts = append(parts, "Last seen "+state.DateClock(at.Local()))
 	default:
 		parts = append(parts, "Never connected")
 	}

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"runtime"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +27,9 @@ const (
 	CmdCopyReference
 	CmdStash
 	CmdSearchFiles
+	CmdZoomIn
+	CmdZoomOut
+	CmdZoomReset
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -55,6 +57,9 @@ func (a *App) HasOpenThread() bool {
 func (a *App) SetThreadMenuEnabled(fn func(bool)) { a.setThreadMenuEnabled = fn }
 
 func (a *App) run(cmd Command) {
+	if a.runZoom(cmd) {
+		return
+	}
 	if len(a.envs) == 0 {
 		return
 	}
@@ -117,50 +122,24 @@ func (a *App) run(cmd Command) {
 	}
 }
 
-func shortcutHelp() [][2]string {
-	cmd := "Ctrl+"
-	if runtime.GOOS == "darwin" {
-		cmd = "⌘"
-	}
-	return [][2]string{
-		{cmd + "K", "Search threads, projects and commands"},
-		{cmd + "N", "New thread in the current project"},
-		{cmd + "L", "Focus the message box"},
-		{cmd + "Alt+Enter", "Send, and start a new thread"},
-		{cmd + "Enter", "In a new thread: start it in the background"},
-		{cmd + "S", "Stash the message, or bring one back"},
-		{cmd + "F", "Find in the open thread"},
-		{cmd + "Shift+F", "Search in the files of the open thread's folder"},
-		{cmd + ".", "Stop the running turn"},
-		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
-		{cmd + "[ / " + cmd + "]", "Back / forward"},
-		{cmd + ",", "Settings"},
-	}
-}
-
 // shortcuts back the menu bar's accelerators, which take the keys first
 // where the menu exists.
 func (a *App) shortcuts() {
-	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
-		ui.Shortcut(mods, key, a.do(func() { a.run(cmd) }))
-	}
-	bind(ui.Cmd, ui.KeyK, CmdPalette)
-	bind(ui.Cmd, ui.KeyN, CmdNewThread)
-	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
-	bind(ui.Cmd, ui.KeyF, CmdFind)
-	bind(ui.Cmd|ui.Shift, ui.KeyF, CmdSearchFiles)
-	bind(ui.Cmd, ui.KeyS, CmdStash)
-	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
-	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
-	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
-	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
-	bind(ui.Cmd, ui.KeyBracketLeft, CmdBack)
-	bind(ui.Cmd, ui.KeyBracketRight, CmdForward)
+	ui.For(live(a, a.boundKeys), func(b boundKey) boundKey { return b }, func(b boundKey) {
+		ui.Shortcut(b.keys.Mods, b.keys.Key, a.do(func() {
+			if b.script != "" {
+				a.runScriptByKey(b.script)
+				return
+			}
+			a.run(b.cmd)
+		}))
+	})
+	ui.Show(live(a, a.zoomKeysAreOurs), func() {
+		ui.Shortcut(plusKeys.Mods, plusKeys.Key, a.do(func() { a.run(CmdZoomIn) }))
+	})
 	// The side buttons of a mouse.
-	bind(0, ui.KeyBack, CmdBack)
-	bind(0, ui.KeyForward, CmdForward)
-	bind(ui.Cmd, ui.KeyComma, CmdSettings)
-	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
+	ui.Shortcut(0, ui.KeyBack, a.do(func() { a.run(CmdBack) }))
+	ui.Shortcut(0, ui.KeyForward, a.do(func() { a.run(CmdForward) }))
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the
@@ -178,14 +157,8 @@ func (a *App) newThreadHere() {
 	}
 	if projectID == "" || a.env(envID) == nil {
 		envID, projectID = "", ""
-		for _, e := range a.envs {
-			e.lock()
-			projects, _ := e.sorted()
-			e.unlock()
-			if len(projects) > 0 {
-				envID, projectID = e.ID(), projects[0].ID
-				break
-			}
+		if first := live(a, a.projects)(); len(first) > 0 {
+			envID, projectID = first[0].env.ID(), first[0].ID
 		}
 	}
 	if projectID == "" {

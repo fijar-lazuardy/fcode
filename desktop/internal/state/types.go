@@ -19,6 +19,17 @@ type Project struct {
 	WorkspaceRoot         string          `json:"workspaceRoot"`
 	DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
 	Scripts               []Script        `json:"scripts"`
+	UpdatedAt             string          `json:"updatedAt"`
+	FaviconPath           *string         `json:"faviconPath"` // picked by hand; nil has the server look for one
+	Icon                  *ProjectIcon    `json:"projectIcon"` // takes the favicon's place
+}
+
+// ProjectIcon is ProjectIconOverride in packages/contracts/src/project.ts.
+type ProjectIcon struct {
+	Kind  string `json:"kind"` // lucide, emoji or monogram
+	Emoji string `json:"emoji"`
+	Text  string `json:"text"`
+	Color string `json:"color"`
 }
 
 type PendingRequest struct {
@@ -54,6 +65,8 @@ type ThreadSummary struct {
 	LatestRunCompletedAt *string `json:"latestRunCompletedAt"`
 	PinOrderKey          *string `json:"pinOrderKey"`
 	ActiveOrderKey       *string `json:"activeOrderKey"`
+	// Without what agents wrote as the user; null before the first.
+	LatestUserAuthoredMessageAt *string `json:"latestUserAuthoredMessageAt"`
 
 	// Context the sidebar shows per row. All optional so older servers decode.
 	ProviderInstanceID string     `json:"providerInstanceId"`
@@ -122,6 +135,15 @@ func (p LinkedPR) State() string {
 
 // IsPinned reports the server marked this thread pinned.
 func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
+
+// UserActiveAt is when the user last wrote in the thread or, before that,
+// started it. Unlike UpdatedAt it stands still while an agent works.
+func (t ThreadSummary) UserActiveAt() string {
+	if t.LatestUserAuthoredMessageAt != nil {
+		return *t.LatestUserAuthoredMessageAt
+	}
+	return t.CreatedAt
+}
 
 // IsWorking reports a thread with a live run or one waiting on the user.
 func (t ThreadSummary) IsWorking() bool {
@@ -272,6 +294,8 @@ type TurnItem struct {
 	Raw         json.RawMessage `json:"-"`
 
 	ChildThreadID string `json:"childThreadId"` // subagents only
+
+	Shown ToolShown `json:"-"` // read once here, as the timeline asks at every change
 }
 
 func (t *TurnItem) UnmarshalJSON(b []byte) error {
@@ -280,6 +304,9 @@ func (t *TurnItem) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	t.Raw = append(json.RawMessage(nil), b...)
+	if t.Type == "dynamic_tool" && t.Status == "completed" {
+		t.Shown = shownByTool(t.Raw)
+	}
 	return nil
 }
 

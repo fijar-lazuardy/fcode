@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -219,5 +220,25 @@ func TestSidebarErrorClearsOnTheNextAction(t *testing.T) {
 	h.menu("Fix the bug", "Settle")
 	if h.tt.HasText("thread is archived") {
 		t.Fatalf("error outlived the next action: %q", h.tt.Texts())
+	}
+}
+
+// The button that deletes for good must not look like any other main button.
+func TestTheDeleteButtonIsRed(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.a.confirmDelete = itemID("thread", envID, "t1")
+	h.a.deleting.Set(true)
+	h.settle()
+	h.tt.Advance(time.Second)
+	h.snapshot("delete-thread")
+	button, ok := h.tt.AccessNamed("Delete")
+	if !ok {
+		t.Fatal("no Delete button")
+	}
+	at, img := button.Bounds, h.tt.Image()
+	scale := float32(img.Bounds().Dx()) / h.width
+	r, g, b, _ := img.At(int((at.X+6)*scale), int((at.Y+at.H/2)*scale)).RGBA()
+	if r < 2*g || r < 2*b {
+		t.Fatalf("it is %d %d %d", r>>8, g>>8, b>>8)
 	}
 }

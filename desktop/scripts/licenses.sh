@@ -24,6 +24,9 @@ done < <(go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}} {{.Dir}}{{en
 dir() { go list -m -f '{{.Dir}}' "$1"; }
 add "HarfBuzz" "$(dir github.com/go-text/typesetting)/harfbuzz/LICENSE"
 add "MyGo shader compiler" "$(dir github.com/egoist/mygo)/internal/shader/LICENSE"
+goja=$(dir github.com/dop251/goja)/ftoa
+cat "$goja/LICENSE_LUCENE" "$goja/internal/fast/LICENSE_V8" >>"$out/github.com_dop251_goja.txt"
+add "Pele diagram renderer" scripts/pele-license.txt # written by mermaid.sh
 
 cat >"$out/Lucide_icons.txt" <<'TEXT'
 ISC License

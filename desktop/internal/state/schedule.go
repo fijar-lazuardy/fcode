@@ -63,11 +63,11 @@ func (s TaskSchedule) Label(serverZone string, now time.Time) string {
 		if err != nil {
 			return "Once"
 		}
-		return "Once, " + at.In(now.Location()).Format("Jan 2, 15:04")
+		return "Once, " + DateClock(at.In(now.Location()))
 	case "interval":
 		return "Every " + everyLabel(time.Duration(s.EveryMs)*time.Millisecond)
 	case "fixed_time":
-		at := " at " + s.TimeOfDay + zoneNote(serverZone, now)
+		at := " at " + timeOfDay(s.TimeOfDay) + zoneNote(serverZone, now)
 		days := slices.Clone(s.Weekdays)
 		slices.Sort(days)
 		days = slices.Compact(days)

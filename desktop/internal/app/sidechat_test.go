@@ -3,12 +3,14 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -201,5 +203,54 @@ func TestSideChatsAreOfferedOnlyWhereTheServerMakesThem(t *testing.T) {
 	h.settle()
 	if h.b.lastOfType("thread.fork")["sourceThreadId"] != "t1" {
 		t.Fatal("the palette does not start one")
+	}
+}
+
+// Quitting inside a side chat, or losing the connection, leaves no way to
+// delete it there and then.
+func TestAnEmptySideChatLeftByQuittingIsDeletedOnTheNextStart(t *testing.T) {
+	again := func(h *harness, list ...state.ThreadSummary) {
+		h.a.Stop()
+		h.b, h.w = &fakeBackend{reply: h.b.reply}, &fakeWin{}
+		h.start(nil)
+		h.children(1, list...)
+	}
+	h := openForSideChat(t, threadSnap{})
+	h.drafts = filepath.Join(t.TempDir(), "drafts")
+	again(h)
+	h.b.opts.OnConfig(sideChatConfig)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{})
+	h.menu("Fix the bug", "Start Side Chat")
+	id := h.opened()
+	h.write("Why")
+	again(h, sideChat(id))
+	if h.count("thread.delete") != 0 {
+		t.Fatal("deleted with a draft in it")
+	}
+
+	h.a.draft(envID + "/" + id).Set("")
+	h.a.choose(itemID("thread", envID, id))
+	h.settle()
+	h.b.opts.OnState(session.State{Kind: session.Offline})
+	h.a.choose(itemID("thread", envID, "t1"))
+	h.settle()
+	if h.count("thread.delete") != 0 {
+		t.Fatal("sent while offline")
+	}
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) { return nil, session.ErrNotConnected }
+	h.b.opts.OnState(session.State{Kind: session.Ready})
+	h.settle()
+	if h.count("thread.delete") != 1 {
+		t.Fatalf("sent %d times", h.count("thread.delete"))
+	}
+	delete(h.b.reply, "dispatch")
+	again(h, sideChat(id))
+	if d := h.b.lastOfType("thread.delete"); d == nil || d["threadId"] != id || d["onlyIfUnused"] != true {
+		t.Fatalf("sent %v", d)
+	}
+	again(h)
+	if h.count("thread.delete") != 0 {
+		t.Fatal("asked again after it was done")
 	}
 }

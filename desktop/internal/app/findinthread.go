@@ -54,8 +54,10 @@ func (a *App) openFind() {
 	if list := a.refs.timeline; list != nil && list.Valid() {
 		first, _ := list.Visible()
 		f.from = live(a, func() string {
-			if th := a.loaded(f.at.env); th != nil && first < len(th.Visible) {
-				return th.Visible[first].Item.ID
+			if th := a.loaded(f.at.env); th != nil {
+				if rows := a.timelineRows(th); first < len(rows) {
+					return th.Visible[rows[first].first].Item.ID
+				}
 			}
 			return ""
 		})()
@@ -91,9 +93,10 @@ func (a *App) foundRows() []foundRow {
 		return nil
 	}
 	var rows []foundRow
+	listed := a.timelineRows(th)
 	for i, r := range th.Visible {
 		if n := strings.Count(a.shownText(r.Item), f.term); n > 0 {
-			rows = append(rows, foundRow{r.Item.ID, i, n})
+			rows = append(rows, foundRow{r.Item.ID, rowAt(listed, i), n})
 		}
 	}
 	return rows
@@ -105,7 +108,7 @@ func (a *App) shownText(it state.TurnItem) string {
 	}
 	source := it.Text
 	if it.Type == "user_message" {
-		_, source = state.Citations(source) // its quotes are not searched
+		_, source = state.Citations(sentText(source)) // its quotes are not searched
 	}
 	t, ok := a.find.texts[it.ID]
 	if !ok || t.source != source || t.streaming != it.Streaming {
@@ -185,7 +188,7 @@ func (a *App) findTerm() {
 	a.pickMatch(func(rows []foundRow) (int, int) {
 		from := live(a, func() int {
 			if th := a.loaded(f.at.env); th != nil {
-				return slices.IndexFunc(th.Visible, func(r state.Row) bool { return r.Item.ID == f.from })
+				return rowAt(a.timelineRows(th), slices.IndexFunc(th.Visible, func(r state.Row) bool { return r.Item.ID == f.from }))
 			}
 			return -1
 		})()

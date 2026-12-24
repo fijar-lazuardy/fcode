@@ -19,7 +19,7 @@ func (a *App) sidebar() {
 	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
 		ui.Column().Style(style.Padding(10, 8, 0, 8)).Children(func() {
-			ghostRow(iconSearch, "Search", never).Tooltip("Search threads, projects and commands (" + shortcutPrefix() + "K)").
+			ghostRow(iconSearch, "Search", never).Tooltip(live(a, func() string { return a.withKeys("Search threads, projects and commands", CmdPalette) })).
 				OnClick(a.do(func() { a.run(CmdPalette) }))
 		})
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
@@ -85,29 +85,16 @@ func (e *Env) archived(projectID string) []state.ThreadSummary {
 	return out
 }
 
-// threadOrder lists the sidebar's thread item ids top to bottom.
+// threadOrder lists the sidebar's thread item ids top to bottom, as shown.
 func (a *App) threadOrder() []string {
 	for _, e := range a.envs {
 		e.lock()
 		defer e.unlock()
 	}
 	var ids []string
-	for _, p := range a.pinned() {
-		ids = append(ids, itemID("thread", p.env.ID(), p.ID))
-	}
-	for _, e := range a.envs {
-		projects, threads := e.sorted()
-		for _, p := range projects {
-			for _, t := range threads {
-				if t.ProjectID == p.ID {
-					ids = append(ids, itemID("thread", e.ID(), t.ID))
-				}
-			}
-			if a.showArchived {
-				for _, t := range e.archived(p.ID) {
-					ids = append(ids, itemID("thread", e.ID(), t.ID))
-				}
-			}
+	for _, r := range a.sidebarRows() {
+		if r.kind == threadItem {
+			ids = append(ids, r.key)
 		}
 	}
 	return ids
@@ -121,7 +108,7 @@ type sideRow struct {
 	env  *Env
 	id   string // project or thread id
 
-	group, label     string // of a groupRow, as defaultCollapsed
+	group, label     string // of a groupRow, as defaultCollapsed; group also of a moreRow
 	defaultCollapsed bool
 }
 
@@ -132,12 +119,14 @@ const (
 	projectRow
 	emptyRow // an environment without projects
 	groupRow
+	moreRow // shows or hides the rest of a long list
 	threadItem
 )
 
 // sidebarRows lists the sidebar top to bottom: the pinned threads of every
 // project, then the projects. Within a project: a Working group (active or
-// waiting on the user), the open threads, then a collapsed Settled group.
+// waiting on the user), the open threads, then a collapsed Settled group. Of a
+// long list only the start shows at first.
 // Called with every env locked.
 func (a *App) sidebarRows() []sideRow {
 	var rows []sideRow
@@ -147,53 +136,82 @@ func (a *App) sidebarRows() []sideRow {
 		}
 		rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", p.env.ID(), p.ID), env: p.env, id: p.ID})
 	}
+	threadsOf := map[*Env][]state.ThreadSummary{}
 	for _, e := range a.envs {
-		projects, threads := e.sorted()
-		project := func(id string) {
-			rows = append(rows, sideRow{kind: projectRow, key: "project|" + e.ID() + "|" + id, env: e, id: id})
-		}
-		if len(projects) == 0 {
-			project("")
-			rows = append(rows, sideRow{kind: emptyRow, key: "empty|" + e.ID(), env: e})
-		}
+		_, threadsOf[e] = e.sorted()
+	}
+	for _, p := range a.projects() {
+		e := p.env
+		rows = append(rows, sideRow{kind: projectRow, key: "project|" + p.key(), env: e, id: p.ID})
 		add := func(threads []state.ThreadSummary) {
 			for _, th := range threads {
 				rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", e.ID(), th.ID), env: e, id: th.ID})
 			}
 		}
-		for _, p := range projects {
-			project(p.ID)
-			// group is omitted when empty.
-			group := func(key, label string, threads []state.ThreadSummary, defaultCollapsed bool) {
-				if len(threads) == 0 {
-					return
-				}
-				ckey := e.ID() + "|" + p.ID + "|" + key
-				rows = append(rows, sideRow{kind: groupRow, key: "grp|" + ckey, env: e, id: p.ID, group: ckey, label: label, defaultCollapsed: defaultCollapsed})
-				if !a.groupIsCollapsed(ckey, defaultCollapsed) {
-					add(threads)
-				}
-			}
-			var working, open, settled []state.ThreadSummary
+		addStaying := func(threads []state.ThreadSummary) {
 			for _, th := range threads {
-				if th.ProjectID != p.ID {
-					continue
-				}
-				switch sidebarHeading(th) {
-				case workingHeading:
-					working = append(working, th)
-				case settledHeading:
-					settled = append(settled, th)
-				default:
-					open = append(open, th)
+				if a.staysShown(e, th) {
+					add([]state.ThreadSummary{th})
 				}
 			}
-			group("working", workingHeading, working, false)
-			add(open)
-			group("settled", settledHeading, settled, true)
-			if a.showArchived {
-				add(e.archived(p.ID))
+		}
+		// long is add for a list that can grow without end.
+		long := func(key string, threads []state.ThreadSummary) {
+			if len(threads) <= previewThreads {
+				add(threads)
+				return
 			}
+			key = p.key() + "|" + key
+			if a.groupIsCollapsed(key, true) {
+				add(threads[:previewThreads])
+				addStaying(threads[previewThreads:])
+			} else {
+				add(threads)
+			}
+			rows = append(rows, sideRow{kind: moreRow, key: "more|" + key, env: e, id: p.ID, group: key})
+		}
+		// group is omitted when empty.
+		group := func(key, label string, threads []state.ThreadSummary, defaultCollapsed bool, show func()) {
+			if len(threads) == 0 {
+				return
+			}
+			ckey := p.key() + "|" + key
+			rows = append(rows, sideRow{kind: groupRow, key: "grp|" + ckey, env: e, id: p.ID, group: ckey, label: label, defaultCollapsed: defaultCollapsed})
+			if a.groupIsCollapsed(ckey, defaultCollapsed) {
+				addStaying(threads)
+			} else {
+				show()
+			}
+		}
+		var working, open, settled, archived []state.ThreadSummary
+		for _, th := range threadsOf[e] {
+			if th.ProjectID != p.ID {
+				continue
+			}
+			switch sidebarHeading(th) {
+			case workingHeading:
+				working = append(working, th)
+			case settledHeading:
+				settled = append(settled, th)
+			default:
+				open = append(open, th)
+			}
+		}
+		if a.showArchived {
+			archived = e.archived(p.ID)
+		}
+		if a.projectIsCollapsed(p.key()) {
+			addStaying(slices.Concat(working, open, settled, archived))
+			continue
+		}
+		group("working", workingHeading, working, false, func() { add(working) })
+		long("more", open)
+		group("settled", settledHeading, settled, true, func() { long("more-settled", settled) })
+		add(archived)
+	}
+	for _, e := range a.envs {
+		if len(e.shell.Projects) == 0 {
+			rows = append(rows, sideRow{kind: projectRow, key: "project|" + e.ID() + "|", env: e}, sideRow{kind: emptyRow, key: "empty|" + e.ID(), env: e})
 		}
 	}
 	return rows
@@ -210,6 +228,8 @@ func (a *App) sideRow(r sideRow) {
 			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 10, 4, 32))
 	case groupRow:
 		a.threadGroup(r)
+	case moreRow:
+		a.showMore(r.group)
 	case threadItem:
 		a.threadRow(r.env, r.id)
 	}
@@ -233,6 +253,13 @@ func (a *App) threadGroup(r sideRow) {
 				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
 			ui.Text(r.label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 			ui.Text(count).Style(style.FontSize(11), style.TextColor(pal.subtle))
+			ui.Spacer()
+			unread := live(a, func() bool {
+				return a.groupIsCollapsed(r.group, r.defaultCollapsed) && slices.ContainsFunc(r.env.shell.Threads, func(t state.ThreadSummary) bool {
+					return t.ProjectID == r.id && !t.IsArchived() && t.IsListed() && sidebarHeading(t) == r.label && t.IsUnread() && !a.staysShown(r.env, t)
+				})
+			})
+			ui.Show(unread, func() { threadStatusMark(threadShown{unread: true}) })
 		}).
 		OnClick(a.do(func() { a.toggleGroup(r.group, r.defaultCollapsed) }))
 }
@@ -258,33 +285,44 @@ func chevronRotation(collapsed bool) float32 {
 	return 0
 }
 
-// projectHeader is a project's name with its new-thread button, or the name of
-// an environment without projects.
+// projectHeader is a project's name, which folds it away, with its new-thread
+// button; or the name of an environment without projects.
 func (a *App) projectHeader(e *Env, projectID string) {
 	title := live(a, func() string {
-		for _, p := range e.shell.Projects {
-			if p.ID == projectID {
-				return a.projectName(e, p)
-			}
+		if p, ok := e.project(projectID); ok {
+			return a.projectName(e, p)
 		}
 		return e.Label()
 	})
-	row := ui.Row().Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(8, 0, 2, 0), style.Align(style.Center))
+	name := func() { ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1)) }
+	row := ui.Row().Style(style.Gap(2), style.Margin(8, 0, 2, 0), style.Align(style.Center))
+	if projectID == "" {
+		row.Style(style.Gap(8), style.Padding(4, 4, 4, 10)).Children(func() {
+			ui.Icon(iconFolder).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
+			name()
+		})
+		return
+	}
+	key := projectKey(e, projectID)
+	collapsed := live(a, func() bool { return a.projectIsCollapsed(key) })
+	status := ui.NewMemoFunc(live(a, func() threadShown { return a.hiddenStatus(e, projectID) }), func(x, y threadShown) bool { return reflect.DeepEqual(x, y) })
 	row.Children(func() {
-		ui.Icon(iconFolder).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
-		ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
-		if projectID == "" {
-			return
-		}
+		ui.ButtonBase().Label(title).Expanded(func() bool { return !collapsed() }).
+			Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(4, 6, 4, 10), style.Radius(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(pal.sidebarHover))).
+			Children(func() {
+				a.projectIcon(e, projectID)
+				name()
+				ui.Dynamic(func() { threadStatusMark(status.Get()) })
+				ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(pal.subtle), style.Rotate(func() float32 { return chevronRotation(collapsed()) }))
+			}).
+			OnClick(a.do(func() { a.toggleProject(key) }))
 		id := itemID("new", e.ID(), projectID)
 		ui.ButtonBase().Label("New thread").Tooltip(func() string { return "New thread in " + title() }).
-			Style(style.Padding(5), style.Radius(6), lit(live(a, func() bool { return a.selected == id }), pal.sidebarPick, pal.sidebarHover)).
+			Style(style.Padding(5), style.Margin(0, 4, 0, 0), style.Radius(6), lit(live(a, func() bool { return a.selected == id }), pal.sidebarPick, pal.sidebarHover)).
 			Children(func() { ui.Icon(iconNewThread).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted)) }).
 			OnClick(a.do(func() { a.choose(id) }))
 	})
-	if projectID != "" {
-		row.ContextMenu(func(m *ui.Menu) { a.projectMenu(m, e, projectID) })
-	}
+	row.ContextMenu(func(m *ui.Menu) { a.projectMenu(m, e, projectID) })
 }
 
 // threadShown is what a thread's row shows, besides its background.
@@ -312,13 +350,14 @@ func (a *App) threadRow(e *Env, threadID string) {
 	}), func(x, y threadShown) bool { return reflect.DeepEqual(x, y) })
 	ui.Show(live(a, func() bool { return a.rename.id == id }), a.renameRow, func() {
 		ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
-			Style(style.Padding(6, 10), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
+			// The border is always there, so that picking a row does not move the others.
+			Style(style.Padding(5, 9), style.BorderWidth(1), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
 				lit(selected, pal.sidebarPick, pal.sidebarHover),
 				style.Dynamic(func() style.Attr {
 					if !selected() || ui.Current().Theme().Dark {
-						return style.Attr{}
+						return style.BorderColor(style.Transparent)
 					}
-					return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					return style.Of(style.BorderColor(style.Palette.Border),
 						style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.06)}))
 				})).
 			Children(func() { ui.Dynamic(func() { a.threadRowContent(th.Get()) }) }).

@@ -19,10 +19,11 @@ func imageHarness(t *testing.T, data []byte) *harness {
 	return h
 }
 
+// assetRequests counts the files asked for, besides the projects' icons.
 func (h *harness) assetRequests() int {
 	n := 0
 	for _, s := range h.b.sent {
-		if s.tag == "assets.createUrl" {
+		if s.tag == "assets.createUrl" && asMap(s.payload["resource"])["_tag"] != "project-favicon" {
 			n++
 		}
 	}

@@ -1,9 +1,15 @@
 package app
 
 import (
+	"errors"
+	"log"
+	"maps"
+	"slices"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -16,7 +22,9 @@ type sideChats struct {
 	made     string // sidebar item id of one the server made, until the shell lists it
 	from     place  // where the user asked for it
 	quote    state.Citation
-	fresh    map[string]bool // item ids of those opened that may still be unused
+	// fresh has the item ids of those opened that may still be unused, true
+	// until their deletion is sent. They are saved with the settings.
+	fresh map[string]bool
 }
 
 // canSideChat reports whether the server would start a side chat from th. A
@@ -84,22 +92,53 @@ func (a *App) syncSideChats() {
 			}
 		}
 	}
-	if len(sc.fresh) == 0 || a.sending {
+	if len(sc.fresh) == 0 {
+		a.saveSideChats()
 		return
 	}
 	drafts := a.currentDrafts()
-	for id := range sc.fresh {
-		if a.page == pageThread && a.selected == id {
+	for id, unsent := range sc.fresh {
+		if !unsent || a.page == pageThread && a.selected == id {
 			continue
 		}
 		e, th := a.threadAt(id)
-		if e != nil {
-			if _, written := drafts[e.ID()+"/"+th.ID]; written {
-				continue
-			}
-			a.command(e, map[string]any{"type": "thread.delete", "threadId": th.ID, "onlyIfUnused": true}, "", nil)
+		if e == nil {
+			delete(sc.fresh, id)
+			continue
 		}
-		delete(sc.fresh, id)
+		e.lock()
+		ready := e.conn.Kind == session.Ready
+		e.unlock()
+		if _, written := drafts[e.ID()+"/"+th.ID]; written || !ready {
+			continue
+		}
+		sc.fresh[id] = false
+		a.command(e, map[string]any{"type": "thread.delete", "threadId": th.ID, "onlyIfUnused": true}, "", func(err error) {
+			// Without an answer from the server, the next start tries again.
+			if refused := (*rpc.FailError)(nil); err == nil || errors.As(err, &refused) {
+				delete(sc.fresh, id)
+			}
+		})
+	}
+	a.saveSideChats()
+}
+
+// saveSideChats keeps fresh for the next start, as the app may quit or lose
+// the connection inside a side chat.
+func (a *App) saveSideChats() {
+	ids := slices.Sorted(maps.Keys(a.sides.fresh))
+	if !slices.Equal(ids, a.prefs.SideChats) {
+		a.prefs.SideChats = ids
+		if err := writePrefs(a.opts.PrefsPath, a.prefs); err != nil {
+			log.Printf("saving side chats: %v", err)
+		}
+	}
+}
+
+// recallSideChats has those the last run left behind deleted, if still unused.
+func (a *App) recallSideChats() {
+	for _, id := range a.prefs.SideChats {
+		a.sides.fresh[id] = true
 	}
 }
 

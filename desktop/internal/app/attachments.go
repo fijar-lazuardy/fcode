@@ -188,9 +188,10 @@ func (a *App) takesNoMessages() bool {
 	return a.readOnly(e)
 }
 
-// pasteFiles attaches what the clipboard holds of files or an image, returning
-// whether it took the paste (so text is not inserted).
-func (a *App) pasteFiles(key string) bool {
+// pasteFiles attaches what the clipboard holds of files or an image, or a text
+// too long for a message, returning whether it took the paste (so text is not
+// inserted).
+func (a *App) pasteFiles(key, text string) bool {
 	clip := ui.Current().Clipboard()
 	// Files go first: a file manager may offer a copied file's icon as an image.
 	if files, err := clip.Data(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
@@ -199,7 +200,7 @@ func (a *App) pasteFiles(key string) bool {
 	}
 	data := clip.Data(transfer.PNG)
 	if !slices.Contains(data.Formats(), transfer.PNG) {
-		return false // Data falls back to the text when there is no image
+		return a.pasteLongText(key, text) // Data falls back to the text when there is no image
 	}
 	for _, item := range data.Items() {
 		b, err := item.Read(transfer.PNG)
@@ -301,31 +302,51 @@ func uploadTime(atts []attachment) time.Duration {
 
 // uploadAttachments uploads files for a message, which then refers to them.
 // The server clears away by itself the files of a message that is never sent.
-func (a *App) uploadAttachments(ctx context.Context, e *Env, atts []attachment) ([]map[string]any, error) {
+// While it runs, a.uploads[key] tells how far it is.
+func (a *App) uploadAttachments(ctx context.Context, e *Env, key string, atts []attachment) ([]map[string]any, error) {
 	refs := make([]map[string]any, len(atts))
+	if len(atts) == 0 {
+		return refs, nil
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer a.post(func() { delete(a.uploads, key) })
 	for i, at := range atts {
-		ref := map[string]any{"type": "file", "name": at.name, "mimeType": at.mimeType, "sizeBytes": at.size}
-		if isChatImage(at.mimeType) {
-			ref["type"] = "image"
+		a.post(func() { a.uploads[key] = uploading{at: i + 1, of: len(atts), stop: stop} })
+		ref, err := a.uploadAttachment(ctx, e, at)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, errUploadStopped
 		}
-		raw, err := e.backend.Call(ctx, "attachments.createUploadUrl", ref)
 		if err != nil {
 			return nil, err
 		}
-		var slot struct {
-			ID  string `json:"attachmentId"`
-			URL string `json:"relativeUrl"`
-		}
-		if err := json.Unmarshal(raw, &slot); err != nil || slot.ID == "" || !strings.HasPrefix(slot.URL, "/") {
-			return nil, fmt.Errorf("unexpected upload reply %.80s", raw)
-		}
-		if err := a.upload(ctx, e, at, slot.URL); err != nil {
-			return nil, err
-		}
-		ref["id"] = slot.ID
 		refs[i] = ref
 	}
 	return refs, nil
+}
+
+// uploadAttachment uploads one file and returns how a message refers to it.
+func (a *App) uploadAttachment(ctx context.Context, e *Env, at attachment) (map[string]any, error) {
+	ref := map[string]any{"type": "file", "name": at.name, "mimeType": at.mimeType, "sizeBytes": at.size}
+	if isChatImage(at.mimeType) {
+		ref["type"] = "image"
+	}
+	raw, err := e.backend.Call(ctx, "attachments.createUploadUrl", ref)
+	if err != nil {
+		return nil, err
+	}
+	var slot struct {
+		ID  string `json:"attachmentId"`
+		URL string `json:"relativeUrl"`
+	}
+	if err := json.Unmarshal(raw, &slot); err != nil || slot.ID == "" || !strings.HasPrefix(slot.URL, "/") {
+		return nil, fmt.Errorf("unexpected upload reply %.80s", raw)
+	}
+	if err := a.upload(ctx, e, at, slot.URL); err != nil {
+		return nil, err
+	}
+	ref["id"] = slot.ID
+	return ref, nil
 }
 
 func (a *App) upload(ctx context.Context, e *Env, at attachment, relativeURL string) error {

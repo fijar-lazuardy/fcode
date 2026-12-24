@@ -133,7 +133,7 @@ func (a *App) draftQuotes(key string) {
 				ui.For(list, func(q quote) int { return q.id }, func(q quote) {
 					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Padding(2, 0, 2, 10), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2)).Children(func() {
-							ui.Text(q.Text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+							ui.Text(q.Text).Style(breakLong(func() string { return q.Text }), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
 							in := ui.TextInputBase(q.comment).OnSubmit(func() { a.refs.composer.Focus() })
 							in.Placeholder("Comment on this (optional)").Label("Comment on the quote")
 							in.OnChange(a.autosaveDrafts)
@@ -168,7 +168,7 @@ func sentQuotes(quotes func() []state.Citation) {
 			return state.Citation{}
 		}
 		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text(func() string { return q().Text }).Selectable().Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(6),
+			ui.Text(func() string { return q().Text }).Selectable().Style(breakLong(func() string { return q().Text }), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(6),
 				s.Padding(2, 0, 2, 10), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2))
 			ui.Show(func() bool { return q().Comment != "" }, func() { ui.Text(func() string { return q().Comment }).Selectable() })
 		})

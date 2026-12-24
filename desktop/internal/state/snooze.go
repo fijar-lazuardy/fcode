@@ -40,7 +40,7 @@ var defaultSnoozePresets = []SnoozePreset{
 type SnoozeChoice struct {
 	Preset SnoozePreset
 	Label  string // "In 1 hour", "Tomorrow"
-	When   string // "15:04", with the day if the label does not say it
+	When   string // as Clock has it, with the day if the label does not say it
 	Until  time.Time
 }
 
@@ -144,7 +144,7 @@ func (p SnoozePreset) Name() string {
 	if p.Kind == "after" {
 		return durationLabel(p.Minutes)
 	}
-	return SnoozeDayName(p.Day) + " at " + p.Time
+	return SnoozeDayName(p.Day) + " at " + timeOfDay(p.Time)
 }
 
 func SnoozeDayName(day string) string { return strings.ToUpper(day[:1]) + day[1:] }
@@ -183,9 +183,9 @@ func (p SnoozePreset) At(now time.Time) (choice SnoozeChoice, ok bool) {
 			choice.Label = weekday
 		}
 	}
-	choice.When = choice.Until.Format("15:04")
+	choice.When = Clock(choice.Until)
 	if !namesDay && choice.Until.YearDay() != now.YearDay() {
-		choice.When = choice.Until.Format("Mon 15:04")
+		choice.When = choice.Until.Format("Mon ") + Clock(choice.Until)
 	}
 	return choice, choice.Until.After(now)
 }

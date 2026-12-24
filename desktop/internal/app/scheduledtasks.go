@@ -160,7 +160,7 @@ func (a *App) taskRow(e *Env, id string) {
 		ui.Show(confirming, func() {
 			ui.Text(func() string { return "Delete “" + title() + "”? Threads it started stay." })
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				ui.PrimaryButton("Delete task").Disabled(off).OnClick(a.do(func() {
+				dangerButton("Delete task").Disabled(off).OnClick(a.do(func() {
 					a.settings.confirmRemove = ""
 					a.taskCommand(e, id, "scheduledTasks.delete", nil, "deleted", nil)
 				}))
@@ -233,7 +233,7 @@ func taskRuns(t state.ScheduledTask) string {
 		if err != nil {
 			return ""
 		}
-		return tm.Local().Format("Jan 2, 15:04")
+		return state.DateClock(tm.Local())
 	}
 	next := at(t.NextRunAt)
 	switch {

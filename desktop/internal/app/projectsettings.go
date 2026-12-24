@@ -103,6 +103,8 @@ func (a *App) leaveGoneProject() {
 func (a *App) projectMenu(m *ui.Menu, e *Env, id string) {
 	m.Item("New Thread").OnClick(a.do(func() { a.choose(itemID("new", e.ID(), id)) }))
 	m.Item("Project Settings…").OnClick(a.do(func() { a.openProjectSettings(e, id) }))
+	m.Separator()
+	a.projectOrderMenu(m, projectKey(e, id))
 }
 
 // projectFailed shows why a change was not made: on the page if it is still
@@ -326,7 +328,7 @@ func (a *App) projectView(e *Env, id string) {
 				}))
 				ui.Text("Scheduled tasks of this project stay listed, but can no longer run. Delete them under Settings.")
 				ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Remove project").Disabled(off).OnClick(a.do(func() { a.removeProject(e, id) }))
+					dangerButton("Remove project").Disabled(off).OnClick(a.do(func() { a.removeProject(e, id) }))
 					ui.Button("Keep it").OnClick(a.do(func() { pg.confirm = "" }))
 				})
 			}, func() {
@@ -467,7 +469,7 @@ func (a *App) scriptRow(e *Env, id, scriptID string, scripts func() []state.Scri
 		ui.Show(live(a, func() bool { return pg.confirm == confirmScript+scriptID }), func() {
 			ui.Text(func() string { return "Remove “" + name() + "” from this project?" })
 			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.PrimaryButton("Remove script").Disabled(off).OnClick(a.do(func() {
+				dangerButton("Remove script").Disabled(off).OnClick(a.do(func() {
 					a.changeScripts(e, id, func(list []state.Script) []state.Script {
 						return slices.DeleteFunc(list, func(sc state.Script) bool { return sc.ID == scriptID })
 					}, nil)

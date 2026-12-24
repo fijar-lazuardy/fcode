@@ -342,3 +342,26 @@ func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 		t.Fatal("the menu bar archives a child")
 	}
 }
+
+// Its place in the column has to be none, or the timeline goes on below what
+// follows it.
+func TestJumpToLatestLeavesTheTimelineAboveTheChildThreads(t *testing.T) {
+	h := withChildren(t, childOf("t1", "c1", "Helper", "completed", nil))
+	var items []any
+	for i := range 40 {
+		items = append(items, state.TurnItem{ID: fmt.Sprint("m", i), Type: "assistant_message", Text: fmt.Sprintf("Reply %d.", i)})
+	}
+	h.stale = true // a new view is scrolled elsewhere
+	h.thread("t1", threadSnap{items: items})
+	h.tt.Advance(3e9)
+	h.tt.Scroll(ui.Point{X: 600, Y: 300}, 0, -500)
+	h.tt.Advance(3e9)
+	h.settle()
+	h.shows("Jump to latest", "1 child thread")
+	h.snapshot("timeline-above-children")
+	list := h.a.refs.timeline.Bounds()
+	if strip, ok := h.tt.Find("1 child thread · 1 done"); !ok || list.Y+list.H > strip.Y {
+		t.Fatalf("timeline to %v, child threads from %v", list.Y+list.H, strip.Y)
+	}
+	h.click("Jump to latest")
+}

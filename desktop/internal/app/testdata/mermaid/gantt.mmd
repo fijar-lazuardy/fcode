@@ -1,0 +1,10 @@
+gantt
+    title Desktop client
+    dateFormat YYYY-MM-DD
+    axisFormat %b %d
+    section Core
+    RPC client        :done, a1, 2026-01-05, 10d
+    Timeline          :active, a2, after a1, 14d
+    section Polish
+    Themes            :crit, b1, 2026-01-20, 8d
+    Release           :milestone, m1, after b1, 0d

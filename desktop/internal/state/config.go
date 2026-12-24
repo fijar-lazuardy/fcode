@@ -33,14 +33,20 @@ type Provider struct {
 
 	UnavailableReason string `json:"unavailableReason"`
 
+	Setup ProviderSetup `json:"setup"`
+
 	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
 	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 	SupportsTextGeneration    *bool    `json:"supportsTextGeneration"` // nil means it does
+
+	ProviderVersions
 }
 
 // ProviderAuth is a provider's sign-in and the account it names.
 type ProviderAuth struct {
 	Status      string `json:"status"` // authenticated, unauthenticated or unknown
+	Label       string `json:"label"`  // the kind of account
+	CanLogout   *bool  `json:"canLogout"`
 	Email       string `json:"email"`
 	WorkspaceID string `json:"workspaceId"`
 }
@@ -117,6 +123,7 @@ type Config struct {
 	SideChats           bool // the server can start side chats
 	SettingsSeq         int  // counts the settings received; 0 before the first
 	ThreadSettings      ThreadSettings
+	ScriptKeys          []ScriptKey
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -126,6 +133,7 @@ type Config struct {
 	scriptOverrides map[string]json.RawMessage
 	worktreeCleanup json.RawMessage
 	storageCleanup  CleanupRules
+	FileCleanup     FileCleanup
 	snoozePresets   *[]json.RawMessage // nil from a server without them
 }
 
@@ -150,8 +158,23 @@ type projectModels struct {
 // instanceSettings is whether a provider is on for the whole server. Its status
 // does not say: the server also runs one that is on for a single project.
 type instanceSettings struct {
-	Enabled *bool           `json:"enabled"`
-	Config  json.RawMessage `json:"config"`
+	Driver      string          `json:"driver"`
+	DisplayName string          `json:"displayName"`
+	Enabled     *bool           `json:"enabled"`
+	Config      json.RawMessage `json:"config"`
+	Environment []struct {
+		Name string `json:"name"`
+	} `json:"environment"`
+	raw json.RawMessage // all of it, for sending it back
+}
+
+func (i *instanceSettings) UnmarshalJSON(raw []byte) error {
+	type plain instanceSettings
+	if err := json.Unmarshal(raw, (*plain)(i)); err != nil {
+		return err
+	}
+	i.raw = slices.Clone(raw)
+	return nil
 }
 
 func (i instanceSettings) off() bool {
@@ -183,7 +206,10 @@ type configSettings struct {
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
 	SnoozePresets            *[]json.RawMessage          `json:"snoozePresets"`
 	WorktreeCleanup          json.RawMessage             `json:"worktreeCleanup"`
-	StorageCleanup           CleanupRules                `json:"storageCleanup"`
+	StorageCleanup           struct {
+		CleanupRules
+		FileCleanup
+	} `json:"storageCleanup"`
 	ThreadSettings
 }
 
@@ -194,7 +220,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.instances = s.ProviderInstances
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
 	c.snoozePresets, c.ThreadSettings = s.SnoozePresets, s.ThreadSettings
-	c.worktreeCleanup, c.storageCleanup = s.WorktreeCleanup, s.StorageCleanup
+	c.worktreeCleanup, c.storageCleanup, c.FileCleanup = s.WorktreeCleanup, s.StorageCleanup.CleanupRules, s.StorageCleanup.FileCleanup
 	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
@@ -207,10 +233,11 @@ func (c *Config) applySettings(s configSettings) {
 type configEvent struct {
 	Type   string `json:"type"`
 	Config *struct {
-		Providers        []Provider     `json:"providers"`
-		AvailableEditors []string       `json:"availableEditors"`
-		Settings         configSettings `json:"settings"`
-		ManagedPolicy    *ManagedPolicy `json:"managedPolicy"`
+		Providers        []Provider      `json:"providers"`
+		AvailableEditors []string        `json:"availableEditors"`
+		Settings         configSettings  `json:"settings"`
+		ManagedPolicy    *ManagedPolicy  `json:"managedPolicy"`
+		Keybindings      json.RawMessage `json:"keybindings"`
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
 			Capabilities  struct {
@@ -219,8 +246,9 @@ type configEvent struct {
 		} `json:"environment"`
 	} `json:"config"`
 	Payload struct {
-		Providers []json.RawMessage `json:"providers"`
-		Settings  *configSettings   `json:"settings"`
+		Providers   []json.RawMessage `json:"providers"`
+		Settings    *configSettings   `json:"settings"`
+		Keybindings json.RawMessage   `json:"keybindings"`
 	} `json:"payload"`
 }
 
@@ -238,6 +266,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.applySettings(ev.Config.Settings)
 		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
+		c.ScriptKeys = scriptKeys(ev.Config.Keybindings)
 		c.ServerVersion = ev.Config.Environment.ServerVersion
 		c.SideChats = ev.Config.Environment.Capabilities.SideChats
 	case "providerStatuses":
@@ -279,6 +308,8 @@ func (c *Config) Apply(raw json.RawMessage) error {
 			providers = append(providers, p)
 		}
 		c.Providers = providers
+	case "keybindingsUpdated":
+		c.ScriptKeys = scriptKeys(ev.Payload.Keybindings)
 	case "settingsUpdated":
 		if ev.Payload.Settings != nil {
 			c.applySettings(*ev.Payload.Settings)
@@ -350,18 +381,7 @@ func (c *Config) ProvidersFor(projectID string) []Provider {
 // OfferedModels are the provider's models to choose from: without those the
 // user hid, in the order the user gave them. Custom models cannot be hidden.
 func (c *Config) OfferedModels(p Provider) []Model {
-	prefs := c.modelVisibility[p.InstanceID]
-	out := slices.DeleteFunc(slices.Clone(p.Models), func(m Model) bool {
-		return !m.IsCustom && slices.Contains(prefs.HiddenModels, m.Slug)
-	})
-	place := func(m Model) int {
-		if i := slices.Index(prefs.ModelOrder, m.Slug); i >= 0 {
-			return i
-		}
-		return len(prefs.ModelOrder)
-	}
-	slices.SortStableFunc(out, func(x, y Model) int { return place(x) - place(y) })
-	return out
+	return slices.DeleteFunc(c.ModelsInOrder(p), func(m Model) bool { return c.ModelHidden(p.InstanceID, m) })
 }
 
 // NewThreadModel picks the model for a new thread: the project's default, the

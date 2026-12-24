@@ -71,6 +71,7 @@ var (
 	iconMore           = mustIcon("more-vertical")
 	iconArchive        = mustIcon("archive")
 	iconGauge          = mustIcon("gauge")
+	iconWrench         = mustIcon("wrench")
 	iconTicket         = mustIcon("ticket")
 	iconTrendingUp     = mustIcon("trending-up")
 	iconTrendingDown   = mustIcon("trending-down")

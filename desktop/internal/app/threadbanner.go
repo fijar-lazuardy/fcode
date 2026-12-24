@@ -146,9 +146,9 @@ func (a *App) failureNotice(e *Env) pageNotice {
 		n.title = "The last run stopped: usage limit reached"
 		n.detail = ""
 		if at, err := time.Parse(time.RFC3339, sum.UsageLimitResetAt); err == nil {
-			n.detail = "Resets " + at.Local().Format("Jan 2, 15:04") + "."
+			n.detail = "Resets " + state.DateClock(at.Local()) + "."
 			if !at.After(time.Now()) {
-				n.detail = "The limit reset " + at.Local().Format("Jan 2, 15:04") + ". Send a message to go on."
+				n.detail = "The limit reset " + state.DateClock(at.Local()) + ". Send a message to go on."
 			}
 		}
 	}
@@ -184,7 +184,7 @@ func (a *App) limitNotice(e *Env) pageNotice {
 		return pageNotice{}
 	}
 	if at, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
-		n.detail = "Resets " + at.Local().Format("Jan 2, 15:04") + "."
+		n.detail = "Resets " + state.DateClock(at.Local()) + "."
 	}
 	n.changeModel = slices.ContainsFunc(usableProviders(&e.config, a.pageProjectKey(e)), func(o state.Provider) bool { return o.InstanceID != p.InstanceID })
 	return n

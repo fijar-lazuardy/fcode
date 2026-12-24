@@ -211,22 +211,39 @@ func (a *App) timeline(e *Env) {
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.
-		ids := ui.NewMemoFunc(live(a, func() []string {
+		rows := ui.NewMemoFunc(live(a, func() []timelineRow {
 			th := a.loaded(e)
 			if th == nil {
 				return nil
 			}
-			ids := make([]string, len(th.Visible))
-			for i, r := range th.Visible {
-				ids[i] = r.SourceItemID
+			return a.timelineRows(th)
+		}), slices.Equal)
+		ids := ui.NewMemoFunc(func() []string {
+			ids := make([]string, len(rows.Get()))
+			for i, r := range rows.Get() {
+				ids[i] = r.id
 			}
 			return ids
-		}), slices.Equal)
-		news := a.firstNew(e)
+		}, slices.Equal)
+		news := a.newsRow(e, rows)
 		wentToNews, newsInView := ui.NewSignal(false), ui.NewSignal(false)
 		var line *ui.Element // while its row is made
 		var list *ui.ListElement[string, string]
+		newsAbove := func(id string) {
+			ui.Show(func() bool { return news() == id }, func() {
+				el := newsLine()
+				line = &el
+				ui.OnCleanup(func() { line = nil })
+			})
+		}
 		list = ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			if isFold(id) {
+				centered(func() {
+					newsAbove(id)
+					a.foldedWork(e, id, rows)
+				})
+				return
+			}
 			var last state.TurnItem // shown until a row that lost its item goes
 			at := 0                 // where the item was last
 			item := ui.NewMemoFunc(live(a, func() state.TurnItem {
@@ -245,11 +262,7 @@ func (a *App) timeline(e *Env) {
 				return last
 			}), sameItem)
 			centered(func() {
-				ui.Show(func() bool { return news() == id }, func() {
-					el := newsLine()
-					line = &el
-					ui.OnCleanup(func() { line = nil })
-				})
+				newsAbove(id)
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
@@ -287,8 +300,9 @@ func (a *App) timeline(e *Env) {
 		})
 		a.quotePill(e)
 		ui.Show(func() bool { return !list.AtEnd() && a.selection.Get().Text == "" }, func() {
-			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
-				pill("Jump to latest", iconChevron, list.ScrollToEnd)
+			// Over the end of the timeline, without taking or giving any height.
+			ui.Row().Style(style.Height(0), style.NoShrink(true), style.Justify(style.Center), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.NoShrink(true), style.Padding(0, 0, 8, 0)).Children(func() { pill("Jump to latest", iconChevron, list.ScrollToEnd) })
 			})
 		})
 	}, func() {
@@ -326,7 +340,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	switch typ {
 	case "user_message":
 		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
-		rest := func() string { _, rest := state.Citations(text()); return rest }
+		rest := func() string { _, rest := state.Citations(sentText(text())); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
@@ -339,17 +353,18 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 						}
 					})
 				sentQuotes(quotes)
-				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).HighlightText(a.found(item.Peek().ID)) })
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
 			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
+			reply.Style(breakLong(text))
 			reply.HighlightText(a.found(item.Peek().ID))
 			a.offerQuote(e, item, reply.Element)
 		})
 	case "error":
-		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
+		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(breakLong(func() string { return failureText(item.Get().Raw) }), style.TextColor(style.Palette.Danger))
 	case "file_change":
 		a.fileChangeTurnItem(e, item)
 	case "checkpoint":
@@ -388,6 +403,9 @@ func firstLine(candidates ...string) string {
 	for _, s := range candidates {
 		if s = strings.TrimSpace(s); s != "" {
 			line, _, _ := strings.Cut(s, "\n")
+			if hasLongWord(line) {
+				line = string([]rune(line)[:300]) + "…"
+			}
 			return line
 		}
 	}
@@ -405,7 +423,7 @@ func failureText(raw json.RawMessage) string {
 	_ = json.Unmarshal(raw, &item)
 	text := firstNonEmpty(strings.TrimSpace(item.Failure.Message), "Error")
 	if at, err := time.Parse(time.RFC3339, item.Failure.ResetAt); err == nil {
-		text += "\nRetry after " + at.Local().Format("Jan 2, 15:04") + "."
+		text += "\nRetry after " + state.DateClock(at.Local()) + "."
 	}
 	return text
 }
@@ -430,20 +448,18 @@ func (a *App) draftKey(e *Env) string {
 // send sends a message. With away, the user goes on to an empty new thread
 // once the server has it, and stays with the message if that fails.
 func (a *App) send(e *Env, text string, queue, away bool) {
-	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
+	a.sending[key], a.sendErr = text, ""
 	atts, quotes := slices.Clone(a.attachments[key]), slices.Clone(a.quotes[key])
 	restore := func(err error) {
-		a.sending = false
-		if err == nil {
+		text, ok := a.unsentText(key), a.isSending(key)
+		delete(a.sending, key)
+		switch {
+		case err == nil:
 			a.dropSent(key, atts)
 			a.dropQuotes(key, quotes)
-		}
-		if err != nil {
-			a.sendErr = "Not sent: " + friendly(err)
-			if had := a.draftText(key); strings.TrimSpace(had) != "" {
-				text += "\n\n" + had
-			}
+		case ok: // else its thread is gone, and the draft with it
+			a.sayNotSent(key, failedUpload("Not sent: ", err))
 			a.putBack(key, text)
 		}
 	}
@@ -458,13 +474,13 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": withQuotes(quotes, text), "dispatchMode": map[string]any{"type": mode},
+		"text": textToSend(quotes, text, atts), "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
 	threadID := a.threadID
 	e.lock()
 	if th, _ := e.summary(threadID); th.Lineage.SideChat {
-		cmd["titleSeed"] = titleFrom(titleText(text, quotes)) // names it after its first message
+		cmd["titleSeed"] = titleFrom(titleText(text, quotes, atts)) // names it after its first message
 	}
 	e.unlock()
 	a.dispatchMessage(e, cmd, atts, func(err error) {
@@ -475,17 +491,32 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	})
 }
 
+// isSending reports a message on its way from a draft. Another thread's can go
+// meanwhile.
+func (a *App) isSending(key string) bool { _, ok := a.sending[key]; return ok }
+
+// sayNotSent says why a message failed: at its composer, or in a toast when
+// the user is elsewhere by now.
+func (a *App) sayNotSent(key, why string) {
+	if now, ok := a.composing(); ok && now == key {
+		a.sendErr = why
+	} else if why != "" {
+		a.toast = why
+	}
+}
+
 // dispatchMessage uploads the files of a message and sends it, once the
 // thread runs in the modes the user chose for it.
 func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, done func(error)) {
 	threadID := cmd["threadId"].(string)
-	a.afterModeChange(e.ID()+"/"+threadID, func(err error) {
+	key := e.ID() + "/" + threadID
+	a.afterModeChange(key, func(err error) {
 		if err != nil {
 			done(err)
 			return
 		}
 		laterWithin(a, uploadTime(atts), func(ctx context.Context) (json.RawMessage, error) {
-			uploaded, err := a.uploadAttachments(ctx, e, atts)
+			uploaded, err := a.uploadAttachments(ctx, e, key, atts)
 			if err != nil {
 				return nil, err
 			}
@@ -517,7 +548,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		done(err)
 		return
 	}
-	named := titleText(text, quotes)
+	named := titleText(text, quotes, atts)
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
@@ -529,11 +560,11 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 	draftKey := a.draftKey(e)
 	issues := a.takeDraftIssues(draftKey)
 	laterWithin(a, uploadTime(atts), func(ctx context.Context) (string, error) {
-		uploaded, err := a.uploadAttachments(ctx, e, atts)
+		uploaded, err := a.uploadAttachments(ctx, e, draftKey, atts)
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": withQuotes(quotes, text), "attachments": uploaded}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": textToSend(quotes, text, atts), "attachments": uploaded}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -566,9 +597,12 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 }
 
 // titleText is the part of a message to name its thread after.
-func titleText(text string, quotes []quote) string {
+func titleText(text string, quotes []quote, atts []attachment) string {
 	if text == "" && len(quotes) > 0 {
 		return firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
+	if text == "" && len(atts) > 0 {
+		return atts[0].name
 	}
 	return text
 }

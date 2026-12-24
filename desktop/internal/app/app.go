@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -53,6 +54,7 @@ type Options struct {
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
 	makeBackend backendFactory
+	tunnel      func(auth.Credential) forward.Dialer
 	spawn       func(func())                // runs background work; tests run it inline
 	after       func(time.Duration, func()) // runs fn once, later; tests run it inline
 }
@@ -97,7 +99,8 @@ type App struct {
 	projectID       string
 	sidebarWidth    *ui.Signal[float32]
 	md              markdown.Options
-	replyMD         markdown.Options              // md, with the pictures of an agent\'s reply
+	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
+	diagrams        diagrams
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
 	savedDrafts     map[string]savedDraft         // drafts as last written to disk
@@ -105,12 +108,13 @@ type App struct {
 	draftsFailed    bool                          // the last save did not make it to disk
 	draftWrites     sync.WaitGroup
 	sendErr         string
-	sending         bool
-	responding      map[string]bool // runtime request ids answered
-	stopping        map[string]bool // run ids asked to stop
+	sending         map[string]string // the text of each message on its way, by draft key
+	responding      map[string]bool   // runtime request ids answered
+	stopping        map[string]bool   // run ids asked to stop
 	fileScripts     fileScripts
 	scriptsStarting map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
 	scriptsStarted  map[string]time.Time                     // when each was started, until something reports it running
+	devPagesOpening map[string]bool                          // web pages of a server on their way to the browser, by env/port
 	pagesOpening    map[string]bool                          // agents' pages waiting for a link, by env/attachment id
 	queueEdits      map[string]*queueEdit                    // queued message being edited, per draft key
 	queueBusy       map[string]bool                          // a queue command is on its way, per draft key
@@ -128,6 +132,7 @@ type App struct {
 	modelSeqs       map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
 	workspaces      map[string]*workspaceChoice              // where a new thread runs, per draft key
 	attachments     map[string][]attachment                  // files per draft key
+	uploads         map[string]uploading                     // files on their way, by draft key
 	images          map[string]*imageState                   // decoded chat images, by env/attachment id
 	openWork        map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
 	places          map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
@@ -145,7 +150,7 @@ type App struct {
 	deleting        *ui.Signal[bool]                         // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
-	groupCollapse   map[string]bool // sidebar Working/Settled groups the user toggled, by key
+	groupCollapse   map[string]bool // sidebar groups and long lists the user opened or closed, by key
 	sidebarErr      string
 	sides           sideChats
 	commands        *command.State
@@ -153,6 +158,8 @@ type App struct {
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs
+	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
+	projectIcons    map[string]*projectPicture // by projectPictureKey
 	badge           int
 	title           string // last window title set
 	nextAttachment  int
@@ -162,6 +169,8 @@ type App struct {
 	// main.go sets it, nil in tests.
 	setThreadMenuEnabled func(bool)
 	threadMenuOn         bool
+	keys                 map[Command]ui.KeyShortcut // each command's; see shortcutkeys.go
+	rebuildMenu          func()                     // makes the menu bar anew with them
 
 	pair        pairForm
 	project     projectForm
@@ -185,6 +194,9 @@ func New(opts Options) *App {
 	if opts.makeBackend == nil {
 		opts.makeBackend = realBackend(opts.HTTP)
 	}
+	if opts.tunnel == nil {
+		opts.tunnel = forward.Tunnel
+	}
 	if opts.spawn == nil {
 		opts.spawn = func(fn func()) { go fn() }
 	}
@@ -205,6 +217,7 @@ func New(opts Options) *App {
 		responding:      map[string]bool{},
 		stopping:        map[string]bool{},
 		pagesOpening:    map[string]bool{},
+		devPagesOpening: map[string]bool{},
 		selection:       ui.NewSignal(state.Citation{}),
 		viewing:         ui.NewSignal(imageRef{}),
 		stashOpen:       ui.NewSignal(false),
@@ -228,11 +241,14 @@ func New(opts Options) *App {
 		implementing:    map[string]bool{},
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
+		sending:         map[string]string{},
+		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},
 		images:          map[string]*imageState{},
 		openWork:        map[string]*openWork{},
 		places:          map[string]*timelinePlace{},
+		projectIcons:    map[string]*projectPicture{},
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
@@ -242,9 +258,12 @@ func New(opts Options) *App {
 		usage:           newUsagePage(),
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
+	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		md.Math = func(tex string) { mathBlock(tex) }
+		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
+		md.OnLink, md.CodeLink = a.openDevLink, devPageCode
 	}
 	a.replyMD.Block = a.replyImages
 	return a
@@ -265,6 +284,7 @@ func (a *App) Start(win Window) error {
 	if len(a.envs) == 0 {
 		a.page = pagePair
 	}
+	a.recallSideChats()
 	if a.startLink != "" {
 		a.showLink(a.startLink)
 	}
@@ -327,6 +347,7 @@ func (a *App) View() {
 		p := c.Preferences() // the desktop's text scale
 		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p)), fcodeTheme(ui.DarkTheme().WithPreferences(p)))
 	})
+	a.display(c)
 	var tick func()
 	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
 	c.After(30*time.Second, tick)

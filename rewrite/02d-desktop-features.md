@@ -21,12 +21,12 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** Answer an agent's question (`user_input`)
 - [x] **M** Answer an agent's secret and link requests (typed values and pairing codes; no 1Password references, no minted codes)
-- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
+- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (steps between two messages can fold into one line, off by default; no live output)
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
 - [ ] **M** Timeline minimap, "unread since last visit" marker (marker lands; minimap does not)
-- [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables, display math, and images with a zooming viewer land; Mermaid does not, as MyGo cannot draw it)
+- [x] **M** Mermaid diagrams, tables, zoomable images in messages (also display math as its source; no links, pictures or math within diagrams)
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
@@ -45,7 +45,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Draft per thread, text and attached files (survives switching threads and a restart)
 - [x] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
-- [x] **K** Attach any file: pick, paste, or drop anywhere on the window (no upload progress, no preview of files that are not images, no turning long pasted text into a file, no files with an answer to a question, no message of files alone)
+- [x] **K** Attach any file: pick, paste, or drop anywhere on the window or with an answer to a question (paperclip only); files can go without a text, uploads show “2 of 5” and can be cancelled, a pasted text over the message limit becomes a file (no progress within a file, no preview of files that are not images, no turning that file back into text)
 - [x] **M** Send variants: send in background, send and start a new thread
 - [x] **M** Usage-limit banners (from 90% used), prompt length check
 - [x] **M** Favorite models (star) and "Show more" for older models in the model picker (also follows hidden models and their order; no editing of those)
@@ -54,9 +54,9 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 3. Sidebar and navigation
 
 - [x] **K** Command palette, Cmd+K (threads, projects, themes, settings, add project, message text; picks do not teach the server's ranking)
-- [ ] **M** Project folders/groups, drag to reorder
+- [ ] **M** Project folders/groups, drag to reorder (folding a project, sorting by name, activity or hand from the menu, and Show more land, kept per device; grouping one repository's projects, sorting by creation, and dragging do not)
 - [x] **M** Pinned threads section (all projects and servers, order changed from the menu; no dragging)
-- [ ] **M** Project favicons / icons
+- [x] **M** Project favicons / icons (sidebar only; an icon picked by name shows as a folder in its color, and a changed favicon shows after a restart)
 - [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
 - [ ] **M** Saved views
 - [x] **M** Search across project contents (in the Files view, from a thread only; result lines have no syntax colors)
@@ -98,7 +98,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 10. Preview browser
 
-- [ ] **M** Open a server dev page (port forward + system browser or a web window)
+- [x] **M** Open a server dev page (in the system browser, through a forward on this computer's loopback; no web window, no typing a port, no links in the output of an agent's own commands)
 - [ ] **D** Embedded browser extras: device toolbar, recording, annotations, find, zoom, CDP
 
 ## 11. Device panel
@@ -120,18 +120,19 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
-- [ ] **M** Providers: add/configure instances, auth from the client
+- [x] **M** Providers: add/configure instances, auth from the client (status, on/off, name, program path, home folder, models shown and their order, sign-in by link, code or key; environment variables and keys, other driver options, custom models, accent color, installing or updating a CLI, agents from the ACP registry, sign-ins that need a terminal, and settings for one project do not)
 - [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)
 - [ ] **M** Worktrees layout + branch naming (branch naming and automatic cleanup land, per server; the folder, layout commands, submodules, rules for one project, and running a cleanup or reading its report do not)
-- [ ] **M** Keybindings editor
+- [x] **M** Keybindings editor (kept on this computer, as the commands are not the server's; the keys of a project's scripts come from the server and are not edited here; sending in the background and the model numbers are fixed; `[`, `]`, `;` and similar keys cannot be recorded, because MyGo has no name for them)
 - [ ] **M** Project settings: scripts, icon, repositories (rename, scripts and removing a project land; the icon, tracked folders, a script's icon, preview page and shortcut, importing scripts from `t3.json`, and editing the server's own scripts do not)
 - [x] **M** Snooze presets (used in the menu and palette, with a custom time, and edited in Settings)
 - [ ] **M** Thread title instructions / text generators (instructions, the model for generated text, and auto-settle land; text generators and a model's reasoning level do not)
 - [ ] **M** Secrets (1Password etc.)
-- [ ] **M** Storage / maintenance / diagnostics pages
+- [x] **M** Storage / maintenance / diagnostics pages (one Maintenance page: database size, cleanup, provider CLI versions and updates, processes, recent errors, a report to copy; no sizes of attachments and worktrees, for which there is no RPC, no shrinking of the database, usage over time, slow spans or updating the server itself)
 - [x] **M** About page (version, open-source licenses)
+- [x] **M** Display options: zoom, 12 or 24 hour times, word wrap, folded tool activity (kept on the device; fields to type a time in follow the system, a fold covers the steps between two messages rather than a whole turn, and hiding tool calls or changing the chat width is left out)
 - [ ] **D** Appearance extras: custom themes, CSS editor, font picker, contrast
 - [ ] **D** Connections / linked environments / load balancing (one server)
 - [ ] **D** SnapShot, Voice, Browser import, Labs/Beta

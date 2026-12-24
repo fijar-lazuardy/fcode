@@ -95,7 +95,7 @@ func (a *App) changingMode(e *Env, th *state.Thread) bool {
 // modesOffered reports whether the user can change the modes now. Called with
 // e.mu held.
 func (a *App) modesOffered(e *Env) bool {
-	return e.conn.Kind == session.Ready && !a.changingMode(e, a.loaded(e)) && !a.sending
+	return e.conn.Kind == session.Ready && !a.changingMode(e, a.loaded(e)) && !a.isSending(a.draftKey(e))
 }
 
 // currentModes are the modes in force on the open thread, or those a new
