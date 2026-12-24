@@ -88,7 +88,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 8. Terminal
 
 - [ ] **Not needed for now** Terminal drawer per thread, with splits (a big job in MyGo)
-- [x] **M** Project scripts (a run menu, with output in the changes panel; no typing, editing scripts or opening their preview page)
+- [x] **M** Project scripts (a run menu, with output in the changes panel; no typing or opening their preview page; the project settings edit them)
 
 ## 9. Files
 
@@ -126,7 +126,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Archived threads page (with unarchive)
 - [ ] **M** Worktrees layout + branch naming
 - [ ] **M** Keybindings editor
-- [ ] **M** Project settings: scripts, icon, repositories
+- [ ] **M** Project settings: scripts, icon, repositories (rename, scripts and removing a project land; the icon, tracked folders, a script's icon, preview page and shortcut, importing scripts from `t3.json`, and editing the server's own scripts do not)
 - [x] **M** Snooze presets (used in the menu and palette, with a custom time; editing them does not land)
 - [ ] **M** Thread title instructions / text generators (source-control writer model only)
 - [ ] **M** Secrets (1Password etc.)

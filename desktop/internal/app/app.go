@@ -66,6 +66,7 @@ const (
 	pagePair
 	pageSettings
 	pageUsage
+	pageProject
 )
 
 type App struct {
@@ -161,11 +162,12 @@ type App struct {
 	setThreadMenuEnabled func(bool)
 	threadMenuOn         bool
 
-	pair     pairForm
-	project  projectForm
-	settings settingsForm
-	usage    usagePage
-	toast    string // message waiting for c.Toast in View
+	pair        pairForm
+	project     projectForm
+	projectPage *projectSettings // of the project last opened
+	settings    settingsForm
+	usage       usagePage
+	toast       string // message waiting for c.Toast in View
 }
 
 func New(opts Options) *App {
@@ -360,6 +362,10 @@ func (a *App) content() {
 				a.settingsView()
 			case pageUsage:
 				a.usageView()
+			case pageProject:
+				if p.env != nil {
+					a.projectView(p.env, p.projectID)
+				}
 			case pageThread, pageNewThread:
 				if p.env != nil {
 					a.threadView(p.env)

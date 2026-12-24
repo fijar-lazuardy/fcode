@@ -140,7 +140,17 @@ A thread without its own worktree shares the project's folder, so a switch chang
 
 The play button at the top of a thread runs the project's scripts in the folder the thread works in: those saved for the project, and those its `t3.json` suggests. They are in Cmd/Ctrl+K too. A `t3.json` comes with the repository, so check what a script does before you run one from a repository you don't trust; Cmd/Ctrl+K shows its command.
 
-What a script prints shows under **Output** in the changes panel, where you can stop it or run it again. You can't type there, so a script that asks a question has to be answered from the mobile app's terminal. To add or change a script, ask an agent to save it to the project.
+What a script prints shows under **Output** in the changes panel, where you can stop it or run it again. You can't type there, so a script that asks a question has to be answered from the mobile app's terminal.
+
+Add or change a project's scripts in its settings, described next. Those from `t3.json` are changed in that file.
+
+## Project settings
+
+Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.
+
+A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut, icon and preview page, set from another client, are kept but not shown here.
+
+Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
 
 ## Pictures in a thread
 

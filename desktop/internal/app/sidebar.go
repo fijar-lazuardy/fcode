@@ -269,7 +269,8 @@ func (a *App) projectHeader(e *Env, projectID string) {
 		}
 		return e.Label()
 	})
-	ui.Row().Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(8, 0, 2, 0), style.Align(style.Center)).Children(func() {
+	row := ui.Row().Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(8, 0, 2, 0), style.Align(style.Center))
+	row.Children(func() {
 		ui.Icon(iconFolder).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
 		ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
 		if projectID == "" {
@@ -281,6 +282,9 @@ func (a *App) projectHeader(e *Env, projectID string) {
 			Children(func() { ui.Icon(iconNewThread).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted)) }).
 			OnClick(a.do(func() { a.choose(id) }))
 	})
+	if projectID != "" {
+		row.ContextMenu(func(m *ui.Menu) { a.projectMenu(m, e, projectID) })
+	}
 }
 
 // threadShown is what a thread's row shows, besides its background.

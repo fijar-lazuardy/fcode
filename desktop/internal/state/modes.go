@@ -19,10 +19,12 @@ type Modes struct {
 	InteractionMode string `json:"interactionMode"`
 }
 
-// ManagedPolicy is the part of an administrator's policy that caps permissions.
+// ManagedPolicy is the part of an administrator's policy that caps permissions
+// and locks settings.
 type ManagedPolicy struct {
-	Organization string `json:"organization"`
-	Limits       struct {
+	Organization   string   `json:"organization"`
+	LockedSettings []string `json:"lockedSettings"`
+	Limits         struct {
 		MaxRuntimeMode string `json:"maxRuntimeMode"`
 	} `json:"limits"`
 }
@@ -31,6 +33,11 @@ type ManagedPolicy struct {
 func (p *ManagedPolicy) Allows(mode string) bool {
 	return p == nil || p.Limits.MaxRuntimeMode == "" || mode == Supervised ||
 		slices.Index(RuntimeModes, mode) <= slices.Index(RuntimeModes, p.Limits.MaxRuntimeMode)
+}
+
+// Locks reports a setting that only the administrator can change.
+func (p *ManagedPolicy) Locks(setting string) bool {
+	return p != nil && slices.Contains(p.LockedSettings, setting)
 }
 
 // RuntimeModes lists the modes the provider offers, strictest first. One that
