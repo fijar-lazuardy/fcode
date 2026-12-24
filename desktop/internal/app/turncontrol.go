@@ -239,7 +239,7 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 	} else if a.page == pageNewThread {
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
-				server, ok = e.config.NewThreadModel(p.DefaultModelSelection)
+				server, ok = e.config.NewThreadModel(p)
 			}
 		}
 	}

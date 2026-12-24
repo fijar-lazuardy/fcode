@@ -178,23 +178,7 @@ func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 				_, p, _ := a.currentModes(e, a.loaded(e))
 				return slices.Clone(p.RuntimeModes())
 			}), func(mode string) string { return mode }, func(mode string) {
-				m := permission(mode)
-				denied := live(a, func() bool { return !e.config.Policy.Allows(mode) })
-				description := live(a, func() string {
-					if denied() {
-						return policyLimit(e.config.Policy)
-					}
-					return m.description
-				})
-				menuRow("permission-"+mode, m.label).Description(description).Disabled(func() bool { return denied() || stops() }).
-					Children(func() {
-						ui.Icon(m.icon).Style(s.FontSize(16), s.TextColor(permissionColor(mode)))
-						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-							ui.Text(m.label)
-							ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-						})
-						ui.Show(func() bool { return current() == mode }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
-					}).
+				a.permissionRow(e, mode, stops, func() bool { return current() == mode }).
 					OnClick(a.do(func() {
 						a.permissions.Set(false)
 						a.setPermission(e, mode)
@@ -211,6 +195,28 @@ func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
 		})
 	}, ui.Placement{Offset: 6})
+}
+
+// permissionRow offers mode in a menu, off where the server's policy or off
+// rules it out; the caller adds what a pick does.
+func (a *App) permissionRow(e *Env, mode string, off, chosen func() bool) ui.Element {
+	m := permission(mode)
+	denied := live(a, func() bool { return !e.config.Policy.Allows(mode) })
+	description := live(a, func() string {
+		if denied() {
+			return policyLimit(e.config.Policy)
+		}
+		return m.description
+	})
+	return menuRow("permission-"+mode, m.label).Description(description).Disabled(func() bool { return denied() || off() }).
+		Children(func() {
+			ui.Icon(m.icon).Style(s.FontSize(16), s.TextColor(permissionColor(mode)))
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Text(m.label)
+				ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Show(chosen, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+		})
 }
 
 func policyLimit(p *state.ManagedPolicy) string {

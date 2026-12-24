@@ -62,9 +62,27 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 Press Cmd/Ctrl+K, or **Search** at the top of the sidebar, to jump to a thread or run a command. It finds threads by title, project, branch or pull request number, archived ones included. Before you type, it lists your latest threads, so Cmd/Ctrl+K and Enter goes to the most recent one besides the open one. It does not search inside messages.
 
+## Find in a thread
+
+Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter go to the next and previous match, and Escape returns you to the message box. Tool output is not searched.
+
+## Images
+
+Drag image files from your file manager onto the message box to attach them, paste them, or pick them with the paperclip. PNG, JPEG, GIF and WebP images up to 10 MB each are accepted; the app names any file it leaves out and why.
+
+## File previews
+
+The **Files** tab of the changes panel previews images, Markdown, CSV and TSV tables, and Jupyter notebooks, with a switch to the source for text files. Other files, such as PDFs and Office documents, show their type and size, with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
+
+## Defaults for new threads
+
+**Settings → New threads** sets the model and permission mode that new threads start with on each server. The defaults are saved on the server, so your other devices use them too, and you can still choose something else for a single thread.
+
 ## Notifications
 
 While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.
+
+Under **Settings → Notifications**, choose which of these events notify you. All are on by default, and the badge counts waiting threads whatever you choose.
 
 ## Usage
 

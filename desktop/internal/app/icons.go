@@ -78,6 +78,7 @@ var (
 	iconPalette        = mustIcon("palette")
 	iconKeyboard       = mustIcon("keyboard")
 	iconServer         = mustIcon("server")
+	iconBell           = mustIcon("bell")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.

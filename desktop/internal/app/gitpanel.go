@@ -78,13 +78,9 @@ type gitPanel struct {
 	treeLoading   map[string]bool   // key = relative dir, loading state
 	treeErr       map[string]string // key = relative dir, error message
 	treeTruncated map[string]bool   // key = relative dir, listing was truncated
-	fileView      struct {
-		Path      string // workspace-relative path of the file being viewed
-		Contents  string // file contents
-		Truncated bool   // whether the file was truncated
-		Loading   bool   // whether the file is loading
-		Err       string // error message if loading failed
-	}
+	fileView      openFile
+	previewIdx    *ui.Signal[int] // the viewer's segmented control: 0 preview, 1 source
+	previewScroll *ui.ScrollState // of the open file's preview
 
 	// turn diff (full thread diff)
 	turnDiffText    string
@@ -225,6 +221,8 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 			treeLoading:   map[string]bool{},
 			treeErr:       map[string]string{},
 			treeTruncated: map[string]bool{},
+			previewIdx:    ui.NewSignal(0),
+			previewScroll: ui.NewScrollState(),
 
 			open:             ui.NewSignal(false),
 			commitMsg:        ui.NewSignal(""),
@@ -994,51 +992,6 @@ func (a *App) loadTreeFolder(e *Env, cwd, dir string) {
 		sortTree(res.Entries)
 		gp.treeChildren[dir] = res.Entries
 		gp.treeTruncated[dir] = res.Truncated
-	})
-}
-
-// loadFileViewer loads a file's contents for the read-only viewer. It
-// replaces a load still running.
-func (a *App) loadFileViewer(e *Env, cwd, path string) {
-	gp := a.getGitPanel(e)
-	gp.fileViewSeq++
-	seq := gp.fileViewSeq
-	gp.fileView.Path = path
-	gp.fileView.Loading = true
-	gp.fileView.Err = ""
-	gp.fileView.Contents = ""
-	gp.fileView.Truncated = false
-
-	later(a, func(ctx context.Context) (struct {
-		Contents  string `json:"contents"`
-		Truncated bool   `json:"truncated"`
-	}, error) {
-		var res struct {
-			Contents  string `json:"contents"`
-			Truncated bool   `json:"truncated"`
-		}
-		raw, err := e.backend.Call(ctx, "projects.readFile", map[string]any{
-			"cwd":          cwd,
-			"relativePath": path,
-		})
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res struct {
-		Contents  string `json:"contents"`
-		Truncated bool   `json:"truncated"`
-	}, err error) {
-		if seq != gp.fileViewSeq {
-			return // another file was opened meanwhile
-		}
-		gp.fileView.Loading = false
-		if err != nil {
-			gp.fileView.Err = friendly(err)
-			return
-		}
-		gp.fileView.Contents = res.Contents
-		gp.fileView.Truncated = res.Truncated
 	})
 }
 

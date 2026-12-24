@@ -3,7 +3,10 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -34,6 +37,15 @@ func repoThread(t *testing.T) *harness {
 // The window may be as narrow as 480, with the sidebar beside the page.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	preview := func(name string, data []byte) func(*harness) {
+		return func(h *harness) {
+			serveFiles(h, map[string][]byte{name: data})
+			h.click("Show changes panel")
+			h.click("Files")
+			h.click(name)
+			h.settle() // a notebook's plots, decoded once their rows show
+		}
+	}
 	for _, tc := range []struct {
 		name string
 		open func(*harness)
@@ -41,6 +53,13 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"thread", func(*harness) {}},
 		{"changes", press("Show changes panel")},
 		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"file-image", preview("chart.png", plotPNG(900, 500))},
+		{"file-markdown", preview("notes.md", []byte("# Settlement\n\nRuns **nightly**, see `settle.go`.\n\n| Step | Took |\n|---|---|\n| Lock | 2 s |\n| Post | 40 s |\n\n```go\nfunc settle() error { return nil }\n```\n\n- [x] Lock\n- [ ] Post\n"))},
+		{"file-table", preview("data.csv", []byte("id,customer,note,amount,currency,settled\n"+strings.Repeat("1042,Acme Trading Company,\"Paid late, twice\",120.50,EUR,yes\n7,Bo,,3\n", 40)))},
+		{"file-table-broken", preview("broken.csv", []byte("id,note\n1,\"never closed\n2,b\n"))},
+		{"file-notebook", preview("plot.ipynb", sampleNotebook())},
+		{"file-card", preview(longFile+".pdf", []byte("%PDF"))},
+		{"file-card-broken", preview("broken.png", []byte("no image"))},
 		{"attachments", func(h *harness) {
 			for i := range 6 {
 				h.a.attachments[envID+"/t1"] = append(h.a.attachments[envID+"/t1"], attachment{id: i + 1, name: fmt.Sprint(i, "-", longFile)})
@@ -61,9 +80,30 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		}},
 		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
 		{"palette", press("Search")},
+		{"find", func(h *harness) {
+			h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "opus"}, items: []any{
+				map[string]any{"id": "u1", "type": "user_message", "text": "Why does the settlement fail?"},
+				map[string]any{"id": "m1", "type": "assistant_message", "text": "The **settle**ment job reads `settlement.go` first.\n\n- Settlement runs at night\n- It locks the ledger"},
+			}})
+			h.find("settlement")
+			h.tt.Key(0, ui.KeyEnter)
+			h.settle()
+		}},
+		{"find-nothing", func(h *harness) { h.find("nowhere") }},
 		{"usage", press("Usage")},
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
+		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
+		{"settings-new-threads", func(h *harness) {
+			h.b.opts.OnConfig(json.RawMessage(strings.Replace(longModel, `"settings":{}`, `"settings":{"defaultModelSelection":{"instanceId":"claude","model":"opus"}}`, 1)))
+			h.openSettingsPage("New threads")
+		}},
+		{"settings-new-threads-model", func(h *harness) { h.openSettingsPage("New threads"); h.click("Default model: Automatic") }},
+		{"settings-new-threads-permissions", func(h *harness) {
+			h.b.opts.OnConfig(modeConfig(`"defaultRuntimeMode":"auto-accept-edits","defaultModelSelection":{"instanceId":"gone","model":"`+longFile+`"}`, acme))
+			h.openSettingsPage("New threads")
+			h.click("Default permissions: Auto-accept edits")
+		}},
 		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {

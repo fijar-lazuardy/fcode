@@ -14,7 +14,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] Model + effort picker, image attachments (paperclip)
 - [x] New thread: project folder / new worktree + base branch
 - [x] Settings: theme, servers/pairing, paired devices + revoke
-- [x] Shortcuts (Cmd+K, Cmd+N, Cmd+L, Cmd+., Ctrl+Tab, Cmd+,), app menu
+- [x] Shortcuts (Cmd+K, Cmd+F, Cmd+N, Cmd+L, Cmd+., Ctrl+Tab, Cmd+,), app menu
 - [x] Notifications + badge, `fcode://` deep links
 
 ## 1. Threads and chat timeline
@@ -23,7 +23,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
-- [ ] **M** Find in thread (Cmd+F)
+- [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
 - [ ] **M** Timeline minimap, "unread since last visit" marker
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [ ] **M** HTML render dialog (`html_render` output)
@@ -44,7 +44,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Draft per thread, text and images (survives switching threads and a restart)
 - [ ] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
-- [ ] **K** Paste images and drop files (paste lands; drag-and-drop does not)
+- [x] **K** Paste images and drop files (images only)
 - [ ] **M** Send variants: send in background, send and start a new thread
 - [ ] **M** Usage-limit banners, prompt length check
 - [ ] **M** Favorite models (star) and "Show more" in the model picker
@@ -93,7 +93,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** File browser / explorer pane
 - [x] **M** Read-only source preview with syntax highlighting
-- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files
+- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, CSV and notebooks land; the rest are a card with a download)
 
 ## 10. Preview browser
 
@@ -120,8 +120,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
 - [ ] **M** Providers: add/configure instances, auth from the client
-- [ ] **K** Chat/thread defaults (default model, runtime mode, etc.)
-- [ ] **K** Notification settings (which events notify)
+- [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
+- [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)
 - [ ] **M** Worktrees layout + branch naming
 - [ ] **M** Keybindings editor

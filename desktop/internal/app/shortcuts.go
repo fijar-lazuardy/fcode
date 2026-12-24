@@ -22,6 +22,7 @@ const (
 	CmdArchiveThread
 	CmdToggleChangesPanel
 	CmdPalette
+	CmdFind
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -65,6 +66,8 @@ func (a *App) run(cmd Command) {
 		if a.page == pageThread || a.page == pageNewThread {
 			a.refs.composer.Focus()
 		}
+	case CmdFind:
+		a.openFind()
 	case CmdStop:
 		a.stopHere()
 	case CmdNextThread:
@@ -102,6 +105,7 @@ func shortcutHelp() [][2]string {
 		{cmd + "K", "Search threads, projects and commands"},
 		{cmd + "N", "New thread in the current project"},
 		{cmd + "L", "Focus the message box"},
+		{cmd + "F", "Find in the open thread"},
 		{cmd + ".", "Stop the running turn"},
 		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
 		{cmd + ",", "Settings"},
@@ -117,6 +121,7 @@ func (a *App) shortcuts() {
 	bind(ui.Cmd, ui.KeyK, CmdPalette)
 	bind(ui.Cmd, ui.KeyN, CmdNewThread)
 	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
+	bind(ui.Cmd, ui.KeyF, CmdFind)
 	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
 	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
 	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
