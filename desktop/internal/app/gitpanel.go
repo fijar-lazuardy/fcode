@@ -807,6 +807,13 @@ func (a *App) diffBlock(diff string) {
 
 // prefillComposer sets the composer draft to reference a file path.
 func (a *App) prefillComposer(e *Env, filePath string) {
+	e.lock()
+	readOnly := a.readOnly(e)
+	e.unlock()
+	if readOnly {
+		a.toast = readOnlyText
+		return
+	}
 	draft := a.draft(a.draftKey(e))
 	existing := draft.Peek()
 	ref := "`" + filePath + "`: "

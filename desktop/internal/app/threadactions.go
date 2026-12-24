@@ -51,6 +51,13 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 		return m.Item(label).OnClick(a.do(func() { a.threadAction(e, typ, th.ID, extra) }))
 	}
 	id := itemID("thread", e.ID(), th.ID)
+	// The rest arranges the sidebar, which has no row for a child thread.
+	if !th.IsListed() {
+		item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
+		m.Separator()
+		a.threadMenuEnd(m, e, th)
+		return
+	}
 	m.Item("Rename").OnClick(a.do(func() { a.startRename(id, th.Title) }))
 	item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
 	m.Separator()
@@ -81,10 +88,14 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 		item(m, "Archive", "thread.archive", nil)
 	}
 	m.Separator()
+	a.threadMenuEnd(m, e, th)
+}
+
+func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
 	m.Item("Show changes panel").OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) }))
 	m.Separator()
 	m.Item("Delete…").Danger().OnClick(a.do(func() {
-		a.confirmDelete = id
+		a.confirmDelete = itemID("thread", e.ID(), th.ID)
 		a.deleting.Set(true)
 	}))
 }

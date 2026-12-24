@@ -78,7 +78,9 @@ type App struct {
 	rev            *ui.Signal[int] // see live.go
 	refs           viewRefs
 	find           findState
-	selected       string // sidebar item id
+	selected       string          // sidebar item id
+	openRow        string          // the row lit for it: a child thread's is its listed ancestor's
+	childrenOpen   map[string]bool // child lists the user opened or closed, by env/thread id
 	page           int
 	envID          string // environment of the page
 	threadID       string
@@ -186,6 +188,7 @@ func New(opts Options) *App {
 		modes:          map[string]state.Modes{},
 		modeChanges:    map[string]*modeChange{},
 		planOpen:       map[string]bool{},
+		childrenOpen:   map[string]bool{},
 		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},

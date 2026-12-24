@@ -72,6 +72,7 @@ func (a *App) reconcile() {
 	a.loadMissingSpending()
 	a.syncChanges()
 	a.syncFind()
+	a.syncChildren()
 	a.reconcileComposer()
 }
 

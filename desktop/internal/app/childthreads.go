@@ -1,0 +1,334 @@
+package app
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+)
+
+const readOnlyText = "This subagent runs on its own and cannot take messages."
+
+// childState is what a child thread is up to, in the order the list shows them.
+type childState int
+
+const (
+	childNeedsYou childState = iota
+	childWorking
+	childFailed
+	childDone
+	childStopped
+	childIdle
+)
+
+var childStates = []struct {
+	word  string
+	color s.Color
+}{
+	childNeedsYou: {"needs you", s.Palette.Warning},
+	childWorking:  {"working", s.Palette.Accent},
+	childFailed:   {"failed", s.Palette.Danger},
+	childDone:     {"done", s.Palette.TextMuted},
+	childStopped:  {"stopped", s.Palette.TextMuted},
+	childIdle:     {"idle", s.Palette.TextMuted},
+}
+
+// childRow is a line of the list of child threads.
+type childRow struct {
+	id, title string
+	state     childState
+}
+
+// childRows lists the direct children of the page's thread, those that need
+// something first, then the newest. Called with e locked.
+func (a *App) childRows(e *Env) []childRow {
+	var children []state.ThreadSummary
+	for _, t := range e.shell.Threads {
+		if t.Lineage.ParentThreadID == a.threadID && !t.IsListed() && !t.IsArchived() {
+			children = append(children, t)
+		}
+	}
+	if len(children) == 0 {
+		return nil // the usual case, asked on every streamed token
+	}
+	slices.SortStableFunc(children, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
+	reported := map[string]string{}
+	if th := a.loaded(e); th != nil {
+		for _, it := range th.TurnItems {
+			if it.ChildThreadID != "" {
+				reported[it.ChildThreadID] = it.Status
+			}
+		}
+	}
+	rows := make([]childRow, len(children))
+	for i, t := range children {
+		rows[i] = childRow{t.ID, childTitle(t), stateOfChild(t, reported[t.ID])}
+	}
+	slices.SortStableFunc(rows, func(x, y childRow) int { return int(min(x.state, childFailed) - min(y.state, childFailed)) })
+	return rows
+}
+
+// stateOfChild prefers the child's own runs. A provider's own subagent has
+// none, so reported, the status of its item on the parent, speaks for it.
+func stateOfChild(t state.ThreadSummary, reported string) childState {
+	status := t.Status
+	if status == "" || status == "idle" {
+		status = reported
+	}
+	switch {
+	case t.AsksParent() || t.ChildNeedsUser:
+		return childNeedsYou
+	case t.HasLiveRun():
+		return childWorking
+	}
+	switch status {
+	case "queued", "pending", "preparing", "starting", "running", "waiting":
+		return childWorking
+	case "completed":
+		return childDone
+	case "failed":
+		return childFailed
+	case "interrupted", "cancelled", "rolled_back":
+		return childStopped
+	}
+	return childIdle
+}
+
+var (
+	subagentPrefix = regexp.MustCompile(`(?i)^Subagent:\s*`)
+	subagentPath   = regexp.MustCompile(`^/root/(?:[^/]+/)*([^/]+)/?$`)
+)
+
+// childTitle is formatSubagentDisplayTitle in
+// packages/client-runtime/src/state/subagentDisplay.ts.
+func childTitle(t state.ThreadSummary) string {
+	title := subagentPrefix.ReplaceAllString(threadTitle(t), "")
+	if m := subagentPath.FindStringSubmatch(title); m != nil {
+		words := strings.Fields(strings.ReplaceAll(m[1], "_", " "))
+		for i, w := range words {
+			r := []rune(w)
+			words[i] = strings.ToUpper(string(r[:1])) + string(r[1:])
+		}
+		if len(words) > 0 {
+			return strings.Join(words, " ")
+		}
+	}
+	return title
+}
+
+// childSummary counts the children by state.
+func childSummary(rows []childRow) string {
+	parts := []string{fmt.Sprintf("%d child thread%s", len(rows), plural(len(rows)))}
+	for st, look := range childStates {
+		n := 0
+		for _, r := range rows {
+			if r.state == childState(st) {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, look.word))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// childList names the threads the page's thread handed work to. It is open
+// while one is live, and a line of text once all are over.
+func (a *App) childList(e *Env) {
+	if a.page != pageThread {
+		return
+	}
+	key := e.ID() + "/" + a.threadID
+	rows := ui.NewMemoFunc(live(a, func() []childRow { return a.childRows(e) }), slices.Equal)
+	lead := func() childState {
+		if r := rows.Get(); len(r) > 0 {
+			return r[0].state
+		}
+		return childIdle
+	}
+	active := func() bool { return lead() <= childWorking }
+	open := live(a, func() bool {
+		if open, chosen := a.childrenOpen[key]; chosen {
+			return open
+		}
+		return active()
+	})
+	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
+		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
+			if active() || open() {
+				return s.Of(s.Background(pal.card), s.BorderColor(s.Palette.Border))
+			}
+			return s.BorderColor(s.Transparent)
+		})).Children(func() {
+			summary := func() string { return childSummary(rows.Get()) }
+			ui.ButtonBase().Label(summary).Expanded(open).
+				Style(s.Padding(7, 12), s.Radius(11), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() {
+					childDot(func() s.Color { return childStates[lead()].color })
+					ui.Text(summary).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted),
+						s.Rotate(func() float32 { return chevronRotation(!open()) }))
+				}).
+				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
+			ui.Show(open, func() {
+				ui.ScrollView().Style(s.MaxHeight(150)).Children(func() {
+					ui.Column().Style(s.Padding(0, 4, 4, 4)).Children(func() {
+						ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
+					})
+				})
+			})
+		})
+	})
+}
+
+func childDot[C s.Color | func() s.Color](color C) {
+	ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(color))
+}
+
+func (a *App) childRow(e *Env, r childRow) {
+	look := childStates[r.state]
+	ui.ButtonBase().Label(r.title+", "+look.word).
+		Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() {
+			childDot(look.color)
+			ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Text(look.word).Style(s.FontSize(12), s.NoWrap(true), s.TextColor(look.color))
+		}).
+		OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
+}
+
+// subagentItem is the timeline row of a subagent, with a way into its thread.
+func (a *App) subagentItem(e *Env, item *ui.Memo[state.TurnItem]) {
+	child := live(a, func() string {
+		id := item.Get().ChildThreadID
+		if _, ok := e.summary(id); !ok {
+			return "" // deleted, or on another server
+		}
+		return id
+	})
+	ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { a.workItem(e, "subagent", item) })
+		ui.Show(func() bool { return child() != "" }, func() {
+			ui.ButtonBase().Label("Open subagent").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() { ui.Text("Open").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), child())) }))
+		})
+	})
+}
+
+// parentLink leads from a child thread back to its parent, in the header.
+func (a *App) parentLink(e *Env, narrow func() bool) {
+	if a.page != pageThread {
+		return
+	}
+	type parent struct{ id, title string }
+	ui.DynamicOn(live(a, func() parent {
+		if t, _ := e.summary(a.threadID); !t.IsListed() {
+			if p, ok := e.summary(t.Lineage.ParentThreadID); ok {
+				return parent{p.ID, threadTitle(p)}
+			}
+		}
+		return parent{}
+	}), func(p parent) {
+		if p.id == "" {
+			return
+		}
+		ui.ButtonBase().Label("Back to "+p.title).Tooltip("Back to "+p.title).
+			Style(s.Padding(5, 8), s.Radius(6), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed))).
+			Children(func() {
+				ui.Icon(iconArrowLeft).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Show(narrow, func() {}, func() {
+					ui.Text(p.title).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180))
+				})
+			}).
+			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), p.id)) }))
+	})
+}
+
+// readOnly reports that the open thread takes no messages. Called with e locked.
+func (a *App) readOnly(e *Env) bool {
+	if a.page != pageThread {
+		return false
+	}
+	t, _ := e.summary(a.threadID)
+	return t.IsNativeSubagent()
+}
+
+// readOnlyNote takes the composer's place.
+func (a *App) readOnlyNote() {
+	ui.Column().Style(s.Gap(8), s.Padding(4, 0, 16, 0)).Children(func() {
+		a.sendError()
+		card().Style(s.Padding(12, 14)).Children(func() {
+			ui.Text(readOnlyText).Style(s.TextColor(s.Palette.TextMuted))
+		})
+	})
+}
+
+// childRequestCards lets the user answer what the threads below this one ask.
+func (a *App) childRequestCards(e *Env) {
+	if a.page != pageThread {
+		return
+	}
+	requests := live(a, func() []pendingRequest {
+		var out []pendingRequest
+		for _, t := range e.shell.AskingBelow(a.threadID) {
+			if entry := e.asking[t.ID]; entry != nil && entry.data.HasSnapshot {
+				for _, p := range pendingRequests(entry.data) {
+					p.from = childTitle(t)
+					out = append(out, p)
+				}
+			}
+		}
+		return out
+	})
+	size := ui.Current().Size()
+	ui.Show(func() bool { return len(requests()) > 0 }, func() {
+		ui.ScrollView().Style(s.MaxHeight(func() float32 { return size.Get().Height * 0.4 })).Children(func() {
+			ui.For(requests, func(p pendingRequest) string { return p.threadID + "/" + p.id }, func(p pendingRequest) { a.answerCard(e, p) })
+		})
+	})
+}
+
+// syncChildren follows the open thread: the row lit for it, and the streams of
+// the threads below it that ask something, as the shell does not say what.
+func (a *App) syncChildren() {
+	a.openRow = a.selected
+	for _, e := range a.envs {
+		e.lock()
+		var asking []string
+		if a.page == pageThread && a.envID == e.ID() {
+			for _, t := range e.shell.AskingBelow(a.threadID) {
+				asking = append(asking, t.ID)
+			}
+			if t, ok := e.summary(a.threadID); ok {
+				a.openRow = itemID("thread", e.ID(), e.shell.ListedAncestor(t).ID)
+			}
+		}
+		e.watchAsking(asking)
+		e.unlock()
+	}
+}
+
+// watchAsking keeps exactly the streams of ids. They stay out of threads, whose
+// limit would let many children push out the open one. Called with e locked.
+func (e *Env) watchAsking(ids []string) {
+	for id, entry := range e.asking {
+		if !slices.Contains(ids, id) {
+			entry.sub.Close()
+			delete(e.asking, id)
+		}
+	}
+	for _, id := range ids {
+		if e.asking[id] == nil {
+			entry := &threadEntry{data: state.NewThread(id)}
+			e.follow(entry)
+			e.asking[id] = entry
+		}
+	}
+}

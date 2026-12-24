@@ -82,6 +82,8 @@ func (a *App) run(cmd Command) {
 		e, th, ok := a.currentThread()
 		switch {
 		case !ok:
+		case !th.IsListed():
+			a.toast = "A child thread has no place in the sidebar to rename, pin or archive."
 		case cmd == CmdRenameThread:
 			a.startRename(itemID("thread", e.ID(), th.ID), th.Title)
 		case cmd == CmdPinThread && th.IsPinned():
@@ -186,7 +188,7 @@ func (a *App) stepThread(by int) {
 	if len(ids) == 0 {
 		return
 	}
-	i := slices.Index(ids, a.selected)
+	i := slices.Index(ids, a.openRow)
 	switch {
 	case i < 0 && by > 0:
 		i = 0

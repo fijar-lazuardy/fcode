@@ -69,6 +69,7 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 			threads = append(threads, it.Snapshot.ArchivedThreads...)
 		}
 		s.Threads = threads
+		s.markParents()
 		s.HasSnapshot = true
 		return nil
 	case "synchronized":
@@ -106,6 +107,7 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 	case "thread.removed":
 		s.Threads = slices.DeleteFunc(s.Threads, func(e ThreadSummary) bool { return e.ID == it.ThreadID })
 	}
+	s.markParents()
 	s.Sequence = it.Sequence
 	return nil
 }

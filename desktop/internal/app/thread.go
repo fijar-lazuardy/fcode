@@ -88,6 +88,7 @@ func (a *App) threadView(e *Env) {
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.Height(48), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			a.parentLink(e, narrow)
 			ui.Text(live(a, func() string { return a.threadHeading(e) })).
 				Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(pick(80, 0)))
 			ui.DynamicOn(at, func(w workplace) {
@@ -146,9 +147,11 @@ func (a *App) threadView(e *Env) {
 				})
 				ui.Column().Style(pad).Children(func() {
 					centered(func() {
+						a.childList(e)
 						a.requestCards(e)
+						a.childRequestCards(e)
 						a.queueView(e)
-						a.composer(e)
+						ui.Show(live(a, func() bool { return a.readOnly(e) }), a.readOnlyNote, func() { a.composer(e) })
 					})
 				})
 			})
@@ -173,6 +176,9 @@ func (a *App) pageProjectID(e *Env) string {
 // threadHeading is the page's title. Called with e locked.
 func (a *App) threadHeading(e *Env) string {
 	if a.page == pageThread {
+		if s, _ := e.summary(a.threadID); !s.IsListed() {
+			return childTitle(s)
+		}
 		if th := a.loaded(e); th != nil && th.Info.Title != "" {
 			return th.Info.Title
 		}
@@ -299,6 +305,8 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		a.checkpointTurnItem(e, item)
 	case "proposed_plan":
 		a.planCard(e, item)
+	case "subagent":
+		a.subagentItem(e, item)
 	default:
 		a.workItem(e, typ, item)
 	}
