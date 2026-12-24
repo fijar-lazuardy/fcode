@@ -107,7 +107,7 @@ func (p Provider) TightestWindow(model string, now time.Time) (UsageWindow, bool
 		return out, false
 	}
 	for _, w := range p.UsageLimits.Windows {
-		if at, ok := w.resetTime(); ok && !at.After(now) || !w.limits(p.Driver, model, p.UsageLimits.Windows) {
+		if !p.counts(w, model, now) {
 			continue
 		}
 		// Cursor's auto models go on with either pool, so the fuller one counts.
@@ -120,6 +120,20 @@ func (p Provider) TightestWindow(model string, now time.Time) (UsageWindow, bool
 		}
 	}
 	return out, found
+}
+
+// ModelWindows are the allowances spending on the model counts against, but for
+// those that have refilled since the server looked.
+func (p Provider) ModelWindows(model string, now time.Time) []UsageWindow {
+	if p.UsageLimits == nil || p.UsageLimits.Unavailable != nil {
+		return nil
+	}
+	return slices.DeleteFunc(p.UsageLimits.DisplayWindows(p.Driver, now), func(w UsageWindow) bool { return !p.counts(w, model, now) })
+}
+
+func (p Provider) counts(w UsageWindow, model string, now time.Time) bool {
+	at, ok := w.resetTime()
+	return (!ok || at.After(now)) && w.limits(p.Driver, model, p.UsageLimits.Windows)
 }
 
 // Notice says why there are no windows to show, or "".

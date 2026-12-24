@@ -104,6 +104,10 @@ When you open a thread that has news, a line marks what is new since your last v
 
 A banner warns you when the model's provider has a tenth or less of a limit left, and when it has run out, with when it resets.
 
+## Thread details
+
+The **i** button at the top of a thread, or **Thread details** in Cmd/Ctrl+K, shows how full the conversation's context is, what is left of the limits its model uses, where it runs, and its pull requests, issues and forks. Paste a pull request's address there to link it to the thread; the cross next to a link removes it.
+
 ## Threads with their own worktree
 
 A thread that works in its own worktree shows that folder at the top. Its changes, files, git buttons, scripts and @-mentions are all about the worktree, not the project's folder.

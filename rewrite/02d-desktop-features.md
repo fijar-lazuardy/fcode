@@ -30,8 +30,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
-- [ ] **M** Side threads and linked threads
-- [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
+- [ ] **M** Side threads and linked threads (existing ones open from their parent; starting one does not land)
+- [x] **M** Thread details panel (context, limits, linked PRs and issues, parent and forks; a card rather than a panel, and it does not say which sections to show)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
 - [x] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference, mark unread, delete (undo is a button on the toast, with no shortcut)
 - [x] **M** Provider status / thread error banners
@@ -76,7 +76,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 6. Pull requests page
 
-- [ ] **M** Link a PR to a thread / show it on the thread (shown in the sidebar and the git popover; linking one by hand does not land)
+- [x] **M** Link a PR to a thread / show it on the thread (link and unlink in the thread details)
 - [x] PR browser in the thread header: list, state and author filters, detail, checks, comments, reviews, merge/close — see [05](05-pr-review-actions.md)
 - [ ] **D** Rest of the PR page: line comments, editing labels and reviewers, stacks
 

@@ -83,6 +83,7 @@ type App struct {
 	childrenOpen    map[string]bool // child lists the user opened or closed, by env/thread id
 	page            int
 	history         history
+	details         threadDetails
 	selection       *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
 	quotes          map[string][]quote         // that go with a draft, by draft key
 	nextQuote       int
@@ -199,6 +200,7 @@ func New(opts Options) *App {
 		pagesOpening:    map[string]bool{},
 		selection:       ui.NewSignal(state.Citation{}),
 		viewing:         ui.NewSignal(imageRef{}),
+		details:         threadDetails{open: ui.NewSignal(false), link: ui.NewSignal("")},
 		quotes:          map[string][]quote{},
 		scriptsStarting: map[string]bool{},
 		scriptsStarted:  map[string]time.Time{},
@@ -381,6 +383,8 @@ func (a *App) choose(id string) {
 	}
 	a.leavePage()
 	a.selected, a.newSince = id, time.Time{}
+	a.details.open.Set(false)
+	a.details.link.Set("")
 	a.envID = parts[1]
 	switch parts[0] {
 	case "thread":
