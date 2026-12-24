@@ -142,6 +142,7 @@ type App struct {
 	rename          threadEdit                               // sidebar title being edited
 	confirmDelete   string                                   // sidebar item id of the thread the delete dialog asks about
 	deleting        *ui.Signal[bool]                         // the delete dialog is open
+	snoozing        snoozeForm
 	showArchived    bool
 	groupCollapse   map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr      string
@@ -230,6 +231,7 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
+		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
 		project:         newProjectForm(),
 		usage:           newUsagePage(),
@@ -326,6 +328,7 @@ func (a *App) View() {
 		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret)
 	})
 	a.deleteDialog()
+	a.snoozeDialog()
 	a.imageViewer()
 	a.commandPalette()
 }

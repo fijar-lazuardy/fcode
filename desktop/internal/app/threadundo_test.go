@@ -27,7 +27,7 @@ func TestUndoRestoresTheThread(t *testing.T) {
 		want   []string
 	}{
 		{"archive", state.ThreadSummary{}, []string{"Archive"}, "Archived", []string{"thread.unarchive"}},
-		{"snooze", state.ThreadSummary{}, []string{"Snooze", "For 1 Hour"}, "Snoozed", []string{"thread.unsnooze"}},
+		{"snooze", state.ThreadSummary{}, []string{"Snooze", snoozeHour()}, "Snoozed", []string{"thread.unsnooze"}},
 		{"unpin", state.ThreadSummary{PinnedAt: &past, SnoozedUntil: &later}, []string{"Unpin"}, "Unpinned", []string{"thread.pin", "thread.snooze"}},
 		{"settle", state.ThreadSummary{ActiveOrderKey: ptr("a5")}, []string{"Settle"}, "Settled", []string{"thread.unsettle", "thread.active.reorder"}},
 		{"settle pinned", state.ThreadSummary{PinnedAt: &past, PinOrderKey: ptr("k"), SnoozedUntil: &past}, []string{"Settle"}, "Settled", []string{"thread.unsettle", "thread.pin"}},

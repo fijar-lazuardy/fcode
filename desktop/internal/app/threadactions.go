@@ -75,12 +75,8 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 	if th.IsSnoozed(time.Now()) {
 		item(m, "Unsnooze", "thread.unsnooze", map[string]any{"reason": "user"})
 	} else {
-		m.Submenu("Snooze", func(m *ui.Menu) {
-			now := time.Now()
-			y, mo, d := now.Date()
-			item(m, "For 1 Hour", "thread.snooze", map[string]any{"snoozedUntil": isoTime(now.Add(time.Hour))})
-			item(m, "Until Tomorrow", "thread.snooze", map[string]any{"snoozedUntil": isoTime(time.Date(y, mo, d+1, 9, 0, 0, 0, now.Location()))})
-		})
+		m.Submenu("Snooze", func(m *ui.Menu) { a.snoozeMenu(m, e, th.ID) })
+
 	}
 	if th.IsArchived() {
 		item(m, "Unarchive", "thread.unarchive", nil)
@@ -164,19 +160,24 @@ func (a *App) renameRow() {
 	})).Label("Thread title").AutoFocus().OnFocusLeave(stop).Style(s.FontSize(13), s.Margin(0, 0, 0, 23))
 }
 
+// threadAt is the thread of a sidebar item id, with no title once it is gone.
+func (a *App) threadAt(id string) (*Env, state.ThreadSummary) {
+	parts := strings.SplitN(id, "|", 3)
+	if len(parts) == 3 {
+		if e := a.env(parts[1]); e != nil {
+			e.lock()
+			defer e.unlock()
+			th, _ := e.summary(parts[2])
+			th.ID = parts[2]
+			return e, th
+		}
+	}
+	return nil, state.ThreadSummary{}
+}
+
 // deleteDialog asks before a thread is deleted, since the server cannot undo it.
 func (a *App) deleteDialog() {
-	target := func() (*Env, state.ThreadSummary) {
-		parts := strings.SplitN(a.confirmDelete, "|", 3)
-		if len(parts) == 3 {
-			if e := a.env(parts[1]); e != nil {
-				th, _ := e.summary(parts[2])
-				th.ID = parts[2]
-				return e, th
-			}
-		}
-		return nil, state.ThreadSummary{}
-	}
+	target := func() (*Env, state.ThreadSummary) { return a.threadAt(a.confirmDelete) }
 	ui.Dialog(a.deleting, func(panel ui.Element) {
 		panel.Style(s.BorderWidth(0))
 		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {

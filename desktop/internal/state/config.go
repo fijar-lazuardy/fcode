@@ -120,6 +120,7 @@ type Config struct {
 	modelVisibility map[string]modelPreferences
 	scripts         []Script // of every project without its own
 	scriptOverrides map[string]json.RawMessage
+	snoozePresets   *[]SnoozePreset // nil from a server without them
 }
 
 // ModelFavorite is a model the user starred, on any client of the server.
@@ -173,6 +174,7 @@ type configSettings struct {
 	Favorites                []ModelFavorite             `json:"favorites"`
 	DefaultProjectScripts    []Script                    `json:"defaultProjectScripts"`
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
+	SnoozePresets            *[]SnoozePreset             `json:"snoozePresets"`
 }
 
 func (c *Config) applySettings(s configSettings) {
@@ -181,6 +183,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.instances = s.ProviderInstances
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
+	c.snoozePresets = s.SnoozePresets
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
 	for id, o := range s.ProjectSettingsOverrides {
