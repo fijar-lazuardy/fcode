@@ -105,7 +105,7 @@ func (a *App) run(cmd Command) {
 		case cmd == CmdPinThread && th.IsPinned():
 			a.threadAction(e, "thread.unpin", th.ID, nil)
 		case cmd == CmdPinThread:
-			a.threadAction(e, "thread.pin", th.ID, nil)
+			a.pin(e, th.ID)
 		case th.IsArchived():
 			a.threadAction(e, "thread.unarchive", th.ID, nil)
 		default:

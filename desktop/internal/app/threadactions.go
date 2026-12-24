@@ -63,8 +63,15 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 	m.Separator()
 	if th.IsPinned() {
 		item(m, "Unpin", "thread.unpin", nil)
+		if sidebarHeading(th) == pinnedHeading && !th.IsArchived() {
+			move := func(label string, by int) {
+				m.Item(label).Disabled(len(a.planPinMove(e, th.ID, by)) == 0).OnClick(a.do(func() { a.movePinned(e, th.ID, by) }))
+			}
+			move("Move Up", -1)
+			move("Move Down", 1)
+		}
 	} else {
-		item(m, "Pin", "thread.pin", nil)
+		m.Item("Pin").OnClick(a.do(func() { a.pin(e, th.ID) }))
 	}
 	item(m, "Mark as Unread", "thread.mark-unread", nil).Disabled(th.IsUnread())
 	if th.IsSettled() {

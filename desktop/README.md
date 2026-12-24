@@ -148,6 +148,8 @@ A chart, report or mockup an agent makes shows as a card in the thread. **Open**
 
 Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you opened, as do the side buttons of a mouse.
 
+**Pin** in a thread's menu puts it in a **Pinned** section at the top of the sidebar, together with the pinned threads of your other projects and servers. A pinned thread shows there instead of under its project, except while it is snoozed. **Move Up** and **Move Down** in its menu change the order, which all your devices share. They are off while a server whose threads would have to change is unreachable.
+
 **Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a Time…** takes any date and time. Presets cannot be edited here yet.
 
 After you archive, settle, snooze or unpin a thread, **Undo** shows for a few seconds and reverses it. Deleting cannot be undone.

@@ -55,7 +55,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** Command palette, Cmd+K (threads, projects, themes, settings, add project, message text; picks do not teach the server's ranking)
 - [ ] **M** Project folders/groups, drag to reorder
-- [ ] **M** Pinned threads section
+- [x] **M** Pinned threads section (all projects and servers, order changed from the menu; no dragging)
 - [ ] **M** Project favicons / icons
 - [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
 - [ ] **M** Saved views
