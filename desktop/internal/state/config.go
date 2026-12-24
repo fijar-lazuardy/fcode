@@ -113,7 +113,8 @@ type Config struct {
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
 	Favorites           []ModelFavorite
 	ServerVersion       string
-	SettingsSeq         int // counts the settings received; 0 before the first
+	SideChats           bool // the server can start side chats
+	SettingsSeq         int  // counts the settings received; 0 before the first
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -209,6 +210,9 @@ type configEvent struct {
 		ManagedPolicy    *ManagedPolicy `json:"managedPolicy"`
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
+			Capabilities  struct {
+				SideChats bool `json:"sideChats"`
+			} `json:"capabilities"`
 		} `json:"environment"`
 	} `json:"config"`
 	Payload struct {
@@ -232,6 +236,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
 		c.ServerVersion = ev.Config.Environment.ServerVersion
+		c.SideChats = ev.Config.Environment.Capabilities.SideChats
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
 		for _, raw := range ev.Payload.Providers {

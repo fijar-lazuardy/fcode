@@ -103,13 +103,20 @@ func withQuotes(quotes []quote, text string) string {
 // thread's composer can take.
 func (a *App) quotePill(e *Env) {
 	ui.Show(live(a, func() bool { return a.selection.Get().Text != "" && !a.readOnly(e) }), func() {
-		ui.Row().Style(s.Justify(s.Center), s.Margin(0, 0, 8, 0)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.Center), s.Margin(0, 0, 8, 0)).Children(func() {
 			ui.Show(func() bool { return a.selection.Get().Fits() }, func() {
 				pill("Quote in your message", iconQuote, a.do(func() {
 					if c := a.selection.Peek(); c.Text != "" {
 						a.addQuote(e, c)
 					}
 				}))
+				ui.Show(live(a, func() bool { th, _ := e.summary(a.threadID); return a.canSideChat(e, th) }), func() {
+					pill("Ask in a side chat", iconMessageCircle, a.do(func() {
+						if c := a.selection.Peek(); c.Text != "" {
+							a.startSideChat(e, a.threadID, c)
+						}
+					}))
+				})
 			}, func() {
 				ui.Text("Too long to quote. Select less.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(5, 12))
 			})

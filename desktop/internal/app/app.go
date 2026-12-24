@@ -147,6 +147,7 @@ type App struct {
 	showArchived    bool
 	groupCollapse   map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr      string
+	sides           sideChats
 	commands        *command.State
 	messages        messageSearch
 	picker          pickerState
@@ -223,6 +224,7 @@ func New(opts Options) *App {
 		planOpen:        map[string]bool{},
 		noticesSeen:     map[string]string{},
 		childrenOpen:    map[string]bool{},
+		sides:           sideChats{fresh: map[string]bool{}},
 		implementing:    map[string]bool{},
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
