@@ -20,6 +20,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 1. Threads and chat timeline
 
 - [x] **K** Answer an agent's question (`user_input`)
+- [x] **M** Answer an agent's secret and link requests (typed values and pairing codes; no 1Password references, no minted codes)
 - [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
@@ -28,7 +29,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [ ] **M** HTML render dialog (`html_render` output)
 - [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
-- [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button; secret and link requests cannot be answered)
+- [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
 - [x] **K** Thread actions: rename, archive/unarchive, pin

@@ -55,7 +55,8 @@ type pendingRequest struct {
 	from             string // its title when that is a child of the open one
 	id, kind, prompt string
 	options          []approvalOption
-	questions        []question // non-nil for user_input requests
+	questions        []question   // non-nil for user_input requests
+	agent            agentRequest // secret and link requests only
 }
 
 var approvalHeadings = map[string]string{
@@ -65,11 +66,17 @@ var approvalHeadings = map[string]string{
 	"permission":      "Grant this permission?",
 	"mcp-elicitation": "A tool is asking for input",
 	"user_input":      "The agent asked a question",
+	secretRequest:     "The agent needs a secret",
+	linkRequest:       "Link another machine?",
 }
 
 // pendingRequests lists what the run waits on, joined with the approval items
 // that describe them. Called with e.mu held.
 func pendingRequests(th *state.Thread) []pendingRequest {
+	return append(runtimeRequests(th), agentRequests(th)...)
+}
+
+func runtimeRequests(th *state.Thread) []pendingRequest {
 	if !slices.ContainsFunc(th.RuntimeRequests, func(r state.RuntimeRequest) bool { return r.Status == "pending" }) {
 		return nil // the usual case, asked on every streamed token
 	}
@@ -132,8 +139,15 @@ func (a *App) requestCards(e *Env) {
 
 func (a *App) answerCard(e *Env, p pendingRequest) {
 	busy := live(a, func() bool { return a.responding[p.id] })
-	if p.kind == "user_input" && len(p.questions) > 0 {
+	switch {
+	case p.kind == "user_input" && len(p.questions) > 0:
 		a.userInputCard(e, p, busy)
+		return
+	case p.kind == secretRequest:
+		a.secretCard(e, p, busy)
+		return
+	case p.kind == linkRequest:
+		a.linkCard(e, p, busy)
 		return
 	}
 	requestCard(p, 10, func() {
