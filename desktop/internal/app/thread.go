@@ -325,14 +325,14 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageImages(item.Get()) }, func(at chatAttachment) string { return at.ID },
-					func(at chatAttachment) { a.messageImage(e, at) })
+					func(at chatAttachment) { a.picture(e, attachmentRef(e, at)) })
 				sentQuotes(quotes)
-				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.md).HighlightText(a.found(item.Peek().ID)) })
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md)
+			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
 			reply.HighlightText(a.found(item.Peek().ID))
 			a.offerQuote(e, item, reply.Element)
 		})

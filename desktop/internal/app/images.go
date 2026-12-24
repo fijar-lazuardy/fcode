@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp" // DecodeImage; MyGo registers PNG, JPEG and GIF
 
@@ -21,8 +20,9 @@ import (
 
 // imageState is a chat image the view asked for: decoded once, then cached.
 type imageState struct {
-	src ui.ImageSource
-	err error
+	src  ui.ImageSource
+	w, h float32 // the picture's own size, which src may be scaled down from
+	err  error
 }
 
 // chatAttachment is the server's view of a file sent with a message. Only the
@@ -53,31 +53,6 @@ func messageImages(it state.TurnItem) []chatAttachment {
 		}
 	}
 	return images
-}
-
-// loadImage fetches a sent attachment once; the result stays in a.images.
-func (a *App) loadImage(e *Env, at chatAttachment) {
-	key := e.ID() + "/" + at.ID
-	if a.images[key] != nil {
-		return
-	}
-	st := &imageState{}
-	a.images[key] = st
-	later(a, func(ctx context.Context) (ui.ImageSource, error) {
-		return a.fetchImage(ctx, e, at)
-	}, func(src ui.ImageSource, err error) { st.src, st.err = src, err })
-}
-
-// fetchImage fetches an attachment and decodes its bytes.
-func (a *App) fetchImage(ctx context.Context, e *Env, at chatAttachment) (ui.ImageSource, error) {
-	data, err := a.fetchAsset(ctx, e, map[string]any{
-		"_tag": "attachment", "attachmentId": at.ID,
-		"fileName": at.Name, "mimeType": at.MimeType, "disposition": "inline",
-	})
-	if err != nil {
-		return nil, err
-	}
-	return ui.DecodeImage(data)
 }
 
 // assetURL mints a signed URL for an AssetResource of the server.
@@ -177,46 +152,6 @@ func decodeWithin(data []byte, side int) (src ui.ImageSource, w, h float32, err 
 		w, h = h, w // the photo was taken with the camera on its side
 	}
 	return bitmap, w, h, nil
-}
-
-// imageSize fits an image within max DIPs across and down, keeping its aspect.
-func imageSize(src ui.ImageSource, maxW, maxH float32) (w, h float32) {
-	w, h = ui.ImageSize(src)
-	if w <= 0 || h <= 0 {
-		return maxW, maxH
-	}
-	if s := maxW / w; s < 1 {
-		w, h = w*s, h*s
-	}
-	if s := maxH / h; s < 1 {
-		w, h = w*s, h*s
-	}
-	return w, h
-}
-
-// messageImage shows an image a user sent: the picture once it loads, a
-// spinner while it is fetched, or a quiet note if it could not be shown.
-func (a *App) messageImage(e *Env, at chatAttachment) {
-	key := e.ID() + "/" + at.ID
-	st := live(a, func() imageState {
-		if st := a.images[key]; st != nil {
-			return *st
-		}
-		return imageState{}
-	})
-	// Only what scrolls into view is worth fetching.
-	ui.Current().After(0, a.do(func() { a.loadImage(e, at) }))
-	ui.Show(func() bool { return st().src != nil }, func() {
-		w, h := imageSize(ui.Untrack(st).src, 360, 320)
-		ui.Image(func() ui.ImageSource { return st().src }).Style(style.Width(w), style.Height(h), style.Radius(10), style.Overflow(style.Clip))
-	}, func() {
-		ui.Row().Style(style.Width(200), style.Height(120), style.Radius(10), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
-			ui.Show(func() bool { return st().err != nil }, func() {
-				ui.Icon(iconImage).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted))
-				ui.Text("Image unavailable").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			}, func() { ui.Spinner() })
-		})
-	})
 }
 
 // makeImageAttachment builds a draft attachment from image bytes, decoding a

@@ -120,6 +120,10 @@ The play button at the top of a thread runs the project's scripts in the folder 
 
 What a script prints shows under **Output** in the changes panel, where you can stop it or run it again. You can't type there, so a script that asks a question has to be answered from the mobile app's terminal. To add or change a script, ask an agent to save it to the project.
 
+## Pictures in a thread
+
+Pictures you sent, and those an agent shows from files on the server, open in a viewer when you click them. Scroll to zoom, drag to move, double-click for full size, and press 0 to see all of it again. A picture on the web shows as a button that opens it in your browser, so reading a thread never contacts other sites.
+
 ## What an agent shows you
 
 A chart, report or mockup an agent makes shows as a card in the thread. **Open** shows it in your browser, which has to reach the server, as over Tailscale. The link works for an hour; press **Open** again for a new one.
