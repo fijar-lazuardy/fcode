@@ -1,5 +1,7 @@
 # 02g — Remember window size, position, and maximized state
 
+**Done, more simply than planned.** MyGo now remembers window bounds itself (`WindowOptions.StateKey`), so `desktop/main.go` sets that and none of the code below was written. One difference: full screen is restored too. On X11, the window gets taller by its title bar once after it was resized or maximized; Wayland is exact.
+
 Source row: [02e §1](02e-upstream-desktop-features.md#1-desktop-shell-lifecycle-and-window-behavior),
 "Persistent window bounds and maximized state — ❌ No saved window geometry".
 

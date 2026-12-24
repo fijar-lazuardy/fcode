@@ -75,6 +75,7 @@ func main() {
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "fcode",
+			StateKey:  "main", // reopens where it was closed
 			Width:     1100,
 			Height:    760,
 			MinWidth:  480,

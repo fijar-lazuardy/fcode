@@ -6,12 +6,12 @@ A native desktop client for an fcode server, built with MyGo native UI (no webvi
 
 ### Linux
 
-The client needs GTK 3 at runtime, and nothing else.
+The client needs GTK 4.14 or later at runtime, and nothing else.
 
 ```sh
-sudo pacman -S gtk3            # Arch
-sudo apt install libgtk-3-0    # Debian, Ubuntu
-sudo dnf install gtk3          # Fedora
+sudo pacman -S gtk4            # Arch
+sudo apt install libgtk-4-1    # Debian, Ubuntu
+sudo dnf install gtk4          # Fedora
 ```
 
 From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `fcode://` links:
@@ -59,6 +59,10 @@ After changing `go.mod`, run `scripts/licenses.sh`. It copies the licenses of wh
 3. To add another server, or to pair again after the session expires (30 days), open **Settings** (Cmd/Ctrl+,) → **Servers**.
 
 Each device pairs on its own, and several can stay connected at once. Under **Settings → Paired devices**, you can see each server's devices and revoke them. Removing a server under **Servers** only forgets it on this device.
+
+## Window
+
+The window reopens at the size it had when you closed it, maximized or in full screen if it was. It also returns to its place on the screen, except under Wayland, where the compositor places windows. To start over, delete `window-state.json` next to the client's `settings.json` while the client is closed.
 
 ## Command palette
 

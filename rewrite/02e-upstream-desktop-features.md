@@ -34,7 +34,7 @@ Update 2026-12-20: added a read-only pull request browser (§7) — a popover on
 | Custom URL scheme and app activation           | ✅ General app activation, web links, browser links, thread links                   | ◐ `fcode://` handling is limited to app activation and link handling | No general thread/browser deep-link router                              |
 | Startup splash and loading progress            | ✅                                                                                  | ❌                                                                   | Local opens directly into the app                                       |
 | Startup and renderer recovery                  | ✅ Renderer reload/recovery, startup recovery, shutdown coordination                | ◐ Connection recovery exists; no renderer or app-startup recovery    | Local reconnects and resubscribes streams                               |
-| Persistent window bounds and maximized state   | ✅                                                                                  | ❌                                                                   | No saved window geometry                                                |
+| Persistent window bounds and maximized state   | ✅                                                                                  | ✅                                                                   | Position is not restored on Wayland                                     |
 | Quit confirmation and quit hold                | ✅ Configurable quit confirmation and renderer quit hold                            | ◐ Standard quit closes sessions; no confirmation flow                | Local has clean session shutdown                                        |
 | Fullscreen synchronization                     | ✅ Native window, HTML fullscreen, and renderer state sync                          | ❌                                                                   |                                                                         |
 | Trackpad scroll boundary signaling             | ✅                                                                                  | ❌                                                                   |                                                                         |
@@ -161,31 +161,31 @@ Update 2026-12-20: added a read-only pull request browser (§7) — a popover on
 
 ## 6. Composer and attachments
 
-| Feature                                                      | Upstream | Local                                                                                          | Notes       |
-| ------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------- | ----------- |
-| Multiline composer                                           | ✅       | ✅ Two to ten lines, auto-growing                                                              |             |
-| Enter to send, Shift+Enter for newline                       | ✅       | ✅                                                                                             |             |
-| Per-thread draft while switching threads                     | ✅       | ✅ In-memory                                                                                   |             |
-| Draft survives restart                                       | ✅       | ✅                                                                                             |             |
-| Image attachment via picker                                  | ✅       | ✅ PNG, JPEG, GIF, WebP up to 10 MB each                                                       |             |
-| Paste images                                                 | ✅       | ✅ Clipboard PNG paste attaches (up to 10 MB)                                                  |             |
-| Drag and drop files                                          | ✅       | ❌                                                                                             |             |
-| Non-image attachments and documents                          | ✅       | ❌                                                                                             | Images only |
-| Question-answer attachments                                  | ✅       | ❌                                                                                             |             |
-| File `@` mentions                                            | ✅       | ✅ `@` file picker over the workspace, plus model mentions                                     |             |
-| Thread/model mentions                                        | ✅       | ◐ Model mentions via `@`; no thread mentions                                                   |             |
-| PR references with `#`                                       | ✅       | ❌                                                                                             |             |
-| Slash-command menu                                           | ✅       | ✅ Provider slash commands plus built-in `/model`                                              |             |
-| Skill menu                                                   | ✅       | ✅ `$` skill menu for invocable provider skills                                                |             |
-| Rich editor: code blocks, language picker, list continuation | ✅       | ✅ Styled Markdown source, language picker, list continuation; marks stay visible               |             |
-| Stash drafts                                                 | ✅       | ❌                                                                                             |             |
-| Queue follow-up while active                                 | ✅       | ✅                                                                                             |             |
-| Steer/edit queued message                                    | ✅       | ❌                                                                                             |             |
-| Send in background and send-and-new-thread variants          | ✅       | ❌                                                                                             |             |
-| Runtime-mode toggle                                          | ✅       | ❌                                                                                             |             |
-| Prompt-length and send preflight checks                      | ✅       | ❌                                                                                             |             |
-| Favorite models and Show more                                | ✅       | ❌                                                                                             |             |
-| Voice dictation                                              | ✅       | ❌                                                                                             |             |
+| Feature                                                      | Upstream | Local                                                                             | Notes       |
+| ------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------- | ----------- |
+| Multiline composer                                           | ✅       | ✅ Two to ten lines, auto-growing                                                 |             |
+| Enter to send, Shift+Enter for newline                       | ✅       | ✅                                                                                |             |
+| Per-thread draft while switching threads                     | ✅       | ✅ In-memory                                                                      |             |
+| Draft survives restart                                       | ✅       | ✅                                                                                |             |
+| Image attachment via picker                                  | ✅       | ✅ PNG, JPEG, GIF, WebP up to 10 MB each                                          |             |
+| Paste images                                                 | ✅       | ✅ Clipboard PNG paste attaches (up to 10 MB)                                     |             |
+| Drag and drop files                                          | ✅       | ❌                                                                                |             |
+| Non-image attachments and documents                          | ✅       | ❌                                                                                | Images only |
+| Question-answer attachments                                  | ✅       | ❌                                                                                |             |
+| File `@` mentions                                            | ✅       | ✅ `@` file picker over the workspace, plus model mentions                        |             |
+| Thread/model mentions                                        | ✅       | ◐ Model mentions via `@`; no thread mentions                                      |             |
+| PR references with `#`                                       | ✅       | ❌                                                                                |             |
+| Slash-command menu                                           | ✅       | ✅ Provider slash commands plus built-in `/model`                                 |             |
+| Skill menu                                                   | ✅       | ✅ `$` skill menu for invocable provider skills                                   |             |
+| Rich editor: code blocks, language picker, list continuation | ✅       | ✅ Styled Markdown source, language picker, list continuation; marks stay visible |             |
+| Stash drafts                                                 | ✅       | ❌                                                                                |             |
+| Queue follow-up while active                                 | ✅       | ✅                                                                                |             |
+| Steer/edit queued message                                    | ✅       | ❌                                                                                |             |
+| Send in background and send-and-new-thread variants          | ✅       | ❌                                                                                |             |
+| Runtime-mode toggle                                          | ✅       | ❌                                                                                |             |
+| Prompt-length and send preflight checks                      | ✅       | ❌                                                                                |             |
+| Favorite models and Show more                                | ✅       | ❌                                                                                |             |
+| Voice dictation                                              | ✅       | ❌                                                                                |             |
 
 ## 7. Files, diffs, source control, and terminal
 
