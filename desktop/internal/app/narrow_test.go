@@ -141,7 +141,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				h.snapshot(name)
 				h.withinWindow(width)
 				if box, ok := h.tt.Find("Message"); ok {
-					h.inOrder(box.X+box.W+4, "Attach images", "Toggle Markdown preview", "Model", "Send")
+					h.inOrder(box.X+box.W+4, "Attach files", "Toggle Markdown preview", "Model", "Send")
 				}
 			})
 		}

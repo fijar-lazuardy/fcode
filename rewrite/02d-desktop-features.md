@@ -42,12 +42,12 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Skill and model mentions
 - [x] **K** Rich editor: code blocks with a language picker, list continuation (Markdown marks stay visible; code is not monospaced, as MyGo's text area has one font)
 - [x] **K** Slash/command menu
-- [x] **K** Draft per thread, text and images (survives switching threads and a restart)
+- [x] **K** Draft per thread, text and attached files (survives switching threads and a restart)
 - [x] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
-- [x] **K** Paste images and drop files (images only)
+- [x] **K** Attach any file: pick, paste, or drop anywhere on the window (no upload progress, no preview of files that are not images, no turning long pasted text into a file, no files with an answer to a question, no message of files alone)
 - [x] **M** Send variants: send in background, send and start a new thread
-- [ ] **M** Usage-limit banners, prompt length check (banners land, from 90% used; the length check does not)
+- [x] **M** Usage-limit banners (from 90% used), prompt length check
 - [x] **M** Favorite models (star) and "Show more" for older models in the model picker (also follows hidden models and their order; no editing of those)
 - [ ] **D** Voice dictation (MyGo can't capture the mic)
 

@@ -16,7 +16,7 @@ func TestStashMovesAMessageBetweenThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.picked = []string{img}
-	h.click("Attach images")
+	h.click("Attach files")
 	h.write("Try the other way")
 	h.key(ui.Cmd, ui.KeyS)
 	if !h.a.draftEmpty(draftKeyT1) || len(h.a.stashed()) != 1 {

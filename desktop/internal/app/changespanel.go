@@ -562,11 +562,11 @@ func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.T
 }
 
 // fileIcon shows an icon of fileIconFor, muted where it has no color.
-func fileIcon(icon *ui.SVG, color s.Color) {
+func fileIcon(icon *ui.SVG, color s.Color) ui.Element {
 	if !color.IsSet() {
 		color = s.Palette.TextMuted
 	}
-	ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
+	return ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
 }
 
 // arrowAngle is the chevron rotation for a folder row: pointing right when

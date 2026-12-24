@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -22,20 +24,20 @@ const draftSaveDelay = 500 * time.Millisecond
 
 const draftsFile = "drafts.json"
 
-// savedDraft is one composer's text and images in drafts.json, by draft key.
+// savedDraft is one composer's text and files in drafts.json, by draft key.
 type savedDraft struct {
 	Text   string           `json:"text,omitempty"`
-	Images []savedImage     `json:"images,omitempty"`
+	Files  []savedFile      `json:"images,omitempty"` // named when only images could be attached
 	Quotes []state.Citation `json:"quotes,omitempty"`
 }
 
-// savedImage names the file beside drafts.json that holds the image's bytes,
-// so that typing never rewrites them.
-type savedImage struct {
+// savedFile names the file beside drafts.json that holds an attachment's
+// bytes, so that typing never rewrites them.
+type savedFile struct {
 	Name     string `json:"name"`
 	MimeType string `json:"mimeType"`
 	File     string `json:"file"`
-	data     []byte
+	from     attachment
 }
 
 // draft is the text of a composer. Its signal is never replaced, as a text
@@ -66,7 +68,7 @@ func (a *App) currentDrafts() map[string]savedDraft {
 	for key, atts := range a.attachments {
 		d := out[key]
 		for _, at := range atts {
-			d.Images = append(d.Images, savedImage{Name: at.name, MimeType: at.mimeType, File: at.file, data: at.data})
+			d.Files = append(d.Files, savedFile{Name: at.name, MimeType: at.mimeType, File: at.file, from: at})
 		}
 		out[key] = d
 	}
@@ -82,7 +84,7 @@ func (a *App) currentDrafts() map[string]savedDraft {
 
 func sameDrafts(x, y map[string]savedDraft) bool {
 	return maps.EqualFunc(x, y, func(x, y savedDraft) bool {
-		return x.Text == y.Text && slices.Equal(x.Quotes, y.Quotes) && slices.EqualFunc(x.Images, y.Images, func(x, y savedImage) bool { return x.File == y.File })
+		return x.Text == y.Text && slices.Equal(x.Quotes, y.Quotes) && slices.EqualFunc(x.Files, y.Files, func(x, y savedFile) bool { return x.File == y.File })
 	})
 }
 
@@ -151,14 +153,17 @@ func (a *App) restoreDrafts() {
 			c.Comment = ""
 			a.quotes[key] = append(a.quotes[key], quote{Citation: c, id: a.nextQuote, comment: ui.NewSignal(comment)})
 		}
-		for _, img := range d.Images {
+		for _, f := range d.Files {
 			a.nextAttachment++
 			id := a.nextAttachment
-			a.attachments[key] = append(a.attachments[key],
-				attachment{id: id, file: img.File, name: img.Name, mimeType: img.MimeType, data: img.data})
+			f.from.id = id
+			a.attachments[key] = append(a.attachments[key], f.from)
+			if f.from.data == nil {
+				continue
+			}
 			// Decoding a large image takes long enough to hold up the first frame.
 			later(a, func(context.Context) (ui.ImageSource, error) {
-				return ui.DecodeImage(img.data)
+				return ui.DecodeImage(f.from.data)
 			}, func(src ui.ImageSource, err error) {
 				atts := a.attachments[key]
 				if i := slices.IndexFunc(atts, func(at attachment) bool { return at.id == id }); i >= 0 && err == nil {
@@ -195,38 +200,50 @@ func readDrafts(dir string) (map[string]savedDraft, error) {
 		return nil, err
 	}
 	for key, d := range drafts {
-		var found []savedImage
-		for _, img := range d.Images {
-			data, readErr := os.ReadFile(filepath.Join(dir, img.File))
+		var found []savedFile
+		for _, f := range d.Files {
+			at := attachment{file: f.File, name: f.Name, mimeType: f.MimeType}
+			info, readErr := os.Stat(filepath.Join(dir, f.File))
+			if readErr == nil && isChatImage(f.MimeType) {
+				at.data, readErr = os.ReadFile(filepath.Join(dir, f.File))
+			}
 			if readErr != nil {
-				err = readErr
+				err = unreadable(f.Name, readErr)
 				continue
 			}
-			img.data = data
-			found = append(found, img)
+			at.size = info.Size()
+			f.from = at
+			found = append(found, f)
 		}
-		d.Images = found
+		d.Files = found
 		drafts[key] = d
 	}
 	return drafts, err
 }
 
-// writeDrafts writes new images before the drafts that name them, and removes
-// the images no draft names after, so a crash in between loses nothing.
+// writeDrafts writes new files before the drafts that name them, and removes
+// the files no draft names after, so a crash in between loses nothing. One it
+// cannot copy, as the user moved it, does not keep the rest from being saved.
 func writeDrafts(dir string, drafts map[string]savedDraft) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	keep := map[string]bool{draftsFile: true}
+	var failed error
 	for _, d := range drafts {
-		for _, img := range d.Images {
-			keep[img.File] = true
-			path := filepath.Join(dir, img.File)
+		for _, f := range d.Files {
+			keep[f.File] = true
+			path := filepath.Join(dir, f.File)
 			if _, err := os.Stat(path); err == nil {
 				continue
 			}
-			if err := replaceFile(path, img.data); err != nil {
-				return err
+			src, err := f.from.open("")
+			if err == nil {
+				err = replaceFile(path, src)
+				src.Close()
+			}
+			if err != nil {
+				failed = err
 			}
 		}
 	}
@@ -234,7 +251,7 @@ func writeDrafts(dir string, drafts map[string]savedDraft) error {
 	if err != nil {
 		return err
 	}
-	if err := replaceFile(filepath.Join(dir, draftsFile), raw); err != nil {
+	if err := replaceFile(filepath.Join(dir, draftsFile), bytes.NewReader(raw)); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(dir)
@@ -246,17 +263,17 @@ func writeDrafts(dir string, drafts map[string]savedDraft) error {
 			_ = os.Remove(filepath.Join(dir, f.Name())) // tried again on the next save
 		}
 	}
-	return nil
+	return failed
 }
 
 // replaceFile leaves either the old file or the whole new one after a crash.
-func replaceFile(path string, data []byte) error {
+func replaceFile(path string, data io.Reader) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*") // created 0600
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
+	if _, err := io.Copy(tmp, data); err != nil {
 		tmp.Close()
 		return err
 	}

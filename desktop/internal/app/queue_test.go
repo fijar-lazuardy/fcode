@@ -3,6 +3,7 @@ package app
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -183,6 +184,21 @@ func TestEditKeepsAttachmentsByLeavingThemOut(t *testing.T) {
 	h.settle()
 	if got := h.a.draftText(envID + "/t1"); got != "next" {
 		t.Fatalf("draft %q after the save", got)
+	}
+}
+
+// The server takes such an edit, and the turn then fails.
+func TestTooLongEditIsNotSaved(t *testing.T) {
+	h := openThread(t, queueSnap(activeRun, queuedRun("qb", 1, false)))
+	h.stale = true // a view made anew is not scrolled
+	h.startEdit("x")
+	h.a.queueEdits[draftKeyT1].text.Set(strings.Repeat("a", maxMessageChars+1))
+	h.settle()
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	h.shows("This message is 1 character over the limit")
+	if h.b.last("dispatch") != nil || h.a.queueEdits[draftKeyT1] == nil {
+		t.Fatal("the edit was saved")
 	}
 }
 

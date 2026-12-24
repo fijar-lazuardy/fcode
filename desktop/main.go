@@ -47,12 +47,11 @@ func main() {
 				win.SetTitle(t)
 			}
 		},
-		PickImages: func() ([]string, error) {
+		PickFiles: func() ([]string, error) {
 			return mygo.Dialog.Open(mygo.OpenDialogOptions{
 				Parent:   win,
-				Title:    "Attach images",
+				Title:    "Attach files",
 				Multiple: true,
-				Filters:  []mygo.FileFilter{{Name: "Images", Extensions: app.ImageExtensions}},
 			})
 		},
 	})

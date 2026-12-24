@@ -53,16 +53,13 @@ func draftFiles(t *testing.T, h *harness) []string {
 
 func TestDraftSurvivesACrashAndCanBeSent(t *testing.T) {
 	h := draftHarness(t)
-	h.b.reply["assets.persistChatAttachments"] = func(map[string]any) (any, error) {
-		return map[string]any{"attachments": []any{map[string]any{"id": "att-1"}}}, nil
-	}
 	h.write("look at this")
 	img := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(img, pngBytes(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.picked = []string{img}
-	h.click("Attach images")
+	h.click("Attach files")
 
 	h.relaunch()
 	atts := h.a.attachments[envID+"/t1"]
@@ -70,11 +67,10 @@ func TestDraftSurvivesACrashAndCanBeSent(t *testing.T) {
 		t.Fatalf("restored %q, %d images, texts %q", h.a.draftText(envID+"/t1"), len(atts), h.tt.Texts())
 	}
 
+	up := h.takeUploads()
 	h.click("Send")
-	up := h.b.last("assets.persistChatAttachments")
-	sent, _ := up["attachments"].([]any)
-	if len(sent) != 1 || sent[0].(map[string]any)["sizeBytes"] != float64(len(pngBytes(t))) {
-		t.Fatalf("uploaded %v", up)
+	if len(up.bodies) != 1 || up.bodies[0] != string(pngBytes(t)) {
+		t.Fatalf("uploaded %q", up.bodies)
 	}
 	if files := draftFiles(t, h); len(files) != 1 {
 		t.Fatalf("the sent image stays on disk: %q", files)
