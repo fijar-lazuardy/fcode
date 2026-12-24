@@ -28,12 +28,12 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [ ] **M** HTML render dialog (`html_render` output)
 - [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
-- [ ] **M** Subagent / child-thread bar, child-thread approvals
+- [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button; secret and link requests cannot be answered)
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
 - [ ] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference (regenerate title, settle, snooze, mark unread and delete land; undo and copy reference do not)
-- [ ] **M** Provider status / thread error banners
+- [x] **M** Provider status / thread error banners
 
 ## 2. Composer
 
@@ -81,7 +81,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 7. Issues page
 
-- [ ] **M** Start a thread from an issue ("triage")
+- [x] **M** Start a thread from an issue
 - [x] Issue browser in the thread header: list, detail, comments, create, edit; tracker setup in Settings — see [04](04-desktop-issue-ui.md)
 
 ## 8. Terminal
