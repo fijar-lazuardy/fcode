@@ -55,7 +55,10 @@ type Env struct {
 	access  accessState
 	tasks   tasksState
 	runs    runsState
+	dev     devServers
 	pending int // threads waiting on the user
+
+	forwards []openForward // web pages open to this computer; main thread only
 
 	saving map[string]bool // changes of the server's settings on their way, by setting; main thread only
 }
@@ -173,7 +176,13 @@ func (e *Env) stop() {
 	if e.tasks.sub != nil {
 		e.tasks.sub.Close()
 	}
+	if e.dev.sub != nil {
+		e.dev.sub.Close()
+	}
 	e.unlock()
+	for _, f := range e.forwards {
+		f.Close()
+	}
 	e.backend.Stop()
 }
 

@@ -158,6 +158,7 @@ func (a *App) paletteCommands() []paletteEntry {
 			}
 		}
 	}
+	a.paletteDevPages(add)
 	if _, ok := a.composing(); ok {
 		cmd(CmdStash, "Stash message", "draft save aside").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyS}
 	}

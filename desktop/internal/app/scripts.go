@@ -485,7 +485,7 @@ func (a *App) terminalOutput(e *Env, id string) {
 		return nil
 	})
 	list := ui.List(lines, func(l state.Line) int { return l.N }, func(l state.Line, _ ui.ListRow) {
-		ui.Text(l.Text).Selectable().Style(s.Font("monospace"), s.FontSize(11), s.Padding(0, 12))
+		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), s.FontSize(11), s.Padding(0, 12))
 	}).EstimatedRowHeight(15).FollowEnd().Label("Output")
 	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 10, 0))
 }

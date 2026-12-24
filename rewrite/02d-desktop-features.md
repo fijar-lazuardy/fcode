@@ -98,7 +98,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 10. Preview browser
 
-- [ ] **M** Open a server dev page (port forward + system browser or a web window)
+- [x] **M** Open a server dev page (in the system browser, through a forward on this computer's loopback; no web window, no typing a port, no links in the output of an agent's own commands)
 - [ ] **D** Embedded browser extras: device toolbar, recording, annotations, find, zoom, CDP
 
 ## 11. Device panel

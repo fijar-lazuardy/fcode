@@ -150,6 +150,14 @@ What a script prints shows under **Output** in the changes panel, where you can 
 
 Add or change a project's scripts in its settings, described next. Those from `t3.json` are changed in that file.
 
+## Open a dev server's page
+
+A link to `localhost` in a reply or in a script's output means the server's machine. Click it and the page opens in your own browser, also when the server is somewhere else: the client brings that port to this computer over its connection to the server, hot reload included. **Thread details** and Cmd/Ctrl+K also list the dev servers that the open thread is running.
+
+The page keeps its port number unless that port is in use on this computer. It then gets another, which can break a sign-in that returns to a fixed address. A page stays open to this computer until you stop it, in **Thread details** or with **Stop opening** in Cmd/Ctrl+K, or quit the client. Only web pages work, not databases or other services, and other users of this computer can't reach them.
+
+If the server doesn't allow it, the client says so. Opening pages needs a server with its preview tunnel turned on, as it is by default, and a device that was paired with full access.
+
 ## Project settings
 
 Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.

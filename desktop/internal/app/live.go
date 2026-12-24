@@ -76,6 +76,7 @@ func (a *App) reconcile() {
 	a.syncWorkFolder()
 	a.syncChanges()
 	a.syncRuns()
+	a.syncDevServers()
 	a.syncFind()
 	a.syncChildren()
 	a.reconcileComposer()

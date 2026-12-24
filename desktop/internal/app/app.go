@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -53,6 +54,7 @@ type Options struct {
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
 	makeBackend backendFactory
+	tunnel      func(auth.Credential) forward.Dialer
 	spawn       func(func())                // runs background work; tests run it inline
 	after       func(time.Duration, func()) // runs fn once, later; tests run it inline
 }
@@ -112,6 +114,7 @@ type App struct {
 	fileScripts     fileScripts
 	scriptsStarting map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
 	scriptsStarted  map[string]time.Time                     // when each was started, until something reports it running
+	devPagesOpening map[string]bool                          // web pages of a server on their way to the browser, by env/port
 	pagesOpening    map[string]bool                          // agents' pages waiting for a link, by env/attachment id
 	queueEdits      map[string]*queueEdit                    // queued message being edited, per draft key
 	queueBusy       map[string]bool                          // a queue command is on its way, per draft key
@@ -187,6 +190,9 @@ func New(opts Options) *App {
 	if opts.makeBackend == nil {
 		opts.makeBackend = realBackend(opts.HTTP)
 	}
+	if opts.tunnel == nil {
+		opts.tunnel = forward.Tunnel
+	}
 	if opts.spawn == nil {
 		opts.spawn = func(fn func()) { go fn() }
 	}
@@ -207,6 +213,7 @@ func New(opts Options) *App {
 		responding:      map[string]bool{},
 		stopping:        map[string]bool{},
 		pagesOpening:    map[string]bool{},
+		devPagesOpening: map[string]bool{},
 		selection:       ui.NewSignal(state.Citation{}),
 		viewing:         ui.NewSignal(imageRef{}),
 		stashOpen:       ui.NewSignal(false),
@@ -249,6 +256,7 @@ func New(opts Options) *App {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		md.Math = func(tex string) { mathBlock(tex) }
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
+		md.OnLink, md.CodeLink = a.openDevLink, devPageCode
 	}
 	a.replyMD.Block = a.replyImages
 	return a
