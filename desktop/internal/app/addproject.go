@@ -127,12 +127,8 @@ func (a *App) openCreated() {
 func (a *App) hasProject(e *Env, id string) bool {
 	e.lock()
 	defer e.unlock()
-	for _, p := range e.shell.Projects {
-		if p.ID == id {
-			return true
-		}
-	}
-	return false
+	_, ok := e.project(id)
+	return ok
 }
 
 // browse refreshes suggestions for what is typed. Suggestions keep the typed

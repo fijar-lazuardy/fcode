@@ -366,6 +366,8 @@ func (a *App) scriptMenu(e *Env) {
 	toggleIconButton(iconPlay, label, busy).Disabled(live(a, func() bool { return !a.canRun(e) })).Menu(func(m *ui.Menu) {
 		e.lock()
 		list, terminals := a.scripts(e), e.runs.terminals.Of(a.threadID)
+		th, _ := e.summary(a.threadID)
+		projectID := th.ProjectID
 		e.unlock()
 		for _, sc := range list {
 			title := "Run " + sc.Name
@@ -379,6 +381,9 @@ func (a *App) scriptMenu(e *Env) {
 		}
 		m.Separator()
 		m.Item("Show Output").OnClick(a.do(func() { a.showOutput(e, "") }))
+		if projectID != "" {
+			m.Item("Edit Scripts…").OnClick(a.do(func() { a.openProjectSettings(e, projectID) }))
+		}
 	})
 }
 
@@ -434,7 +439,7 @@ func (a *App) outputPane(e *Env) {
 		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Padding(24)).Children(func() {
 			ui.Icon(iconPlay).Style(s.FontSize(22), s.TextColor(pal.subtle))
 			ui.Text("Nothing has run in this thread yet.").Style(muted)
-			ui.Text("Run a script with the button at the top. To add one, ask an agent to save it to this project.").Style(muted, s.FontSize(12), s.TextAlign(s.Center))
+			ui.Text("Run a script with the button at the top. To add one, choose Edit Scripts there.").Style(muted, s.FontSize(12), s.TextAlign(s.Center))
 		})
 	})
 }

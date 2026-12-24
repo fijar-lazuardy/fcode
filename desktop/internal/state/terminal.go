@@ -8,37 +8,6 @@ import (
 	"strings"
 )
 
-// Script is a command saved for a project (ProjectScript in
-// packages/contracts/src/project.ts).
-type Script struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Command      string `json:"command"`
-	StopOnSettle bool   `json:"stopOnSettle"`
-}
-
-// ScriptsFor lists a project's scripts, as resolveProjectScripts in
-// packages/shared/src/projectScripts.ts does.
-func (c *Config) ScriptsFor(p Project) []Script {
-	if own := c.projectModels[p.ID].Scripts; own != nil {
-		return *own
-	}
-	if c.projectsFolded {
-		return c.scripts
-	}
-	if raw, ok := c.scriptOverrides[p.ID]; ok {
-		var own *[]Script
-		if json.Unmarshal(raw, &own) == nil && own != nil {
-			return *own
-		}
-		return c.scripts
-	}
-	if len(p.Scripts) > 0 {
-		return p.Scripts
-	}
-	return c.scripts
-}
-
 var (
 	jsonComment = regexp.MustCompile(`(?m)^\s*//.*$`)
 	jsonComma   = regexp.MustCompile(`,(\s*[}\]])`)

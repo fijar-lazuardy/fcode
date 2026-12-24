@@ -47,12 +47,25 @@ func (a *App) commandPalette() {
 
 // paletteEntries lists the palette before anything is typed: the latest
 // threads besides the open one, the commands, a new thread per project, then
-// the older threads and the archived ones. Threads found by their messages come
-// last. Called with every env locked.
+// the older threads and the archived ones, and each project's settings. Threads
+// found by their messages come last. Called with every env locked.
 func (a *App) paletteEntries() []paletteEntry {
 	threads, projects := a.paletteThreads()
 	recent := min(recentThreads, len(threads))
-	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:], a.paletteMessages())
+	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:], a.paletteProjectSettings(), a.paletteMessages())
+}
+
+func (a *App) paletteProjectSettings() []paletteEntry {
+	var out []paletteEntry
+	for _, e := range a.envs {
+		projects, _ := e.sorted()
+		for _, p := range projects {
+			out = append(out, paletteEntry{command.Item{
+				ID: itemID("project", e.ID(), p.ID), Title: "Project settings: " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "rename edit scripts remove delete",
+			}, func() { a.openProjectSettings(e, p.ID) }})
+		}
+	}
+	return out
 }
 
 func (a *App) paletteThreads() (threads, projects []paletteEntry) {

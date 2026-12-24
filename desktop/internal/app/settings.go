@@ -189,7 +189,6 @@ func (a *App) settingsNav() {
 }
 
 func (a *App) settingsView() {
-	size := ui.Current().Size()
 	failure := live(a, func() string { return a.settings.err })
 	ui.DynamicOn(live(a, func() string { return a.settings.page }), func(title string) {
 		for _, g := range settingsGroups {
@@ -197,24 +196,30 @@ func (a *App) settingsView() {
 				if p.title != title {
 					continue
 				}
-				ui.ScrollView().Style(style.Grow(1)).Children(func() {
-					ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
-						if size.Get().Width-a.sidebarWidth.Get() < 480 {
-							return style.Padding(32, 12)
-						}
-						return style.Padding(32, 24)
-					})).Children(func() {
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(func() {
-							ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
-							ui.Show(func() bool { return failure() != "" }, func() {
-								ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
-							})
-							p.view(a)
-						})
+				a.settingsColumn(func() {
+					ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
+					ui.Show(func() bool { return failure() != "" }, func() {
+						ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
 					})
+					p.view(a)
 				})
 			}
 		}
+	})
+}
+
+// settingsColumn is the scrolling body of a page of settings.
+func (a *App) settingsColumn(children func()) {
+	size := ui.Current().Size()
+	ui.ScrollView().Style(style.Grow(1)).Children(func() {
+		ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
+			if size.Get().Width-a.sidebarWidth.Get() < 480 {
+				return style.Padding(32, 12)
+			}
+			return style.Padding(32, 24)
+		})).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(children)
+		})
 	})
 }
 

@@ -2,8 +2,6 @@ package app
 
 import (
 	"slices"
-
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 // historyLimit is how many places back and forward remember.
@@ -30,7 +28,7 @@ func (a *App) here() (location, bool) {
 	switch a.page {
 	case pageThread:
 		return location{page: a.page, env: a.envID, id: a.threadID}, true
-	case pageNewThread:
+	case pageNewThread, pageProject:
 		return location{page: a.page, env: a.envID, id: a.projectID}, true
 	case pageSettings:
 		return location{page: a.page, settings: a.settings.page}, true
@@ -77,7 +75,7 @@ func (a *App) historyStep(by int) int {
 
 // reachable reports a place that still exists. Called with every env locked.
 func (a *App) reachable(l location) bool {
-	if l.page != pageThread && l.page != pageNewThread {
+	if l.page != pageThread && l.page != pageNewThread && l.page != pageProject {
 		return true
 	}
 	e := a.env(l.env)
@@ -88,7 +86,8 @@ func (a *App) reachable(l location) bool {
 		_, ok := e.summary(l.id)
 		return ok
 	}
-	return slices.ContainsFunc(e.shell.Projects, func(p state.Project) bool { return p.ID == l.id })
+	_, ok := e.project(l.id)
+	return ok
 }
 
 func (a *App) goHistory(by int) {
@@ -102,6 +101,8 @@ func (a *App) goHistory(by int) {
 		a.choose(itemID("thread", l.env, l.id))
 	case pageNewThread:
 		a.choose(itemID("new", l.env, l.id))
+	case pageProject:
+		a.openProjectSettings(a.env(l.env), l.id)
 	case pageSettings:
 		a.openSettings()
 		a.showSettingsPage(l.settings)

@@ -113,6 +113,7 @@ type Config struct {
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
 	Favorites           []ModelFavorite
 	ServerVersion       string
+	SettingsSeq         int // counts the settings received; 0 before the first
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -120,6 +121,8 @@ type Config struct {
 	modelVisibility map[string]modelPreferences
 	scripts         []Script // of every project without its own
 	scriptOverrides map[string]json.RawMessage
+	worktreeCleanup json.RawMessage
+	storageCleanup  worktreeCleanup
 	snoozePresets   *[]SnoozePreset // nil from a server without them
 }
 
@@ -137,7 +140,8 @@ type projectModels struct {
 	Providers map[string]struct {
 		Enabled *bool `json:"enabled"`
 	} `json:"providerInstances"`
-	Scripts *[]Script `json:"defaultProjectScripts"`
+	Scripts         *[]Script       `json:"defaultProjectScripts"`
+	WorktreeCleanup json.RawMessage `json:"worktreeCleanup"` // empty and null differ, as for Default
 }
 
 // instanceSettings is whether a provider is on for the whole server. Its status
@@ -175,6 +179,8 @@ type configSettings struct {
 	DefaultProjectScripts    []Script                    `json:"defaultProjectScripts"`
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
 	SnoozePresets            *[]SnoozePreset             `json:"snoozePresets"`
+	WorktreeCleanup          json.RawMessage             `json:"worktreeCleanup"`
+	StorageCleanup           worktreeCleanup             `json:"storageCleanup"`
 }
 
 func (c *Config) applySettings(s configSettings) {
@@ -184,6 +190,8 @@ func (c *Config) applySettings(s configSettings) {
 	c.instances = s.ProviderInstances
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
 	c.snoozePresets = s.SnoozePresets
+	c.worktreeCleanup, c.storageCleanup = s.WorktreeCleanup, s.StorageCleanup
+	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
 	for id, o := range s.ProjectSettingsOverrides {
@@ -269,6 +277,16 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// ApplySettings takes the settings the server answers a change with. seq is
+// SettingsSeq as the change was sent: once the stream has moved on, it may be
+// ahead of the answer.
+func (c *Config) ApplySettings(raw json.RawMessage, seq int) {
+	var s configSettings
+	if c.SettingsSeq == seq && json.Unmarshal(raw, &s) == nil {
+		c.applySettings(s)
+	}
 }
 
 // projectDefaultModel is the default a new thread in the project starts from,

@@ -48,6 +48,15 @@ func (a *App) windowTitle() string {
 			}
 		}
 		return base
+	case pageProject:
+		if e := a.env(a.envID); e != nil {
+			e.lock()
+			defer e.unlock()
+			if p, ok := e.project(a.projectID); ok {
+				return p.Title + " settings" + windowSep + base
+			}
+		}
+		return base
 	case pageAddProject:
 		return "Add project" + windowSep + base
 	case pagePair:
