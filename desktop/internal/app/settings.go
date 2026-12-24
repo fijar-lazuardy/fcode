@@ -38,8 +38,12 @@ type prefs struct {
 	FoldWork  bool         `json:"foldWork,omitempty"`
 	Sidebar   sidebarPrefs `json:"sidebar,omitzero"`
 
+	// Shortcuts are the keys the user gave commands, by shortcutCommand.id:
+	// an accelerator, or noKeys. The others have their defaults.
+	Shortcuts map[string]string `json:"shortcuts,omitempty"`
+
 	// Future settings (F2 scaffolding): keep zero values compatible.
-	// Appearance, keybindings will add fields here without
+	// Appearance will add fields here without
 	// breaking older files. Each section owns its fields and migration.
 }
 
@@ -272,21 +276,6 @@ func (a *App) serverSettings() {
 // eachEnv makes a part of the page for every paired server.
 func (a *App) eachEnv(view func(e *Env)) {
 	ui.For(live(a, func() []*Env { return slices.Clone(a.envs) }), func(e *Env) *Env { return e }, view)
-}
-
-func (a *App) keybindingSettings() {
-	card().Children(func() {
-		for i, s := range shortcutHelp() {
-			row := ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(4), style.Padding(10, 16), style.Align(style.Center))
-			if i > 0 {
-				row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
-			}
-			row.Children(func() {
-				ui.Text(s[1]).Style(style.Grow(1), style.Basis(80))
-				keycap(s[0])
-			})
-		}
-	})
 }
 
 // keycap shows a key combination as T3's <kbd>.

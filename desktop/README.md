@@ -176,9 +176,13 @@ A project shows the icon picked for it on another client, or the favicon the ser
 
 Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.
 
-A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut, icon and preview page, set from another client, are kept but not shown here.
+A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's icon and preview page, set from another client, are kept but not shown here. Its shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
 Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
+
+## Change the keyboard shortcuts
+
+**Settings → Keybindings** lists the shortcuts. Click one and press the keys you want; they work at once, in the menus too. You can also give keys to commands that have none, such as renaming or pinning a thread. Keys that another command, a text box or the window needs are refused. Your shortcuts stay on this computer, so another device keeps its own.
 
 ## Pictures in a thread
 

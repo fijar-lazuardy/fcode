@@ -169,6 +169,8 @@ type App struct {
 	// main.go sets it, nil in tests.
 	setThreadMenuEnabled func(bool)
 	threadMenuOn         bool
+	keys                 map[Command]ui.KeyShortcut // each command's; see shortcutkeys.go
+	rebuildMenu          func()                     // makes the menu bar anew with them
 
 	pair        pairForm
 	project     projectForm
@@ -255,6 +257,7 @@ func New(opts Options) *App {
 		usage:           newUsagePage(),
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
+	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		md.Math = func(tex string) { mathBlock(tex) }

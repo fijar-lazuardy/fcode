@@ -365,7 +365,7 @@ func (a *App) scriptMenu(e *Env) {
 	}
 	toggleIconButton(iconPlay, label, busy).Disabled(live(a, func() bool { return !a.canRun(e) })).Menu(func(m *ui.Menu) {
 		e.lock()
-		list, terminals := a.scripts(e), e.runs.terminals.Of(a.threadID)
+		list, terminals, keys := a.scripts(e), e.runs.terminals.Of(a.threadID), a.scriptKeys(e)
 		th, _ := e.summary(a.threadID)
 		projectID := th.ProjectID
 		e.unlock()
@@ -374,7 +374,10 @@ func (a *App) scriptMenu(e *Env) {
 			if slices.ContainsFunc(terminals, func(t state.Terminal) bool { return t.ID == scriptTerminalID(sc) && a.running(e, t) }) {
 				title = "Show " + sc.Name + " (running)"
 			}
-			m.Item(title).OnClick(a.do(func() { a.runScript(e, sc) }))
+			item := m.Item(title).OnClick(a.do(func() { a.runScript(e, sc) }))
+			if k := keys[sc.ID]; !k.IsZero() {
+				item.Shortcut(k.Mods, k.Key)
+			}
 		}
 		if len(list) == 0 {
 			m.Item("No Scripts in This Project").Disabled(true)

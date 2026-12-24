@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -147,10 +146,12 @@ func (a *App) paletteCommands() []paletteEntry {
 		return &out[len(out)-1].Item
 	}
 	cmd := func(c Command, title, keywords string) *command.Item {
-		return add(fmt.Sprintf("cmd|%d", c), title, "", keywords, func() { a.run(c) })
+		item := add(fmt.Sprintf("cmd|%d", c), title, "", keywords, func() { a.run(c) })
+		a.showKeys(item, a.keys[c])
+		return item
 	}
 
-	cmd(CmdNewThread, "New thread", "create chat").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyN}
+	cmd(CmdNewThread, "New thread", "create chat")
 	if a.page == pageThread {
 		if e := a.env(a.envID); e != nil {
 			if th, ok := e.summary(a.threadID); ok {
@@ -160,13 +161,13 @@ func (a *App) paletteCommands() []paletteEntry {
 	}
 	a.paletteDevPages(add)
 	if _, ok := a.composing(); ok {
-		cmd(CmdStash, "Stash message", "draft save aside").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyS}
+		cmd(CmdStash, "Stash message", "draft save aside")
 	}
 	if a.historyStep(-1) >= 0 {
-		cmd(CmdBack, "Back", "previous history").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyBracketLeft}
+		cmd(CmdBack, "Back", "previous history")
 	}
 	if a.historyStep(1) >= 0 {
-		cmd(CmdForward, "Forward", "next history").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyBracketRight}
+		cmd(CmdForward, "Forward", "next history")
 	}
 	add("add-project", "Add project", "", "folder workspace", a.openAddProject)
 	add("usage", "Usage", "", "cost tokens limits", func() {
@@ -174,7 +175,7 @@ func (a *App) paletteCommands() []paletteEntry {
 			a.openUsage()
 		}
 	})
-	cmd(CmdSettings, "Settings", "preferences").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyComma}
+	cmd(CmdSettings, "Settings", "preferences")
 	for _, g := range settingsGroups {
 		for _, p := range g.pages {
 			add("settings|"+p.title, "Settings: "+p.title, "", "preferences", func() {
@@ -211,14 +212,16 @@ func (a *App) paletteCommands() []paletteEntry {
 // paletteThreadCommands adds what can be done to the open thread.
 func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c Command, title, keywords string) *command.Item, add func(id, title, detail, keywords string, run func()) *command.Item) {
 	if entry := e.threads[th.ID]; entry != nil && entry.data.ActiveRun() != nil {
-		cmd(CmdStop, "Stop the running turn", "cancel interrupt").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyPeriod}
+		cmd(CmdStop, "Stop the running turn", "cancel interrupt")
 	}
-	cmd(CmdFind, "Find in thread", "search text messages").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
-	cmd(CmdSearchFiles, "Search in files", "find text contents code project").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyF}
-	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
+	cmd(CmdFind, "Find in thread", "search text messages")
+	cmd(CmdSearchFiles, "Search in files", "find text contents code project")
+	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel")
 	if a.canRun(e) {
+		keys := a.scriptKeys(e)
 		for _, sc := range a.scripts(e) {
-			add("script|"+scriptTerminalID(sc), "Run "+sc.Name, sc.Command, "script command", func() { a.runScript(e, sc) })
+			item := add("script|"+scriptTerminalID(sc), "Run "+sc.Name, sc.Command, "script command", func() { a.runScript(e, sc) })
+			a.showKeys(item, keys[sc.ID])
 		}
 	}
 	if a.canSideChat(e, th) {

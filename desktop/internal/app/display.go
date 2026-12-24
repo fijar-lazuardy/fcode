@@ -123,17 +123,10 @@ func (a *App) runZoom(cmd Command) bool {
 	return true
 }
 
-func zoomShortcuts(bind func(mods ui.Modifiers, key ui.Key, cmd Command)) {
-	bind(ui.Cmd, ui.KeyEqual, CmdZoomIn)
-	bind(ui.Cmd|ui.Shift, ui.KeyEqual, CmdZoomIn) // where + takes Shift
-	bind(ui.Cmd, ui.KeyMinus, CmdZoomOut)
-	bind(ui.Cmd, ui.Key0, CmdZoomReset)
-}
-
 func (a *App) paletteZoom(cmd func(c Command, title, keywords string) *command.Item) {
-	cmd(CmdZoomIn, "Zoom in", "larger bigger text size scale").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyEqual}
-	cmd(CmdZoomOut, "Zoom out", "smaller text size scale").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyMinus}
-	cmd(CmdZoomReset, "Actual size", "reset zoom 100%").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.Key0}
+	cmd(CmdZoomIn, "Zoom in", "larger bigger text size scale")
+	cmd(CmdZoomOut, "Zoom out", "smaller text size scale")
+	cmd(CmdZoomReset, "Actual size", "reset zoom 100%")
 }
 
 // displaySettings are the rows of Appearance below the theme.

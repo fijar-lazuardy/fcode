@@ -123,6 +123,7 @@ type Config struct {
 	SideChats           bool // the server can start side chats
 	SettingsSeq         int  // counts the settings received; 0 before the first
 	ThreadSettings      ThreadSettings
+	ScriptKeys          []ScriptKey
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -232,10 +233,11 @@ func (c *Config) applySettings(s configSettings) {
 type configEvent struct {
 	Type   string `json:"type"`
 	Config *struct {
-		Providers        []Provider     `json:"providers"`
-		AvailableEditors []string       `json:"availableEditors"`
-		Settings         configSettings `json:"settings"`
-		ManagedPolicy    *ManagedPolicy `json:"managedPolicy"`
+		Providers        []Provider      `json:"providers"`
+		AvailableEditors []string        `json:"availableEditors"`
+		Settings         configSettings  `json:"settings"`
+		ManagedPolicy    *ManagedPolicy  `json:"managedPolicy"`
+		Keybindings      json.RawMessage `json:"keybindings"`
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
 			Capabilities  struct {
@@ -244,8 +246,9 @@ type configEvent struct {
 		} `json:"environment"`
 	} `json:"config"`
 	Payload struct {
-		Providers []json.RawMessage `json:"providers"`
-		Settings  *configSettings   `json:"settings"`
+		Providers   []json.RawMessage `json:"providers"`
+		Settings    *configSettings   `json:"settings"`
+		Keybindings json.RawMessage   `json:"keybindings"`
 	} `json:"payload"`
 }
 
@@ -263,6 +266,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.applySettings(ev.Config.Settings)
 		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
+		c.ScriptKeys = scriptKeys(ev.Config.Keybindings)
 		c.ServerVersion = ev.Config.Environment.ServerVersion
 		c.SideChats = ev.Config.Environment.Capabilities.SideChats
 	case "providerStatuses":
@@ -304,6 +308,8 @@ func (c *Config) Apply(raw json.RawMessage) error {
 			providers = append(providers, p)
 		}
 		c.Providers = providers
+	case "keybindingsUpdated":
+		c.ScriptKeys = scriptKeys(ev.Payload.Keybindings)
 	case "settingsUpdated":
 		if ev.Payload.Settings != nil {
 			c.applySettings(*ev.Payload.Settings)

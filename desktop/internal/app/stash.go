@@ -142,7 +142,7 @@ func (a *App) stashButton(key string) {
 			}
 			return "Stash this message"
 		}
-		b := ui.ButtonBase().Label(label).Tooltip(func() string { return label() + " · " + shortcutPrefix() + "S" }).
+		b := ui.ButtonBase().Label(label).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
 			Style(s.Padding(6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(a.stashOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
 				ui.Icon(iconInbox).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted))
