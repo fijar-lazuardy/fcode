@@ -23,7 +23,8 @@ type imageRef struct {
 	env, thread    string
 	id, name, mime string  // an attachment
 	path           string  // a file, absolute or from the thread's folder
-	svg            *ui.SVG // a diagram, which is on no server
+	diagram        diagram // which is on no server
+	dark           bool    // the diagram's colors
 }
 
 func attachmentRef(e *Env, at chatAttachment) imageRef {
@@ -136,8 +137,8 @@ func (a *App) loadPicture(e *Env, r imageRef) {
 // fetchPicture fetches a picture, decoded to at most side pixels along its
 // longer side.
 func (a *App) fetchPicture(ctx context.Context, e *Env, r imageRef, side int) (imageState, error) {
-	if r.svg != nil {
-		return diagramPicture(r.svg, side), nil
+	if r.diagram.svg != nil {
+		return diagramPicture(r.diagram.svg.WithDark(r.dark)), nil
 	}
 	data, err := a.fetchAsset(ctx, e, r.resource())
 	if err != nil {
@@ -319,6 +320,9 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 				s.Height(box(func(v view, st imageState, _, _ float32) float32 { return st.h * v.zoom })),
 				s.Left(box(func(v view, st imageState, w, _ float32) float32 { return (w-st.w*v.zoom)/2 + v.x })),
 				s.Top(box(func(v view, st imageState, _, h float32) float32 { return (h-st.h*v.zoom)/2 + v.y })))
+			if r.diagram.svg != nil {
+				a.diagramOnScreen(r, shown, now)
+			}
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(s.RGBA(255, 255, 255, 1))) })

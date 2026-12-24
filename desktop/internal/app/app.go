@@ -108,9 +108,9 @@ type App struct {
 	draftsFailed    bool                          // the last save did not make it to disk
 	draftWrites     sync.WaitGroup
 	sendErr         string
-	sending         bool
-	responding      map[string]bool // runtime request ids answered
-	stopping        map[string]bool // run ids asked to stop
+	sending         map[string]string // the text of each message on its way, by draft key
+	responding      map[string]bool   // runtime request ids answered
+	stopping        map[string]bool   // run ids asked to stop
 	fileScripts     fileScripts
 	scriptsStarting map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
 	scriptsStarted  map[string]time.Time                     // when each was started, until something reports it running
@@ -241,6 +241,7 @@ func New(opts Options) *App {
 		implementing:    map[string]bool{},
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
+		sending:         map[string]string{},
 		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},

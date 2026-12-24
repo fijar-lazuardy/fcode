@@ -20,7 +20,7 @@ func (a *App) composer(e *Env) {
 	draft := a.draft(key)
 	inThread := a.page == pageThread
 	ready := live(a, func() bool { return e.conn.Kind == session.Ready })
-	sending := live(a, func() bool { return a.sending })
+	sending := live(a, func() bool { return a.isSending(key) })
 	// activeRun is the id of the running turn, "" while there is none.
 	activeRun := live(a, func() string {
 		if th := a.loaded(e); th != nil {

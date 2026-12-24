@@ -20,8 +20,9 @@ const (
 
 // diagram is a Mermaid block drawn, or why it was not.
 type diagram struct {
-	svg *ui.SVG // nil until drawn
-	err error
+	svg  *ui.SVG // nil until drawn
+	text string  // the SVG's
+	err  error
 }
 
 // diagrams keeps what was drawn, by its source.
@@ -45,13 +46,15 @@ func (a *App) loadDiagram(source string) {
 	}
 	d := &diagram{}
 	ds.drawn[source], ds.order = d, append(ds.order, source)
-	later(a, func(context.Context) (*ui.SVG, error) {
-		svg, err := ds.engine.render(source)
+	later(a, func(context.Context) (diagram, error) {
+		text, err := ds.engine.render(source)
 		if err != nil {
-			return nil, err
+			return diagram{}, err
 		}
-		return ui.ParseSVG([]byte(themedDiagram(svg)))
-	}, func(svg *ui.SVG, err error) { d.svg, d.err = svg, err })
+		text = themedDiagram(text)
+		svg, err := ui.ParseSVG([]byte(text))
+		return diagram{svg: svg, text: text}, err
+	}, func(got diagram, err error) { *d = got; d.err = err })
 }
 
 // mermaidBlock shows a Mermaid code block as its diagram, and as code while it
@@ -95,12 +98,17 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 				}
 				ui.ButtonBase().Label(label).Style(s.NoShrink(true), s.Padding(3, 7), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).
 					Children(func() { ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-					OnClick(func() { asCode.Set(!asCode.Peek()) })
+					OnClick(func() {
+						asCode.Set(!asCode.Peek())
+						if a.refs.timeline != nil {
+							a.refs.timeline.HoldPlace() // or following the end takes the button out of view
+						}
+					})
 			})
 			b.CopyButton().Style(s.NoShrink(true))
 		})
 		ui.Show(func() bool { return drawn() && !asCode.Get() && !found() }, func() {
-			ui.DynamicOn(func() *ui.SVG { return d().svg }, a.diagramImage)
+			ui.DynamicOn(d, a.diagramImage)
 		}, func() {
 			ui.Show(func() bool { return d().err != nil }, func() {
 				ui.Text(func() string {
@@ -115,29 +123,29 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 	})
 }
 
-func (a *App) diagramImage(svg *ui.SVG) {
-	if svg == nil {
+func (a *App) diagramImage(d diagram) {
+	if d.svg == nil {
 		return
 	}
 	c := ui.Current()
-	w, h := svg.Size()
+	w, h := d.svg.Size()
 	shownW, _ := fitWithin(w, h, w, maxDiagramHeight)
 	ui.Row().Style(s.Justify(s.Center), s.Padding(4, 12, 12)).Children(func() {
 		ui.ButtonBase().Label("Open diagram").Style(s.Width(shownW), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer)).
 			Children(func() {
-				ui.Image(svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/h))
+				ui.Image(d.svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/h))
 			}).
 			OnClick(a.do(func() {
-				a.viewing.Set(imageRef{env: a.envID, name: "Diagram", svg: svg.WithDark(c.Theme().Dark)})
+				a.viewing.Set(imageRef{env: a.envID, name: "Diagram", diagram: d, dark: c.Theme().Dark})
 			}))
 	})
 }
 
-// diagramPicture draws a diagram for the viewer, at four times its size so
-// that zooming in stays sharp, if that is within side.
-func diagramPicture(svg *ui.SVG, side int) imageState {
+// diagramPicture draws a whole diagram for the viewer, at up to four times its
+// size.
+func diagramPicture(svg *ui.SVG) imageState {
 	w, h := svg.Size()
-	pw, ph := fitWithin(w*4, h*4, float32(side), float32(side))
+	pw, ph := fitWithin(w*4, h*4, diagramSide, diagramSide)
 	return imageState{src: ui.NewBitmap(svg.Image(max(int(pw), 1), max(int(ph), 1), nil)), w: w, h: h}
 }
 

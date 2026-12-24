@@ -300,8 +300,9 @@ func (a *App) timeline(e *Env) {
 		})
 		a.quotePill(e)
 		ui.Show(func() bool { return !list.AtEnd() && a.selection.Get().Text == "" }, func() {
-			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
-				pill("Jump to latest", iconChevron, list.ScrollToEnd)
+			// Over the end of the timeline, without taking or giving any height.
+			ui.Row().Style(style.Height(0), style.NoShrink(true), style.Justify(style.Center), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.NoShrink(true), style.Padding(0, 0, 8, 0)).Children(func() { pill("Jump to latest", iconChevron, list.ScrollToEnd) })
 			})
 		})
 	}, func() {
@@ -447,20 +448,18 @@ func (a *App) draftKey(e *Env) string {
 // send sends a message. With away, the user goes on to an empty new thread
 // once the server has it, and stays with the message if that fails.
 func (a *App) send(e *Env, text string, queue, away bool) {
-	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
+	a.sending[key], a.sendErr = text, ""
 	atts, quotes := slices.Clone(a.attachments[key]), slices.Clone(a.quotes[key])
 	restore := func(err error) {
-		a.sending = false
-		if err == nil {
+		text, ok := a.unsentText(key), a.isSending(key)
+		delete(a.sending, key)
+		switch {
+		case err == nil:
 			a.dropSent(key, atts)
 			a.dropQuotes(key, quotes)
-		}
-		if err != nil {
-			a.sendErr = failedUpload("Not sent: ", err)
-			if had := a.draftText(key); strings.TrimSpace(had) != "" {
-				text += "\n\n" + had
-			}
+		case ok: // else its thread is gone, and the draft with it
+			a.sayNotSent(key, failedUpload("Not sent: ", err))
 			a.putBack(key, text)
 		}
 	}
@@ -490,6 +489,20 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 			a.newThreadHere()
 		}
 	})
+}
+
+// isSending reports a message on its way from a draft. Another thread's can go
+// meanwhile.
+func (a *App) isSending(key string) bool { _, ok := a.sending[key]; return ok }
+
+// sayNotSent says why a message failed: at its composer, or in a toast when
+// the user is elsewhere by now.
+func (a *App) sayNotSent(key, why string) {
+	if now, ok := a.composing(); ok && now == key {
+		a.sendErr = why
+	} else if why != "" {
+		a.toast = why
+	}
 }
 
 // dispatchMessage uploads the files of a message and sends it, once the

@@ -99,7 +99,7 @@ func TestAnUploadShowsHowFarItIsAndCanBeCancelled(t *testing.T) {
 	h.click("Cancel the upload")
 	wait()
 	h.hides("Uploading", "Not sent")
-	if h.b.last("dispatch") != nil || h.a.sending || h.a.draftText(draftKeyT1) != "look" ||
+	if h.b.last("dispatch") != nil || len(h.a.sending) != 0 || h.a.draftText(draftKeyT1) != "look" ||
 		!slices.Equal(h.attached(draftKeyT1), []string{"a.pdf", "b.pdf", "c.pdf"}) {
 		t.Fatalf("dispatched %v, sending %v, wrote %q, attached %q", h.b.last("dispatch"), h.a.sending, h.a.draftText(draftKeyT1), h.attached(draftKeyT1))
 	}

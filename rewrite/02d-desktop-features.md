@@ -26,7 +26,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
 - [ ] **M** Timeline minimap, "unread since last visit" marker (marker lands; minimap does not)
-- [x] **M** Mermaid diagrams, tables, zoomable images in messages (also display math as its source; no links, pictures or math within diagrams, and a very large one is blurry when zoomed in)
+- [x] **M** Mermaid diagrams, tables, zoomable images in messages (also display math as its source; no links, pictures or math within diagrams)
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)

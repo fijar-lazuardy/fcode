@@ -130,7 +130,8 @@ func (a *App) implementPlan(e *Env, th *state.Thread, p state.Plan) {
 	if th.Info.InteractionMode != state.BuildMode {
 		a.setInteractionMode(e, th.ID, state.BuildMode)
 	}
-	a.sending, a.sendErr = true, ""
+	key := e.ID() + "/" + th.ID
+	a.sending[key], a.sendErr = "", ""
 	id := session.NewID()
 	a.dispatchMessage(e, map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": th.ID,
@@ -138,10 +139,10 @@ func (a *App) implementPlan(e *Env, th *state.Thread, p state.Plan) {
 		"createdBy": "user", "creationSource": "web",
 		"sourcePlanRef": map[string]any{"threadId": p.ThreadID, "planId": p.ID},
 	}, nil, func(err error) {
-		a.sending = false
+		delete(a.sending, key)
 		if err != nil {
 			delete(a.implementing, p.ID)
-			a.sendErr = "Plan not implemented: " + friendly(err)
+			a.sayNotSent(key, "Plan not implemented: "+friendly(err))
 		}
 	})
 }
@@ -175,7 +176,7 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 		if th != nil {
 			plan, ok := th.OpenPlan()
 			out.canImplement = ok && plan.ID == it.PlanID && !a.readOnly(e)
-			out.enabled = out.canImplement && e.conn.Kind == session.Ready && !a.sending && !a.changingMode(e, th) && !a.implementing[plan.ID]
+			out.enabled = out.canImplement && e.conn.Kind == session.Ready && !a.isSending(a.draftKey(e)) && !a.changingMode(e, th) && !a.implementing[plan.ID]
 		}
 		return out
 	}))

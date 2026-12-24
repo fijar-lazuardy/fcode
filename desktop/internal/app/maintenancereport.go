@@ -75,26 +75,55 @@ func (a *App) serverReport(e *Env, u *upkeepPage) string {
 
 // scrubbed is what an error's text may hold that is nobody's business: a
 // shorter take on apps/server/src/feedback/scrubFeedback.ts. Broader ones go
-// first, so that no part of a match is left standing.
+// first, so that no part of a match is left standing. What the first group of
+// one matched stays.
 var scrubbed = []*regexp.Regexp{
+	regexp.MustCompile(`(\bgit(?:\.exe)?["']?\s+)(?:["']?-|(?:add|am|apply|blame|branch|cat-file|check-ref-format|checkout|cherry-pick|clean|clone|commit|config|describe|diff|fetch|for-each-ref|init|log|ls-files|ls-remote|ls-tree|merge|merge-base|mv|pull|push|read-tree|rebase|reflog|remote|reset|restore|rev-list|rev-parse|revert|rm|show|show-ref|stash|status|submodule|switch|symbolic-ref|tag|update-index|update-ref|worktree|write-tree)\b).*`),
 	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>]+`),
-	regexp.MustCompile("(?:\"|'|`)(?:/|~/|[A-Za-z]:[\\\\/]|\\\\\\\\)[^\"'`\\n]*(?:\"|'|`)"),
+	quotedPath(`"`), quotedPath(`'`), quotedPath("`"),
+	// Folders have spaces in their names, so a path goes on to the next sign that ends it.
+	regexp.MustCompile("(^|[\\s(=:\\[\"'`])(?:~|[A-Za-z]:)?[\\\\/]+(?:[^\\s.\\\\/" + pathEnd + "]|\\.[^\\s" + pathEnd + "])(?:[^.\\n" + pathEnd + "]|\\.[^\\s" + pathEnd + "])*"),
 	regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+\S+`),
 	regexp.MustCompile(`(?i)[\w-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|authorization|cookie|credential)[\w-]*["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+)`),
 	regexp.MustCompile(`(?i)\s--?[\w-]*(?:token|secret|password|key)[\w-]*\s+\S+`),
+	regexp.MustCompile(`\b(?:[\w.-]+@)?[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}:[^\s\d"'][^\s"']*`), // git@host:owner/repo
 	regexp.MustCompile("[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9.-]+"),
 	regexp.MustCompile(`(?:~|\b[A-Za-z]:)?[\\/][^\s"'<>(){},;:|]+[\\/][^\s"'<>(){},;:|]*`),
 	regexp.MustCompile(`\b(?:sk-|[sprk]k_live_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|xapp-|npm_|hf_|AIza|AKIA|ASIA|eyJ)[A-Za-z0-9_.-]{8,}`),
+	regexp.MustCompile(`(?i)(?:\b[0-9a-f]{1,4})?(?::[0-9a-f]{0,4}){3,}(?:(?:\.\d{1,3}){3}|%\w+)?`), // IPv6
+	regexp.MustCompile(`(?i)(?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?::(?:[0-9a-f]{1,4}\b)?(?:%\w+)?`),
 	regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`),
+	regexp.MustCompile(`(\b(?:ENOTFOUND|EAI_AGAIN)\s+)[^\s"']+`),
+	regexp.MustCompile(`\b[A-Za-z][\w-]*:\d{4,5}\b`), // host:port
 }
+
+const pathEnd = "\"'`<>(){},;:|"
+
+func quotedPath(quote string) *regexp.Regexp {
+	return regexp.MustCompile(quote + `(?:/|~/|[A-Za-z]:[\\/]|\\\\)[^\n` + quote + `]*` + quote)
+}
+
+// dotted is a host name, a file or a name in code.
+var (
+	dotted   = regexp.MustCompile(`\b[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b`)
+	fileName = regexp.MustCompile(`^[\w-]+\.(?i:js|mjs|cjs|ts|mts|cts|tsx|jsx|py|rb|sh|go|rs|exe|dll|so|json|jsonl|yaml|yml|toml|lock|log|txt|md|sqlite|db)$`)
+	codeName = regexp.MustCompile(`^[A-Z]\w*\.[A-Za-z]\w*$`)
+	hostEnd  = regexp.MustCompile(`(?i)\.(?:local|localdomain|lan|home|internal|private|com|net|org|io|dev|app)$`)
+)
 
 var longRun = regexp.MustCompile(`[A-Za-z0-9_+=-]{20,}`)
 
 func scrub(text string) string {
 	const hidden = "[hidden]"
 	for _, re := range scrubbed {
-		text = re.ReplaceAllString(text, hidden)
+		text = re.ReplaceAllString(text, "${1}"+hidden)
 	}
+	text = dotted.ReplaceAllStringFunc(text, func(name string) string {
+		if fileName.MatchString(name) || codeName.MatchString(name) && !hostEnd.MatchString(name) {
+			return name
+		}
+		return hidden
+	})
 	// Long names have few digits; keys, hashes and ids have many.
 	return longRun.ReplaceAllStringFunc(text, func(run string) string {
 		digits := 0

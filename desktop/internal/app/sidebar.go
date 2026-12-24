@@ -253,6 +253,13 @@ func (a *App) threadGroup(r sideRow) {
 				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
 			ui.Text(r.label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 			ui.Text(count).Style(style.FontSize(11), style.TextColor(pal.subtle))
+			ui.Spacer()
+			unread := live(a, func() bool {
+				return a.groupIsCollapsed(r.group, r.defaultCollapsed) && slices.ContainsFunc(r.env.shell.Threads, func(t state.ThreadSummary) bool {
+					return t.ProjectID == r.id && !t.IsArchived() && t.IsListed() && sidebarHeading(t) == r.label && t.IsUnread() && !a.staysShown(r.env, t)
+				})
+			})
+			ui.Show(unread, func() { threadStatusMark(threadShown{unread: true}) })
 		}).
 		OnClick(a.do(func() { a.toggleGroup(r.group, r.defaultCollapsed) }))
 }

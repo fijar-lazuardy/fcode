@@ -59,10 +59,23 @@ func (a *App) draftText(key string) string {
 	return ""
 }
 
+// unsentText is what the draft of key holds if the message on its way from
+// there, if any, fails: that and what was written since.
+func (a *App) unsentText(key string) string {
+	text, had := a.sending[key], a.draftText(key)
+	switch {
+	case text == "":
+		return had
+	case strings.TrimSpace(had) == "":
+		return text
+	}
+	return text + "\n\n" + had
+}
+
 func (a *App) currentDrafts() map[string]savedDraft {
 	out := map[string]savedDraft{}
-	for key, draft := range a.drafts {
-		if text := draft.Peek(); text != "" {
+	for key := range a.drafts {
+		if text := a.unsentText(key); text != "" {
 			out[key] = savedDraft{Text: text}
 		}
 	}
@@ -93,10 +106,9 @@ func sameDrafts(x, y map[string]savedDraft) bool {
 }
 
 // autosaveDrafts runs after every change of the app's state and every edit of
-// a draft. A message on its way has left the composer but may still fail, so
-// the file keeps it until the server answers.
+// a draft.
 func (a *App) autosaveDrafts() {
-	if a.opts.DraftsDir == "" || a.draftsSaving || a.sending || sameDrafts(a.currentDrafts(), a.savedDrafts) {
+	if a.opts.DraftsDir == "" || a.draftsSaving || sameDrafts(a.currentDrafts(), a.savedDrafts) {
 		return
 	}
 	a.draftsSaving = true
@@ -104,10 +116,6 @@ func (a *App) autosaveDrafts() {
 }
 
 func (a *App) saveDrafts() {
-	if a.sending {
-		a.draftsSaving = false
-		return
-	}
 	drafts := a.currentDrafts()
 	a.savedDrafts = drafts
 	a.draftWrites.Add(1)
@@ -130,7 +138,7 @@ func (a *App) flushDrafts() {
 	}
 	a.draftWrites.Wait()
 	drafts := a.currentDrafts()
-	if a.sending || (!a.draftsFailed && sameDrafts(drafts, a.savedDrafts)) {
+	if !a.draftsFailed && sameDrafts(drafts, a.savedDrafts) {
 		return
 	}
 	if err := writeDrafts(a.opts.DraftsDir, drafts); err != nil {
@@ -185,6 +193,7 @@ func (a *App) forgetDrafts(gone func(key string) bool) {
 			draft.Set("")
 		}
 	}
+	maps.DeleteFunc(a.sending, func(key, _ string) bool { return gone(key) })
 	maps.DeleteFunc(a.quotes, func(key string, _ []quote) bool { return gone(key) })
 	maps.DeleteFunc(a.attachments, func(key string, _ []attachment) bool { return gone(key) })
 }

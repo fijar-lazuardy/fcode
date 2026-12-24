@@ -192,7 +192,7 @@ Pictures you sent, and those an agent shows from files on the server, open in a 
 
 A Mermaid code block, in a reply, a plan or a Markdown file, shows as its diagram once it is written to the end: flowcharts, sequence, state, class, entity and Gantt diagrams, pie charts and the other kinds of Mermaid 12. Click it to open it large, with the same zoom as a picture. **Show code** switches to its text, and **Copy** copies that. While the find bar has a match in a diagram, its code shows instead.
 
-A diagram that cannot be drawn shows its code and the reason. Links and pictures within a diagram are left out, and the text of a very large one stays small even when zoomed in.
+A diagram that cannot be drawn shows its code and the reason. Links and pictures within a diagram are left out.
 
 ## What an agent shows you
 
@@ -220,7 +220,7 @@ Drop files anywhere on the window to attach them to the message you are writing,
 
 To answer an agent's question with files, use the paperclip next to the answer.
 
-The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. The app shows how far it is, and **Cancel** gives you the message back. In a sent message, click a file to download it in your browser.
+The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. The app shows how far it is, and **Cancel** gives you the message back. You can write and send in other threads meanwhile. In a sent message, click a file to download it in your browser.
 
 A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits. A pasted text that is too long by itself is attached as a file instead.
 

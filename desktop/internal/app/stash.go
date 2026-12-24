@@ -66,7 +66,7 @@ func (a *App) composing() (string, bool) {
 func (a *App) stashHere() {
 	key, ok := a.composing()
 	switch {
-	case !ok || a.sending:
+	case !ok || a.isSending(key):
 		return
 	case a.draftEmpty(key) && len(a.stashed()) == 0:
 		a.toast = "Nothing is stashed. Write a message to put it aside."
@@ -89,7 +89,7 @@ func (a *App) stashHere() {
 
 func (a *App) unstash(from string) {
 	key, ok := a.composing()
-	if !ok || a.sending || a.drafts[from] == nil {
+	if !ok || a.isSending(key) || a.drafts[from] == nil {
 		return
 	}
 	a.moveDraft(from, key)

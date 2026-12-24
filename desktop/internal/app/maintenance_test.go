@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -219,6 +220,30 @@ func TestStoppingAProcessAsksThenForces(t *testing.T) {
 	h.shows("No agents, scripts or other programs")
 }
 
+// The question of a row opened again would turn into the one that ends the
+// process at once, under the pointer.
+func TestStopIsOffUntilTheListSaysWhatItDid(t *testing.T) {
+	h := openMaintenance(t, "")
+	h.b.reply["server.signalProcess"] = func(p map[string]any) (any, error) {
+		return map[string]any{"pid": p["pid"], "signal": p["signal"], "signaled": true, "message": absent}, nil
+	}
+	var reload func()
+	h.a.opts.after = func(_ time.Duration, fn func()) { reload = fn }
+	h.click("Stop: node cli.js")
+	h.click("Stop it")
+	off := func(name string) bool { b, ok := h.tt.AccessNamed(name); return ok && b.Disabled }
+	if !off("Stop: node cli.js") || off("Stop: zsh") {
+		t.Fatal("it can be stopped again, or another cannot")
+	}
+	h.a.opts.after = func(_ time.Duration, fn func()) { fn() }
+	reload()
+	h.settle()
+	h.shows("still running after it was asked to stop", "Force stop…")
+	if off("Stop: node cli.js") {
+		t.Fatal("it cannot be forced")
+	}
+}
+
 func TestAProcessThatWasNotStoppedSaysWhy(t *testing.T) {
 	h := openMaintenance(t, "")
 	h.b.reply["server.signalProcess"] = func(p map[string]any) (any, error) {
@@ -307,6 +332,22 @@ func TestScrub(t *testing.T) {
 		"key sk-ant-api03-abcdefgh":                                   "key [hidden]",
 		"The head is now 0d05b0e7a0b1daa5734a2a7cfb02fd5882c03f87":    "The head is now [hidden]",
 		"connect ECONNREFUSED 100.75.45.54:13780":                     "connect ECONNREFUSED [hidden]:13780",
+
+		"no answer from box.tail1234.ts.net in 5.5s":                         "no answer from [hidden] in 5.5s",
+		"Adas-MacBook.local is away, so is box.lan.":                         "[hidden] is away, so is [hidden].",
+		"getaddrinfo ENOTFOUND box":                                          "getaddrinfo ENOTFOUND [hidden]",
+		"cannot reach box:3773":                                              "cannot reach [hidden]",
+		"GitVcsDriver.push failed in cli.js, version 1.2.3-beta.15":          "GitVcsDriver.push failed in cli.js, version 1.2.3-beta.15",
+		"connect ECONNREFUSED fd7a:115c:a1e0::ab12:34":                       "connect ECONNREFUSED [hidden]",
+		"listen on [::1]:80, fe80::1%eth0 or ::ffff:10.0.0.1":                "listen on [[hidden]]:80, [hidden] or [hidden]",
+		"2001:0db8:0:0:0:0:0:1 is taken since 10:20:30":                      "[hidden] is taken since 10:20:30",
+		"cannot open /home/ada/My Big Files/a.txt: denied":                   "cannot open [hidden]: denied",
+		"cannot open /home/ada/My Files, retrying":                           "cannot open [hidden], retrying",
+		`cannot open C:\Users\Ada Lovelace\x.txt: denied`:                    "cannot open [hidden]: denied",
+		"Git failed in status (/home/ada/my client): Git index is locked.":   "Git failed in status ([hidden]): Git index is locked.",
+		"Git command failed: git -C '/home/ada/x' push origin secret-branch": "Git command failed: git [hidden]",
+		"git push origin secret-branch exited with 1":                        "git [hidden]",
+		"refused by git@github.com:ada/client.git":                           "refused by [hidden]",
 	} {
 		if got := scrub(text); got != want {
 			t.Errorf("%q: got %q, want %q", text, got, want)

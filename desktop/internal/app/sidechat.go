@@ -92,7 +92,7 @@ func (a *App) syncSideChats() {
 			}
 		}
 	}
-	if len(sc.fresh) == 0 || a.sending {
+	if len(sc.fresh) == 0 {
 		a.saveSideChats()
 		return
 	}

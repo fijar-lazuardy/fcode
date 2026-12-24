@@ -294,6 +294,8 @@ type TurnItem struct {
 	Raw         json.RawMessage `json:"-"`
 
 	ChildThreadID string `json:"childThreadId"` // subagents only
+
+	Shown ToolShown `json:"-"` // read once here, as the timeline asks at every change
 }
 
 func (t *TurnItem) UnmarshalJSON(b []byte) error {
@@ -302,6 +304,9 @@ func (t *TurnItem) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	t.Raw = append(json.RawMessage(nil), b...)
+	if t.Type == "dynamic_tool" && t.Status == "completed" {
+		t.Shown = shownByTool(t.Raw)
+	}
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"runtime/metrics"
 	"strings"
 	"sync"
@@ -71,6 +72,15 @@ func (m *mermaidEngine) load() error {
 
 func (m *mermaidEngine) drop() { m.vm, m.fn = nil, nil }
 
+// unloadIdle forgets the engine and has the system get back what drawing took,
+// some 40 MB, which Go by itself would keep for minutes.
+func (m *mermaidEngine) unloadIdle() {
+	m.mu.Lock()
+	m.drop()
+	m.mu.Unlock()
+	debug.FreeOSMemory()
+}
+
 // render may take a while: never on the main thread.
 func (m *mermaidEngine) render(source string) (svg string, err error) {
 	m.mu.Lock()
@@ -84,11 +94,7 @@ func (m *mermaidEngine) render(source string) (svg string, err error) {
 	if m.unload != nil {
 		m.unload.Stop()
 	}
-	m.unload = time.AfterFunc(mermaidIdle, func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		m.drop()
-	})
+	m.unload = time.AfterFunc(mermaidIdle, m.unloadIdle)
 	if err := m.load(); err != nil {
 		return "", err
 	}

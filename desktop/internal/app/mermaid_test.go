@@ -207,3 +207,83 @@ func BenchmarkMermaid(b *testing.B) {
 		})
 	}
 }
+
+// longDiagram is wide on screen and long as code.
+func longDiagram() string {
+	var b strings.Builder
+	b.WriteString("flowchart TD\n")
+	for i := range 60 {
+		fmt.Fprintf(&b, "N%d[Step number %d] -->|on %d| N%d{Is %d ready?}\nN%d --> N%d[Step number %d]\n", i, i, i, 2*i+1, 2*i+1, i, 2*i+2, 2*i+2)
+	}
+	return b.String()
+}
+
+func openLongDiagram(t *testing.T) *harness {
+	h := openThread(t, threadSnap{})
+	h.stale = true // a new view is scrolled elsewhere
+	h.thread("t1", threadSnap{items: replyItems("This is how:\n\n" + fencedDiagram(longDiagram()) + "\n\nThe end.")})
+	h.tt.Advance(3 * time.Second)
+	h.settle()
+	return h
+}
+
+func TestShowCodeKeepsItsButtonInView(t *testing.T) {
+	h := openLongDiagram(t)
+	before, _ := h.tt.Find("Show code")
+	h.click("Show code")
+	h.tt.Advance(3 * time.Second)
+	h.settle()
+	after, ok := h.tt.Find("Show diagram")
+	h.snapshot("mermaid-long-code")
+	if !ok || after.Y < 48 || after.Y > before.Y+1 {
+		t.Fatalf("the button went from %v to %v", before, after)
+	}
+	h.click("Show diagram")
+	h.tt.Advance(3 * time.Second)
+	h.settle()
+	h.shows("Show code")
+}
+
+func TestLargeDiagramIsSharpWhenZoomedIn(t *testing.T) {
+	h := openLongDiagram(t)
+	h.click("Open diagram")
+	// contrast is the largest step between neighboring pixels, which blurring
+	// makes small.
+	contrast := func() (most int) {
+		img := h.tt.Image()
+		for y := 100; y < img.Rect.Dy()-1; y++ {
+			for x := 1; x < img.Rect.Dx(); x++ {
+				i := img.PixOffset(x, y)
+				most = max(most, int(img.Pix[i])-int(img.Pix[i-4]), int(img.Pix[i-4])-int(img.Pix[i]))
+			}
+		}
+		return most
+	}
+	for range 13 {
+		h.key(0, ui.KeyEqual)
+	}
+	h.settle()
+	h.snapshot("mermaid-zoomed")
+	if got := contrast(); got < 150 {
+		t.Fatalf("contrast %d", got)
+	}
+	h.tt.Drag(ui.Point{X: 500, Y: 400}, ui.Point{X: 240, Y: 300})
+	h.settle()
+	if got := contrast(); got < 150 {
+		t.Fatalf("contrast %d after moving it", got)
+	}
+}
+
+func TestIdleEngineIsForgottenAndLoadsAgain(t *testing.T) {
+	var m mermaidEngine
+	for range 2 {
+		if _, err := m.render("flowchart LR\n  A --> B"); err != nil {
+			t.Fatal(err)
+		}
+		m.unload.Stop()
+		m.unloadIdle()
+		if m.vm != nil || m.fn != nil {
+			t.Fatal("still loaded")
+		}
+	}
+}

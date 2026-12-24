@@ -338,3 +338,30 @@ func TestIconFilesKeepTheirClearParts(t *testing.T) {
 		_, _ = decodeFavicon(testICO(32, 0)[:n])
 	}
 }
+
+// With nothing open, a new thread goes to the project on top.
+func TestNewThreadGoesToTheFirstProjectShown(t *testing.T) {
+	h := newHarness(t, true, nil)
+	manyProjects(h)
+	h.a.sortProjects(byActivity)
+	h.settle()
+	h.wantProjects("Beta", "App", "Core")
+	h.key(ui.Cmd, ui.KeyN)
+	if h.a.projectID != "p2" {
+		t.Fatalf("new thread in %q", h.a.projectID)
+	}
+}
+
+// The dot of a collapsed project leads on to the group that hides the thread.
+func TestCollapsedGroupSaysItHidesNews(t *testing.T) {
+	h := newHarness(t, true, nil)
+	th := state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Done", UpdatedAt: hoursAgo(1), SettledAt: ptr(hoursAgo(1)), LatestRunCompletedAt: ptr(hoursAgo(1)), LastVisitedAt: ptr(hoursAgo(2))}
+	h.shell([]state.Project{project}, []state.ThreadSummary{th}, 1)
+	if !h.tt.HasText("Unread") {
+		t.Fatalf("no dot while hidden: %q", h.tt.Texts())
+	}
+	h.click("Settled")
+	if n := strings.Count(strings.Join(h.tt.Texts(), "\n"), "Unread"); n != 1 { // on the thread itself now
+		t.Fatalf("%d dots while shown", n)
+	}
+}

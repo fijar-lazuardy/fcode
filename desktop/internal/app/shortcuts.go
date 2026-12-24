@@ -157,14 +157,8 @@ func (a *App) newThreadHere() {
 	}
 	if projectID == "" || a.env(envID) == nil {
 		envID, projectID = "", ""
-		for _, e := range a.envs {
-			e.lock()
-			projects, _ := e.sorted()
-			e.unlock()
-			if len(projects) > 0 {
-				envID, projectID = e.ID(), projects[0].ID
-				break
-			}
+		if first := live(a, a.projects)(); len(first) > 0 {
+			envID, projectID = first[0].env.ID(), first[0].ID
 		}
 	}
 	if projectID == "" {

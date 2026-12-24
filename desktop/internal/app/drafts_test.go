@@ -107,7 +107,7 @@ func TestDraftStaysOnDiskUntilTheServerHasTheMessage(t *testing.T) {
 		fn()
 	}
 	h.click("Send")
-	if d, err := readDrafts(h.drafts); err != nil || !h.a.sending || d[envID+"/t1"].Text != "hello" {
+	if d, err := readDrafts(h.drafts); err != nil || !h.a.isSending(envID+"/t1") || d[envID+"/t1"].Text != "hello" {
 		t.Fatalf("sending %v, on disk %v, %v", h.a.sending, d, err)
 	}
 	send()

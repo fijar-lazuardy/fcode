@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"sort"
@@ -62,8 +61,7 @@ func foldable(it state.TurnItem) bool {
 	case "reasoning", "command_execution", "file_change", "file_search", "web_search", "todo_list", "subagent", "approval_request":
 		return true
 	case "dynamic_tool":
-		// Most calls show nothing by themselves; the names spare decoding them.
-		return !bytes.Contains(it.Raw, []byte(`"htmlRender"`)) && !bytes.Contains(it.Raw, []byte(`"sentMessage"`)) || shownByTool(it) == toolShown{}
+		return it.Shown == state.ToolShown{}
 	}
 	return false
 }

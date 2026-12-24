@@ -45,7 +45,8 @@ type upkeepPage struct {
 	loaded, loading bool
 	host            *state.HostResources
 	processes       state.ProcessList
-	stopped         map[string]bool // processes asked to stop, by processKey
+	stopping        map[string]bool // processes asked to stop, until the list says whether they did
+	stopped         map[string]bool // processes that went on after they were asked to stop, by processKey
 	stopFailed      string
 
 	failures      []state.ServerFailure
@@ -73,14 +74,14 @@ func (a *App) syncUpkeep() {
 		load := open && !u.loaded && !u.loading && e.conn.Kind == session.Ready
 		e.unlock()
 		if load {
-			a.loadProcesses(e, u)
+			a.loadProcesses(e, u, nil)
 		}
 	}
 }
 
 // openUpkeep is called with e locked.
 func (e *Env) openUpkeep() {
-	u := &upkeepPage{stopped: map[string]bool{}, updateFailed: map[string]string{}}
+	u := &upkeepPage{stopping: map[string]bool{}, stopped: map[string]bool{}, updateFailed: map[string]string{}}
 	e.upkeep.page = u
 	none := func() any { return map[string]any{} }
 	u.subs = []subscription{
@@ -124,7 +125,7 @@ func processKey(p state.ServerProcess) string {
 	return strconv.Itoa(p.PID) + "/" + strconv.FormatInt(p.StartTimeMs, 10)
 }
 
-func (a *App) loadProcesses(e *Env, u *upkeepPage) {
+func (a *App) loadProcesses(e *Env, u *upkeepPage, done func()) {
 	u.loading = true
 	type loaded struct {
 		host      *state.HostResources
@@ -145,6 +146,9 @@ func (a *App) loadProcesses(e *Env, u *upkeepPage) {
 		u.host, u.processes = out.host, out.processes
 		if err != nil {
 			u.processes.Problem = friendly(err)
+		}
+		if done != nil {
+			done()
 		}
 	})
 }
@@ -614,7 +618,7 @@ func (a *App) processesView(e *Env, u *upkeepPage) {
 	}, func() {
 		ui.Button("Refresh").Label("Refresh: " + e.Label()).Disabled(live(a, func() bool { return u.loading })).OnClick(a.do(func() {
 			u.stopFailed = ""
-			a.loadProcesses(e, u)
+			a.loadProcesses(e, u, nil)
 		}))
 	})
 	shown := live(a, func() []string {
@@ -653,6 +657,8 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 	name := live(a, func() string { return process().Name() })
 	confirming := live(a, func() bool { return a.settings.confirmRemove == confirm })
 	asked := live(a, func() bool { return u.stopped[key] })
+	// Off meanwhile, or a question to ask it would turn into one to force it.
+	stopping := live(a, func() bool { return u.stopping[key] })
 	upkeepRow(func() {
 		ui.Text(name).Style(s.SingleLine(true))
 		note(live(a, func() string {
@@ -669,7 +675,8 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 				return "Force stop…"
 			}
 			return "Stop…"
-		}).Label(func() string { return "Stop: " + name() }).Disabled(confirming).OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
+		}).Label(func() string { return "Stop: " + name() }).Disabled(func() bool { return confirming() || stopping() }).
+			OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
 	})
 	ui.Show(confirming, func() {
 		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 14, 16)).Children(func() {
@@ -709,6 +716,7 @@ func (a *App) stopProcess(e *Env, u *upkeepPage, p state.ServerProcess) {
 	if u.stopped[key] {
 		signal = "SIGKILL"
 	}
+	u.stopping[key] = true
 	later(a, func(ctx context.Context) (string, error) {
 		raw, err := e.backend.Call(ctx, "server.signalProcess", map[string]any{"pid": p.PID, "startTimeMs": p.StartTimeMs, "signal": signal})
 		if err != nil {
@@ -720,15 +728,18 @@ func (a *App) stopProcess(e *Env, u *upkeepPage, p state.ServerProcess) {
 			problem = friendly(err)
 		}
 		if problem != "" {
+			delete(u.stopping, key)
 			u.stopFailed = p.Name() + " was not stopped: " + problem
-			a.loadProcesses(e, u)
+			a.loadProcesses(e, u, nil)
 			return
 		}
 		u.loading = true
 		a.opts.after(stopGrace, func() {
 			a.post(func() {
-				u.stopped[key] = true
-				a.loadProcesses(e, u)
+				a.loadProcesses(e, u, func() {
+					delete(u.stopping, key)
+					u.stopped[key] = true
+				})
 			})
 		})
 	})
