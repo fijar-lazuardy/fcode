@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 type Model struct {
@@ -10,6 +11,7 @@ type Model struct {
 	Name         string             `json:"name"`
 	ShortName    string             `json:"shortName"`
 	IsDefault    bool               `json:"isDefault"`
+	IsCustom     bool               `json:"isCustom"`
 	Capabilities *ModelCapabilities `json:"capabilities"`
 }
 
@@ -104,6 +106,24 @@ type Config struct {
 	ProjectRuntimeModes map[string]string // the project's own default, by project id
 	Policy              *ManagedPolicy
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
+
+	projectModels   map[string]projectModels
+	projectsFolded  bool // project defaults live only in the settings now
+	modelVisibility map[string]modelPreferences
+}
+
+// projectModels is what a project's own settings say about models.
+type projectModels struct {
+	// Default is empty when the project has none of its own, and JSON null when
+	// it asks for no default, which overrides the server's too.
+	Default   json.RawMessage `json:"defaultModelSelection"`
+	Providers map[string]struct {
+		Enabled *bool `json:"enabled"`
+	} `json:"providerInstances"`
+}
+
+type modelPreferences struct {
+	HiddenModels []string `json:"hiddenModels"`
 }
 
 type configSettings struct {
@@ -112,15 +132,21 @@ type configSettings struct {
 	UsageModelFilter         json.RawMessage `json:"usageModelFilter"`
 	ProjectSettingsOverrides map[string]struct {
 		DefaultRuntimeMode string `json:"defaultRuntimeMode"`
+		projectModels
 	} `json:"projectSettingsOverrides"`
+	ProjectSettingsFolded    bool                        `json:"projectSettingsFolded"`
+	ProviderModelPreferences map[string]modelPreferences `json:"providerModelPreferences"`
 }
 
 func (c *Config) applySettings(s configSettings) {
 	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
 	c.UsageModelFilter = s.UsageModelFilter
+	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.ProjectRuntimeModes = map[string]string{}
+	c.projectModels = map[string]projectModels{}
 	for id, o := range s.ProjectSettingsOverrides {
 		c.ProjectRuntimeModes[id] = o.DefaultRuntimeMode
+		c.projectModels[id] = o.projectModels
 	}
 }
 
@@ -199,13 +225,45 @@ func (c *Config) Apply(raw json.RawMessage) error {
 	return nil
 }
 
+// projectDefaultModel is the default a new thread in the project starts from,
+// nil for none, as resolveProjectSettings in packages/shared/src/projectSettings.ts
+// has it. A project default that is switched off or hidden gives way to the server's.
+func (c *Config) projectDefaultModel(p Project) *ModelSelection {
+	own := c.projectModels[p.ID]
+	pick := p.DefaultModelSelection
+	if c.projectsFolded {
+		pick = nil // the project's field is stale once folded into the settings
+	}
+	if len(own.Default) > 0 {
+		var m *ModelSelection
+		if json.Unmarshal(own.Default, &m) == nil {
+			if m == nil {
+				return nil
+			}
+			pick = m
+		}
+	}
+	if pick == nil || pick.InstanceID == "" || pick.Model == "" {
+		return c.DefaultModel
+	}
+	provider, known := c.Provider(pick.InstanceID)
+	enabled := !known || provider.Enabled
+	if on := own.Providers[pick.InstanceID].Enabled; on != nil {
+		enabled = *on
+	}
+	custom := slices.ContainsFunc(provider.Models, func(m Model) bool { return m.Slug == pick.Model && m.IsCustom })
+	hidden := !custom && slices.Contains(c.modelVisibility[pick.InstanceID].HiddenModels, pick.Model)
+	if !enabled || hidden {
+		return c.DefaultModel
+	}
+	return pick
+}
+
 // NewThreadModel picks the model for a new thread: the project's default, the
 // server's default, then the first usable provider's default model.
-func (c *Config) NewThreadModel(projectDefault *ModelSelection) (ModelSelection, bool) {
-	for _, m := range []*ModelSelection{projectDefault, c.DefaultModel} {
-		if m != nil && m.InstanceID != "" && m.Model != "" {
-			return *m, true
-		}
+func (c *Config) NewThreadModel(project Project) (ModelSelection, bool) {
+	if m := c.projectDefaultModel(project); m != nil && m.InstanceID != "" && m.Model != "" {
+		return *m, true
 	}
 	for _, p := range c.Providers {
 		if !p.Usable() {
