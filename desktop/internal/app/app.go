@@ -83,6 +83,10 @@ type App struct {
 	childrenOpen    map[string]bool // child lists the user opened or closed, by env/thread id
 	page            int
 	history         history
+	selection       *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
+	quotes          map[string][]quote         // that go with a draft, by draft key
+	nextQuote       int
+	quoteFocus      int       // the quote whose comment takes the focus as it shows
 	newSince        time.Time // when the open thread was last visited, if it had news
 	reopen          string    // sidebar item id of the thread an undo brings back
 	envID           string    // environment of the page
@@ -191,6 +195,8 @@ func New(opts Options) *App {
 		responding:      map[string]bool{},
 		stopping:        map[string]bool{},
 		pagesOpening:    map[string]bool{},
+		selection:       ui.NewSignal(state.Citation{}),
+		quotes:          map[string][]quote{},
 		scriptsStarting: map[string]bool{},
 		scriptsStarted:  map[string]time.Time{},
 		queueEdits:      map[string]*queueEdit{},

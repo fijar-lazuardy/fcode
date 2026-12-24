@@ -80,7 +80,7 @@ func TestCopyLink(t *testing.T) {
 	if got := h.tt.Clipboard(); got != "https://app.t3.codes/threads/env-1/t1" {
 		t.Fatalf("copied %q", got)
 	}
-	if got := linkSegment("thread:a.b"); got != "thread%3Aa%2Eb" {
+	if got := state.LinkSegment("thread:a.b"); got != "thread%3Aa%2Eb" {
 		t.Fatalf("escaped as %q", got)
 	}
 	h = undoHarness(t, state.ThreadSummary{BranchPullRequest: &state.LinkedPR{Number: 7, URL: "https://github.com/o/r/pull/7"}})

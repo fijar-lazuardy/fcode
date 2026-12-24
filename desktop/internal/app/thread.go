@@ -266,7 +266,7 @@ func (a *App) timeline(e *Env) {
 		})
 		// From the end, where a thread opens: a line that glides by as the news
 		// arrives has not been seen.
-		ui.Show(func() bool { return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() }, func() {
+		ui.Show(func() bool { return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == "" }, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
 				pill("Go to what's new", iconArrowUp, func() {
 					wentToNews.Set(true)
@@ -277,7 +277,8 @@ func (a *App) timeline(e *Env) {
 				})
 			})
 		})
-		ui.Show(func() bool { return !list.AtEnd() }, func() {
+		a.quotePill(e)
+		ui.Show(func() bool { return !list.AtEnd() && a.selection.Get().Text == "" }, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
 				pill("Jump to latest", iconChevron, list.ScrollToEnd)
 			})
@@ -316,17 +317,22 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	text := func() string { return item.Get().Text }
 	switch typ {
 	case "user_message":
+		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
+		rest := func() string { _, rest := state.Citations(text()); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageImages(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) { a.messageImage(e, at) })
-				ui.Show(func() bool { return strings.TrimSpace(text()) != "" }, func() { markdown.View(text, &a.md).HighlightText(a.found(item.Peek().ID)) })
+				sentQuotes(quotes)
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.md).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md).HighlightText(a.found(item.Peek().ID))
+			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.md)
+			reply.HighlightText(a.found(item.Peek().ID))
+			a.offerQuote(e, item, reply.Element)
 		})
 	case "error":
 		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
@@ -412,11 +418,12 @@ func (a *App) draftKey(e *Env) string {
 func (a *App) send(e *Env, text string, queue, away bool) {
 	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
-	atts := slices.Clone(a.attachments[key])
+	atts, quotes := slices.Clone(a.attachments[key]), slices.Clone(a.quotes[key])
 	restore := func(err error) {
 		a.sending = false
 		if err == nil {
 			a.dropSent(key, atts)
+			a.dropQuotes(key, quotes)
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
@@ -427,7 +434,7 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, atts, away, restore)
+		a.launch(e, text, quotes, atts, away, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -437,7 +444,7 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": text, "dispatchMode": map[string]any{"type": mode},
+		"text": withQuotes(quotes, text), "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
 	threadID := a.threadID
@@ -469,7 +476,7 @@ func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, don
 	})
 }
 
-func (a *App) launch(e *Env, text string, atts []attachment, away bool, done func(error)) {
+func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, away bool, done func(error)) {
 	e.lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -491,10 +498,14 @@ func (a *App) launch(e *Env, text string, atts []attachment, away bool, done fun
 		done(err)
 		return
 	}
+	named := text
+	if named == "" && len(quotes) > 0 {
+		named = firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
-		"title": titleFrom(text), "generateTitle": true, "modelSelection": model,
+		"title": titleFrom(named), "generateTitle": true, "modelSelection": model,
 		"runtimeMode": modes.RuntimeMode, "interactionMode": modes.InteractionMode,
 		"workspaceStrategy": strategy,
 	}
@@ -506,7 +517,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, away bool, done fun
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": withQuotes(quotes, text), "attachments": persisted}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -528,7 +539,7 @@ func (a *App) launch(e *Env, text string, atts []attachment, away bool, done fun
 			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
 		}
 		if err == nil && away {
-			a.toast = "Started in the background: " + titleFrom(text)
+			a.toast = "Started in the background: " + titleFrom(named)
 			return
 		}
 		// Only follow the new thread if the user is still on this new-thread page.

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 // draftSaveDelay is how much typing a crash can lose; quitting loses none.
@@ -22,8 +24,9 @@ const draftsFile = "drafts.json"
 
 // savedDraft is one composer's text and images in drafts.json, by draft key.
 type savedDraft struct {
-	Text   string       `json:"text,omitempty"`
-	Images []savedImage `json:"images,omitempty"`
+	Text   string           `json:"text,omitempty"`
+	Images []savedImage     `json:"images,omitempty"`
+	Quotes []state.Citation `json:"quotes,omitempty"`
 }
 
 // savedImage names the file beside drafts.json that holds the image's bytes,
@@ -67,12 +70,19 @@ func (a *App) currentDrafts() map[string]savedDraft {
 		}
 		out[key] = d
 	}
+	for key, quotes := range a.quotes {
+		d := out[key]
+		for _, q := range quotes {
+			d.Quotes = append(d.Quotes, q.citation())
+		}
+		out[key] = d
+	}
 	return out
 }
 
 func sameDrafts(x, y map[string]savedDraft) bool {
 	return maps.EqualFunc(x, y, func(x, y savedDraft) bool {
-		return x.Text == y.Text && slices.EqualFunc(x.Images, y.Images, func(x, y savedImage) bool { return x.File == y.File })
+		return x.Text == y.Text && slices.Equal(x.Quotes, y.Quotes) && slices.EqualFunc(x.Images, y.Images, func(x, y savedImage) bool { return x.File == y.File })
 	})
 }
 
@@ -135,6 +145,12 @@ func (a *App) restoreDrafts() {
 		if d.Text != "" {
 			a.draft(key).Set(d.Text)
 		}
+		for _, c := range d.Quotes {
+			a.nextQuote++
+			comment := c.Comment
+			c.Comment = ""
+			a.quotes[key] = append(a.quotes[key], quote{Citation: c, id: a.nextQuote, comment: ui.NewSignal(comment)})
+		}
 		for _, img := range d.Images {
 			a.nextAttachment++
 			id := a.nextAttachment
@@ -162,6 +178,7 @@ func (a *App) forgetDrafts(gone func(key string) bool) {
 			draft.Set("")
 		}
 	}
+	maps.DeleteFunc(a.quotes, func(key string, _ []quote) bool { return gone(key) })
 	maps.DeleteFunc(a.attachments, func(key string, _ []attachment) bool { return gone(key) })
 }
 

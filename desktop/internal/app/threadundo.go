@@ -131,20 +131,5 @@ func threadReference(e *Env, th state.ThreadSummary) (label, link string) {
 	if pr, ok := th.LinkedPullRequest(); ok && pr.URL != "" {
 		return "Copy PR Link", pr.URL
 	}
-	return "Copy Thread Link", "https://app.t3.codes/threads/" + linkSegment(e.ID()) + "/" + linkSegment(th.ID)
-}
-
-// linkSegment escapes all but letters, digits, - and _, so that a sentence's
-// closing period never reads as part of the id.
-func linkSegment(id string) string {
-	const hex = "0123456789ABCDEF"
-	var out []byte
-	for _, c := range []byte(id) {
-		if c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
-			out = append(out, c)
-		} else {
-			out = append(out, '%', hex[c>>4], hex[c&15])
-		}
-	}
-	return string(out)
+	return "Copy Thread Link", "https://app.t3.codes/threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
 }

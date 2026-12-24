@@ -84,6 +84,10 @@ A banner under the thread's header says when the selected model's provider is si
 
 Open an issue from the thread's header and press **Start thread**. A new thread opens with the issue's key, title and link in the message box, for you to edit and send. Keep the link in the message to have the thread linked to the issue.
 
+## Quote a reply
+
+Select text in an agent's reply and press **Quote in your message**. The quote goes above your message, with room for a comment on it. You can add several, also from different replies, and send them with or without a message of your own.
+
 ## Start work without following it
 
 In a new thread, Cmd/Ctrl+Enter starts it in the background and leaves you with an empty new thread for the next task. In an open thread, Cmd/Ctrl+Alt+Enter sends your message and then opens a new thread. Right-clicking the send button offers the same. If a message is not sent, you stay with it.

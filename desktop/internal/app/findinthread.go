@@ -103,9 +103,13 @@ func (a *App) shownText(it state.TurnItem) string {
 	if it.Type != "user_message" && it.Type != "assistant_message" {
 		return ""
 	}
+	source := it.Text
+	if it.Type == "user_message" {
+		_, source = state.Citations(source) // its quotes are not searched
+	}
 	t, ok := a.find.texts[it.ID]
-	if !ok || t.source != it.Text || t.streaming != it.Streaming {
-		t = messageText{it.Text, it.Streaming, strings.ToLower(plainMarkdown(it.Text, it.Streaming, a.md.Extensions))}
+	if !ok || t.source != source || t.streaming != it.Streaming {
+		t = messageText{source, it.Streaming, strings.ToLower(plainMarkdown(source, it.Streaming, a.md.Extensions))}
 		a.find.texts[it.ID] = t
 	}
 	return t.shown
