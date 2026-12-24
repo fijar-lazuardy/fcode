@@ -28,7 +28,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Timeline minimap, "unread since last visit" marker (marker lands; minimap does not)
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
-- [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
+- [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)

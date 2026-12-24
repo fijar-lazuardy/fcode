@@ -28,6 +28,7 @@ var (
 	iconArrowUp        = mustIcon("arrow-up")
 	iconStop           = mustIcon("stop")
 	iconPlay           = mustIcon("play")
+	iconQuote          = mustIcon("quote")
 	iconSearch         = mustIcon("search")
 	iconCheck          = mustIcon("check")
 	iconX              = mustIcon("x")

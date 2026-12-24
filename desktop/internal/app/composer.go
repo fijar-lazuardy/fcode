@@ -150,7 +150,8 @@ func (a *App) composer(e *Env) {
 		return ""
 	})
 	written := func() bool { return strings.TrimSpace(draft.Get()) != "" }
-	canSend := func() bool { return ready() && !sending() && written() }
+	quoted := live(a, func() bool { return len(a.quotes[key]) > 0 })
+	canSend := func() bool { return ready() && !sending() && (written() || quoted()) }
 	// away leaves the message's thread to run and shows an empty new thread.
 	submit := func(away bool) {
 		if !canSend() {
@@ -198,6 +199,7 @@ func (a *App) composer(e *Env) {
 			})
 		}
 		box.Children(func() {
+			a.draftQuotes(key)
 			chips := live(a, func() []chip {
 				var chips []chip
 				for _, at := range a.attachments[key] {

@@ -156,7 +156,13 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		isGuest := live(a, func() bool { return message().Message.Context.Guest != nil })
 		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
 			ui.Show(isGuest, func() { ui.Text(guest).Style(small, s.TextColor(s.Palette.TextMuted)) })
-			ui.Text(live(a, func() string { return firstLine(message().Text(), "Attachments") })).
+			ui.Text(live(a, func() string {
+				quotes, text := state.Citations(message().Text())
+				if text == "" && len(quotes) > 0 {
+					text = firstNonEmpty(quotes[0].Comment, quotes[0].Text)
+				}
+				return firstLine(text, "Attachments")
+			})).
 				Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			files := live(a, func() int { return len(message().Message.Attachments) })
 			ui.Show(func() bool { return files() > 0 }, func() {
