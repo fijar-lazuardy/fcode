@@ -121,6 +121,8 @@ func appMenu(a *app.App) *mygo.Menu {
 	}
 	find := threadItem("thread-find", "Find in Thread…", app.CmdFind)
 	find.Accelerator = "CmdOrCtrl+F"
+	searchFiles := threadItem("thread-search-files", "Search in Files…", app.CmdSearchFiles)
+	searchFiles.Accelerator = "CmdOrCtrl+Shift+F"
 	// The macOS-only roles are left out on Linux, leaving Settings and Quit.
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "fcode", Submenu: []*mygo.MenuItem{
@@ -147,6 +149,7 @@ func appMenu(a *app.App) *mygo.Menu {
 			item("Focus Message Box", "CmdOrCtrl+L", app.CmdFocusComposer),
 			item("Stash Message", "CmdOrCtrl+S", app.CmdStash),
 			find,
+			searchFiles,
 			item("Stop Turn", "CmdOrCtrl+.", app.CmdStop),
 			mygo.Separator(),
 			item("Back", "CmdOrCtrl+[", app.CmdBack),
@@ -169,7 +172,7 @@ func appMenu(a *app.App) *mygo.Menu {
 // setThreadMenuEnabled greys the Thread actions in or out, as the view
 // reports whether a thread is open.
 func setThreadMenuEnabled(m *mygo.Menu, on bool) {
-	for _, id := range []string{"thread-find", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
+	for _, id := range []string{"thread-find", "thread-search-files", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
 		if it := m.ItemByID(id); it != nil {
 			it.SetEnabled(on)
 		}

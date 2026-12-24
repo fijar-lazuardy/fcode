@@ -473,6 +473,8 @@ func (a *App) syncWorkFolder() {
 	gp := a.getGitPanel(e)
 	gp.folder, gp.open, gp.commitMsg = cwd, old.open, old.commitMsg
 	gp.view, gp.viewIdx, gp.source, gp.sourceIdx, gp.terminal = old.view, old.viewIdx, old.source, old.sourceIdx, old.terminal
+	gp.search.query, gp.search.matchCase, gp.search.wholeWord, gp.search.regex = old.search.query, old.search.matchCase, old.search.wholeWord, old.search.regex
+	a.searchFiles(e, gp, cwd)
 	gp.textGenModel, gp.textGenModelLoaded = old.textGenModel, old.textGenModelLoaded
 	if !a.rightPanelOpen[key] || gp.source != "working" {
 		a.loadGitStatus(e, cwd) // the header shows it

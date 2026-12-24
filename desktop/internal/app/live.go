@@ -105,4 +105,6 @@ type viewRefs struct {
 	timeline *ui.ListElement[string, string]
 	message  *ui.TextAreaElement // composer, for its caret
 	find     *ui.TextInputElement
+
+	fileSearch *ui.TextInputElement
 }

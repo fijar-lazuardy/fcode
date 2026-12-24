@@ -74,6 +74,12 @@ It also searches the messages of every connected server, from two characters on.
 
 Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter go to the next and previous match, and Escape returns you to the message box. Tool output is not searched.
 
+## Search in files
+
+Press Cmd/Ctrl+Shift+F in a thread, or type above the file tree in the **Files** tab of the changes panel, to search the text of the files in the folder the thread works in. Results come as you type, by file. The arrow keys and Enter, or a click, open a file at the line, and the back button returns to the results. You can match case, whole words or a regular expression. Files that Git ignores are not searched. Clear the field to have the file tree back.
+
+At most 500 lines are listed, and the panel says when there are more. A single file lists its first 100.
+
 ## Subagent threads
 
 When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.

@@ -22,7 +22,7 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			ui.Icon(iconFileDiff).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
 			ui.Text("Changes").Style(s.FontWeight(600), s.Grow(1))
 			ui.Show(live(a, func() bool {
-				return gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading || gp.fileView.Loading
+				return gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading || gp.fileView.Loading || gp.search.loading
 			}), func() { ui.Spinner() })
 			iconButton(iconRefresh, "Refresh").OnClick(a.do(func() {
 				switch {
@@ -31,6 +31,8 @@ func (a *App) changesPanel(e *Env, cwd string) {
 				case gp.viewIdx.Peek() == outputView: // it streams
 				case gp.fileView.Path != "":
 					a.loadFileViewer(e, cwd, gp.fileView.Path)
+				case !blank(gp.search.query.Peek()):
+					a.searchFiles(e, gp, cwd)
 				default:
 					a.refreshFiles(e, cwd)
 				}
@@ -43,17 +45,12 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			if view == gp.view { // not picked here
 				return
 			}
-			gp.view = view
-			gp.selectedFile = ""
-			gp.closeFile()
-			if view == 1 && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
-				a.loadTreeFolder(e, cwd, "")
-			}
+			a.showPanelView(e, gp, cwd, view)
 			a.changed()
 		})
 		ui.DynamicOn(gp.viewIdx.Get, func(view int) {
 			switch view {
-			case 1:
+			case filesPane:
 				a.filesView(e, gp, cwd)
 			case outputView:
 				a.outputPane(e)
@@ -62,6 +59,19 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			}
 		})
 	})
+}
+
+// filesPane is the index of the panel's Files view.
+const filesPane = 1
+
+// showPanelView turns the panel to a view, at its start.
+func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
+	gp.view = view
+	gp.selectedFile = ""
+	gp.closeFile()
+	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
+		a.loadTreeFolder(e, cwd, "")
+	}
 }
 
 // changesSources are the values of gitPanel.source by the selector's index.
@@ -294,6 +304,7 @@ func (a *App) syncChanges() {
 	if gp.fileView.Path != "" && gp.fileView.Contents != "" {
 		a.fileEditorState(gp)
 	}
+	a.showFileSpot(gp)
 }
 
 // changesDiff shows the selected file's diff with gutters, tints and folded
@@ -399,8 +410,8 @@ func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 	return gp.parsedDiff
 }
 
-// filesView renders the workspace file tree, or the viewer of a file opened
-// from it.
+// filesView renders the workspace file tree or what a search in the files
+// found, or the viewer of a file opened from either.
 func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
 	ui.DynamicOn(live(a, func() string { return gp.fileView.Path }), func(path string) {
 		if path != "" {
@@ -408,7 +419,8 @@ func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
 			return
 		}
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12), s.Gap(2)).Children(func() {
-			a.treeBody(e, gp, cwd)
+			a.fileSearchField(e, gp, cwd)
+			ui.Show(func() bool { return blank(gp.search.query.Get()) }, func() { a.treeBody(e, gp, cwd) }, func() { a.fileSearchResults(e, gp, cwd) })
 		})
 	})
 }
@@ -639,7 +651,11 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			backButton("Back to tree").OnClick(a.do(gp.closeFile))
+			back := "Back to tree"
+			if !blank(gp.search.query.Peek()) {
+				back = "Back to results"
+			}
+			backButton(back).OnClick(a.do(gp.closeFile))
 			fileIcon(fileIconFor(path))
 			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
@@ -657,7 +673,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 				centered(func() { ui.Spinner() })
 			case "error":
 				centered(func() {
-					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
 				})
 			case "empty":
 				centered(func() { ui.Text("empty").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })

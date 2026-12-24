@@ -27,6 +27,7 @@ const (
 	CmdForward
 	CmdCopyReference
 	CmdStash
+	CmdSearchFiles
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -72,6 +73,8 @@ func (a *App) run(cmd Command) {
 		}
 	case CmdFind:
 		a.openFind()
+	case CmdSearchFiles:
+		a.openFileSearch()
 	case CmdStop:
 		a.stopHere()
 	case CmdNextThread:
@@ -127,6 +130,7 @@ func shortcutHelp() [][2]string {
 		{cmd + "Enter", "In a new thread: start it in the background"},
 		{cmd + "S", "Stash the message, or bring one back"},
 		{cmd + "F", "Find in the open thread"},
+		{cmd + "Shift+F", "Search in the files of the open thread's folder"},
 		{cmd + ".", "Stop the running turn"},
 		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
 		{cmd + "[ / " + cmd + "]", "Back / forward"},
@@ -144,6 +148,7 @@ func (a *App) shortcuts() {
 	bind(ui.Cmd, ui.KeyN, CmdNewThread)
 	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
 	bind(ui.Cmd, ui.KeyF, CmdFind)
+	bind(ui.Cmd|ui.Shift, ui.KeyF, CmdSearchFiles)
 	bind(ui.Cmd, ui.KeyS, CmdStash)
 	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
 	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
