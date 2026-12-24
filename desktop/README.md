@@ -94,6 +94,10 @@ Star a model in the model picker to keep it under **Favorites**, where the picke
 
 A provider's older models are behind **Show more** at the end of its list. Models you hid on another device are left out.
 
+## What an agent shows you
+
+A chart, report or mockup an agent makes shows as a card in the thread. **Open** shows it in your browser, which has to reach the server, as over Tailscale. The link works for an hour; press **Open** again for a new one.
+
 ## Go back, undo and copy a link
 
 Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you opened, as do the side buttons of a mouse.

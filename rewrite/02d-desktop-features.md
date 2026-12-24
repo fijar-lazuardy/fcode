@@ -27,7 +27,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
 - [ ] **M** Timeline minimap, "unread since last visit" marker
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
-- [ ] **M** HTML render dialog (`html_render` output)
+- [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
 - [ ] **M** Side threads and linked threads

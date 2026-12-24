@@ -316,6 +316,8 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		a.planCard(e, item)
 	case "subagent":
 		a.subagentItem(e, item)
+	case "dynamic_tool":
+		a.toolItem(e, typ, item)
 	default:
 		a.workItem(e, typ, item)
 	}

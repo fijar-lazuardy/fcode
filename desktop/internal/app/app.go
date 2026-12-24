@@ -98,6 +98,7 @@ type App struct {
 	sending        bool
 	responding     map[string]bool                          // runtime request ids answered
 	stopping       map[string]bool                          // run ids asked to stop
+	pagesOpening   map[string]bool                          // agents' pages waiting for a link, by env/attachment id
 	queueEdits     map[string]*queueEdit                    // queued message being edited, per draft key
 	queueBusy      map[string]bool                          // a queue command is on its way, per draft key
 	questionDrafts map[string]questionDraft                 // user_input answers in progress, keyed by request id
@@ -185,6 +186,7 @@ func New(opts Options) *App {
 		mention:        mentionState{open: ui.NewSignal(false)},
 		responding:     map[string]bool{},
 		stopping:       map[string]bool{},
+		pagesOpening:   map[string]bool{},
 		queueEdits:     map[string]*queueEdit{},
 		queueBusy:      map[string]bool{},
 		questionDrafts: map[string]questionDraft{},
