@@ -54,6 +54,14 @@ type ThreadSummary struct {
 	Branch             *string    `json:"branch"`
 	BranchPullRequest  *LinkedPR  `json:"branchPullRequest"`
 	PullRequests       []LinkedPR `json:"pullRequests"`
+
+	// Why the latest run failed. LastError alone is also set by a broken
+	// provider session, whatever the latest run's status.
+	LatestRunID       string `json:"latestRunId"`
+	LastError         string `json:"lastError"`
+	LastErrorClass    string `json:"lastErrorClass"`
+	LastErrorCode     string `json:"lastErrorCode"`
+	UsageLimitResetAt string `json:"usageLimitResetAt"`
 }
 
 // LinkedPR is a pull request linked to a thread, as the shell carries it. The

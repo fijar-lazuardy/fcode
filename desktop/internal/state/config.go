@@ -21,6 +21,7 @@ type Provider struct {
 	DisplayName   string         `json:"displayName"`
 	Enabled       bool           `json:"enabled"`
 	Status        string         `json:"status"` // ready, warning, error or disabled
+	Message       string         `json:"message"`
 	Availability  string         `json:"availability"`
 	Models        []Model        `json:"models"`
 	SlashCommands []SlashCommand `json:"slashCommands"`
@@ -29,12 +30,15 @@ type Provider struct {
 	Auth          ProviderAuth   `json:"auth"`
 	UsageLimits   *UsageLimits   `json:"usageLimits"`
 
+	UnavailableReason string `json:"unavailableReason"`
+
 	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
 	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 }
 
-// ProviderAuth is the part of a provider's sign-in that names its account.
+// ProviderAuth is a provider's sign-in and the account it names.
 type ProviderAuth struct {
+	Status      string `json:"status"` // authenticated, unauthenticated or unknown
 	Email       string `json:"email"`
 	WorkspaceID string `json:"workspaceId"`
 }
