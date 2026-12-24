@@ -148,6 +148,8 @@ A chart, report or mockup an agent makes shows as a card in the thread. **Open**
 
 Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you opened, as do the side buttons of a mouse.
 
+**Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a Time…** takes any date and time. Presets cannot be edited here yet.
+
 After you archive, settle, snooze or unpin a thread, **Undo** shows for a few seconds and reverses it. Deleting cannot be undone.
 
 **Copy Thread Link** in a thread's menu copies a link you can paste into a message to point an agent at that thread. A thread with a pull request has **Copy PR Link** instead.

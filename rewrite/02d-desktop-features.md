@@ -127,7 +127,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Worktrees layout + branch naming
 - [ ] **M** Keybindings editor
 - [ ] **M** Project settings: scripts, icon, repositories
-- [ ] **M** Snooze presets
+- [x] **M** Snooze presets (used in the menu and palette, with a custom time; editing them does not land)
 - [ ] **M** Thread title instructions / text generators (source-control writer model only)
 - [ ] **M** Secrets (1Password etc.)
 - [ ] **M** Storage / maintenance / diagnostics pages

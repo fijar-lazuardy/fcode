@@ -48,7 +48,7 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 		{[]string{"Archive"}, map[string]any{"type": "thread.archive"}},
 		{[]string{"Settle"}, map[string]any{"type": "thread.settle"}},
 		{[]string{"Regenerate Title"}, map[string]any{"type": "thread.metadata.update", "regenerateTitle": true}},
-		{[]string{"Snooze", "For 1 Hour"}, map[string]any{"type": "thread.snooze"}},
+		{[]string{"Snooze", snoozeHour()}, map[string]any{"type": "thread.snooze"}},
 	}
 	for _, tc := range cases {
 		h.menu("Newer", tc.path...)

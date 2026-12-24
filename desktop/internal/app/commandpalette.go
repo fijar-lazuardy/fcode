@@ -3,7 +3,9 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
@@ -215,4 +217,14 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	}
 	cmd(CmdPinThread, pin, "")
 	cmd(CmdArchiveThread, archive, "")
+	if th.IsSnoozed(time.Now()) {
+		add("unsnooze", "Unsnooze thread", "", "wake", func() {
+			a.threadAction(e, "thread.unsnooze", th.ID, map[string]any{"reason": "user"})
+		})
+		return
+	}
+	for _, c := range e.config.SnoozeChoices(time.Now()) {
+		add("snooze|"+c.Preset.Kind+c.Preset.Day+c.Preset.Time+strconv.Itoa(c.Preset.Minutes), "Snooze: "+c.Label, c.When, "later hide", func() { a.snoozeAs(e, th.ID, c) })
+	}
+	add("snooze", "Snooze: pick a time…", "", "later hide until", func() { a.openSnooze(e, th.ID) })
 }
