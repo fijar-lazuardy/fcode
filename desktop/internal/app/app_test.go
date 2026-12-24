@@ -440,6 +440,25 @@ func TestFailedSendKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// The user can write on while a message is on its way; if that fails, neither
+// text may be lost.
+func TestFailedSendKeepsWhatWasWrittenSince(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{})
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) {
+		h.a.post(func() { h.a.draft(envID + "/t1").Set("and this") }) // before the answer is dealt with
+		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "thread is archived"}
+	}
+	h.tt.Type("hello")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "hello\n\nand this" {
+		t.Fatalf("draft %q", got)
+	}
+}
+
 func TestNewThreadLaunchesAndOpensIt(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.b.opts.OnConfig(json.RawMessage(`{"type":"snapshot","config":{"providers":[{"instanceId":"claude","enabled":true,"status":"ready","models":[{"slug":"haiku","isDefault":true}]}],"settings":{}}}`))

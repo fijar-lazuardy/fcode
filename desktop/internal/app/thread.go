@@ -386,9 +386,10 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
-			if a.draftText(key) == "" {
-				a.putBack(key, text)
+			if had := a.draftText(key); strings.TrimSpace(had) != "" {
+				text += "\n\n" + had
 			}
+			a.putBack(key, text)
 		}
 	}
 	if a.page == pageNewThread {
