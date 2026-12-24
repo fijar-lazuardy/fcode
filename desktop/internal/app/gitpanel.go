@@ -71,7 +71,8 @@ type gitPanel struct {
 	fileEditor        *editor.State
 	fileEditorPath    string
 	fileEditorText    string
-	fileViewSeq       int // the latest file load; replies to earlier ones are dropped
+	fileViewSeq       int       // the latest file load; replies to earlier ones are dropped
+	fileSpot          *fileSpot // where to go in the open file once it is read
 
 	// files view of the right panel
 	treeChildren  map[string][]fileEntry // key = relative dir ("" = root), loaded folders
@@ -81,6 +82,7 @@ type gitPanel struct {
 	treeErr       map[string]string // key = relative dir, error message
 	treeTruncated map[string]bool   // key = relative dir, listing was truncated
 	fileView      openFile
+	search        fileSearch
 	previewIdx    *ui.Signal[int] // the viewer's segmented control: 0 preview, 1 source
 	previewScroll *ui.ScrollState // of the open file's preview
 
@@ -225,6 +227,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 			treeLoading:   map[string]bool{},
 			treeErr:       map[string]string{},
 			treeTruncated: map[string]bool{},
+			search:        newFileSearch(),
 			previewIdx:    ui.NewSignal(0),
 			previewScroll: ui.NewScrollState(),
 

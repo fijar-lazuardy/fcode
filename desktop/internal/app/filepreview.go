@@ -95,6 +95,7 @@ func fileExt(path string) string { return strings.ToLower(filepath.Ext(path)) }
 func (gp *gitPanel) closeFile() {
 	gp.fileViewSeq++
 	gp.fileView = openFile{}
+	gp.fileSpot = nil
 }
 
 // loadFileViewer reads a file for the viewer. It replaces a load still
@@ -105,6 +106,7 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 	seq := gp.fileViewSeq
 	if gp.fileView.Path != path {
 		gp.fileView = openFile{Path: path}
+		gp.fileSpot = nil
 		gp.previewIdx.Set(0)
 		gp.previewScroll = ui.NewScrollState()
 	}
@@ -210,12 +212,18 @@ func workspaceFile(cwd, path string) map[string]any {
 	return map[string]any{"_tag": "draft-workspace-file", "cwd": cwd, "path": path, "disposition": "attachment"}
 }
 
-func isBinaryFile(err error) bool {
+func isBinaryFile(err error) bool { return failureOf(err) == "binary_file" }
+
+// failureOf is the kind of failure a workspace request's error names, or "".
+func failureOf(err error) string {
 	var fail *rpc.FailError
 	var detail struct {
 		Failure string `json:"failure"`
 	}
-	return errors.As(err, &fail) && json.Unmarshal(fail.Raw, &detail) == nil && detail.Failure == "binary_file"
+	if errors.As(err, &fail) {
+		_ = json.Unmarshal(fail.Raw, &detail)
+	}
+	return detail.Failure
 }
 
 // fileCard describes a file there is no preview of.

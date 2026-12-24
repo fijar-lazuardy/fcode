@@ -59,7 +59,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Project favicons / icons
 - [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
 - [ ] **M** Saved views
-- [ ] **M** Search across project contents
+- [x] **M** Search across project contents (in the Files view, from a thread only; result lines have no syntax colors)
 - [x] **M** Thread status indicators (running, needs input, unread) — see [06](06-sidebar-thread-list.md)
 
 ## 4. Diffs and checkpoints

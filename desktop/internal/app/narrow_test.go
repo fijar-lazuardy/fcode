@@ -53,6 +53,14 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"thread", func(*harness) {}},
 		{"changes", press("Show changes panel")},
 		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"file-search", func(h *harness) {
+			h.b.reply["projects.searchContents"] = found(true,
+				line("internal/settlement/"+longFile+".go", 1042, "\t\treturn settle(ctx, ledger, \"a long line that goes on past the row\")", 9, 15),
+				line("a/very/long/folder/name/that/does/not/fit/the/panel/main.go", 7, "settle()", 0, 6))
+			h.click("Show changes panel")
+			h.click("Files")
+			h.typeInto("Search in files", "settle")
+		}},
 		{"file-image", preview("chart.png", plotPNG(900, 500))},
 		{"file-markdown", preview("notes.md", []byte("# Settlement\n\nRuns **nightly**, see `settle.go`.\n\n| Step | Took |\n|---|---|\n| Lock | 2 s |\n| Post | 40 s |\n\n```go\nfunc settle() error { return nil }\n```\n\n- [x] Lock\n- [ ] Post\n"))},
 		{"file-table", preview("data.csv", []byte("id,customer,note,amount,currency,settled\n"+strings.Repeat("1042,Acme Trading Company,\"Paid late, twice\",120.50,EUR,yes\n7,Bo,,3\n", 40)))},
