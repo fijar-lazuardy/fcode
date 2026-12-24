@@ -70,7 +70,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 ## 5. Git and source control
 
 - [x] **M** Git actions: commit, push, create PR from a thread
-- [ ] **M** Branch picker in the thread toolbar (branch badge + compare base picker; no checkout/switch)
+- [x] **M** Branch picker in the thread toolbar (switch and create from the git card; no moving a thread to another worktree, or checking out a pull request)
 - [ ] **M** Source-control accounts (GitHub only, if any)
 - [ ] **D** Other forges (GitLab, Bitbucket, Forgejo, Azure, etc.)
 

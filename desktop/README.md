@@ -108,6 +108,12 @@ A banner warns you when the model's provider has a tenth or less of a limit left
 
 A thread that works in its own worktree shows that folder at the top. Its changes, files, git buttons, scripts and @-mentions are all about the worktree, not the project's folder.
 
+## Switch branches
+
+Click the branch at the top of a thread, then the branch name in the card, to switch to another branch or make a new one from where you are. Uncommitted changes come along. If a switch would overwrite one, nothing happens and the card says why.
+
+A thread without its own worktree shares the project's folder, so a switch changes the branch for every thread that works there. The app does not switch while an agent works in the folder.
+
 ## Run a project's scripts
 
 The play button at the top of a thread runs the project's scripts in the folder the thread works in: those saved for the project, and those its `t3.json` suggests. They are in Cmd/Ctrl+K too. A `t3.json` comes with the repository, so check what a script does before you run one from a repository you don't trust; Cmd/Ctrl+K shows its command.

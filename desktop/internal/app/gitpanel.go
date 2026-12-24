@@ -89,6 +89,8 @@ type gitPanel struct {
 	turnDiffLoading bool
 	turnDiffErr     string
 
+	branches branchPicker
+
 	// user input
 	commitMsg    *ui.Signal[string]
 	selectedFile string // path of file selected for detail diff
@@ -228,6 +230,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 
 			open:             ui.NewSignal(false),
 			commitMsg:        ui.NewSignal(""),
+			branches:         newBranchPicker(),
 			textGenModelOpen: ui.NewSignal(false),
 		}
 		a.gitPanels[key] = gp
@@ -651,12 +654,13 @@ func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Eleme
 		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconGitBranch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
-				ui.Text(live(a, func() string { return gp.refName })).Style(s.FontWeight(600), s.FontSize(13))
+				a.branchButton(e, gp, cwd)
 				ui.Spacer()
 				ui.Show(live(a, func() bool { return gp.loading }), func() { ui.Spinner() })
 				iconButton(iconRefresh, "Refresh").OnClick(a.do(func() { a.loadGitStatus(e, cwd) }))
 				iconButton(iconX, "Close").OnClick(func() { gp.open.Set(false) })
 			})
+			a.branchList(e, gp, cwd)
 			a.gitActionsTab(e, gp, cwd)
 		})
 	}, ui.Placement{Align: s.End, Offset: 6})
