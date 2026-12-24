@@ -17,9 +17,13 @@ import (
 
 type pickerState struct {
 	open     *ui.Signal[bool]
-	provider string // instance id shown in the list
+	provider string // instance id shown in the list, or favoritesTab
 	query    *ui.Signal[string]
 }
+
+// favoritesTab stands for the starred models in place of a provider. It is not
+// a valid instance id.
+const favoritesTab = "*favorites"
 
 type pickerProvider struct{ instance, driver, name string }
 
@@ -51,6 +55,33 @@ func pickerModels(providers []state.Provider, shown, query string) []pickerModel
 		}
 	}
 	return out
+}
+
+// favoriteModels lists the starred models of providers, in the picker's order.
+func favoriteModels(providers []state.Provider, favorites []state.ModelFavorite) []pickerModel {
+	var out []pickerModel
+	for _, p := range providers {
+		for _, m := range pickerModels([]state.Provider{p}, p.InstanceID, "") {
+			if slices.Contains(favorites, state.ModelFavorite{Provider: p.InstanceID, Model: m.slug}) {
+				m.index = len(out)
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// setFavorite stars a model or takes its star away. The server applies the
+// change of this one model, so that it does not undo another client's.
+func (a *App) setFavorite(e *Env, m state.ModelFavorite, on bool) {
+	change := map[string]any{"provider": m.Provider, "model": m.Model, "favorite": on}
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Call(ctx, "server.updateSettings", map[string]any{"patch": map[string]any{"setModelFavorites": []any{change}}})
+	}, func(_ json.RawMessage, err error) {
+		if err != nil {
+			a.toast = "Favorite models not changed: " + friendly(err)
+		}
+	})
 }
 
 func choiceLabel(d *state.OptionDescriptor, id string) string {
@@ -105,10 +136,14 @@ func (a *App) pageModel(e *Env) (state.ModelSelection, state.Provider, state.Mod
 	return sel, p, m
 }
 
-// openPicker opens the model picker at the provider in use.
+// openPicker opens the model picker at the starred models, or at the provider
+// in use while there are none.
 func (a *App) openPicker(e *Env) {
 	e.lock()
 	a.picker.provider = a.composerInstance(e)
+	if len(favoriteModels(usableProviders(&e.config, a.pageProjectKey(e)), e.config.Favorites)) > 0 {
+		a.picker.provider = favoritesTab
+	}
 	e.unlock()
 	a.picker.query.Set("")
 	a.picker.open.Set(true)
@@ -169,13 +204,17 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 		})
 		shown := live(a, func() string {
 			list := providers()
-			if len(list) > 0 && !slices.ContainsFunc(list, func(p pickerProvider) bool { return p.instance == a.picker.provider }) {
+			if a.picker.provider != favoritesTab && len(list) > 0 && !slices.ContainsFunc(list, func(p pickerProvider) bool { return p.instance == a.picker.provider }) {
 				return list[0].instance
 			}
 			return a.picker.provider
 		})
 		models := ui.NewMemoFunc(live(a, func() []pickerModel {
-			return pickerModels(usableProviders(&e.config, a.pageProjectKey(e)), shown(), a.picker.query.Get())
+			usable, query := usableProviders(&e.config, a.pageProjectKey(e)), a.picker.query.Get()
+			if shown() == favoritesTab && strings.TrimSpace(query) == "" {
+				return favoriteModels(usable, e.config.Favorites)
+			}
+			return pickerModels(usable, shown(), query)
 		}), slices.Equal)
 		current := live(a, func() [2]string {
 			sel, _ := a.currentModel(e, a.loaded(e))
@@ -196,19 +235,23 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 
 		panel.Style(panelLook, s.MaxWidth(width))
 		ui.Column().Children(func() {
-			ui.Row().Children(func() {
+			ui.Row().Style(s.Align(s.Stretch)).Children(func() {
 				var search ui.Element
 				ui.Column().Style(s.Gap(4), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
-					ui.For(providers, func(p pickerProvider) string { return p.instance }, func(p pickerProvider) {
-						on := func() bool { return shown() == p.instance && a.picker.query.Get() == "" }
-						ui.ButtonBase().Label(p.name).Tooltip(p.name).
+					tab := func(id, name string, icon func()) {
+						on := func() bool { return shown() == id && a.picker.query.Get() == "" }
+						ui.ButtonBase().Label(name).Tooltip(name).
 							Style(s.Width(36), s.Height(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), lit(on, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
-							Children(func() { providerIcon(p.driver, p.name, 18) }).
+							Children(icon).
 							OnClick(a.do(func() {
-								a.picker.provider = p.instance
+								a.picker.provider = id
 								a.picker.query.Set("")
 								search.Focus()
 							}))
+					}
+					tab(favoritesTab, "Favorites", func() { ui.Icon(iconStar).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted)) })
+					ui.For(providers, func(p pickerProvider) string { return p.instance }, func(p pickerProvider) {
+						tab(p.instance, p.name, func() { providerIcon(p.driver, p.name, 18) })
 					})
 				})
 				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.Padding(8)).Children(func() {
@@ -219,11 +262,20 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 					ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
 						ui.Column().Style(s.Gap(2)).Children(func() {
 							ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
-								ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
+								ui.Text(func() string {
+									if shown() == favoritesTab && a.picker.query.Get() == "" {
+										return "No favorites yet. Star a model to keep it here."
+									}
+									return "No models match."
+								}).Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
 							})
 							ui.For(models, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
-								modelRow(m, func() bool { return current() == [2]string{m.provider.instance, m.slug} }).
-									OnClick(a.do(func() { pick(m) }))
+								ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+									modelRow(m, func() bool { return current() == [2]string{m.provider.instance, m.slug} }).
+										Style(s.Grow(1), s.MinWidth(0)).
+										OnClick(a.do(func() { pick(m) }))
+									a.favoriteButton(e, m)
+								})
 							})
 						})
 					})
@@ -235,6 +287,27 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 			})
 		})
 	}, ui.Placement{Align: s.End, Offset: 6})
+}
+
+func (a *App) favoriteButton(e *Env, m pickerModel) {
+	id := state.ModelFavorite{Provider: m.provider.instance, Model: m.slug}
+	starred := live(a, func() bool { return slices.Contains(e.config.Favorites, id) })
+	label := func() string {
+		if starred() {
+			return "Remove " + m.name + " from favorites"
+		}
+		return "Add " + m.name + " to favorites"
+	}
+	ui.ButtonBase().Label(label).Tooltip(label).
+		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() {
+			ui.Show(starred, func() {
+				ui.Icon(iconStarFilled).Style(s.FontSize(14), s.TextColor(s.Palette.Warning))
+			}, func() {
+				ui.Icon(iconStar).Style(s.FontSize(14), s.TextColor(pal.subtle))
+			})
+		}).
+		OnClick(a.do(func() { a.setFavorite(e, id, !starred()) }))
 }
 
 // fastMode is the id of the setting that trades cost for speed.

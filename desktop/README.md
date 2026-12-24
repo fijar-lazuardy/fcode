@@ -84,6 +84,18 @@ A banner under the thread's header says when the selected model's provider is si
 
 Open an issue from the thread's header and press **Start thread**. A new thread opens with the issue's key, title and link in the message box, for you to edit and send. Keep the link in the message to have the thread linked to the issue.
 
+## Start work without following it
+
+In a new thread, Cmd/Ctrl+Enter starts it in the background and leaves you with an empty new thread for the next task. In an open thread, Cmd/Ctrl+Alt+Enter sends your message and then opens a new thread. Right-clicking the send button offers the same. If a message is not sent, you stay with it.
+
+## Favorite models
+
+Star a model in the model picker to keep it under **Favorites**, where the picker then opens. Favorites are saved on the server, so your other devices have them too.
+
+## Scheduled tasks
+
+**Settings → Scheduled tasks** lists the prompts each server runs by itself, with when they run next and why the last run failed. You can run one now, pause it, delete it, or open the thread it runs in. To add or change one, ask an agent in a thread.
+
 ## Images
 
 Drag image files from your file manager onto the message box to attach them, paste them, or pick them with the paperclip. PNG, JPEG, GIF and WebP images up to 10 MB each are accepted; the app names any file it leaves out and why.

@@ -107,6 +107,8 @@ func shortcutHelp() [][2]string {
 		{cmd + "K", "Search threads, projects and commands"},
 		{cmd + "N", "New thread in the current project"},
 		{cmd + "L", "Focus the message box"},
+		{cmd + "Alt+Enter", "Send, and start a new thread"},
+		{cmd + "Enter", "In a new thread: start it in the background"},
 		{cmd + "F", "Find in the open thread"},
 		{cmd + ".", "Stop the running turn"},
 		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},

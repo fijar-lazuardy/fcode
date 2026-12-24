@@ -457,6 +457,7 @@ func (a *App) leavePage() {
 	case pageSettings:
 		for _, e := range a.envs {
 			e.unwatchAccess()
+			e.unwatchTasks()
 		}
 	}
 	for id := range a.requestInputs {

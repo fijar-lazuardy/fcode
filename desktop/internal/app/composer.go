@@ -151,13 +151,14 @@ func (a *App) composer(e *Env) {
 	})
 	written := func() bool { return strings.TrimSpace(draft.Get()) != "" }
 	canSend := func() bool { return ready() && !sending() && written() }
-	submit := func() {
+	// away leaves the message's thread to run and shows an empty new thread.
+	submit := func(away bool) {
 		if !canSend() {
 			return
 		}
 		text := strings.TrimSpace(draft.Peek())
 		draft.Set("")
-		a.send(e, text, activeRun() != "")
+		a.send(e, text, activeRun() != "", away)
 	}
 	placeholder := live(a, func() string {
 		th := a.loaded(e)
@@ -223,9 +224,15 @@ func (a *App) composer(e *Env) {
 						if !took {
 							took = editMarkdown(area, draft.Peek(), k)
 						}
-						if !took && k.Key == ui.KeyEnter && k.Mods == 0 {
-							submit()
-							took = true
+						if !took && k.Key == ui.KeyEnter {
+							switch {
+							case k.Mods == 0:
+								submit(false)
+								took = true
+							case k.Mods == ui.Cmd|ui.Alt, k.Mods == ui.Cmd && !inThread:
+								submit(true)
+								took = true
+							}
 						}
 						if took {
 							a.changed()
@@ -252,7 +259,11 @@ func (a *App) composer(e *Env) {
 					a.modelButton(e)
 					ui.DynamicOn(activeRun, func(runID string) {
 						if runID == "" {
-							roundButton(iconArrowUp, "Send", canSend, sending).OnClick(a.do(submit))
+							roundButton(iconArrowUp, "Send", canSend, sending).
+								OnClick(a.do(func() { submit(false) })).
+								ContextMenu(func(m *ui.Menu) {
+									m.Item(awayLabel(inThread)).Disabled(!canSend()).OnClick(a.do(func() { submit(true) }))
+								})
 							return
 						}
 						stopping := live(a, func() bool { return a.stopping[runID] })
@@ -263,6 +274,14 @@ func (a *App) composer(e *Env) {
 			})
 		})
 	})
+}
+
+// awayLabel names sending without following the thread.
+func awayLabel(inThread bool) string {
+	if inThread {
+		return "Send and Start New Thread"
+	}
+	return "Start in Background"
 }
 
 func (a *App) sendError() {

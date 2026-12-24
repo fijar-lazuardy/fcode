@@ -110,11 +110,18 @@ type Config struct {
 	ProjectRuntimeModes map[string]string // the project's own default, by project id
 	Policy              *ManagedPolicy
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
+	Favorites           []ModelFavorite
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
 	projectsFolded  bool // project defaults live only in the settings now
 	modelVisibility map[string]modelPreferences
+}
+
+// ModelFavorite is a model the user starred, on any client of the server.
+type ModelFavorite struct {
+	Provider string `json:"provider"` // instance id
+	Model    string `json:"model"`
 }
 
 // projectModels is what a project's own settings say about models.
@@ -157,11 +164,12 @@ type configSettings struct {
 	ProviderInstances        map[string]instanceSettings `json:"providerInstances"`
 	ProjectSettingsFolded    bool                        `json:"projectSettingsFolded"`
 	ProviderModelPreferences map[string]modelPreferences `json:"providerModelPreferences"`
+	Favorites                []ModelFavorite             `json:"favorites"`
 }
 
 func (c *Config) applySettings(s configSettings) {
 	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
-	c.UsageModelFilter = s.UsageModelFilter
+	c.UsageModelFilter, c.Favorites = s.UsageModelFilter, s.Favorites
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.instances = s.ProviderInstances
 	c.ProjectRuntimeModes = map[string]string{}

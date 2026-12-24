@@ -53,6 +53,7 @@ type Env struct {
 	opened  []string                // thread ids, least recently opened first
 	asking  map[string]*threadEntry // threads below the open one with a request, see watchAsking
 	access  accessState
+	tasks   tasksState
 	pending int // threads waiting on the user
 
 	savingDefaults map[string]bool // new-thread defaults on their way, by setting; main thread only
@@ -167,6 +168,9 @@ func (e *Env) stop() {
 	}
 	if e.access.sub != nil {
 		e.access.sub.Close()
+	}
+	if e.tasks.sub != nil {
+		e.tasks.sub.Close()
 	}
 	e.unlock()
 	e.backend.Stop()
