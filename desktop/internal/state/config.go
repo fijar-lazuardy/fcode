@@ -35,6 +35,7 @@ type Provider struct {
 
 	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
 	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
+	SupportsTextGeneration    *bool    `json:"supportsTextGeneration"` // nil means it does
 }
 
 // ProviderAuth is a provider's sign-in and the account it names.
@@ -115,6 +116,7 @@ type Config struct {
 	ServerVersion       string
 	SideChats           bool // the server can start side chats
 	SettingsSeq         int  // counts the settings received; 0 before the first
+	ThreadSettings      ThreadSettings
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -123,8 +125,8 @@ type Config struct {
 	scripts         []Script // of every project without its own
 	scriptOverrides map[string]json.RawMessage
 	worktreeCleanup json.RawMessage
-	storageCleanup  worktreeCleanup
-	snoozePresets   *[]SnoozePreset // nil from a server without them
+	storageCleanup  CleanupRules
+	snoozePresets   *[]json.RawMessage // nil from a server without them
 }
 
 // ModelFavorite is a model the user starred, on any client of the server.
@@ -179,9 +181,10 @@ type configSettings struct {
 	Favorites                []ModelFavorite             `json:"favorites"`
 	DefaultProjectScripts    []Script                    `json:"defaultProjectScripts"`
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
-	SnoozePresets            *[]SnoozePreset             `json:"snoozePresets"`
+	SnoozePresets            *[]json.RawMessage          `json:"snoozePresets"`
 	WorktreeCleanup          json.RawMessage             `json:"worktreeCleanup"`
-	StorageCleanup           worktreeCleanup             `json:"storageCleanup"`
+	StorageCleanup           CleanupRules                `json:"storageCleanup"`
+	ThreadSettings
 }
 
 func (c *Config) applySettings(s configSettings) {
@@ -190,7 +193,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.instances = s.ProviderInstances
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
-	c.snoozePresets = s.SnoozePresets
+	c.snoozePresets, c.ThreadSettings = s.SnoozePresets, s.ThreadSettings
 	c.worktreeCleanup, c.storageCleanup = s.WorktreeCleanup, s.StorageCleanup
 	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}

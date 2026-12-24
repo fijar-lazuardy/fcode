@@ -1,6 +1,9 @@
 package state
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // RuntimeModes are the permission modes, strictest first (RUNTIME_MODE_RANK in
 // packages/contracts/src/providerPolicy.ts).
@@ -35,9 +38,13 @@ func (p *ManagedPolicy) Allows(mode string) bool {
 		slices.Index(RuntimeModes, mode) <= slices.Index(RuntimeModes, p.Limits.MaxRuntimeMode)
 }
 
-// Locks reports a setting that only the administrator can change.
-func (p *ManagedPolicy) Locks(setting string) bool {
-	return p != nil && slices.Contains(p.LockedSettings, setting)
+// Locks reports a setting that only the administrator can change, by its path,
+// as isManagedSettingPath in packages/contracts/src/managedPolicy.ts does: a
+// lock also covers what is inside the setting and what it is inside of.
+func (p *ManagedPolicy) Locks(path string) bool {
+	return p != nil && slices.ContainsFunc(p.LockedSettings, func(locked string) bool {
+		return locked == path || strings.HasPrefix(locked, path+".") || strings.HasPrefix(path, locked+".")
+	})
 }
 
 // RuntimeModes lists the modes the provider offers, strictest first. One that
