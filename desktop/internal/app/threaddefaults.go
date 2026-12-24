@@ -42,26 +42,49 @@ func (a *App) envThreadDefaults(e *Env) {
 	})
 }
 
-func (a *App) defaultModel(e *Env) {
-	type shownModel struct {
-		automatic, usable              bool
-		instance, driver, name, detail string
-	}
-	shown := live(a, func() shownModel {
-		sel := e.config.DefaultModel
+// modelSetting is a model the server keeps for some purpose.
+type modelSetting struct {
+	key, label string
+	selected   func(c *state.Config) *state.ModelSelection
+	offers     func(p state.Provider) bool
+	automatic  string // what no choice means; empty offers none
+	gone       string // what happens while the model is unavailable
+	off        func() bool
+	save       func(value any)
+}
+
+type shownModel struct {
+	usable                         bool
+	instance, driver, name, detail string
+}
+
+func (a *App) shownModel(e *Env, m modelSetting) func() shownModel {
+	return live(a, func() shownModel {
+		sel := m.selected(&e.config)
 		if sel == nil {
-			return shownModel{automatic: true, usable: true, name: "Automatic", detail: "The first available provider's own default."}
+			return shownModel{usable: true, name: "Automatic", detail: m.automatic}
 		}
-		p, m, ok := e.config.Model(*sel)
-		out := shownModel{usable: ok && p.Usable(), instance: sel.InstanceID, driver: p.Driver, name: m.DisplayName(), detail: firstNonEmpty(p.Name(), sel.InstanceID)}
+		p, model, ok := e.config.Model(*sel)
+		out := shownModel{usable: ok && p.Usable(), instance: sel.InstanceID, driver: p.Driver, name: model.DisplayName(), detail: firstNonEmpty(p.Name(), sel.InstanceID)}
 		if !out.usable {
-			out.detail += " · Unavailable now, but new threads still use it. Choose another model."
-		} else if d := m.Reasoning(); d != nil {
-			out.detail += " · " + d.Label + ": " + choiceLabel(d, sel.Effort(m))
+			out.detail += " · Unavailable now" + m.gone + ". Choose another model."
+		} else if d := model.Reasoning(); d != nil {
+			out.detail += " · " + d.Label + ": " + choiceLabel(d, sel.Effort(model))
 		}
 		return out
 	})
-	open := a.settingsMenu(e, defaultModelKey)
+}
+
+func (a *App) defaultModel(e *Env) {
+	m := modelSetting{
+		key: defaultModelKey, label: "Default model", off: never,
+		selected:  func(c *state.Config) *state.ModelSelection { return c.DefaultModel },
+		offers:    func(state.Provider) bool { return true },
+		automatic: "The first available provider's own default.",
+		gone:      ", but new threads still use it",
+		save:      func(value any) { a.setThreadDefault(e, defaultModelKey, value, "model") },
+	}
+	shown := a.shownModel(e, m)
 	detail := func() string { return shown().detail }
 	detailColor := func() style.Color {
 		if shown().usable {
@@ -69,35 +92,41 @@ func (a *App) defaultModel(e *Env) {
 		}
 		return style.Palette.Warning
 	}
-	defaultRow("Model", detail, detailColor, func() {
-		b := a.defaultButton(e, defaultModelKey, open, func() string { return "Default model: " + shown().name }, func() {
-			ui.DynamicOn(func() pickerProvider {
-				m := shown()
-				return pickerProvider{m.instance, m.driver, firstNonEmpty(m.instance, m.name)}
-			}, func(p pickerProvider) {
-				if p.instance == "" {
-					ui.Icon(iconSparkles).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
-					return
-				}
-				providerIcon(p.driver, p.name, 15)
-			})
-			ui.Text(func() string { return shown().name }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-		})
-		a.defaultModelMenu(e, b, open)
-	})
+	defaultRow("Model", detail, detailColor, func() { a.modelSettingButton(e, m, shown) })
 }
 
-func (a *App) defaultModelMenu(e *Env, anchor ui.Element, open *ui.Signal[bool]) {
+func (a *App) modelSettingButton(e *Env, m modelSetting, shown func() shownModel) {
+	open := a.settingsMenu(e, m.key)
+	b := a.defaultButton(e, m.key, open, m.off, func() string { return m.label + ": " + shown().name }, func() {
+		ui.DynamicOn(func() pickerProvider {
+			m := shown()
+			return pickerProvider{m.instance, m.driver, firstNonEmpty(m.instance, m.name)}
+		}, func(p pickerProvider) {
+			if p.instance == "" {
+				ui.Icon(iconSparkles).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
+				return
+			}
+			providerIcon(p.driver, p.name, 15)
+		})
+		ui.Text(func() string { return shown().name }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+	})
+	a.modelSettingMenu(e, m, b, open)
+}
+
+func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, open *ui.Signal[bool]) {
 	query := a.settings.modelQuery
 	models := ui.NewMemoFunc(live(a, func() []pickerModel {
 		var out []pickerModel
 		for _, p := range usableProviders(&e.config, "") {
+			if !setting.offers(p) {
+				continue
+			}
 			out = append(out, pickerModels([]state.Provider{p}, p.InstanceID, query.Get())...)
 		}
 		return out
 	}), slices.Equal)
 	current := live(a, func() [2]string {
-		if sel := e.config.DefaultModel; sel != nil {
+		if sel := setting.selected(&e.config); sel != nil {
 			return [2]string{sel.InstanceID, sel.Model}
 		}
 		return [2]string{}
@@ -107,7 +136,7 @@ func (a *App) defaultModelMenu(e *Env, anchor ui.Element, open *ui.Signal[bool])
 			open.Set(false)
 			// The same model again keeps the settings the server has for it.
 			if current() != id {
-				a.setThreadDefault(e, defaultModelKey, value, "model")
+				setting.save(value)
 			}
 		})
 	}
@@ -122,6 +151,9 @@ func (a *App) defaultModelMenu(e *Env, anchor ui.Element, open *ui.Signal[bool])
 			ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					ui.Show(func() bool { return query.Get() == "" }, func() {
+						if setting.automatic == "" {
+							return
+						}
 						defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted)) },
 							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
 					}, func() {
@@ -158,7 +190,7 @@ func (a *App) defaultPermissions(e *Env) {
 	muted := func() style.Color { return style.Palette.TextMuted }
 	defaultRow("Permissions", func() string { return permission(mode()).description }, muted, func() {
 		fg := style.TextColor(func() style.Color { return permissionColor(mode()) })
-		b := a.defaultButton(e, defaultModeKey, open, func() string { return "Default permissions: " + permission(mode()).label }, func() {
+		b := a.defaultButton(e, defaultModeKey, open, never, func() string { return "Default permissions: " + permission(mode()).label }, func() {
 			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(style.FontSize(15), fg)
 			ui.Text(func() string { return permission(mode()).label }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		})
@@ -192,9 +224,9 @@ func defaultRow(title string, detail func() string, detailColor func() style.Col
 // defaultButton shows the server's value and opens the menu that changes it.
 // It stays off while a pick is on its way, so that picks reach the server in
 // the order they were made.
-func (a *App) defaultButton(e *Env, key string, open *ui.Signal[bool], label func() string, value func()) ui.Element {
-	saving := live(a, func() bool { return e.savingDefaults[key] })
-	return ui.ButtonBase().Label(label).Disabled(saving).
+func (a *App) defaultButton(e *Env, key string, open *ui.Signal[bool], off func() bool, label func() string, value func()) ui.Element {
+	saving := live(a, func() bool { return e.saving[key] })
+	return ui.ButtonBase().Label(label).Disabled(func() bool { return saving() || off() }).
 		Style(style.Padding(6, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.MaxWidth(280), style.Shrink(1),
 			style.BorderWidth(1), style.BorderColor(style.Palette.Border), lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
 		Children(func() {
@@ -220,18 +252,9 @@ func (a *App) settingsMenu(e *Env, key string) *ui.Signal[bool] {
 	return a.settings.menus[key]
 }
 
-// setThreadDefault changes one of the server's settings. The page shows it
-// once the config stream has it, so a failure leaves nothing to undo.
 func (a *App) setThreadDefault(e *Env, key string, value any, what string) {
-	if e.savingDefaults[key] {
-		return
-	}
-	e.savingDefaults[key] = true
 	a.settings.err = ""
-	later(a, func(ctx context.Context) (json.RawMessage, error) {
-		return e.backend.Call(ctx, "server.updateSettings", map[string]any{"patch": map[string]any{key: value}})
-	}, func(_ json.RawMessage, err error) {
-		delete(e.savingDefaults, key)
+	a.changeSettings(e, key, map[string]any{key: value}, func(err error) {
 		if err == nil {
 			return
 		}
@@ -241,5 +264,31 @@ func (a *App) setThreadDefault(e *Env, key string, value any, what string) {
 		} else {
 			a.toast = failed
 		}
+	})
+}
+
+// changeSettings sends a change of the server's settings (ServerSettingsPatch
+// in packages/contracts/src/settings.ts). Pages show what the config has, so a
+// failure leaves nothing to undo. While a change of key is on its way,
+// another one is not sent.
+func (a *App) changeSettings(e *Env, key string, patch map[string]any, done func(error)) {
+	if e.saving[key] {
+		return
+	}
+	e.saving[key] = true
+	e.lock()
+	seq := e.config.SettingsSeq
+	e.unlock()
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		return e.backend.Call(ctx, "server.updateSettings", map[string]any{"patch": patch})
+	}, func(raw json.RawMessage, err error) {
+		delete(e.saving, key)
+		if err == nil {
+			// The stream may bring this only later.
+			e.lock()
+			e.config.ApplySettings(raw, seq)
+			e.unlock()
+		}
+		done(err)
 	})
 }

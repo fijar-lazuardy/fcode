@@ -155,29 +155,3 @@ func ScriptsPatch(projectID string, list []Script) map[string]any {
 	}
 	return map[string]any{"projectScriptOverrides": map[string]any{projectID: value}}
 }
-
-// DeletesWorktrees reports that the server clears away the worktrees of a
-// project's deleted threads (resolveWorktreeCleanup in
-// packages/shared/src/projectSettings.ts).
-func (c *Config) DeletesWorktrees(projectID string) bool {
-	raw := c.worktreeCleanup
-	if own := c.projectModels[projectID].WorktreeCleanup; len(own) > 0 {
-		raw = own
-	}
-	var policy struct {
-		Mode  string          `json:"mode"`
-		Rules worktreeCleanup `json:"rules"`
-	}
-	_ = json.Unmarshal(raw, &policy)
-	switch policy.Mode {
-	case "off":
-		return false
-	case "custom":
-		return policy.Rules.OnDelete
-	}
-	return c.storageCleanup.OnDelete
-}
-
-type worktreeCleanup struct {
-	OnDelete bool `json:"worktreeOnDelete"`
-}

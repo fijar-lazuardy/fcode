@@ -124,11 +124,11 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)
-- [ ] **M** Worktrees layout + branch naming
+- [ ] **M** Worktrees layout + branch naming (branch naming and automatic cleanup land, per server; the folder, layout commands, submodules, rules for one project, and running a cleanup or reading its report do not)
 - [ ] **M** Keybindings editor
 - [ ] **M** Project settings: scripts, icon, repositories (rename, scripts and removing a project land; the icon, tracked folders, a script's icon, preview page and shortcut, importing scripts from `t3.json`, and editing the server's own scripts do not)
-- [x] **M** Snooze presets (used in the menu and palette, with a custom time; editing them does not land)
-- [ ] **M** Thread title instructions / text generators (source-control writer model only)
+- [x] **M** Snooze presets (used in the menu and palette, with a custom time, and edited in Settings)
+- [ ] **M** Thread title instructions / text generators (instructions, the model for generated text, and auto-settle land; text generators and a model's reasoning level do not)
 - [ ] **M** Secrets (1Password etc.)
 - [ ] **M** Storage / maintenance / diagnostics pages
 - [x] **M** About page (version, open-source licenses)

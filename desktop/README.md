@@ -172,7 +172,7 @@ Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you 
 
 **Pin** in a thread's menu puts it in a **Pinned** section at the top of the sidebar, together with the pinned threads of your other projects and servers. A pinned thread shows there instead of under its project, except while it is snoozed. **Move Up** and **Move Down** in its menu change the order, which all your devices share. They are off while a server whose threads would have to change is unreachable.
 
-**Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a Time…** takes any date and time. Presets cannot be edited here yet.
+**Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a Time…** takes any date and time. Change the presets under **Settings → Threads**.
 
 After you archive, settle, snooze or unpin a thread, **Undo** shows for a few seconds and reverses it. Deleting cannot be undone.
 
@@ -193,6 +193,12 @@ The **Files** tab of the changes panel previews images, Markdown, CSV and TSV ta
 ## Defaults for new threads
 
 **Settings → New threads** sets the model and permission mode that new threads start with on each server. The defaults are saved on the server, so your other devices use them too, and you can still choose something else for a single thread.
+
+## Settings of a server
+
+**Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
+
+Deleting worktrees is off until you turn a rule on. The server then clears them away within the hour, and right after a change here. Commits and branches stay, but files that Git ignores, such as `.env`, are gone for good unless you choose to keep worktrees with **any file not in Git**. A project with rules of its own keeps using those.
 
 ## Notifications
 

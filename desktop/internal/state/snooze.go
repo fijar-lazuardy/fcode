@@ -1,6 +1,8 @@
 package state
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,10 +13,18 @@ import (
 // client: some minutes from now, or a time of a day.
 type SnoozePreset struct {
 	Kind    string `json:"kind"` // "after" or "at"
-	Minutes int    `json:"minutes"`
-	Day     string `json:"day"`  // "today", "tomorrow" or a weekday
-	Time    string `json:"time"` // 15:04
+	Minutes int    `json:"minutes,omitempty"`
+	Day     string `json:"day,omitempty"`  // one of SnoozeDays
+	Time    string `json:"time,omitempty"` // 15:04
 }
+
+// Limits of the server's list (packages/contracts/src/settings.ts).
+const (
+	MaxSnoozePresets = 8
+	MaxSnoozeMinutes = 30 * 24 * 60
+)
+
+var SnoozeDays = []string{"today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 
 // defaultSnoozePresets is DEFAULT_SNOOZE_PRESETS in packages/contracts, for a
 // server that does not send its own.
@@ -38,12 +48,8 @@ type SnoozeChoice struct {
 // as resolveSnoozePresets in packages/client-runtime/src/state/threadSettled.ts
 // does. A time that has passed today is left out.
 func (c *Config) SnoozeChoices(now time.Time) []SnoozeChoice {
-	presets := defaultSnoozePresets
-	if c.snoozePresets != nil {
-		presets = *c.snoozePresets
-	}
 	var out []SnoozeChoice
-	for _, p := range presets {
+	for _, p := range c.SnoozePresets() {
 		if choice, ok := p.At(now); ok {
 			out = append(out, choice)
 		}
@@ -52,6 +58,96 @@ func (c *Config) SnoozeChoices(now time.Time) []SnoozeChoice {
 	slices.SortStableFunc(out, func(x, y SnoozeChoice) int { return minute(x).Compare(minute(y)) })
 	return slices.CompactFunc(out, func(x, y SnoozeChoice) bool { return minute(x).Equal(minute(y)) })
 }
+
+// SnoozePresets are the server's presets this client knows, durations first,
+// each once.
+func (c *Config) SnoozePresets() []SnoozePreset {
+	var out []SnoozePreset
+	if c.snoozePresets == nil {
+		out = slices.Clone(defaultSnoozePresets)
+	} else {
+		for _, raw := range *c.snoozePresets {
+			if p, ok := parseSnoozePreset(raw); ok {
+				out = append(out, p)
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y SnoozePreset) int {
+		return cmp.Or(cmp.Compare(x.Kind, y.Kind), cmp.Compare(x.Minutes, y.Minutes),
+			cmp.Compare(slices.Index(SnoozeDays, x.Day), slices.Index(SnoozeDays, y.Day)), cmp.Compare(x.Time, y.Time))
+	})
+	return slices.Compact(out)
+}
+
+func parseSnoozePreset(raw json.RawMessage) (p SnoozePreset, ok bool) {
+	if json.Unmarshal(raw, &p) != nil {
+		return p, false
+	}
+	switch p.Kind {
+	case "after":
+		return SnoozePreset{Kind: p.Kind, Minutes: p.Minutes}, p.Minutes > 0
+	case "at":
+		_, err := time.Parse("15:04", p.Time)
+		return SnoozePreset{Kind: p.Kind, Day: p.Day, Time: p.Time}, err == nil && slices.Contains(SnoozeDays, p.Day)
+	}
+	return p, false
+}
+
+// DefaultSnoozePresets reports the presets every server starts with, in any order.
+func (c *Config) DefaultSnoozePresets() bool {
+	return c.snoozePresets == nil || slices.Equal(c.SnoozePresets(), (&Config{}).SnoozePresets()) && len(*c.snoozePresets) == len(defaultSnoozePresets)
+}
+
+// SnoozePresetsFull reports that the server takes no more presets.
+func (c *Config) SnoozePresetsFull() bool {
+	return c.snoozePresets != nil && len(*c.snoozePresets) >= MaxSnoozePresets
+}
+
+// SnoozePatch is the change of the server's settings that puts next in the
+// place of old: nil adds it, or removes old. Presets this client does not know
+// stay as they are.
+func (c *Config) SnoozePatch(old, next *SnoozePreset) map[string]any {
+	list := []any{}
+	placed := next == nil
+	keep := func(p SnoozePreset, known bool, value any) {
+		switch {
+		case old == nil || !known || p != *old:
+			list = append(list, value)
+		case !placed:
+			list, placed = append(list, *next), true
+		}
+	}
+	if c.snoozePresets == nil {
+		for _, p := range defaultSnoozePresets {
+			keep(p, true, p)
+		}
+	} else {
+		for _, raw := range *c.snoozePresets {
+			p, known := parseSnoozePreset(raw)
+			keep(p, known, raw)
+		}
+	}
+	if !placed {
+		list = append(list, *next)
+	}
+	return map[string]any{"snoozePresets": list}
+}
+
+// ResetSnoozePatch brings the default presets back.
+func ResetSnoozePatch() map[string]any {
+	return map[string]any{"snoozePresets": defaultSnoozePresets}
+}
+
+// Name says what a preset means whatever the time is now, as "In 1 hour" or
+// "Monday at 09:00".
+func (p SnoozePreset) Name() string {
+	if p.Kind == "after" {
+		return durationLabel(p.Minutes)
+	}
+	return SnoozeDayName(p.Day) + " at " + p.Time
+}
+
+func SnoozeDayName(day string) string { return strings.ToUpper(day[:1]) + day[1:] }
 
 // At resolves a preset at now. ok is false when its time has passed.
 func (p SnoozePreset) At(now time.Time) (choice SnoozeChoice, ok bool) {

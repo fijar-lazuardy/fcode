@@ -57,7 +57,7 @@ type Env struct {
 	runs    runsState
 	pending int // threads waiting on the user
 
-	savingDefaults map[string]bool // new-thread defaults on their way, by setting; main thread only
+	saving map[string]bool // changes of the server's settings on their way, by setting; main thread only
 }
 
 type threadEntry struct {
@@ -75,7 +75,7 @@ func realBackend(hc *http.Client) backendFactory {
 }
 
 func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), onShell func(*Env, []notice)) *Env {
-	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}, asking: map[string]*threadEntry{}, savingDefaults: map[string]bool{}}
+	e := &Env{cred: cred, redraw: redraw, threads: map[string]*threadEntry{}, asking: map[string]*threadEntry{}, saving: map[string]bool{}}
 	e.onShell = func(notes []notice) { onShell(e, notes) }
 	e.backend = makeBackend(cred, session.Options{
 		OnState: func(s session.State) {

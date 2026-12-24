@@ -73,6 +73,9 @@ type settingsForm struct {
 	taskBusy      map[string]bool             // scheduled task keys with a command on its way
 	menus         map[string]*ui.Signal[bool] // open menus of the New threads page, by environment id and setting
 	modelQuery    *ui.Signal[string]
+	failed        map[string]string        // why a server setting was not saved, by settingID
+	drafts        map[string]*settingDraft // text of server settings being written, by settingID
+	snooze        *snoozePresetForm        // the preset being edited or added
 	err           string
 }
 
@@ -81,7 +84,7 @@ func (a *App) openSettings() {
 		return
 	}
 	a.leavePage()
-	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal("")}
+	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal(""), failed: map[string]string{}, drafts: map[string]*settingDraft{}}
 	a.page, a.selected = pageSettings, ""
 	for _, e := range a.envs {
 		e.watchAccess()
@@ -90,6 +93,7 @@ func (a *App) openSettings() {
 
 func (a *App) showSettingsPage(title string) {
 	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+	clear(a.settings.failed)
 	for _, e := range a.envs {
 		if title == scheduledTasksPage {
 			e.watchTasks()
@@ -153,10 +157,12 @@ var settingsGroups = []settingsGroup{
 		{"Appearance", iconPalette, (*App).appearanceSettings},
 		{"Notifications", iconBell, (*App).notificationSettings},
 		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
+		{threadsPage, iconMessage, (*App).threadSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
 		{scheduledTasksPage, iconClock, (*App).scheduledTaskSettings},
+		{worktreesPage, iconFolder, (*App).worktreeSettings},
 		{issueTrackerPage, iconGitBranch, (*App).issueTrackerSettings},
 	}},
 	{"Connections", []settingsPage{
