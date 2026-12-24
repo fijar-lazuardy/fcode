@@ -131,6 +131,7 @@ func (a *App) threadView(e *Env) {
 					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
 			})
 		})
+		a.threadBanners(e, pad)
 		covered := func() bool { return panelOpen() && tight() }
 		chat := func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {

@@ -102,6 +102,8 @@ type App struct {
 	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
 	permissions    *ui.Signal[bool]                // the permissions menu is open
 	planOpen       map[string]bool                 // long plans shown whole, by env/item id
+	failuresSeen   map[string]string               // the failure dismissed in each thread, by env/thread id
+	bannerOpen     string                          // the banner message shown whole
 	implementing   map[string]bool                 // plan ids sent to be implemented
 	modelCommands  map[string]string               // command id of the last model pick, per draft key
 	modelSeqs      map[string]int                  // the thread's stream has that pick from here on; 0 until the server answers
@@ -186,6 +188,7 @@ func New(opts Options) *App {
 		modes:          map[string]state.Modes{},
 		modeChanges:    map[string]*modeChange{},
 		planOpen:       map[string]bool{},
+		failuresSeen:   map[string]string{},
 		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
