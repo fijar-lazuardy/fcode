@@ -191,6 +191,13 @@ func (a *App) paletteCommands() []paletteEntry {
 		add("theme|"+t, "Theme: "+strings.ToUpper(t[:1])+t[1:], detail, "appearance mode", func() { a.setTheme(t) })
 	}
 	a.paletteZoom(cmd)
+	for _, by := range projectSorts {
+		detail := ""
+		if by.id == a.prefs.Sidebar.Sort {
+			detail = "In use"
+		}
+		add("sort|"+by.id, "Sort projects: "+strings.ToLower(by.label), detail, "sidebar order", func() { a.sortProjects(by.id) })
+	}
 	if a.hasArchived() {
 		title := "Show archived threads"
 		if a.showArchived {
@@ -223,7 +230,7 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	if !th.IsListed() {
 		return // what follows arranges the sidebar
 	}
-	// A title is edited in its sidebar row, which a collapsed group hides.
+	// A title is edited in its sidebar row, which an archived thread may not have.
 	if slices.ContainsFunc(a.sidebarRows(), func(r sideRow) bool { return r.key == a.selected }) {
 		cmd(CmdRenameThread, "Rename thread", "title")
 	}

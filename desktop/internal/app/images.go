@@ -78,6 +78,11 @@ func (a *App) fetchAsset(ctx context.Context, e *Env, resource map[string]any) (
 	if err != nil {
 		return nil, err
 	}
+	return a.fetchAssetURL(ctx, e, url)
+}
+
+// fetchAssetURL is fetchAsset for a URL of assetURL.
+func (a *App) fetchAssetURL(ctx context.Context, e *Env, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

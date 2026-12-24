@@ -103,6 +103,8 @@ func (a *App) leaveGoneProject() {
 func (a *App) projectMenu(m *ui.Menu, e *Env, id string) {
 	m.Item("New Thread").OnClick(a.do(func() { a.choose(itemID("new", e.ID(), id)) }))
 	m.Item("Project Settings…").OnClick(a.do(func() { a.openProjectSettings(e, id) }))
+	m.Separator()
+	a.projectOrderMenu(m, projectKey(e, id))
 }
 
 // projectFailed shows why a change was not made: on the page if it is still

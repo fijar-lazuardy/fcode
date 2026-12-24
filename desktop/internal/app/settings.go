@@ -31,11 +31,12 @@ type prefs struct {
 
 	// SideChats are the item ids of side chats opened here that may still be
 	// unused, so that the next start deletes those a quit left behind.
-	SideChats []string `json:"openedSideChats,omitempty"`
-	Zoom      int      `json:"zoom,omitempty"`  // percent
-	Clock     string   `json:"clock,omitempty"` // one of clocks
-	NoWrap    bool     `json:"noWrap,omitempty"`
-	FoldWork  bool     `json:"foldWork,omitempty"`
+	SideChats []string     `json:"openedSideChats,omitempty"`
+	Zoom      int          `json:"zoom,omitempty"`  // percent
+	Clock     string       `json:"clock,omitempty"` // one of clocks
+	NoWrap    bool         `json:"noWrap,omitempty"`
+	FoldWork  bool         `json:"foldWork,omitempty"`
+	Sidebar   sidebarPrefs `json:"sidebar,omitzero"`
 
 	// Future settings (F2 scaffolding): keep zero values compatible.
 	// Appearance, keybindings will add fields here without

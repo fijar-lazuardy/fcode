@@ -69,6 +69,7 @@ func (a *App) reconcile() {
 	a.loadShownTrackers()
 	a.syncServerSettings()
 	a.syncProviderSignIn()
+	a.loadProjectIcons()
 	a.openCreated()
 	a.syncSideChats()
 	a.leaveGoneProject()

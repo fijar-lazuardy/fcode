@@ -164,6 +164,14 @@ The page keeps its port number unless that port is in use on this computer. It t
 
 If the server doesn't allow it, the client says so. Opening pages needs a server with its preview tunnel turned on, as it is by default, and a device that was paired with full access.
 
+## Arrange your projects
+
+Click a project in the sidebar to fold it away; it stays so after a restart. A folded project still shows the thread you have open, and says **needs you** or **running** when a hidden thread does. Of a project with many threads you see the most recent ones first, then **Show more**.
+
+Projects are sorted by name. **Sort Projects By** in a project's menu, also in Cmd/Ctrl+K, changes that to the project you last wrote in or to your own order. **Move Up** and **Move Down** make the order shown your own and change it. This arrangement belongs to this computer, not to the server, so your other devices keep theirs.
+
+A project shows the icon picked for it on another client, or the favicon the server finds in its folder.
+
 ## Project settings
 
 Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.

@@ -150,7 +150,7 @@ type App struct {
 	deleting        *ui.Signal[bool]                         // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
-	groupCollapse   map[string]bool // sidebar Working/Settled groups the user toggled, by key
+	groupCollapse   map[string]bool // sidebar groups and long lists the user opened or closed, by key
 	sidebarErr      string
 	sides           sideChats
 	commands        *command.State
@@ -158,7 +158,8 @@ type App struct {
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs
-	systemHours     int // 12 or 24 as the system writes times, 0 if unknown
+	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
+	projectIcons    map[string]*projectPicture // by projectPictureKey
 	badge           int
 	title           string // last window title set
 	nextAttachment  int
@@ -244,6 +245,7 @@ func New(opts Options) *App {
 		images:          map[string]*imageState{},
 		openWork:        map[string]*openWork{},
 		places:          map[string]*timelinePlace{},
+		projectIcons:    map[string]*projectPicture{},
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),

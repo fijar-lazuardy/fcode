@@ -51,6 +51,9 @@ func TestAThreadOfFilesAloneIsNamedAfterThem(t *testing.T) {
 // holdUploads has uploads wait until the test lets each through.
 func (h *harness) holdUploads() (started chan string, let chan struct{}) {
 	h.takeUploads()
+	for _, p := range h.a.envs[0].shell.Projects { // no icons to load meanwhile
+		h.a.projectIcons[projectPictureKey(h.a.envs[0], p)] = &projectPicture{}
+	}
 	started, let = make(chan string), make(chan struct{})
 	h.a.opts.spawn = func(fn func()) { go fn() }
 	h.a.opts.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
