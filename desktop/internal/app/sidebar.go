@@ -57,22 +57,19 @@ func (a *App) hasArchived() bool {
 	})
 }
 
-// sorted is the sidebar's order: projects by title, then pinned threads
-// before the rest, each newest first. Archived and child threads are left out.
-// Called with e.mu held.
+// sorted is the sidebar's order below the Pinned section: projects by title and
+// their threads newest first, without archived and child threads. Called with
+// e.mu held.
 func (e *Env) sorted() ([]state.Project, []state.ThreadSummary) {
 	projects := slices.Clone(e.shell.Projects)
 	slices.SortFunc(projects, func(x, y state.Project) int {
 		return strings.Compare(strings.ToLower(x.Title), strings.ToLower(y.Title))
 	})
-	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), func(t state.ThreadSummary) bool { return t.IsArchived() || !t.IsListed() })
-	// ISO timestamps sort as strings.
-	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int {
-		if x.IsPinned() != y.IsPinned() {
-			return boolOrder(x.IsPinned())
-		}
-		return strings.Compare(y.UpdatedAt, x.UpdatedAt)
+	threads := slices.DeleteFunc(slices.Clone(e.shell.Threads), func(t state.ThreadSummary) bool {
+		return t.IsArchived() || !t.IsListed() || sidebarHeading(t) == pinnedHeading
 	})
+	// ISO timestamps sort as strings.
+	slices.SortStableFunc(threads, func(x, y state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
 	return projects, threads
 }
 
@@ -90,9 +87,15 @@ func (e *Env) archived(projectID string) []state.ThreadSummary {
 
 // threadOrder lists the sidebar's thread item ids top to bottom.
 func (a *App) threadOrder() []string {
-	var ids []string
 	for _, e := range a.envs {
 		e.lock()
+		defer e.unlock()
+	}
+	var ids []string
+	for _, p := range a.pinned() {
+		ids = append(ids, itemID("thread", p.env.ID(), p.ID))
+	}
+	for _, e := range a.envs {
 		projects, threads := e.sorted()
 		for _, p := range projects {
 			for _, t := range threads {
@@ -106,7 +109,6 @@ func (a *App) threadOrder() []string {
 				}
 			}
 		}
-		e.unlock()
 	}
 	return ids
 }
@@ -126,18 +128,25 @@ type sideRow struct {
 type rowKind int
 
 const (
-	projectRow rowKind = iota
-	emptyRow           // an environment without projects
+	pinnedRow rowKind = iota // the heading of the Pinned section
+	projectRow
+	emptyRow // an environment without projects
 	groupRow
 	threadItem
 )
 
-// sidebarRows lists the sidebar top to bottom. Within a project: a Working
-// group (active or waiting on the user), the open threads, then a collapsed
-// Settled group. Pinned threads stay in the open list so they are always
-// visible. Called with every env locked.
+// sidebarRows lists the sidebar top to bottom: the pinned threads of every
+// project, then the projects. Within a project: a Working group (active or
+// waiting on the user), the open threads, then a collapsed Settled group.
+// Called with every env locked.
 func (a *App) sidebarRows() []sideRow {
 	var rows []sideRow
+	for i, p := range a.pinned() {
+		if i == 0 {
+			rows = append(rows, sideRow{kind: pinnedRow, key: "pinned"})
+		}
+		rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", p.env.ID(), p.ID), env: p.env, id: p.ID})
+	}
 	for _, e := range a.envs {
 		projects, threads := e.sorted()
 		project := func(id string) {
@@ -166,22 +175,22 @@ func (a *App) sidebarRows() []sideRow {
 				}
 			}
 			var working, open, settled []state.ThreadSummary
-			for _, th := range threads { // already pinned first
+			for _, th := range threads {
 				if th.ProjectID != p.ID {
 					continue
 				}
-				switch {
-				case th.IsWorking():
+				switch sidebarHeading(th) {
+				case workingHeading:
 					working = append(working, th)
-				case th.IsSettled() && !th.IsPinned():
+				case settledHeading:
 					settled = append(settled, th)
 				default:
 					open = append(open, th)
 				}
 			}
-			group("working", "Working", working, false)
+			group("working", workingHeading, working, false)
 			add(open)
-			group("settled", "Settled", settled, true)
+			group("settled", settledHeading, settled, true)
 			if a.showArchived {
 				add(e.archived(p.ID))
 			}
@@ -192,6 +201,8 @@ func (a *App) sidebarRows() []sideRow {
 
 func (a *App) sideRow(r sideRow) {
 	switch r.kind {
+	case pinnedRow:
+		pinnedHeader()
 	case projectRow:
 		a.projectHeader(r.env, r.id)
 	case emptyRow:
@@ -209,8 +220,7 @@ func (a *App) threadGroup(r sideRow) {
 	count := live(a, func() string {
 		n := 0
 		for _, th := range r.env.shell.Threads {
-			if th.ProjectID == r.id && !th.IsArchived() && th.IsListed() &&
-				(r.label == "Working" && th.IsWorking() || r.label == "Settled" && !th.IsWorking() && th.IsSettled() && !th.IsPinned()) {
+			if th.ProjectID == r.id && !th.IsArchived() && th.IsListed() && sidebarHeading(th) == r.label {
 				n++
 			}
 		}
@@ -254,10 +264,7 @@ func (a *App) projectHeader(e *Env, projectID string) {
 	title := live(a, func() string {
 		for _, p := range e.shell.Projects {
 			if p.ID == projectID {
-				if len(a.envs) > 1 {
-					return p.Title + " · " + e.Label()
-				}
-				return p.Title
+				return a.projectName(e, p)
 			}
 		}
 		return e.Label()
@@ -282,6 +289,7 @@ type threadShown struct {
 	unread       bool
 	snoozed      bool   // until a time that passes by itself
 	driver, name string // of the provider; empty while unknown
+	from         string // the project of a row in the Pinned section
 }
 
 func (a *App) threadRow(e *Env, threadID string) {
@@ -292,6 +300,7 @@ func (a *App) threadRow(e *Env, threadID string) {
 		out.ThreadSummary, _ = e.summary(threadID)
 		out.unread = out.IsUnread() && a.selected != id
 		out.snoozed = out.IsSnoozed(time.Now())
+		out.from = a.pinnedFrom(e, out.ThreadSummary)
 		if prov, ok := e.config.Provider(out.ProviderInstanceID); ok {
 			out.driver, out.name = prov.Driver, prov.Name()
 		}
@@ -339,12 +348,12 @@ func (a *App) threadRowContent(th threadShown) {
 			case th.IsSettled() || th.IsArchived():
 				text.Style(style.TextColor(style.Palette.TextMuted))
 			}
-			if th.IsPinned() {
+			if th.IsPinned() && th.from == "" {
 				ui.Icon(iconPin).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Label("Pinned")
 			}
 			threadStatusMark(th)
 		})
-		a.threadMeta(th.ThreadSummary)
+		a.threadMeta(th)
 	})
 }
 
@@ -365,15 +374,25 @@ func threadStatusMark(th threadShown) {
 	}
 }
 
-// threadMeta is the second line of a thread row: the branch, its pull request,
-// and when the thread last changed.
-func (a *App) threadMeta(th state.ThreadSummary) {
+// threadMeta is what stands below a thread's title: the branch, its pull
+// request, and when the thread last changed. A pinned row says its project first.
+func (a *App) threadMeta(th threadShown) {
 	branch := ""
 	if th.Branch != nil {
 		branch = *th.Branch
 	}
 	pr, hasPR := th.LinkedPullRequest()
-	if branch == "" && !hasPR && relTime(th.UpdatedAt) == "" {
+	age := func() {
+		ui.Text(live(a, func() string { return relTime(th.UpdatedAt) })).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
+	}
+	if th.from != "" {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconFolder).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+			ui.Text(th.from).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
+			age()
+		})
+	}
+	if branch == "" && !hasPR && (th.from != "" || relTime(th.UpdatedAt) == "") {
 		return
 	}
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -387,7 +406,9 @@ func (a *App) threadMeta(th state.ThreadSummary) {
 			ui.Textf("#%d", pr.Number).Style(style.FontSize(10), style.TextColor(color), style.NoWrap(true))
 		}
 		ui.Spacer()
-		ui.Text(live(a, func() string { return relTime(th.UpdatedAt) })).Style(style.FontSize(10), style.TextColor(pal.subtle), style.NoWrap(true))
+		if th.from == "" {
+			age()
+		}
 	})
 }
 

@@ -62,11 +62,11 @@ func TestSidebarRowsFitTheirWidth(t *testing.T) {
 	}
 	pr := func(n int) *state.LinkedPR { return &state.LinkedPR{Repository: "acme/app", Number: n} }
 	h.shell([]state.Project{project}, []state.ThreadSummary{
-		{ID: "t1", ProjectID: "p1", Title: "A " + long, UpdatedAt: ago(11), PinnedAt: pinned, ActiveRunID: &run,
+		{ID: "t1", ProjectID: "p1", Title: "A " + long, UpdatedAt: ago(11), PinnedAt: pinned, SnoozedUntil: ptr("2999-01-01T00:00:00Z"), ActiveRunID: &run,
 			Branch: ptr("improvement/revive-disbursement-flow"), BranchPullRequest: pr(3928)},
 		{ID: "t2", ProjectID: "p1", Title: "B " + long, UpdatedAt: ago(12), PendingRuntimeRequest: &state.PendingRequest{},
 			Branch: ptr("feature/kiosbank-disbursement"), BranchPullRequest: pr(3884)},
-		{ID: "t3", ProjectID: "p1", Title: "C " + long, UpdatedAt: ago(13), PinnedAt: pinned,
+		{ID: "t3", ProjectID: "p1", Title: "C " + long, UpdatedAt: ago(13),
 			Branch: ptr("feature/a-branch-without-a-pull-request")},
 		{ID: "t4", ProjectID: "p1", Title: "D " + long, UpdatedAt: ago(14), BranchPullRequest: pr(3777)},
 		{ID: "t5", ProjectID: "p1", Title: strings.Repeat("unbroken", 8), UpdatedAt: ago(15)},
