@@ -68,7 +68,7 @@ func titleStatus(e *Env, id string) string {
 			continue
 		}
 		switch {
-		case s.PendingRuntimeRequest != nil:
+		case s.NeedsUser():
 			return "needs you"
 		case s.ActiveRunID != nil:
 			return "running"

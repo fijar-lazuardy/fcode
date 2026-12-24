@@ -174,7 +174,7 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 		}
 		if th != nil {
 			plan, ok := th.OpenPlan()
-			out.canImplement = ok && plan.ID == it.PlanID
+			out.canImplement = ok && plan.ID == it.PlanID && !a.readOnly(e)
 			out.enabled = out.canImplement && e.conn.Kind == session.Ready && !a.sending && !a.changingMode(e, th) && !a.implementing[plan.ID]
 		}
 		return out

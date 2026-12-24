@@ -176,10 +176,7 @@ func (a *App) composer(e *Env) {
 	})
 
 	ui.Column().Style(style.Gap(8), style.Padding(4, 0, 16, 0)).Children(func() {
-		sendErr := live(a, func() string { return a.sendErr })
-		ui.Show(func() bool { return sendErr() != "" }, func() {
-			ui.Text(sendErr).Style(style.TextColor(style.Palette.Danger))
-		})
+		a.sendError()
 		if !inThread {
 			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() { a.workspacePicker(e) })
 		}
@@ -265,6 +262,13 @@ func (a *App) composer(e *Env) {
 				})
 			})
 		})
+	})
+}
+
+func (a *App) sendError() {
+	sendErr := live(a, func() string { return a.sendErr })
+	ui.Show(func() bool { return sendErr() != "" }, func() {
+		ui.Text(sendErr).Style(style.TextColor(style.Palette.Danger))
 	})
 }
 

@@ -69,7 +69,8 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 			}, func() { a.choose(id) }})
 		}
 		for _, th := range e.shell.Threads {
-			if itemID("thread", e.ID(), th.ID) != a.selected {
+			// A child thread is reached from its parent, except to answer it.
+			if itemID("thread", e.ID(), th.ID) != a.selected && (th.IsListed() || th.PendingRuntimeRequest != nil) {
 				rows = append(rows, row{e, th, titles[th.ProjectID]})
 			}
 		}
@@ -94,7 +95,7 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 			detail, keywords = append(detail, number), append(keywords, number)
 		}
 		switch {
-		case r.th.PendingRuntimeRequest != nil:
+		case r.th.NeedsUser():
 			detail = append(detail, "needs you")
 		case r.th.ActiveRunID != nil:
 			detail = append(detail, "running")
@@ -176,6 +177,9 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	}
 	cmd(CmdFind, "Find in thread", "search text messages").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
+	if !th.IsListed() {
+		return // what follows arranges the sidebar
+	}
 	// A title is edited in its sidebar row, which a collapsed group hides.
 	if slices.ContainsFunc(a.sidebarRows(), func(r sideRow) bool { return r.key == a.selected }) {
 		cmd(CmdRenameThread, "Rename thread", "title")
