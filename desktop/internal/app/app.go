@@ -94,6 +94,8 @@ type App struct {
 	projectID       string
 	sidebarWidth    *ui.Signal[float32]
 	md              markdown.Options
+	replyMD         markdown.Options              // md, with the pictures of an agent\'s reply
+	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
 	savedDrafts     map[string]savedDraft         // drafts as last written to disk
 	draftsSaving    bool                          // a save is waiting or being written
@@ -196,6 +198,7 @@ func New(opts Options) *App {
 		stopping:        map[string]bool{},
 		pagesOpening:    map[string]bool{},
 		selection:       ui.NewSignal(state.Citation{}),
+		viewing:         ui.NewSignal(imageRef{}),
 		quotes:          map[string][]quote{},
 		scriptsStarting: map[string]bool{},
 		scriptsStarted:  map[string]time.Time{},
@@ -226,8 +229,11 @@ func New(opts Options) *App {
 		usage:           newUsagePage(),
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
-	a.md.Extensions = parser.Default | parser.ExtDollarMath
-	a.md.Math = func(tex string) { mathBlock(tex) }
+	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
+		md.Extensions = parser.Default | parser.ExtDollarMath
+		md.Math = func(tex string) { mathBlock(tex) }
+	}
+	a.replyMD.Block = a.replyImages
 	return a
 }
 
@@ -314,6 +320,7 @@ func (a *App) View() {
 		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret)
 	})
 	a.deleteDialog()
+	a.imageViewer()
 	a.commandPalette()
 }
 

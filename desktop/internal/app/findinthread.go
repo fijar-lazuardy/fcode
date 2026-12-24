@@ -64,7 +64,7 @@ func (a *App) openFind() {
 
 func (a *App) closeFind() {
 	a.find = findState{query: a.find.query}
-	a.md.Reveal = nil
+	a.replyMD.Reveal = nil
 }
 
 // closeFindBar closes it from within its page.
@@ -169,11 +169,11 @@ func (a *App) syncFind() {
 		}
 		f.total += r.n
 	}
-	a.md.Reveal = nil
+	a.replyMD.Reveal = nil
 	if f.item != "" && a.refs.timeline != nil {
 		// A timeline at its end would follow a reply away from the match. The
 		// hold is for one layout, so the reply has to grow in that one too.
-		a.md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce}
+		a.replyMD.Reveal = &markdown.Reveal{Unit: markdown.AtOnce}
 		a.refs.timeline.HoldPlace()
 	}
 }
