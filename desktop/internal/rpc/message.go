@@ -125,10 +125,15 @@ func failError(raw json.RawMessage) *FailError {
 	var fields struct {
 		Tag     string `json:"_tag"`
 		Message string `json:"message"`
+		Detail  string `json:"detail"`
 	}
 	_ = json.Unmarshal(raw, &fields)
 	if fields.Tag == "" {
 		fields.Tag = "Fail"
+	}
+	// Errors that compute their message, as Git's, send only its parts.
+	if fields.Message == "" {
+		fields.Message = fields.Detail
 	}
 	return &FailError{Tag: fields.Tag, Message: fields.Message, Raw: raw}
 }
