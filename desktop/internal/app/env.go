@@ -56,6 +56,7 @@ type Env struct {
 	tasks   tasksState
 	runs    runsState
 	dev     devServers
+	upkeep  upkeep
 	pending int // threads waiting on the user
 
 	forwards []openForward // web pages open to this computer; main thread only
@@ -179,6 +180,7 @@ func (e *Env) stop() {
 	if e.dev.sub != nil {
 		e.dev.sub.Close()
 	}
+	e.closeUpkeep()
 	e.unlock()
 	for _, f := range e.forwards {
 		f.Close()

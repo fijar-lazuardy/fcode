@@ -220,6 +220,18 @@ The **Files** tab of the changes panel previews images, Markdown, CSV and TSV ta
 
 Deleting worktrees is off until you turn a rule on. The server then clears them away within the hour, and right after a change here. Commits and branches stay, but files that Git ignores, such as `.env`, are gone for good unless you choose to keep worktrees with **any file not in Git**. A project with rules of its own keeps using those.
 
+## Look after a server
+
+**Settings → Maintenance** shows, for each connected server, how large its database is, which provider CLIs are installed, and which programs it runs with what CPU and memory they use.
+
+**Clean up now** runs the cleanup that otherwise runs every hour, by the rules under **Settings → Worktrees**. It says what the rules delete before you confirm, and **Details** shows what the last run deleted or kept, and why. The size of attachments is not shown, and that of a worktree only where the last run measured it.
+
+**Update** installs the newest version of a provider's CLI once its running work is done. Where the server cannot do that itself, you see the command to run on it. The server itself is updated on its machine, with `git pull` and `packaging/install.sh`.
+
+**Stop** asks a program to end; one that keeps running can be forced. Listing programs needs the resource monitor, which `packaging/install.sh` does not build. On the server, in the folder of the repository, run `cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml`, then restart the server.
+
+**Show errors** reads the server's log for its latest errors. **Copy report** puts versions, load, programs and errors on the clipboard for a bug report. It leaves out commands and folders and hides what looks like a password, key or address, but read it through before you share it.
+
 ## Notifications
 
 While the window is in the background, the client notifies you when a turn finishes or fails, or when an agent needs your approval or asks a question. Click the notification to open the thread. The app icon's badge counts the threads waiting on you, where the dock supports it. macOS asks for permission the first time.

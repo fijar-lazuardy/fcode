@@ -130,7 +130,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** Snooze presets (used in the menu and palette, with a custom time, and edited in Settings)
 - [ ] **M** Thread title instructions / text generators (instructions, the model for generated text, and auto-settle land; text generators and a model's reasoning level do not)
 - [ ] **M** Secrets (1Password etc.)
-- [ ] **M** Storage / maintenance / diagnostics pages
+- [x] **M** Storage / maintenance / diagnostics pages (one Maintenance page: database size, cleanup, provider CLI versions and updates, processes, recent errors, a report to copy; no sizes of attachments and worktrees, for which there is no RPC, no shrinking of the database, usage over time, slow spans or updating the server itself)
 - [x] **M** About page (version, open-source licenses)
 - [ ] **D** Appearance extras: custom themes, CSS editor, font picker, contrast
 - [ ] **D** Connections / linked environments / load balancing (one server)

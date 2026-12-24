@@ -36,6 +36,8 @@ type Provider struct {
 	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
 	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 	SupportsTextGeneration    *bool    `json:"supportsTextGeneration"` // nil means it does
+
+	ProviderVersions
 }
 
 // ProviderAuth is a provider's sign-in and the account it names.
@@ -126,6 +128,7 @@ type Config struct {
 	scriptOverrides map[string]json.RawMessage
 	worktreeCleanup json.RawMessage
 	storageCleanup  CleanupRules
+	FileCleanup     FileCleanup
 	snoozePresets   *[]json.RawMessage // nil from a server without them
 }
 
@@ -183,7 +186,10 @@ type configSettings struct {
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
 	SnoozePresets            *[]json.RawMessage          `json:"snoozePresets"`
 	WorktreeCleanup          json.RawMessage             `json:"worktreeCleanup"`
-	StorageCleanup           CleanupRules                `json:"storageCleanup"`
+	StorageCleanup           struct {
+		CleanupRules
+		FileCleanup
+	} `json:"storageCleanup"`
 	ThreadSettings
 }
 
@@ -194,7 +200,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.instances = s.ProviderInstances
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
 	c.snoozePresets, c.ThreadSettings = s.SnoozePresets, s.ThreadSettings
-	c.worktreeCleanup, c.storageCleanup = s.WorktreeCleanup, s.StorageCleanup
+	c.worktreeCleanup, c.storageCleanup, c.FileCleanup = s.WorktreeCleanup, s.StorageCleanup.CleanupRules, s.StorageCleanup.FileCleanup
 	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}

@@ -173,6 +173,7 @@ var settingsGroups = []settingsGroup{
 	{"Connections", []settingsPage{
 		{"Servers", iconServer, (*App).serverSettings},
 		{"Paired devices", iconShieldCheck, (*App).deviceSettings},
+		{maintenancePage, iconWrench, (*App).maintenanceSettings},
 	}},
 	{"", []settingsPage{
 		{"About", iconInfo, (*App).aboutSettings},
