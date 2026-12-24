@@ -144,6 +144,12 @@ func appMenu(a *app.App) *mygo.Menu {
 			{Role: mygo.RoleClose},
 		}},
 		{Role: mygo.RoleEditMenu},
+		// The zoom roles would do nothing here: they are for web pages.
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			item("Zoom In", "CmdOrCtrl+Plus", app.CmdZoomIn),
+			item("Zoom Out", "CmdOrCtrl+-", app.CmdZoomOut),
+			item("Actual Size", "CmdOrCtrl+0", app.CmdZoomReset),
+		}},
 		{Label: "Thread", Submenu: []*mygo.MenuItem{
 			item("Focus Message Box", "CmdOrCtrl+L", app.CmdFocusComposer),
 			item("Stash Message", "CmdOrCtrl+S", app.CmdStash),

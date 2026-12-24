@@ -21,7 +21,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** Answer an agent's question (`user_input`)
 - [x] **M** Answer an agent's secret and link requests (typed values and pairing codes; no 1Password references, no minted codes)
-- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (no "N steps" grouping, no live output)
+- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (steps between two messages can fold into one line, off by default; no live output)
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
@@ -132,6 +132,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Secrets (1Password etc.)
 - [x] **M** Storage / maintenance / diagnostics pages (one Maintenance page: database size, cleanup, provider CLI versions and updates, processes, recent errors, a report to copy; no sizes of attachments and worktrees, for which there is no RPC, no shrinking of the database, usage over time, slow spans or updating the server itself)
 - [x] **M** About page (version, open-source licenses)
+- [x] **M** Display options: zoom, 12 or 24 hour times, word wrap, folded tool activity (kept on the device; fields to type a time in follow the system, a fold covers the steps between two messages rather than a whole turn, and hiding tool calls or changing the chat width is left out)
 - [ ] **D** Appearance extras: custom themes, CSS editor, font picker, contrast
 - [ ] **D** Connections / linked environments / load balancing (one server)
 - [ ] **D** SnapShot, Voice, Browser import, Labs/Beta

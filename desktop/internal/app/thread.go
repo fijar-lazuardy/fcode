@@ -211,22 +211,39 @@ func (a *App) timeline(e *Env) {
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.
-		ids := ui.NewMemoFunc(live(a, func() []string {
+		rows := ui.NewMemoFunc(live(a, func() []timelineRow {
 			th := a.loaded(e)
 			if th == nil {
 				return nil
 			}
-			ids := make([]string, len(th.Visible))
-			for i, r := range th.Visible {
-				ids[i] = r.SourceItemID
+			return a.timelineRows(th)
+		}), slices.Equal)
+		ids := ui.NewMemoFunc(func() []string {
+			ids := make([]string, len(rows.Get()))
+			for i, r := range rows.Get() {
+				ids[i] = r.id
 			}
 			return ids
-		}), slices.Equal)
-		news := a.firstNew(e)
+		}, slices.Equal)
+		news := a.newsRow(e, rows)
 		wentToNews, newsInView := ui.NewSignal(false), ui.NewSignal(false)
 		var line *ui.Element // while its row is made
 		var list *ui.ListElement[string, string]
+		newsAbove := func(id string) {
+			ui.Show(func() bool { return news() == id }, func() {
+				el := newsLine()
+				line = &el
+				ui.OnCleanup(func() { line = nil })
+			})
+		}
 		list = ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			if isFold(id) {
+				centered(func() {
+					newsAbove(id)
+					a.foldedWork(e, id, rows)
+				})
+				return
+			}
 			var last state.TurnItem // shown until a row that lost its item goes
 			at := 0                 // where the item was last
 			item := ui.NewMemoFunc(live(a, func() state.TurnItem {
@@ -245,11 +262,7 @@ func (a *App) timeline(e *Env) {
 				return last
 			}), sameItem)
 			centered(func() {
-				ui.Show(func() bool { return news() == id }, func() {
-					el := newsLine()
-					line = &el
-					ui.OnCleanup(func() { line = nil })
-				})
+				newsAbove(id)
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
@@ -409,7 +422,7 @@ func failureText(raw json.RawMessage) string {
 	_ = json.Unmarshal(raw, &item)
 	text := firstNonEmpty(strings.TrimSpace(item.Failure.Message), "Error")
 	if at, err := time.Parse(time.RFC3339, item.Failure.ResetAt); err == nil {
-		text += "\nRetry after " + at.Local().Format("Jan 2, 15:04") + "."
+		text += "\nRetry after " + state.DateClock(at.Local()) + "."
 	}
 	return text
 }

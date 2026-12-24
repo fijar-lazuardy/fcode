@@ -233,7 +233,7 @@ func taskRuns(t state.ScheduledTask) string {
 		if err != nil {
 			return ""
 		}
-		return tm.Local().Format("Jan 2, 15:04")
+		return state.DateClock(tm.Local())
 	}
 	next := at(t.NextRunAt)
 	switch {

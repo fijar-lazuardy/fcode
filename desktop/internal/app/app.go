@@ -158,6 +158,7 @@ type App struct {
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs
+	systemHours     int // 12 or 24 as the system writes times, 0 if unknown
 	badge           int
 	title           string // last window title set
 	nextAttachment  int
@@ -340,6 +341,7 @@ func (a *App) View() {
 		p := c.Preferences() // the desktop's text scale
 		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p)), fcodeTheme(ui.DarkTheme().WithPreferences(p)))
 	})
+	a.display(c)
 	var tick func()
 	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
 	c.After(30*time.Second, tick)

@@ -353,7 +353,7 @@ func (v spendView) summary() {
 
 func (v spendView) pointLabel(at time.Time) string {
 	if v.r.Window.Hourly {
-		return at.Format("3 PM")
+		return state.Hour(at)
 	}
 	return at.Format("Jan 2")
 }
@@ -468,7 +468,7 @@ func (v spendView) pointCard(p state.SpendPoint) {
 		}
 		at := p.At.Format("Mon, Jan 2")
 		if v.r.Window.Hourly {
-			at = p.At.Format("Jan 2, 3:04 PM")
+			at = state.DateClock(p.At)
 		}
 		row(at, v.format(v.of(p.SpendAmount)), func() {})
 		for _, r := range v.r.Providers {
@@ -605,7 +605,7 @@ func (v spendView) pointRows(unit string) {
 		}
 		label := p.At.Format("Mon, Jan 2")
 		if v.r.Window.Hourly {
-			label = p.At.Format("Jan 2, 3:04 PM")
+			label = state.DateClock(p.At)
 		}
 		spendRow("", func() { ui.Text(label).Style(s.SingleLine(true)) },
 			state.FormatUSD(p.Cost), v.share(p.SpendAmount), state.FormatTokens(float64(p.Tokens)), false)

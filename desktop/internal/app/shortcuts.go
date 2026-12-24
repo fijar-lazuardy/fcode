@@ -28,6 +28,9 @@ const (
 	CmdCopyReference
 	CmdStash
 	CmdSearchFiles
+	CmdZoomIn
+	CmdZoomOut
+	CmdZoomReset
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -55,6 +58,9 @@ func (a *App) HasOpenThread() bool {
 func (a *App) SetThreadMenuEnabled(fn func(bool)) { a.setThreadMenuEnabled = fn }
 
 func (a *App) run(cmd Command) {
+	if a.runZoom(cmd) {
+		return
+	}
 	if len(a.envs) == 0 {
 		return
 	}
@@ -134,6 +140,8 @@ func shortcutHelp() [][2]string {
 		{cmd + ".", "Stop the running turn"},
 		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
 		{cmd + "[ / " + cmd + "]", "Back / forward"},
+		{cmd + "+ / " + cmd + "−", "Zoom in / out"},
+		{cmd + "0", "Actual size"},
 		{cmd + ",", "Settings"},
 	}
 }
@@ -161,6 +169,7 @@ func (a *App) shortcuts() {
 	bind(0, ui.KeyForward, CmdForward)
 	bind(ui.Cmd, ui.KeyComma, CmdSettings)
 	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
+	zoomShortcuts(bind)
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the

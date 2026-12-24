@@ -247,7 +247,7 @@ func (a *App) detailsContent(e *Env) {
 		fact("Started", func() string {
 			th, _ := e.summary(a.threadID)
 			if at, err := time.Parse(time.RFC3339, th.CreatedAt); err == nil {
-				return at.Local().Format("Jan 2, 2006, 15:04")
+				return at.Local().Format("Jan 2, 2006, ") + state.Clock(at.Local())
 			}
 			return ""
 		})

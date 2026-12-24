@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 var themes = []string{"system", "light", "dark"}
@@ -31,6 +32,10 @@ type prefs struct {
 	// SideChats are the item ids of side chats opened here that may still be
 	// unused, so that the next start deletes those a quit left behind.
 	SideChats []string `json:"openedSideChats,omitempty"`
+	Zoom      int      `json:"zoom,omitempty"`  // percent
+	Clock     string   `json:"clock,omitempty"` // one of clocks
+	NoWrap    bool     `json:"noWrap,omitempty"`
+	FoldWork  bool     `json:"foldWork,omitempty"`
 
 	// Future settings (F2 scaffolding): keep zero values compatible.
 	// Appearance, keybindings will add fields here without
@@ -46,6 +51,9 @@ func loadPrefs(path string) prefs {
 	}
 	if !slices.Contains(themes, p.Theme) {
 		p.Theme = "system"
+	}
+	if !slices.Contains(clocks, p.Clock) {
+		p.Clock = ""
 	}
 	if p.Version == 0 {
 		p.Version = prefsVersion
@@ -249,6 +257,7 @@ func (a *App) appearanceSettings() {
 				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
 		})
 	})
+	a.displaySettings()
 }
 
 func (a *App) serverSettings() {
@@ -448,7 +457,7 @@ func (d deviceSession) details() string {
 	case d.Connected:
 		parts = append(parts, "Connected now")
 	case err == nil:
-		parts = append(parts, "Last seen "+at.Local().Format("Jan 2, 15:04"))
+		parts = append(parts, "Last seen "+state.DateClock(at.Local()))
 	default:
 		parts = append(parts, "Never connected")
 	}

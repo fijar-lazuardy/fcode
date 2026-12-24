@@ -190,6 +190,7 @@ func (a *App) paletteCommands() []paletteEntry {
 		}
 		add("theme|"+t, "Theme: "+strings.ToUpper(t[:1])+t[1:], detail, "appearance mode", func() { a.setTheme(t) })
 	}
+	a.paletteZoom(cmd)
 	if a.hasArchived() {
 		title := "Show archived threads"
 		if a.showArchived {
