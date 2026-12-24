@@ -33,6 +33,8 @@ type Provider struct {
 
 	UnavailableReason string `json:"unavailableReason"`
 
+	Setup ProviderSetup `json:"setup"`
+
 	SupportedRuntimeModes     []string `json:"supportedRuntimeModes"`
 	ShowInteractionModeToggle *bool    `json:"showInteractionModeToggle"`
 	SupportsTextGeneration    *bool    `json:"supportsTextGeneration"` // nil means it does
@@ -43,6 +45,8 @@ type Provider struct {
 // ProviderAuth is a provider's sign-in and the account it names.
 type ProviderAuth struct {
 	Status      string `json:"status"` // authenticated, unauthenticated or unknown
+	Label       string `json:"label"`  // the kind of account
+	CanLogout   *bool  `json:"canLogout"`
 	Email       string `json:"email"`
 	WorkspaceID string `json:"workspaceId"`
 }
@@ -153,8 +157,23 @@ type projectModels struct {
 // instanceSettings is whether a provider is on for the whole server. Its status
 // does not say: the server also runs one that is on for a single project.
 type instanceSettings struct {
-	Enabled *bool           `json:"enabled"`
-	Config  json.RawMessage `json:"config"`
+	Driver      string          `json:"driver"`
+	DisplayName string          `json:"displayName"`
+	Enabled     *bool           `json:"enabled"`
+	Config      json.RawMessage `json:"config"`
+	Environment []struct {
+		Name string `json:"name"`
+	} `json:"environment"`
+	raw json.RawMessage // all of it, for sending it back
+}
+
+func (i *instanceSettings) UnmarshalJSON(raw []byte) error {
+	type plain instanceSettings
+	if err := json.Unmarshal(raw, (*plain)(i)); err != nil {
+		return err
+	}
+	i.raw = slices.Clone(raw)
+	return nil
 }
 
 func (i instanceSettings) off() bool {
@@ -356,18 +375,7 @@ func (c *Config) ProvidersFor(projectID string) []Provider {
 // OfferedModels are the provider's models to choose from: without those the
 // user hid, in the order the user gave them. Custom models cannot be hidden.
 func (c *Config) OfferedModels(p Provider) []Model {
-	prefs := c.modelVisibility[p.InstanceID]
-	out := slices.DeleteFunc(slices.Clone(p.Models), func(m Model) bool {
-		return !m.IsCustom && slices.Contains(prefs.HiddenModels, m.Slug)
-	})
-	place := func(m Model) int {
-		if i := slices.Index(prefs.ModelOrder, m.Slug); i >= 0 {
-			return i
-		}
-		return len(prefs.ModelOrder)
-	}
-	slices.SortStableFunc(out, func(x, y Model) int { return place(x) - place(y) })
-	return out
+	return slices.DeleteFunc(c.ModelsInOrder(p), func(m Model) bool { return c.ModelHidden(p.InstanceID, m) })
 }
 
 // NewThreadModel picks the model for a new thread: the project's default, the

@@ -98,7 +98,7 @@ An agent can also ask to link another machine, so agents on this server can work
 
 ## When a provider or run fails
 
-A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. Sign in to a provider on the server.
+A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. **Settings → Providers**, described below, says how to fix it.
 
 ## Start a thread from an issue
 
@@ -231,6 +231,14 @@ Deleting worktrees is off until you turn a rule on. The server then clears them 
 **Stop** asks a program to end; one that keeps running can be forced. Listing programs needs the resource monitor, which `packaging/install.sh` does not build. On the server, in the folder of the repository, run `cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml`, then restart the server.
 
 **Show errors** reads the server's log for its latest errors. **Copy report** puts versions, load, programs and errors on the clipboard for a bug report. It leaves out commands and folders and hides what looks like a password, key or address, but read it through before you share it.
+
+## Providers
+
+**Settings → Providers** lists the agents each server can run, with their version and whether they are signed in. Open one to see what is wrong with it, rename it, set the path of its program or its home folder, and choose which of its models the pickers show and in what order. Turning a provider off, removing it, or changing its program or folder stops the threads working with it; the app says so first.
+
+Some providers, such as Cursor, can be signed in from here: open the page on this computer, and if its last step does not load, paste that page's address back. For the others, copy the command shown and run it on the server, then **Check again**.
+
+For a second account of Codex or Claude, add another provider and give it a home folder of its own before you sign in. Keys saved for a provider stay on the server and are never shown.
 
 ## Notifications
 

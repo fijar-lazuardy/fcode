@@ -120,7 +120,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
-- [ ] **M** Providers: add/configure instances, auth from the client
+- [x] **M** Providers: add/configure instances, auth from the client (status, on/off, name, program path, home folder, models shown and their order, sign-in by link, code or key; environment variables and keys, other driver options, custom models, accent color, installing or updating a CLI, agents from the ACP registry, sign-ins that need a terminal, and settings for one project do not)
 - [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)

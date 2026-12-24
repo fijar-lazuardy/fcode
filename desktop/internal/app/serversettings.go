@@ -26,6 +26,10 @@ type setting struct {
 	title  string
 	detail func() string
 	wide   bool // the control goes below the text
+
+	fixed func(p *state.ManagedPolicy) bool // more that locks it; nil for nothing
+	// send saves a change of a setting that is not sent as a patch.
+	send func(patch map[string]any, done func(error))
 }
 
 func (r setting) id() string { return r.e.ID() + "/" + r.key }
@@ -33,7 +37,7 @@ func (r setting) id() string { return r.e.ID() + "/" + r.key }
 // locked is called with the environment locked, as from live.
 func (r setting) locked() bool {
 	p := r.e.config.Policy
-	return p.Locks(r.key) || r.within != "" && p.Locks(r.within)
+	return p.Locks(r.key) || r.within != "" && p.Locks(r.within) || r.fixed != nil && r.fixed(p)
 }
 
 // settingOff holds while the setting cannot be changed: it is locked, or a change of
@@ -53,7 +57,11 @@ func (a *App) settingOff(r setting) func() bool {
 func (a *App) saveSetting(r setting, patch map[string]any, done func(error)) {
 	page := a.settings.page
 	delete(a.settings.failed, r.id())
-	a.changeSettings(r.e, r.key, patch, func(err error) {
+	send := r.send
+	if send == nil {
+		send = func(patch map[string]any, done func(error)) { a.changeSettings(r.e, r.key, patch, done) }
+	}
+	send(patch, func(err error) {
 		if err != nil {
 			if a.page == pageSettings && a.settings.page == page {
 				a.settings.failed[r.id()] = "Not saved: " + friendly(err)

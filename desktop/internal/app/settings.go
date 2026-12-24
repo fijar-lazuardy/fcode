@@ -81,6 +81,7 @@ type settingsForm struct {
 	failed        map[string]string        // why a server setting was not saved, by settingID
 	drafts        map[string]*settingDraft // text of server settings being written, by settingID
 	snooze        *snoozePresetForm        // the preset being edited or added
+	providers     providersForm
 	err           string
 }
 
@@ -163,6 +164,7 @@ var settingsGroups = []settingsGroup{
 		{"Notifications", iconBell, (*App).notificationSettings},
 		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
 		{threadsPage, iconMessage, (*App).threadSettings},
+		{providersPage, iconSparkles, (*App).providerSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
