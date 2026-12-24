@@ -43,7 +43,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Rich editor: code blocks with a language picker, list continuation (Markdown marks stay visible; code is not monospaced, as MyGo's text area has one font)
 - [x] **K** Slash/command menu
 - [x] **K** Draft per thread, text and images (survives switching threads and a restart)
-- [ ] **M** Stash drafts (stash menu)
+- [x] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Paste images and drop files (images only)
 - [x] **M** Send variants: send in background, send and start a new thread

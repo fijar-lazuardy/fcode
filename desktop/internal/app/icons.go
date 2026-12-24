@@ -30,6 +30,7 @@ var (
 	iconPlay           = mustIcon("play")
 	iconQuote          = mustIcon("quote")
 	iconInfo           = mustIcon("info")
+	iconInbox          = mustIcon("inbox")
 	iconSearch         = mustIcon("search")
 	iconCheck          = mustIcon("check")
 	iconX              = mustIcon("x")

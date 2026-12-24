@@ -138,6 +138,9 @@ func (a *App) paletteCommands() []paletteEntry {
 			}
 		}
 	}
+	if _, ok := a.composing(); ok {
+		cmd(CmdStash, "Stash message", "draft save aside").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyS}
+	}
 	if a.historyStep(-1) >= 0 {
 		cmd(CmdBack, "Back", "previous history").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyBracketLeft}
 	}

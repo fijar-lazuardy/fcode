@@ -88,6 +88,10 @@ Open an issue from the thread's header and press **Start thread**. A new thread 
 
 Select text in an agent's reply and press **Quote in your message**. The quote goes above your message, with room for a comment on it. You can add several, also from different replies, and send them with or without a message of your own.
 
+## Put a message aside
+
+Cmd/Ctrl+S stashes the message you are writing, with its images and quotes, and empties the box. In any empty message box, on any server, Cmd/Ctrl+S lists what you stashed; click one to go on with it. Stashed messages stay on this device until you bring them back or delete them.
+
 ## Start work without following it
 
 In a new thread, Cmd/Ctrl+Enter starts it in the background and leaves you with an empty new thread for the next task. In an open thread, Cmd/Ctrl+Alt+Enter sends your message and then opens a new thread. Right-clicking the send button offers the same. If a message is not sent, you stay with it.

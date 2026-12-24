@@ -253,6 +253,7 @@ func (a *App) composer(e *Env) {
 				if a.opts.PickImages != nil {
 					iconButton(iconPaperclip, "Attach images").OnClick(a.do(func() { a.attach(key, a.opts.PickImages) }))
 				}
+				a.stashButton(key)
 				toggleIconButton(iconEye, "Toggle Markdown preview", preview).
 					OnClick(a.do(func() { a.showPreview = !a.showPreview }))
 				a.permissionButton(e)

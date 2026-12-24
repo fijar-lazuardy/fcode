@@ -143,6 +143,7 @@ func appMenu(a *app.App) *mygo.Menu {
 		{Role: mygo.RoleEditMenu},
 		{Label: "Thread", Submenu: []*mygo.MenuItem{
 			item("Focus Message Box", "CmdOrCtrl+L", app.CmdFocusComposer),
+			item("Stash Message", "CmdOrCtrl+S", app.CmdStash),
 			find,
 			item("Stop Turn", "CmdOrCtrl+.", app.CmdStop),
 			mygo.Separator(),

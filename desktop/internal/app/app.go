@@ -84,6 +84,7 @@ type App struct {
 	page            int
 	history         history
 	details         threadDetails
+	stashOpen       *ui.Signal[bool]           // the list of stashed messages
 	selection       *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
 	quotes          map[string][]quote         // that go with a draft, by draft key
 	nextQuote       int
@@ -200,6 +201,7 @@ func New(opts Options) *App {
 		pagesOpening:    map[string]bool{},
 		selection:       ui.NewSignal(state.Citation{}),
 		viewing:         ui.NewSignal(imageRef{}),
+		stashOpen:       ui.NewSignal(false),
 		details:         threadDetails{open: ui.NewSignal(false), link: ui.NewSignal("")},
 		quotes:          map[string][]quote{},
 		scriptsStarting: map[string]bool{},
@@ -384,6 +386,7 @@ func (a *App) choose(id string) {
 	a.leavePage()
 	a.selected, a.newSince = id, time.Time{}
 	a.details.open.Set(false)
+	a.stashOpen.Set(false)
 	a.details.link.Set("")
 	a.envID = parts[1]
 	switch parts[0] {
