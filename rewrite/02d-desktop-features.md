@@ -25,7 +25,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
-- [ ] **M** Timeline minimap, "unread since last visit" marker
+- [ ] **M** Timeline minimap, "unread since last visit" marker (marker lands; minimap does not)
 - [ ] **M** Mermaid diagrams, tables, zoomable images in messages (tables + display-math blocks land; Mermaid/zoom do not)
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [ ] **M** Citations + selection toolbar (quote or comment on assistant text)
@@ -47,7 +47,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Paste images and drop files (images only)
 - [x] **M** Send variants: send in background, send and start a new thread
-- [ ] **M** Usage-limit banners, prompt length check
+- [ ] **M** Usage-limit banners, prompt length check (banners land, from 90% used; the length check does not)
 - [x] **M** Favorite models (star) and "Show more" for older models in the model picker (also follows hidden models and their order; no editing of those)
 - [ ] **D** Voice dictation (MyGo can't capture the mic)
 

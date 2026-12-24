@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -18,12 +19,13 @@ type pageNotice struct {
 	title, detail string
 	blocking      bool   // an error rather than a warning
 	changeModel   bool   // another model may get the user going
-	failure       string // the failed run a dismissal is for; empty when it cannot be dismissed
+	kind, id      string // what a dismissal is for: the next notice of the kind shows again; empty when it cannot be dismissed
 }
 
-// threadBanners say why the page's model cannot run and why its last run failed.
+// threadBanners say why the page's model cannot run, why its last run failed
+// and that its allowance runs out.
 func (a *App) threadBanners(e *Env, pad s.Attr) {
-	for _, get := range []func(*Env) pageNotice{a.providerNotice, a.failureNotice} {
+	for _, get := range []func(*Env) pageNotice{a.providerNotice, a.failureNotice, a.limitNotice} {
 		ui.DynamicOn(live(a, func() pageNotice {
 			// The connection's banner says enough, and a thread that takes no
 			// messages has no model to change or message to send.
@@ -122,8 +124,8 @@ func (a *App) failureNotice(e *Env) pageNotice {
 	if th == nil || sum.Status != "failed" || slices.ContainsFunc(th.Runs, state.Run.Active) {
 		return pageNotice{}
 	}
-	n := pageNotice{title: "The last run failed", detail: strings.TrimSpace(sum.LastError), blocking: true, failure: failureID(sum)}
-	if a.failuresSeen[e.ID()+"/"+sum.ID] == n.failure {
+	n := pageNotice{title: "The last run failed", detail: strings.TrimSpace(sum.LastError), blocking: true, kind: "failure/" + e.ID() + "/" + sum.ID, id: failureID(sum)}
+	if a.noticesSeen[n.kind] == n.id {
 		return pageNotice{}
 	}
 	if n.detail == "" || failureShown(th, sum) {
@@ -152,6 +154,39 @@ func (a *App) failureNotice(e *Env) pageNotice {
 	}
 	// One offer to change the model is enough when the provider's banner has it.
 	n.changeModel = len(usableProviders(&e.config, a.pageProjectKey(e))) > 0 && a.providerNotice(e).title == ""
+	return n
+}
+
+// limitWarning is how much of an allowance has to be used before a banner.
+const limitWarning = 90
+
+// limitNotice warns that the model's allowance is about to run out, or has.
+// Called with e locked.
+func (a *App) limitNotice(e *Env) pageNotice {
+	sel, p, _ := a.pageModel(e)
+	w, ok := p.TightestWindow(sel.Model, time.Now())
+	if !ok || w.UsedPercent < limitWarning || !p.Enabled || a.providerNotice(e).blocking {
+		return pageNotice{}
+	}
+	if sum, _ := e.summary(a.threadID); a.page == pageThread && usageLimited(sum) && sum.Status == "failed" {
+		return pageNotice{} // the failed run's banner says so
+	}
+	limit := "usage limit"
+	if w.Label != "" { // such as "Session" or "Weekly · Opus"
+		limit = strings.ToLower(w.Label[:1]) + strings.ReplaceAll(w.Label[1:], " ·", "") + " limit"
+	}
+	n := pageNotice{title: fmt.Sprintf("%s has %d%% of its %s left", p.Name(), w.Remaining(), limit),
+		kind: "limit/" + e.ID() + "/" + p.InstanceID, id: "low " + w.ID + " " + w.ResetsAt}
+	if w.UsedPercent >= 100 {
+		n.title, n.id = p.Name()+" has used up its "+limit, "out "+w.ID+" "+w.ResetsAt
+	}
+	if a.noticesSeen[n.kind] == n.id {
+		return pageNotice{}
+	}
+	if at, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
+		n.detail = "Resets " + at.Local().Format("Jan 2, 15:04") + "."
+	}
+	n.changeModel = slices.ContainsFunc(usableProviders(&e.config, a.pageProjectKey(e)), func(o state.Provider) bool { return o.InstanceID != p.InstanceID })
 	return n
 }
 
@@ -208,8 +243,8 @@ func (a *App) noticeBanner(e *Env, n pageNotice, pad s.Attr) {
 				ui.Button("Change model").OnClick(a.do(func() { a.openPicker(e) }))
 			}
 		})
-		if n.failure != "" {
-			iconButton(iconX, "Dismiss").OnClick(a.do(func() { a.failuresSeen[e.ID()+"/"+a.threadID] = n.failure }))
+		if n.id != "" {
+			iconButton(iconX, "Dismiss").OnClick(a.do(func() { a.noticesSeen[n.kind] = n.id }))
 		}
 	})
 }

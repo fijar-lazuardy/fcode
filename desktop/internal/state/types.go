@@ -237,6 +237,7 @@ type TurnItem struct {
 	InputIntent string          `json:"inputIntent"`
 	Text        string          `json:"text"`
 	Streaming   bool            `json:"streaming"`
+	CompletedAt *string         `json:"completedAt"`
 	Title       string          `json:"title"`
 	PlanID      string          `json:"planId"`   // plans only
 	Markdown    string          `json:"markdown"` // proposed plans only

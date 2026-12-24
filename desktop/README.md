@@ -94,6 +94,12 @@ Star a model in the model picker to keep it under **Favorites**, where the picke
 
 A provider's older models are behind **Show more** at the end of its list. Models you hid on another device are left out.
 
+## Come back to a thread
+
+When you open a thread that has news, a line marks what is new since your last visit. If it is out of view, **Go to what's new** takes you there.
+
+A banner warns you when the model's provider has a tenth or less of a limit left, and when it has run out, with when it resets.
+
 ## What an agent shows you
 
 A chart, report or mockup an agent makes shows as a card in the thread. **Open** shows it in your browser, which has to reach the server, as over Tailscale. The link works for an hour; press **Open** again for a new one.

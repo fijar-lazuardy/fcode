@@ -83,8 +83,9 @@ type App struct {
 	childrenOpen   map[string]bool // child lists the user opened or closed, by env/thread id
 	page           int
 	history        history
-	reopen         string // sidebar item id of the thread an undo brings back
-	envID          string // environment of the page
+	newSince       time.Time // when the open thread was last visited, if it had news
+	reopen         string    // sidebar item id of the thread an undo brings back
+	envID          string    // environment of the page
 	threadID       string
 	projectID      string
 	sidebarWidth   *ui.Signal[float32]
@@ -108,7 +109,7 @@ type App struct {
 	modeChanges    map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
 	permissions    *ui.Signal[bool]                         // the permissions menu is open
 	planOpen       map[string]bool                          // long plans shown whole, by env/item id
-	failuresSeen   map[string]string                        // the failure dismissed in each thread, by env/thread id
+	noticesSeen    map[string]string                        // the notice dismissed of each kind, by pageNotice.kind
 	bannerOpen     string                                   // the banner message shown whole
 	implementing   map[string]bool                          // plan ids sent to be implemented
 	modelCommands  map[string]string                        // command id of the last model pick, per draft key
@@ -197,7 +198,7 @@ func New(opts Options) *App {
 		modes:          map[string]state.Modes{},
 		modeChanges:    map[string]*modeChange{},
 		planOpen:       map[string]bool{},
-		failuresSeen:   map[string]string{},
+		noticesSeen:    map[string]string{},
 		childrenOpen:   map[string]bool{},
 		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
@@ -361,7 +362,7 @@ func (a *App) choose(id string) {
 		return
 	}
 	a.leavePage()
-	a.selected = id
+	a.selected, a.newSince = id, time.Time{}
 	a.envID = parts[1]
 	switch parts[0] {
 	case "thread":
@@ -371,6 +372,7 @@ func (a *App) choose(id string) {
 			e.lock()
 			for _, s := range e.shell.Threads {
 				if s.ID == a.threadID {
+					a.newSince = lastSeen(s)
 					for i := range e.shell.Projects {
 						if e.shell.Projects[i].ID == s.ProjectID && e.shell.Projects[i].WorkspaceRoot != "" {
 							a.loadGitStatus(e, e.shell.Projects[i].WorkspaceRoot)

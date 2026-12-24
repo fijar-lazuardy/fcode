@@ -223,6 +223,8 @@ func (a *App) timeline(e *Env) {
 			}
 			return ids
 		}), slices.Equal)
+		news := a.firstNew(e)
+		newsMade := ui.NewSignal(false)
 		list := ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
 			var last state.TurnItem // shown until a row that lost its item goes
 			at := 0                 // where the item was last
@@ -242,6 +244,7 @@ func (a *App) timeline(e *Env) {
 				return last
 			}), sameItem)
 			centered(func() {
+				ui.Show(func() bool { return news() == id }, func() { newsLine(newsMade) })
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
@@ -249,15 +252,19 @@ func (a *App) timeline(e *Env) {
 		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
-		ui.Show(func() bool { return !list.AtEnd() }, func() {
+		ui.Show(func() bool { return news() != "" && !newsMade.Get() }, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
-				ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.
-					Border), style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: style.RGBA(0, 0, 0, 0.08)})).
-					Children(func() {
-						ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
-						ui.Text("Jump to latest").Style(style.FontSize(12))
-					}).
-					OnClick(list.ScrollToEnd)
+				pill("Go to what's new", iconArrowUp, func() {
+					if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
+						list.HoldPlace()
+						list.ScrollTo(i, style.Start)
+					}
+				})
+			})
+		})
+		ui.Show(func() bool { return !list.AtEnd() && (news() == "" || newsMade.Get()) }, func() {
+			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
+				pill("Jump to latest", iconChevron, list.ScrollToEnd)
 			})
 		})
 	}, func() {
