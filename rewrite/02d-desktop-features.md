@@ -53,7 +53,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 3. Sidebar and navigation
 
-- [x] **K** Command palette, Cmd+K (threads, projects, themes, settings, add project; does not search message text)
+- [x] **K** Command palette, Cmd+K (threads, projects, themes, settings, add project, message text; picks do not teach the server's ranking)
 - [ ] **M** Project folders/groups, drag to reorder
 - [ ] **M** Pinned threads section
 - [ ] **M** Project favicons / icons

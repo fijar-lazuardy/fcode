@@ -27,6 +27,7 @@ func newCommandPalette() *command.State {
 }
 
 func (a *App) commandPalette() {
+	a.watchMessageSearch()
 	command.Palette(a.commands, live(a, func() []command.Item {
 		entries := a.paletteEntries()
 		items := make([]command.Item, len(entries))
@@ -44,11 +45,12 @@ func (a *App) commandPalette() {
 
 // paletteEntries lists the palette before anything is typed: the latest
 // threads besides the open one, the commands, a new thread per project, then
-// the older threads and the archived ones. Called with every env locked.
+// the older threads and the archived ones. Threads found by their messages come
+// last. Called with every env locked.
 func (a *App) paletteEntries() []paletteEntry {
 	threads, projects := a.paletteThreads()
 	recent := min(recentThreads, len(threads))
-	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:])
+	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:], a.paletteMessages())
 }
 
 func (a *App) paletteThreads() (threads, projects []paletteEntry) {
@@ -69,8 +71,7 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 			}, func() { a.choose(id) }})
 		}
 		for _, th := range e.shell.Threads {
-			// A child thread is reached from its parent, except to answer it.
-			if itemID("thread", e.ID(), th.ID) != a.selected && (th.IsListed() || th.PendingRuntimeRequest != nil) {
+			if itemID("thread", e.ID(), th.ID) != a.selected && inPalette(th) {
 				rows = append(rows, row{e, th, titles[th.ProjectID]})
 			}
 		}
@@ -108,6 +109,10 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 	}
 	return threads, projects
 }
+
+// inPalette leaves out child threads, which are reached from their parent,
+// except to answer them.
+func inPalette(th state.ThreadSummary) bool { return th.IsListed() || th.PendingRuntimeRequest != nil }
 
 // onServer adds the server's name to a detail when there are several.
 func (a *App) onServer(e *Env, detail string) string {

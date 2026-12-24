@@ -146,6 +146,7 @@ type App struct {
 	groupCollapse   map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr      string
 	commands        *command.State
+	messages        messageSearch
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs

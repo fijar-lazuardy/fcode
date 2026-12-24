@@ -255,6 +255,9 @@ func (a *App) timeline(e *Env) {
 		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
+		if a.messages.jump != nil {
+			a.post(a.jumpToMessage)
+		}
 		ui.AfterFrame(func() {
 			in := false
 			if line != nil {
