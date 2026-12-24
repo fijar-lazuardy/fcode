@@ -62,7 +62,9 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 ## Command palette
 
-Press Cmd/Ctrl+K, or **Search** at the top of the sidebar, to jump to a thread or run a command. It finds threads by title, project, branch or pull request number, archived ones included. Before you type, it lists your latest threads, so Cmd/Ctrl+K and Enter goes to the most recent one besides the open one. It does not search inside messages.
+Press Cmd/Ctrl+K, or **Search** at the top of the sidebar, to jump to a thread or run a command. It finds threads by title, project, branch or pull request number, archived ones included. Before you type, it lists your latest threads, so Cmd/Ctrl+K and Enter goes to the most recent one besides the open one.
+
+It also searches the messages of every connected server, from two characters on. Threads found that way come after those found by name, with the matching words below the title, and choosing one opens it at that message with the find bar on those words. It lists one message per thread and at most ten threads.
 
 ## Find in a thread
 
