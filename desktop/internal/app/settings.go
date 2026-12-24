@@ -28,6 +28,10 @@ type prefs struct {
 	// so that a file without it keeps them all on.
 	Muted []noticeKind `json:"mutedNotifications,omitempty"`
 
+	// SideChats are the item ids of side chats opened here that may still be
+	// unused, so that the next start deletes those a quit left behind.
+	SideChats []string `json:"openedSideChats,omitempty"`
+
 	// Future settings (F2 scaffolding): keep zero values compatible.
 	// Appearance, keybindings will add fields here without
 	// breaking older files. Each section owns its fields and migration.
@@ -297,7 +301,7 @@ func (a *App) envSettings(e *Env) {
 			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
 				"The server keeps listing this device until another client revokes it.")
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				ui.PrimaryButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
+				dangerButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
 				ui.Button("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
 			})
 		})

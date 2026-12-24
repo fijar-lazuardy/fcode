@@ -181,3 +181,23 @@ func TestSidebarKeepsTheFocus(t *testing.T) {
 		t.Fatalf("the toggle lost the focus: %q", h.tt.Texts())
 	}
 }
+
+func TestPickingAThreadDoesNotMoveTheRowsBelow(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}, {ID: "t2", ProjectID: "p1", Title: "Other"}}, 1)
+	places := func() (first, second ui.Rect) {
+		first, _ = h.tt.Find("Fix the bug")
+		second, _ = h.tt.Find("Other")
+		return first, second
+	}
+	first, second := places()
+	name := "Fix the bug"
+	if second.Y < first.Y {
+		name = "Other"
+	}
+	h.click(name)
+	if f, s := places(); f != first || s != second {
+		t.Fatalf("rows went from %v and %v to %v and %v", first, second, f, s)
+	}
+	h.snapshot("sidebar-picked")
+}

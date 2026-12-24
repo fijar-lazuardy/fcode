@@ -45,7 +45,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Draft per thread, text and attached files (survives switching threads and a restart)
 - [x] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
-- [x] **K** Attach any file: pick, paste, or drop anywhere on the window (no upload progress, no preview of files that are not images, no turning long pasted text into a file, no files with an answer to a question, no message of files alone)
+- [x] **K** Attach any file: pick, paste, or drop anywhere on the window or with an answer to a question (paperclip only); files can go without a text, uploads show “2 of 5” and can be cancelled, a pasted text over the message limit becomes a file (no progress within a file, no preview of files that are not images, no turning that file back into text)
 - [x] **M** Send variants: send in background, send and start a new thread
 - [x] **M** Usage-limit banners (from 90% used), prompt length check
 - [x] **M** Favorite models (star) and "Show more" for older models in the model picker (also follows hidden models and their order; no editing of those)

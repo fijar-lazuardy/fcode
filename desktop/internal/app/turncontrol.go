@@ -152,7 +152,7 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 	}
 	requestCard(p, 10, func() {
 		if p.prompt != "" {
-			ui.Text(p.prompt).Selectable().Style(style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
+			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
 				style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
 		}
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -210,14 +210,13 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 	}
 	requestCard(p, 12, func() {
 		for _, q := range p.questions {
-			questionCard(q, draft[q.ID])
+			a.questionCard(p.id, q, draft[q.ID])
 		}
+		a.uploadRow(questionKey(p.id, ""))
+		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || draft.answers(p.questions) == nil }).OnClick(a.do(func() {
-				a.respond(e, p.id, map[string]any{
-					"type": "runtime-request.respond", "threadId": p.threadID, "requestId": p.id,
-					"answers": draft.answers(p.questions),
-				})
+			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
+				a.answerQuestions(e, p, a.questionAnswers(p, draft))
 			}))
 			a.dismissButton(e, p, busy)
 			ui.Show(busy, func() { ui.Spinner() })
@@ -228,14 +227,17 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 func (a *App) respond(e *Env, requestID string, cmd map[string]any) {
 	a.responding[requestID] = true
 	a.sendErr = ""
-	a.command(e, cmd, "Not answered: ", func(err error) {
-		if err != nil {
-			delete(a.responding, requestID)
-		} else {
-			a.questionDrafts[requestID].clear() // its card may still show
-			delete(a.questionDrafts, requestID)
-		}
-	})
+	a.command(e, cmd, "Not answered: ", func(err error) { a.responded(requestID, err) })
+}
+
+func (a *App) responded(requestID string, err error) {
+	if err != nil {
+		delete(a.responding, requestID)
+		return
+	}
+	a.questionDrafts[requestID].clear() // its card may still show
+	delete(a.questionDrafts, requestID)
+	a.forgetQuestionFiles(requestID)
 }
 
 func (a *App) stop(e *Env, threadID, runID string) {

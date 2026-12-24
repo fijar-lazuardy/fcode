@@ -202,10 +202,10 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 		ui.Show(func() bool { p := shown.Get(); return p.long && !p.open }, func() {
 			// A few very long lines pass the line count, so cap the height too.
 			ui.Column().Style(s.MaxHeight(416), s.Overflow(s.Clip)).Children(func() {
-				markdown.View(func() string { return planPreview(body()) }, &a.md)
+				markdown.View(func() string { return planPreview(body()) }, &a.md).Style(breakLong(body))
 			})
 		}, func() {
-			markdown.Stream(body, func() bool { return !item.Get().Streaming }, &a.md)
+			markdown.Stream(body, func() bool { return !item.Get().Streaming }, &a.md).Style(breakLong(body))
 		})
 		ui.Show(func() bool { p := shown.Get(); return p.long || p.canImplement }, func() {
 			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {

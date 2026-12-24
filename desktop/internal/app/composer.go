@@ -32,8 +32,9 @@ func (a *App) composer(e *Env) {
 	})
 	written := func() bool { return strings.TrimSpace(draft.Get()) != "" }
 	quoted := live(a, func() bool { return len(a.quotes[key]) > 0 })
+	attached := live(a, func() bool { return len(a.attachments[key]) > 0 })
 	over := live(a, func() string { return a.overLimit(key, draft.Get()) })
-	canSend := func() bool { return ready() && !sending() && (written() || quoted()) && over() == "" }
+	canSend := func() bool { return ready() && !sending() && (written() || quoted() || attached()) && over() == "" }
 	// away leaves the message's thread to run and shows an empty new thread.
 	submit := func(away bool) {
 		if !canSend() {
@@ -77,14 +78,16 @@ func (a *App) composer(e *Env) {
 		})).Children(func() {
 			a.draftQuotes(key)
 			a.attachmentChips(key)
+			a.uploadRow(key)
 			var area *ui.TextAreaElement
 			a.codeFrame(draft, func() *ui.TextAreaElement {
 				area = ui.TextAreaBase(draft)
+				area.Style(breakLong(draft.Get))
 				area.Placeholder(placeholder).Lines(2, 10).
 					OnChange(a.autosaveDrafts).
-					OnPaste(func(string) bool {
+					OnPaste(func(text string) bool {
 						defer a.changed()
-						return a.pasteFiles(key)
+						return a.pasteFiles(key, text)
 					}).
 					OnTextKey(func(k ui.TextKey) bool {
 						took := a.mentionKey(e, key, area, k)
@@ -176,7 +179,7 @@ func (a *App) putBack(key, text string) {
 func (a *App) draftPreview(draft *ui.Signal[string]) {
 	ui.Column().Style(style.Gap(6), style.Padding(8, 2, 2, 2), style.Margin(2, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		sectionLabel("Preview")
-		markdown.View(draft, &a.md)
+		markdown.View(draft, &a.md).Style(breakLong(draft.Get))
 	})
 }
 

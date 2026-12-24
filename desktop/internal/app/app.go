@@ -128,6 +128,7 @@ type App struct {
 	modelSeqs       map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
 	workspaces      map[string]*workspaceChoice              // where a new thread runs, per draft key
 	attachments     map[string][]attachment                  // files per draft key
+	uploads         map[string]uploading                     // files on their way, by draft key
 	images          map[string]*imageState                   // decoded chat images, by env/attachment id
 	openWork        map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
 	places          map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
@@ -228,6 +229,7 @@ func New(opts Options) *App {
 		implementing:    map[string]bool{},
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
+		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},
 		images:          map[string]*imageState{},
@@ -265,6 +267,7 @@ func (a *App) Start(win Window) error {
 	if len(a.envs) == 0 {
 		a.page = pagePair
 	}
+	a.recallSideChats()
 	if a.startLink != "" {
 		a.showLink(a.startLink)
 	}

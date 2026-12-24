@@ -326,7 +326,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	switch typ {
 	case "user_message":
 		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
-		rest := func() string { _, rest := state.Citations(text()); return rest }
+		rest := func() string { _, rest := state.Citations(sentText(text())); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
@@ -339,17 +339,18 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 						}
 					})
 				sentQuotes(quotes)
-				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).HighlightText(a.found(item.Peek().ID)) })
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
 			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
+			reply.Style(breakLong(text))
 			reply.HighlightText(a.found(item.Peek().ID))
 			a.offerQuote(e, item, reply.Element)
 		})
 	case "error":
-		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(style.TextColor(style.Palette.Danger))
+		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(breakLong(func() string { return failureText(item.Get().Raw) }), style.TextColor(style.Palette.Danger))
 	case "file_change":
 		a.fileChangeTurnItem(e, item)
 	case "checkpoint":
@@ -388,6 +389,9 @@ func firstLine(candidates ...string) string {
 	for _, s := range candidates {
 		if s = strings.TrimSpace(s); s != "" {
 			line, _, _ := strings.Cut(s, "\n")
+			if hasLongWord(line) {
+				line = string([]rune(line)[:300]) + "…"
+			}
 			return line
 		}
 	}
@@ -440,7 +444,7 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 			a.dropQuotes(key, quotes)
 		}
 		if err != nil {
-			a.sendErr = "Not sent: " + friendly(err)
+			a.sendErr = failedUpload("Not sent: ", err)
 			if had := a.draftText(key); strings.TrimSpace(had) != "" {
 				text += "\n\n" + had
 			}
@@ -458,13 +462,13 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": withQuotes(quotes, text), "dispatchMode": map[string]any{"type": mode},
+		"text": textToSend(quotes, text, atts), "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
 	threadID := a.threadID
 	e.lock()
 	if th, _ := e.summary(threadID); th.Lineage.SideChat {
-		cmd["titleSeed"] = titleFrom(titleText(text, quotes)) // names it after its first message
+		cmd["titleSeed"] = titleFrom(titleText(text, quotes, atts)) // names it after its first message
 	}
 	e.unlock()
 	a.dispatchMessage(e, cmd, atts, func(err error) {
@@ -479,13 +483,14 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 // thread runs in the modes the user chose for it.
 func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, done func(error)) {
 	threadID := cmd["threadId"].(string)
-	a.afterModeChange(e.ID()+"/"+threadID, func(err error) {
+	key := e.ID() + "/" + threadID
+	a.afterModeChange(key, func(err error) {
 		if err != nil {
 			done(err)
 			return
 		}
 		laterWithin(a, uploadTime(atts), func(ctx context.Context) (json.RawMessage, error) {
-			uploaded, err := a.uploadAttachments(ctx, e, atts)
+			uploaded, err := a.uploadAttachments(ctx, e, key, atts)
 			if err != nil {
 				return nil, err
 			}
@@ -517,7 +522,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		done(err)
 		return
 	}
-	named := titleText(text, quotes)
+	named := titleText(text, quotes, atts)
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
@@ -529,11 +534,11 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 	draftKey := a.draftKey(e)
 	issues := a.takeDraftIssues(draftKey)
 	laterWithin(a, uploadTime(atts), func(ctx context.Context) (string, error) {
-		uploaded, err := a.uploadAttachments(ctx, e, atts)
+		uploaded, err := a.uploadAttachments(ctx, e, draftKey, atts)
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": withQuotes(quotes, text), "attachments": uploaded}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": textToSend(quotes, text, atts), "attachments": uploaded}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -566,9 +571,12 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 }
 
 // titleText is the part of a message to name its thread after.
-func titleText(text string, quotes []quote) string {
+func titleText(text string, quotes []quote, atts []attachment) string {
 	if text == "" && len(quotes) > 0 {
 		return firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
+	if text == "" && len(atts) > 0 {
+		return atts[0].name
 	}
 	return text
 }

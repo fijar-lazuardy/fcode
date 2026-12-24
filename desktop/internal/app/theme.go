@@ -195,3 +195,10 @@ func keepFocus(busy func() bool, els ...ui.Element) func() {
 		held = slices.IndexFunc(els, ui.Element.Focused)
 	}
 }
+
+// dangerButton is the button that goes through with what cannot be undone.
+func dangerButton(label string) ui.Element {
+	red, hover, pressed := style.Hex("#dc2626"), style.Hex("#b91c1c"), style.Hex("#991b1b")
+	return ui.Button(label).Style(style.TextColor(style.Hex("#ffffff")), style.Background(red), style.BorderColor(red),
+		style.Hover(style.Background(hover)), style.Pressed(style.Background(pressed)))
+}

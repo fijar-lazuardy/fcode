@@ -204,7 +204,7 @@ func (a *App) deleteDialog() {
 			})).Style(s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
-				ui.PrimaryButton("Delete").OnClick(a.do(func() {
+				dangerButton("Delete").OnClick(a.do(func() {
 					a.deleting.Set(false)
 					if e, th := target(); e != nil {
 						a.threadAction(e, "thread.delete", th.ID, nil)

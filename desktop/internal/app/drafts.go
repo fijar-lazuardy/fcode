@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -66,6 +67,9 @@ func (a *App) currentDrafts() map[string]savedDraft {
 		}
 	}
 	for key, atts := range a.attachments {
+		if strings.HasPrefix(key, questionFiles) {
+			continue
+		}
 		d := out[key]
 		for _, at := range atts {
 			d.Files = append(d.Files, savedFile{Name: at.name, MimeType: at.mimeType, File: at.file, from: at})

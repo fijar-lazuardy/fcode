@@ -312,13 +312,14 @@ func (a *App) threadRow(e *Env, threadID string) {
 	}), func(x, y threadShown) bool { return reflect.DeepEqual(x, y) })
 	ui.Show(live(a, func() bool { return a.rename.id == id }), a.renameRow, func() {
 		ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
-			Style(style.Padding(6, 10), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
+			// The border is always there, so that picking a row does not move the others.
+			Style(style.Padding(5, 9), style.BorderWidth(1), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
 				lit(selected, pal.sidebarPick, pal.sidebarHover),
 				style.Dynamic(func() style.Attr {
 					if !selected() || ui.Current().Theme().Dark {
-						return style.Attr{}
+						return style.BorderColor(style.Transparent)
 					}
-					return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					return style.Of(style.BorderColor(style.Palette.Border),
 						style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.06)}))
 				})).
 			Children(func() { ui.Dynamic(func() { a.threadRowContent(th.Get()) }) }).

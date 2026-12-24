@@ -88,7 +88,7 @@ When an agent hands work to subagents, their threads are listed above the messag
 
 A side chat lets you ask about a thread without adding to it, also while the thread is working. Choose **Start Side Chat** in the thread's menu or in Cmd/Ctrl+K, or select text in a reply and press **Ask in a side chat** to ask about that text.
 
-The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted. Side chats and subagents cannot start side chats.
+The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted, or the next time you start the app if you quit in it. Side chats and subagents cannot start side chats.
 
 ## When an agent asks for a secret or a machine
 
@@ -184,11 +184,13 @@ After you archive, settle, snooze or unpin a thread, **Undo** shows for a few se
 
 ## Attachments
 
-Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why.
+Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why. Files can go without a message.
 
-The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. In a sent message, click a file to download it in your browser.
+To answer an agent's question with files, use the paperclip next to the answer.
 
-A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits.
+The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. The app shows how far it is, and **Cancel** gives you the message back. In a sent message, click a file to download it in your browser.
+
+A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits. A pasted text that is too long by itself is attached as a file instead.
 
 ## File previews
 

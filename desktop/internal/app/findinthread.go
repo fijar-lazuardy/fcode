@@ -105,7 +105,7 @@ func (a *App) shownText(it state.TurnItem) string {
 	}
 	source := it.Text
 	if it.Type == "user_message" {
-		_, source = state.Citations(source) // its quotes are not searched
+		_, source = state.Citations(sentText(source)) // its quotes are not searched
 	}
 	t, ok := a.find.texts[it.ID]
 	if !ok || t.source != source || t.streaming != it.Streaming {
