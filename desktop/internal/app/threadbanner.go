@@ -76,16 +76,26 @@ func (a *App) providerNotice(e *Env) pageNotice {
 	sel, ok := a.currentModel(e, a.loaded(e))
 	if !ok {
 		if a.page == pageNewThread && a.pageProject(e) != nil {
-			return noProviderNotice(e.config.Providers)
+			return noProviderNotice(e.config.ProvidersFor(a.pageProjectKey(e)))
 		}
 		return pageNotice{}
 	}
+	project := a.pageProjectKey(e)
 	p, known := e.config.Provider(sel.InstanceID)
+	on := p.Enabled
+	for _, o := range e.config.ProvidersFor(project) {
+		if o.InstanceID == sel.InstanceID {
+			p = o
+		}
+	}
 	n := providerProblem(p)
+	if on && !p.Enabled {
+		n.detail = "The server's settings have it off for this project."
+	}
 	if !known {
 		n = pageNotice{title: sel.InstanceID + " is not set up on the server", blocking: true}
 	}
-	n.changeModel = slices.ContainsFunc(usableProviders(&e.config), func(o state.Provider) bool { return o.InstanceID != sel.InstanceID })
+	n.changeModel = slices.ContainsFunc(usableProviders(&e.config, project), func(o state.Provider) bool { return o.InstanceID != sel.InstanceID })
 	return n
 }
 
@@ -141,7 +151,7 @@ func (a *App) failureNotice(e *Env) pageNotice {
 		}
 	}
 	// One offer to change the model is enough when the provider's banner has it.
-	n.changeModel = len(usableProviders(&e.config)) > 0 && a.providerNotice(e).title == ""
+	n.changeModel = len(usableProviders(&e.config, a.pageProjectKey(e))) > 0 && a.providerNotice(e).title == ""
 	return n
 }
 

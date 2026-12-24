@@ -29,14 +29,10 @@ type pickerModel struct {
 	index      int
 }
 
-func usableProviders(cfg *state.Config) []state.Provider {
-	var out []state.Provider
-	for _, p := range cfg.Providers {
-		if p.Usable() {
-			out = append(out, p)
-		}
-	}
-	return out
+// usableProviders are those the threads of a project can run on, or of the
+// whole server for "".
+func usableProviders(cfg *state.Config, projectID string) []state.Provider {
+	return slices.DeleteFunc(cfg.ProvidersFor(projectID), func(p state.Provider) bool { return !p.Usable() })
 }
 
 // pickerModels lists the shown provider's models, or every provider's
@@ -166,7 +162,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 	ui.PopoverBase(anchor, a.picker.open, func(panel ui.Element) {
 		providers := live(a, func() []pickerProvider {
 			var out []pickerProvider
-			for _, p := range usableProviders(&e.config) {
+			for _, p := range usableProviders(&e.config, a.pageProjectKey(e)) {
 				out = append(out, pickerProvider{p.InstanceID, p.Driver, p.Name()})
 			}
 			return out
@@ -179,7 +175,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 			return a.picker.provider
 		})
 		models := ui.NewMemoFunc(live(a, func() []pickerModel {
-			return pickerModels(usableProviders(&e.config), shown(), a.picker.query.Get())
+			return pickerModels(usableProviders(&e.config, a.pageProjectKey(e)), shown(), a.picker.query.Get())
 		}), slices.Equal)
 		current := live(a, func() [2]string {
 			sel, _ := a.currentModel(e, a.loaded(e))

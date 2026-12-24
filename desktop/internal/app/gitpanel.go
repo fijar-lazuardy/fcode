@@ -867,7 +867,7 @@ func (gp *gitPanel) textGenModelLabel(e *Env) string {
 	case sel == nil:
 		return "Not set"
 	}
-	for _, p := range usableProviders(&e.config) {
+	for _, p := range usableProviders(&e.config, "") {
 		if p.InstanceID != sel.InstanceID {
 			continue
 		}
@@ -906,7 +906,7 @@ type textGenChoice struct{ instanceID, driver, provider, slug, name string }
 func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 	choices := live(a, func() []textGenChoice {
 		var out []textGenChoice
-		for _, p := range usableProviders(&e.config) {
+		for _, p := range usableProviders(&e.config, "") {
 			for _, m := range p.Models {
 				out = append(out, textGenChoice{p.InstanceID, p.Driver, p.Name(), m.Slug, firstNonEmpty(m.Name, m.Slug)})
 			}
@@ -938,7 +938,7 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 							gp.textGenModelOpen.Set(false)
 						}))
 				})
-				ui.Show(live(a, func() bool { return len(usableProviders(&e.config)) == 0 }), func() {
+				ui.Show(live(a, func() bool { return len(usableProviders(&e.config, "")) == 0 }), func() {
 					ui.Text("No providers available.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
 				})
 			})
