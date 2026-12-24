@@ -84,6 +84,12 @@ At most 500 lines are listed, and the panel says when there are more. A single f
 
 When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
 
+## Side chats
+
+A side chat lets you ask about a thread without adding to it, also while the thread is working. Choose **Start Side Chat** in the thread's menu or in Cmd/Ctrl+K, or select text in a reply and press **Ask in a side chat** to ask about that text.
+
+The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted. Side chats and subagents cannot start side chats.
+
 ## When an agent asks for a secret or a machine
 
 If an agent needs a token or password, a card in the thread asks for it. What you type goes straight to the server's secret store, not into the chat. To answer with a 1Password reference instead, use another client.

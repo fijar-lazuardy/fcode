@@ -212,6 +212,9 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 			add("script|"+scriptTerminalID(sc), "Run "+sc.Name, sc.Command, "script command", func() { a.runScript(e, sc) })
 		}
 	}
+	if a.canSideChat(e, th) {
+		add("side-chat", "Start side chat", "Ask without adding to this thread", "btw aside question fork", func() { a.startSideChat(e, th.ID, state.Citation{}) })
+	}
 	add("details", "Thread details", "", "context usage limits pull requests issues related", func() { a.details.open.Set(true) })
 	label, _ := threadReference(e, th)
 	cmd(CmdCopyReference, label, "reference url share")

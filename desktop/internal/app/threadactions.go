@@ -95,6 +95,12 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 }
 
 func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
+	e.lock()
+	sideChats := a.canSideChat(e, th)
+	e.unlock()
+	if sideChats {
+		m.Item("Start Side Chat").Disabled(a.sides.starting).OnClick(a.do(func() { a.startSideChat(e, th.ID, state.Citation{}) }))
+	}
 	label, link := threadReference(e, th)
 	m.Item(label).OnClick(func() { copyText(link) })
 	m.Item("Show changes panel").OnClick(a.do(func() {

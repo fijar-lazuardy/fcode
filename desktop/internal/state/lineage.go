@@ -16,6 +16,10 @@ func (t ThreadSummary) IsListed() bool {
 	return t.Lineage.RelationshipToParent != "subagent" && !t.Lineage.SideChat && !t.Lineage.WorkflowStep
 }
 
+// TakesSideChats is the rule in apps/server/src/orchestration-v2/ThreadForkService.ts:
+// a side chat, a subagent and a task from another server start none.
+func (t ThreadSummary) TakesSideChats() bool { return t.IsListed() && t.DelegatedFrom == nil }
+
 // IsNativeSubagent reports a conversation its provider owns
 // (isProviderNativeSubagentThread): the server refuses messages to it, and its
 // requests are asked on the parent.

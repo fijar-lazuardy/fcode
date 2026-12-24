@@ -152,7 +152,9 @@ func (a *App) threadView(e *Env) {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
 				a.findBar()
 				finding := live(a, func() bool { return a.find.open })
-				ui.Show(func() bool { return covered() && !finding() }, panel, func() { a.timeline(e) })
+				ui.Show(func() bool { return covered() && !finding() }, panel, func() {
+					ui.Show(live(a, func() bool { return a.inEmptySideChat(e) }), func() { a.sideChatIntro(e) }, func() { a.timeline(e) })
+				})
 				// The panel opened last goes before the bar, which goes before
 				// one that was there.
 				ui.Watch(covered, func(on, _ bool) {
@@ -454,6 +456,11 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 		"createdBy": "user", "creationSource": "web",
 	}
 	threadID := a.threadID
+	e.lock()
+	if th, _ := e.summary(threadID); th.Lineage.SideChat {
+		cmd["titleSeed"] = titleFrom(titleText(text, quotes)) // names it after its first message
+	}
+	e.unlock()
 	a.dispatchMessage(e, cmd, atts, func(err error) {
 		restore(err)
 		if err == nil && away && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID {
@@ -504,10 +511,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		done(err)
 		return
 	}
-	named := text
-	if named == "" && len(quotes) > 0 {
-		named = firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
-	}
+	named := titleText(text, quotes)
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
@@ -553,6 +557,14 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 			a.choose(itemID("thread", envID, threadID))
 		}
 	})
+}
+
+// titleText is the part of a message to name its thread after.
+func titleText(text string, quotes []quote) string {
+	if text == "" && len(quotes) > 0 {
+		return firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
+	return text
 }
 
 func titleFrom(text string) string {

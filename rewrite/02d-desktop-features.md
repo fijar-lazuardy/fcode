@@ -30,7 +30,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
 - [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
-- [ ] **M** Side threads and linked threads (existing ones open from their parent; starting one does not land)
+- [ ] **M** Side threads and linked threads (side chats start from the thread menu, the palette or selected text, and open in the main view; `/side` and `/btw`, opening beside the thread, adding a side chat to its thread's message, and linked servers' threads do not land)
 - [x] **M** Thread details panel (context, limits, linked PRs and issues, parent and forks; a card rather than a panel, and it does not say which sections to show)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
 - [x] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference, mark unread, delete (undo is a button on the toast, with no shortcut)
