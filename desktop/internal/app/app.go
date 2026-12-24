@@ -29,9 +29,10 @@ type Window interface {
 }
 
 type Options struct {
-	Store  *auth.Store
-	Device auth.Device
-	HTTP   *http.Client
+	Version string // of the app; empty while developing
+	Store   *auth.Store
+	Device  auth.Device
+	HTTP    *http.Client
 	// PrefsPath holds app preferences; empty keeps them in memory.
 	PrefsPath string
 	// DraftsDir holds unsent messages and their images, and nothing else;

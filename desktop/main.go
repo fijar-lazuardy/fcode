@@ -32,6 +32,7 @@ func main() {
 	host, _ := os.Hostname()
 	var win *mygo.Window
 	a := app.New(app.Options{
+		Version:   mygo.App.Version(),
 		Store:     auth.NewStore(filepath.Join(dir, "credentials.json")),
 		Device:    auth.Device{Label: host, OS: osName()},
 		HTTP:      http.DefaultClient,
