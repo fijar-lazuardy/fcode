@@ -35,6 +35,8 @@ type ThreadSummary struct {
 	Status                string          `json:"status"` // idle or a run status
 	ActiveRunID           *string         `json:"activeRunId"`
 	UpdatedAt             string          `json:"updatedAt"`
+	CreatedAt             string          `json:"createdAt"`
+	Issues                []LinkedIssue   `json:"issues"`
 	ModelSelection        json.RawMessage `json:"modelSelection"`
 	PendingRuntimeRequest *PendingRequest `json:"pendingRuntimeRequest"`
 
@@ -78,12 +80,35 @@ type ThreadSummary struct {
 // LinkedPR is a pull request linked to a thread, as the shell carries it. The
 // branch PR has no snapshot; a link in PullRequests does.
 type LinkedPR struct {
+	Host       string `json:"host"`
+	Source     string `json:"source"`
 	Repository string `json:"repository"`
 	Number     int    `json:"number"`
 	URL        string `json:"url"`
 	Snapshot   *struct {
 		State string `json:"state"`
+		Title string `json:"title"`
 	} `json:"snapshot"`
+}
+
+// Title is the PR's title, or "" when unknown.
+func (p LinkedPR) Title() string {
+	if p.Snapshot == nil {
+		return ""
+	}
+	return p.Snapshot.Title
+}
+
+// LinkedIssue is an issue linked to a thread (ThreadIssueLink in
+// packages/contracts/src/issue.ts).
+type LinkedIssue struct {
+	Tracker    string `json:"tracker"`
+	Host       string `json:"host"`
+	Scope      string `json:"scope"`
+	Key        string `json:"key"`
+	URL        string `json:"url"`
+	DisplayKey string `json:"displayKey"`
+	Title      string `json:"title"`
 }
 
 // State is the PR's state (open/closed/merged), or "" when unknown.

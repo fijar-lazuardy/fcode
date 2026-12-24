@@ -126,6 +126,7 @@ func (a *App) threadView(e *Env) {
 			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
 				ui.Text(func() string { return summary().Status }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
+			ui.Show(func() bool { return summary().ID != "" && !narrow() }, func() { a.detailsButton(e) })
 			ui.Show(func() bool { return at().cwd != "" && !narrow() }, func() { a.scriptMenu(e) })
 			ui.Show(func() bool { return at().cwd != "" }, func() {
 				ui.DynamicOn(panelOpen, func(open bool) {

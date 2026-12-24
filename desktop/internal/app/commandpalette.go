@@ -188,6 +188,7 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 			add("script|"+scriptTerminalID(sc), "Run "+sc.Name, sc.Command, "script command", func() { a.runScript(e, sc) })
 		}
 	}
+	add("details", "Thread details", "", "context usage limits pull requests issues related", func() { a.details.open.Set(true) })
 	label, _ := threadReference(e, th)
 	cmd(CmdCopyReference, label, "reference url share")
 	if !th.IsListed() {
