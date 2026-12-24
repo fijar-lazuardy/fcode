@@ -68,8 +68,9 @@ func writePrefs(path string, p prefs) error {
 type settingsForm struct {
 	page          string // title of the page shown
 	returnTo      string // sidebar item id that was open before
-	confirmRemove string // environment id waiting for a second click
+	confirmRemove string // environment id, or scheduled task key, waiting for a second click
 	revoking      map[string]bool
+	taskBusy      map[string]bool             // scheduled task keys with a command on its way
 	menus         map[string]*ui.Signal[bool] // open menus of the New threads page, by environment id and setting
 	modelQuery    *ui.Signal[string]
 	err           string
@@ -80,7 +81,7 @@ func (a *App) openSettings() {
 		return
 	}
 	a.leavePage()
-	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal("")}
+	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal("")}
 	a.page, a.selected = pageSettings, ""
 	for _, e := range a.envs {
 		e.watchAccess()
@@ -89,6 +90,13 @@ func (a *App) openSettings() {
 
 func (a *App) showSettingsPage(title string) {
 	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+	for _, e := range a.envs {
+		if title == scheduledTasksPage {
+			e.watchTasks()
+		} else {
+			e.unwatchTasks()
+		}
+	}
 }
 
 // closeSettings goes back to the thread settings were opened over.
@@ -148,6 +156,7 @@ var settingsGroups = []settingsGroup{
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
+		{scheduledTasksPage, iconClock, (*App).scheduledTaskSettings},
 		{issueTrackerPage, iconGitBranch, (*App).issueTrackerSettings},
 	}},
 	{"Connections", []settingsPage{

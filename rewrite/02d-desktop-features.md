@@ -4,7 +4,7 @@ Taken from the T3 web app source in git history (`git show 4d6764b5c9^:apps/web/
 this branch still has almost all of the backend for these features.
 
 How to use this file: `[x]` means it is in the Go client. An unticked item with a note is partly done.
-Last checked against `main` on 2026-12-22.
+Last checked on 2026-12-24.
 Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = drop.
 **Not needed for now** = decided against; not planned.
 
@@ -46,9 +46,9 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Stash drafts (stash menu)
 - [x] **K** Runtime mode / "Full access" toggle — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Paste images and drop files (images only)
-- [ ] **M** Send variants: send in background, send and start a new thread
+- [x] **M** Send variants: send in background, send and start a new thread
 - [ ] **M** Usage-limit banners, prompt length check
-- [ ] **M** Favorite models (star) and "Show more" in the model picker
+- [ ] **M** Favorite models (star) and "Show more" in the model picker (favorites land; "Show more" does not)
 - [ ] **D** Voice dictation (MyGo can't capture the mic)
 
 ## 3. Sidebar and navigation
@@ -107,7 +107,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 ## 12. Workflows and scheduled tasks
 
-- [ ] **M** Scheduled tasks: list, run now, delete
+- [x] **M** Scheduled tasks: list, run now, pause, delete, open the thread (no creating or editing; an agent does that)
 - [ ] **D** Workflows page (definitions editor, runs feed)
 
 ## 13. Usage

@@ -383,7 +383,9 @@ func (a *App) draftKey(e *Env) string {
 	return e.ID() + "/" + a.threadID
 }
 
-func (a *App) send(e *Env, text string, queue bool) {
+// send sends a message. With away, the user goes on to an empty new thread
+// once the server has it, and stays with the message if that fails.
+func (a *App) send(e *Env, text string, queue, away bool) {
 	a.sending, a.sendErr = true, ""
 	key := a.draftKey(e)
 	atts := slices.Clone(a.attachments[key])
@@ -401,7 +403,7 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, atts, restore)
+		a.launch(e, text, atts, away, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -414,7 +416,13 @@ func (a *App) send(e *Env, text string, queue bool) {
 		"text": text, "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
-	a.dispatchMessage(e, cmd, atts, restore)
+	threadID := a.threadID
+	a.dispatchMessage(e, cmd, atts, func(err error) {
+		restore(err)
+		if err == nil && away && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID {
+			a.newThreadHere()
+		}
+	})
 }
 
 // dispatchMessage uploads the images of a message and sends it, once the
@@ -437,7 +445,7 @@ func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, don
 	})
 }
 
-func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
+func (a *App) launch(e *Env, text string, atts []attachment, away bool, done func(error)) {
 	e.lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -494,6 +502,10 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 			a.linkIssues(e, threadID, text, issues)
 		} else {
 			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
+		}
+		if err == nil && away {
+			a.toast = "Started in the background: " + titleFrom(text)
+			return
 		}
 		// Only follow the new thread if the user is still on this new-thread page.
 		if err == nil && a.page == pageNewThread && a.envID == envID && a.projectID == projectID {

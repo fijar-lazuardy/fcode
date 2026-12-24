@@ -81,6 +81,9 @@ var (
 	iconBell           = mustIcon("bell")
 	iconCircleAlert    = mustIcon("circle-alert")
 	iconTriangleAlert  = mustIcon("triangle-alert")
+	iconStar           = mustIcon("star")
+	iconStarFilled     = mustIcon("star-filled")
+	iconClock          = mustIcon("clock")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.
