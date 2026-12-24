@@ -479,18 +479,18 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 				ui.Show(func() bool { return p.Get().note != "" }, func() {
 					ui.Text(func() string { return p.Get().note }).Style(s.FontSize(12), s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
 				})
-				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.downloadFile(e, cwd, path) }))
+				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, workspaceFile(cwd, path)) }))
 			})
 		})
 	}
 }
 
-// downloadFile has the browser save a file through a signed URL, which works
+// download has the browser save an AssetResource through a signed URL, which works
 // for that file alone and for an hour. The user opens it from there, with the
 // checks their system has for downloads.
-func (a *App) downloadFile(e *Env, cwd, path string) {
+func (a *App) download(e *Env, resource map[string]any) {
 	later(a, func(ctx context.Context) (string, error) {
-		return assetURL(ctx, e, workspaceFile(cwd, path))
+		return assetURL(ctx, e, resource)
 	}, func(url string, err error) {
 		if err != nil {
 			a.toast = "Could not download: " + friendly(err)

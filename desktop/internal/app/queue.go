@@ -263,7 +263,7 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 	}
 	save := func() {
 		text := strings.TrimSpace(edit.text.Peek())
-		if text == "" || !enabled() || edit.saving {
+		if text == "" || !enabled() || edit.saving || tooLong(text) != "" {
 			return
 		}
 		if text == strings.TrimSpace(edit.original) {
@@ -282,6 +282,7 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 			}
 		})
 	}
+	over := func() string { return tooLong(strings.TrimSpace(edit.text.Get())) }
 	ui.Column().Style(s.Gap(6), s.Padding(8, 6, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.TextArea(edit.text).Lines(1, 6).
 			OnTextKey(func(k ui.TextKey) bool {
@@ -296,11 +297,12 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 				a.changed()
 				return true
 			}).Label("Queued message").AutoFocus().Disabled(saving)
+		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)) })
 		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Show(saving, func() { ui.Spinner() })
 			ui.Button("Cancel").Disabled(saving).OnClick(a.do(closeEdit))
 			ui.PrimaryButton("Save").
-				Disabled(func() bool { return !enabled() || saving() || strings.TrimSpace(edit.text.Get()) == "" }).
+				Disabled(func() bool { return !enabled() || saving() || strings.TrimSpace(edit.text.Get()) == "" || over() != "" }).
 				OnClick(a.do(save))
 		})
 	})

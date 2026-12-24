@@ -43,3 +43,21 @@ func TestCitationLimits(t *testing.T) {
 		t.Fatal("a quote the server refuses fits")
 	}
 }
+
+// The length has to be the server's, or a message it refuses is sent, or one it
+// takes is not. The numbers are from expandAssistantCitationsForProvider.
+func TestMessageLengthIsTheServers(t *testing.T) {
+	c := Citation{EnvironmentID: "env-1", ThreadID: "t1", MessageID: "m1", Text: "a <b> & \"c\"\n日本 😀", Prefix: "pre"}
+	noted := c
+	noted.Comment = "Why?"
+	for message, want := range map[string]int{
+		"plain 😀":                8,
+		c.Link() + "\n\nExplain": 547,
+		c.Link() + "\n\n" + c.Link() + "\n\n" + noted.Link(): 1013,
+		"[Assistant quote](t3-citation://v1/a/b?text=x)":     46,
+	} {
+		if got := MessageLength(message); got != want {
+			t.Errorf("%.60q: %d, want %d", message, got, want)
+		}
+	}
+}

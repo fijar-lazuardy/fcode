@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -62,7 +63,7 @@ func writePrefs(path string, p prefs) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return replaceFile(path, data)
+	return replaceFile(path, bytes.NewReader(data))
 }
 
 type settingsForm struct {

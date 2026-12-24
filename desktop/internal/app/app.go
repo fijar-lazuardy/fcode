@@ -35,7 +35,7 @@ type Options struct {
 	HTTP    *http.Client
 	// PrefsPath holds app preferences; empty keeps them in memory.
 	PrefsPath string
-	// DraftsDir holds unsent messages and their images, and nothing else;
+	// DraftsDir holds unsent messages and their files, and nothing else;
 	// empty keeps them in memory.
 	DraftsDir string
 	// SetTheme applies "system", "light" or "dark".
@@ -47,9 +47,8 @@ type Options struct {
 	Focused  func() bool
 	SetBadge func(n int)
 	SetTitle func(title string)
-	// PickImages asks for image files to attach; nil hides the button.
-	// It is called off the main thread.
-	PickImages func() ([]string, error)
+	// PickFiles asks for files to attach. It is called off the main thread.
+	PickFiles func() ([]string, error)
 	// Pair, revoke and backends default to the real network; tests replace them.
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
@@ -128,10 +127,11 @@ type App struct {
 	modelCommands   map[string]string                        // command id of the last model pick, per draft key
 	modelSeqs       map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
 	workspaces      map[string]*workspaceChoice              // where a new thread runs, per draft key
-	attachments     map[string][]attachment                  // images per draft key
+	attachments     map[string][]attachment                  // files per draft key
 	images          map[string]*imageState                   // decoded chat images, by env/attachment id
 	openWork        map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
 	places          map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
+	filesOver       *ui.Signal[bool]                         // files are dragged over the window
 	showPreview     bool                                     // render the draft as Markdown below the composer
 	gitPanels       map[string]*gitPanel                     // git operations state per thread workspace
 	prPanels        map[string]*prPanel                      // pull request browser state per project
@@ -228,6 +228,7 @@ func New(opts Options) *App {
 		implementing:    map[string]bool{},
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
+		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},
 		images:          map[string]*imageState{},
 		openWork:        map[string]*openWork{},
@@ -303,10 +304,16 @@ func (a *App) env(id string) *Env {
 	return nil
 }
 
+const callTimeout = 60 * time.Second
+
 // later runs fn on a goroutine and then done on the main thread.
 func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, error)) {
+	laterWithin(a, callTimeout, fn, done)
+}
+
+func laterWithin[T any](a *App, limit time.Duration, fn func(ctx context.Context) (T, error), done func(T, error)) {
 	a.opts.spawn(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		v, err := fn(ctx)
 		a.post(func() { done(v, err) })
@@ -329,7 +336,8 @@ func (a *App) View() {
 	}, func() {
 		ui.Split(a.sidebarWidth, func() {
 			ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
-		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret)
+		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret).
+			OnFileDragOver(a.filesOver.Set).OnFileDrop(func(files []string) { a.do(func() { a.dropFiles(files) })() })
 	})
 	a.deleteDialog()
 	a.snoozeDialog()

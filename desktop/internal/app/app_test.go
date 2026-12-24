@@ -148,7 +148,7 @@ type harness struct {
 	stale   bool     // skip the comparison with a view made anew, see checkFresh
 	width   float32
 	height  float32
-	picked  []string // files the image picker returns
+	picked  []string // files the file picker returns
 }
 
 const envID = "env-1"
@@ -191,10 +191,10 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 			h.notes = append(h.notes, title+": "+body)
 			h.clicks = append(h.clicks, onClick)
 		},
-		Focused:    func() bool { return h.focused },
-		SetBadge:   func(n int) { h.badges = append(h.badges, n) },
-		SetTitle:   func(t string) { h.titles = append(h.titles, t) },
-		PickImages: func() ([]string, error) { return h.picked, nil },
+		Focused:   func() bool { return h.focused },
+		SetBadge:  func(n int) { h.badges = append(h.badges, n) },
+		SetTitle:  func(t string) { h.titles = append(h.titles, t) },
+		PickFiles: func() ([]string, error) { return h.picked, nil },
 	})
 	if h.link != "" {
 		h.a.OpenLink(h.link)

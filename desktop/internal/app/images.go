@@ -9,6 +9,7 @@ import (
 	"image"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -26,33 +27,29 @@ type imageState struct {
 }
 
 // chatAttachment is the server's view of a file sent with a message. Only the
-// fields the desktop needs to show and fetch an image are kept.
+// fields the desktop needs to show and fetch it are kept.
 type chatAttachment struct {
-	Type     string `json:"type"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	MimeType  string `json:"mimeType"`
+	SizeBytes int64  `json:"sizeBytes"`
 }
 
+// isImage reports a picture the timeline can show.
 func (at chatAttachment) isImage() bool {
-	return at.Type == "image" || strings.HasPrefix(at.MimeType, "image/")
+	return (at.Type == "image" || isChatImage(at.MimeType) || at.MimeType == "image/svg+xml") && at.SizeBytes <= maxImageBytes
 }
 
-// messageImages pulls the image attachments off a sent message's raw item.
-func messageImages(it state.TurnItem) []chatAttachment {
+// messageAttachments pulls the attachments off a sent message's raw item.
+func messageAttachments(it state.TurnItem) []chatAttachment {
 	var fields struct {
 		Attachments []chatAttachment `json:"attachments"`
 	}
 	if json.Unmarshal(it.Raw, &fields) != nil {
 		return nil
 	}
-	var images []chatAttachment
-	for _, at := range fields.Attachments {
-		if at.ID != "" && at.isImage() {
-			images = append(images, at)
-		}
-	}
-	return images
+	return slices.DeleteFunc(fields.Attachments, func(at chatAttachment) bool { return at.ID == "" })
 }
 
 // assetURL mints a signed URL for an AssetResource of the server.
@@ -157,9 +154,13 @@ func decodeWithin(data []byte, side int) (src ui.ImageSource, w, h float32, err 
 // makeImageAttachment builds a draft attachment from image bytes, decoding a
 // thumbnail for the composer preview.
 func makeImageAttachment(name, mime string, data []byte) attachment {
-	at := attachment{file: session.NewID(), name: name, mimeType: mime, data: data}
+	at := attachment{file: session.NewID(), name: name, mimeType: mime, size: int64(len(data)), data: data}
 	if src, err := ui.DecodeImage(data); err == nil {
 		at.thumb = src
 	}
 	return at
+}
+
+func makeFileAttachment(name, mime, path string, size int64) attachment {
+	return attachment{file: session.NewID(), name: name, mimeType: mime, size: size, path: path}
 }

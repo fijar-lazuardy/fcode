@@ -182,9 +182,13 @@ After you archive, settle, snooze or unpin a thread, **Undo** shows for a few se
 
 **Settings → Scheduled tasks** lists the prompts each server runs by itself, with when they run next and why the last run failed. You can run one now, pause it, delete it, or open the thread it runs in. To add or change one, ask an agent in a thread.
 
-## Images
+## Attachments
 
-Drag image files from your file manager onto the message box to attach them, paste them, or pick them with the paperclip. PNG, JPEG, GIF and WebP images up to 10 MB each are accepted; the app names any file it leaves out and why.
+Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why.
+
+The app keeps its own copy until the message is sent, so you can move or delete the original. Files upload when you send, which can take a while over a slow connection. In a sent message, click a file to download it in your browser.
+
+A message can be up to 120,000 characters long, quotes included. The app says how much a longer one is over, and sends it once it fits.
 
 ## File previews
 

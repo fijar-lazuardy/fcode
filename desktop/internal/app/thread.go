@@ -330,8 +330,14 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
-				ui.For(func() []chatAttachment { return messageImages(item.Get()) }, func(at chatAttachment) string { return at.ID },
-					func(at chatAttachment) { a.picture(e, attachmentRef(e, at)) })
+				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
+					func(at chatAttachment) {
+						if at.isImage() {
+							a.picture(e, attachmentRef(e, at))
+						} else {
+							a.sentFile(e, at)
+						}
+					})
 				sentQuotes(quotes)
 				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).HighlightText(a.found(item.Peek().ID)) })
 			})
@@ -469,21 +475,21 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	})
 }
 
-// dispatchMessage uploads the images of a message and sends it, once the
+// dispatchMessage uploads the files of a message and sends it, once the
 // thread runs in the modes the user chose for it.
 func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, done func(error)) {
-	threadID, id := cmd["threadId"].(string), cmd["messageId"].(string)
+	threadID := cmd["threadId"].(string)
 	a.afterModeChange(e.ID()+"/"+threadID, func(err error) {
 		if err != nil {
 			done(err)
 			return
 		}
-		later(a, func(ctx context.Context) (json.RawMessage, error) {
-			persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		laterWithin(a, uploadTime(atts), func(ctx context.Context) (json.RawMessage, error) {
+			uploaded, err := a.uploadAttachments(ctx, e, atts)
 			if err != nil {
 				return nil, err
 			}
-			cmd["attachments"] = persisted
+			cmd["attachments"] = uploaded
 			return e.backend.Dispatch(ctx, cmd)
 		}, func(_ json.RawMessage, err error) { done(err) })
 	})
@@ -522,12 +528,12 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 	envID, projectID := e.ID(), project.ID
 	draftKey := a.draftKey(e)
 	issues := a.takeDraftIssues(draftKey)
-	later(a, func(ctx context.Context) (string, error) {
-		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+	laterWithin(a, uploadTime(atts), func(ctx context.Context) (string, error) {
+		uploaded, err := a.uploadAttachments(ctx, e, atts)
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": withQuotes(quotes, text), "attachments": persisted}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": withQuotes(quotes, text), "attachments": uploaded}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err

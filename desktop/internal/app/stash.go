@@ -12,7 +12,7 @@ import (
 
 const (
 	// A stashed message is a draft without a composer: it is saved, with its
-	// images and quotes, like the others.
+	// files and quotes, like the others.
 	stashPrefix = "stash/"
 	maxStashed  = 50
 )
@@ -116,7 +116,14 @@ func (a *App) stashSummary(key string) (title, note string) {
 		}
 	}
 	count(len(a.quotes[key]), "quote")
-	count(len(a.attachments[key]), "image")
+	images := 0
+	for _, at := range a.attachments[key] {
+		if isChatImage(at.mimeType) {
+			images++
+		}
+	}
+	count(images, "image")
+	count(len(a.attachments[key])-images, "file")
 	if title == "" {
 		return strings.Join(parts, ", "), ""
 	}
