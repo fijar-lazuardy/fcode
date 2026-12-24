@@ -33,7 +33,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Side threads and linked threads
 - [ ] **M** Thread details panel (usage, linked PRs and issues, relationships)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
-- [ ] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference (regenerate title, settle, snooze, mark unread and delete land; undo and copy reference do not)
+- [x] **M** Thread actions: regenerate title, undo, settle, snooze/unsnooze, copy reference, mark unread, delete (undo is a button on the toast, with no shortcut)
 - [x] **M** Provider status / thread error banners
 
 ## 2. Composer
@@ -48,7 +48,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **K** Paste images and drop files (images only)
 - [x] **M** Send variants: send in background, send and start a new thread
 - [ ] **M** Usage-limit banners, prompt length check
-- [ ] **M** Favorite models (star) and "Show more" in the model picker (favorites land; "Show more" does not)
+- [x] **M** Favorite models (star) and "Show more" for older models in the model picker (also follows hidden models and their order; no editing of those)
 - [ ] **D** Voice dictation (MyGo can't capture the mic)
 
 ## 3. Sidebar and navigation
@@ -57,7 +57,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Project folders/groups, drag to reorder
 - [ ] **M** Pinned threads section
 - [ ] **M** Project favicons / icons
-- [ ] **M** Back/forward history, reopen closed view
+- [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
 - [ ] **M** Saved views
 - [ ] **M** Search across project contents
 - [x] **M** Thread status indicators (running, needs input, unread) — see [06](06-sidebar-thread-list.md)

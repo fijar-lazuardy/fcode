@@ -12,6 +12,7 @@ type Model struct {
 	ShortName    string             `json:"shortName"`
 	IsDefault    bool               `json:"isDefault"`
 	IsCustom     bool               `json:"isCustom"`
+	IsLegacy     bool               `json:"isLegacy"` // an older one, listed apart
 	Capabilities *ModelCapabilities `json:"capabilities"`
 }
 
@@ -151,6 +152,7 @@ func (i instanceSettings) off() bool {
 
 type modelPreferences struct {
 	HiddenModels []string `json:"hiddenModels"`
+	ModelOrder   []string `json:"modelOrder"`
 }
 
 type configSettings struct {
@@ -305,6 +307,23 @@ func (c *Config) ProvidersFor(projectID string) []Provider {
 	return out
 }
 
+// OfferedModels are the provider's models to choose from: without those the
+// user hid, in the order the user gave them. Custom models cannot be hidden.
+func (c *Config) OfferedModels(p Provider) []Model {
+	prefs := c.modelVisibility[p.InstanceID]
+	out := slices.DeleteFunc(slices.Clone(p.Models), func(m Model) bool {
+		return !m.IsCustom && slices.Contains(prefs.HiddenModels, m.Slug)
+	})
+	place := func(m Model) int {
+		if i := slices.Index(prefs.ModelOrder, m.Slug); i >= 0 {
+			return i
+		}
+		return len(prefs.ModelOrder)
+	}
+	slices.SortStableFunc(out, func(x, y Model) int { return place(x) - place(y) })
+	return out
+}
+
 // NewThreadModel picks the model for a new thread: the project's default, the
 // server's default, then the first usable provider's default model.
 func (c *Config) NewThreadModel(project Project) (ModelSelection, bool) {
@@ -319,8 +338,12 @@ func (c *Config) NewThreadModel(project Project) (ModelSelection, bool) {
 		if !p.Usable() {
 			continue
 		}
-		model := p.Models[0]
-		for _, m := range p.Models {
+		models := c.OfferedModels(p)
+		if len(models) == 0 {
+			continue
+		}
+		model := models[0]
+		for _, m := range models {
 			if m.IsDefault {
 				model = m
 				break

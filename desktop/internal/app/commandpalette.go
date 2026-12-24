@@ -138,6 +138,12 @@ func (a *App) paletteCommands() []paletteEntry {
 			}
 		}
 	}
+	if a.historyStep(-1) >= 0 {
+		cmd(CmdBack, "Back", "previous history").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyBracketLeft}
+	}
+	if a.historyStep(1) >= 0 {
+		cmd(CmdForward, "Forward", "next history").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyBracketRight}
+	}
 	add("add-project", "Add project", "", "folder workspace", a.openAddProject)
 	add("usage", "Usage", "", "cost tokens limits", func() {
 		if a.page != pageUsage {
@@ -177,6 +183,8 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	}
 	cmd(CmdFind, "Find in thread", "search text messages").Shortcut = command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel").Shortcut = command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}
+	label, _ := threadReference(e, th)
+	cmd(CmdCopyReference, label, "reference url share")
 	if !th.IsListed() {
 		return // what follows arranges the sidebar
 	}

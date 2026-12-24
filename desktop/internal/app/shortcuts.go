@@ -23,6 +23,9 @@ const (
 	CmdToggleChangesPanel
 	CmdPalette
 	CmdFind
+	CmdBack
+	CmdForward
+	CmdCopyReference
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -74,6 +77,16 @@ func (a *App) run(cmd Command) {
 		a.stepThread(1)
 	case CmdPrevThread:
 		a.stepThread(-1)
+	case CmdBack:
+		a.goHistory(-1)
+	case CmdForward:
+		a.goHistory(1)
+	case CmdCopyReference:
+		if e, th, ok := a.currentThread(); ok {
+			_, link := threadReference(e, th)
+			a.refs.window.WriteClipboard(link)
+			a.toast = "Copied"
+		}
 	case CmdSettings:
 		a.openSettings()
 	case CmdToggleChangesPanel:
@@ -112,6 +125,7 @@ func shortcutHelp() [][2]string {
 		{cmd + "F", "Find in the open thread"},
 		{cmd + ".", "Stop the running turn"},
 		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
+		{cmd + "[ / " + cmd + "]", "Back / forward"},
 		{cmd + ",", "Settings"},
 	}
 }
@@ -130,6 +144,11 @@ func (a *App) shortcuts() {
 	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
 	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
 	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
+	bind(ui.Cmd, ui.KeyBracketLeft, CmdBack)
+	bind(ui.Cmd, ui.KeyBracketRight, CmdForward)
+	// The side buttons of a mouse.
+	bind(0, ui.KeyBack, CmdBack)
+	bind(0, ui.KeyForward, CmdForward)
 	bind(ui.Cmd, ui.KeyComma, CmdSettings)
 	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
 }

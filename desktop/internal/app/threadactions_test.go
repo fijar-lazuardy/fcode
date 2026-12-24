@@ -39,6 +39,7 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 		t.Fatalf("order %v", ids)
 	}
 
+	h.stale = true // a new view does not have the Undo toasts
 	cases := []struct {
 		path []string
 		want map[string]any
@@ -214,6 +215,7 @@ func TestSidebarErrorClearsOnTheNextAction(t *testing.T) {
 		t.Fatalf("no sidebar error shown: %q", h.tt.Texts())
 	}
 	delete(h.b.reply, "dispatch")
+	h.stale = true // a new view does not have the Undo toast
 	h.menu("Fix the bug", "Settle")
 	if h.tt.HasText("thread is archived") {
 		t.Fatalf("error outlived the next action: %q", h.tt.Texts())

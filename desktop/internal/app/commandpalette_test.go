@@ -79,6 +79,7 @@ func TestPaletteRunsCommands(t *testing.T) {
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			h := paletteHarness(t)
+			h.stale = tc.query == "archive thread" // a new view does not have the Undo toast
 			h.search(tc.query)
 			if !tc.ok(h) {
 				t.Fatalf("not done; page %d, last command %v", h.a.page, h.b.last("dispatch"))

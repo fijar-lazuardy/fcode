@@ -867,18 +867,11 @@ func (gp *gitPanel) textGenModelLabel(e *Env) string {
 	case sel == nil:
 		return "Not set"
 	}
-	for _, p := range usableProviders(&e.config, "") {
-		if p.InstanceID != sel.InstanceID {
-			continue
-		}
-		for _, m := range p.Models {
-			if m.Slug == sel.Model {
-				return p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
-			}
-		}
-		return p.Name() + " — " + sel.Model
+	p, m, _ := e.config.Model(*sel)
+	if p.InstanceID == "" {
+		return sel.InstanceID + "/" + sel.Model
 	}
-	return sel.InstanceID + "/" + sel.Model
+	return p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
 }
 
 // textGenModelRow renders the text generation model selector in the actions tab.

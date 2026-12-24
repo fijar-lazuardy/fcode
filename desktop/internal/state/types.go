@@ -43,6 +43,7 @@ type ThreadSummary struct {
 	ArchivedAt      *string `json:"archivedAt"`
 	SettledAt       *string `json:"settledAt"`
 	SettledOverride *string `json:"settledOverride"`
+	UnsettledAt     *string `json:"unsettledAt"`
 	SnoozedAt       *string `json:"snoozedAt"`
 	SnoozedUntil    *string `json:"snoozedUntil"`
 	LastVisitedAt   *string `json:"lastVisitedAt"`

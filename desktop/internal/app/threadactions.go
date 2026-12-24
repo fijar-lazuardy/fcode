@@ -92,6 +92,8 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 }
 
 func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
+	label, link := threadReference(e, th)
+	m.Item(label).OnClick(func() { copyText(link) })
 	m.Item("Show changes panel").OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) }))
 	m.Separator()
 	m.Item("Delete…").Danger().OnClick(a.do(func() {
@@ -104,7 +106,15 @@ func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
 // where a failure shows.
 func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
 	a.sidebarErr = ""
+	e.lock()
+	before, known := e.summary(threadID)
+	e.unlock()
+	a.dropUndo(e, typ, threadID)
+	wasOpen := a.page == pageThread && a.envID == e.ID() && a.threadID == threadID
 	a.threadCommand(e, typ, threadID, extra, "", func(err error) {
+		if err == nil && known {
+			a.offerUndo(e, typ, before, wasOpen)
+		}
 		if err == nil && typ == "thread.delete" {
 			a.forgetDrafts(func(key string) bool { return key == e.ID()+"/"+threadID })
 		}
