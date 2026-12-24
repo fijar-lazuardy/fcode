@@ -71,6 +71,7 @@ func (a *App) reconcile() {
 	a.dropUsageFilters()
 	a.loadMissingSpending()
 	a.syncChanges()
+	a.syncRuns()
 	a.syncFind()
 	a.syncChildren()
 	a.reconcileComposer()

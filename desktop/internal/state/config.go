@@ -117,6 +117,8 @@ type Config struct {
 	instances       map[string]instanceSettings
 	projectsFolded  bool // project defaults live only in the settings now
 	modelVisibility map[string]modelPreferences
+	scripts         []Script // of every project without its own
+	scriptOverrides map[string]json.RawMessage
 }
 
 // ModelFavorite is a model the user starred, on any client of the server.
@@ -125,7 +127,7 @@ type ModelFavorite struct {
 	Model    string `json:"model"`
 }
 
-// projectModels is what a project's own settings say about models.
+// projectModels is what a project's own settings say about models and scripts.
 type projectModels struct {
 	// Default is empty when the project has none of its own, and JSON null when
 	// it asks for no default, which overrides the server's too.
@@ -133,6 +135,7 @@ type projectModels struct {
 	Providers map[string]struct {
 		Enabled *bool `json:"enabled"`
 	} `json:"providerInstances"`
+	Scripts *[]Script `json:"defaultProjectScripts"`
 }
 
 // instanceSettings is whether a provider is on for the whole server. Its status
@@ -167,6 +170,8 @@ type configSettings struct {
 	ProjectSettingsFolded    bool                        `json:"projectSettingsFolded"`
 	ProviderModelPreferences map[string]modelPreferences `json:"providerModelPreferences"`
 	Favorites                []ModelFavorite             `json:"favorites"`
+	DefaultProjectScripts    []Script                    `json:"defaultProjectScripts"`
+	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
 }
 
 func (c *Config) applySettings(s configSettings) {
@@ -174,6 +179,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.UsageModelFilter, c.Favorites = s.UsageModelFilter, s.Favorites
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.instances = s.ProviderInstances
+	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
 	for id, o := range s.ProjectSettingsOverrides {

@@ -12,10 +12,10 @@ import (
 
 // changesPanel is the thread's right-hand panel. It shows the changed files
 // of a source — the working tree or this thread — and the diff of the file
-// selected below the list. It also has a Files view showing the workspace tree.
+// selected below the list. It also has a Files view showing the workspace tree,
+// and an Output view of what runs in the thread's terminals.
 func (a *App) changesPanel(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
-	inFiles := func() bool { return gp.viewIdx.Get() == 1 }
 
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
@@ -28,6 +28,7 @@ func (a *App) changesPanel(e *Env, cwd string) {
 				switch {
 				case gp.viewIdx.Peek() == 0:
 					a.refreshChanges(e, cwd)
+				case gp.viewIdx.Peek() == outputView: // it streams
 				case gp.fileView.Path != "":
 					a.loadFileViewer(e, cwd, gp.fileView.Path)
 				default:
@@ -36,8 +37,8 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			}))
 		})
 
-		// The view selector: changes or files.
-		segmented(gp.viewIdx, "Changes", "Files")
+		// The view selector.
+		segmented(gp.viewIdx, "Changes", "Files", "Output")
 		ui.Watch(gp.viewIdx.Get, func(view, _ int) {
 			if view == gp.view { // not picked here
 				return
@@ -50,7 +51,16 @@ func (a *App) changesPanel(e *Env, cwd string) {
 			}
 			a.changed()
 		})
-		ui.Show(inFiles, func() { a.filesView(e, gp, cwd) }, func() { a.changesView(e, gp, cwd) })
+		ui.DynamicOn(gp.viewIdx.Get, func(view int) {
+			switch view {
+			case 1:
+				a.filesView(e, gp, cwd)
+			case outputView:
+				a.outputPane(e)
+			default:
+				a.changesView(e, gp, cwd)
+			}
+		})
 	})
 }
 

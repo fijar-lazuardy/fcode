@@ -80,3 +80,34 @@ func TestAntigravityWindowsGroupByModelFamily(t *testing.T) {
 		t.Fatalf("order %s", raw)
 	}
 }
+
+func TestTightestWindowCountsOnlyWhatStopsTheModel(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	w := func(id string, used float64) UsageWindow {
+		return UsageWindow{ID: id, UsedPercent: used, ResetsAt: "2026-12-25T00:00:00Z"}
+	}
+	refilled := w("five_hour", 100)
+	refilled.ResetsAt = "2026-12-24T11:00:00Z"
+	only := w("extra", 99)
+	only.ModelIDs = []string{"big"}
+	for _, tc := range []struct {
+		name, driver, model string
+		windows             []UsageWindow
+		want                string
+	}{
+		{"the fullest", "claudeAgent", "claude-haiku", []UsageWindow{w("five_hour", 40), w("seven_day", 95)}, "seven_day"},
+		{"another model's week", "claudeAgent", "claude-haiku", []UsageWindow{w("five_hour", 40), w("seven_day_opus", 100)}, "five_hour"},
+		{"its own week", "claudeAgent", "claude-opus-5-6", []UsageWindow{w("five_hour", 40), w("seven_day_opus", 100)}, "seven_day_opus"},
+		{"refilled since", "claudeAgent", "claude-haiku", []UsageWindow{refilled}, ""},
+		{"named models", "pi", "small", []UsageWindow{only, w("all", 10)}, "all"},
+		{"a plan's credit cap", "codex", "gpt", []UsageWindow{w("primary", 20), w("individual", 100)}, "primary"},
+		{"credits alone", "codex", "gpt", []UsageWindow{w("individual", 100)}, "individual"},
+		{"either pool", "cursor", "auto", []UsageWindow{w("apiPercentUsed", 100), w("autoPercentUsed", 5)}, "autoPercentUsed"},
+		{"the paid pool", "cursor", "gpt-6", []UsageWindow{w("apiPercentUsed", 100), w("autoPercentUsed", 5)}, "apiPercentUsed"},
+	} {
+		got, ok := Provider{Driver: tc.driver, UsageLimits: &UsageLimits{Windows: tc.windows}}.TightestWindow(tc.model, now)
+		if got.ID != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s: got %q, want %q", tc.name, got.ID, tc.want)
+		}
+	}
+}

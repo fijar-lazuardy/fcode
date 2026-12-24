@@ -122,6 +122,7 @@ func (a *App) threadView(e *Env) {
 			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
 				ui.Text(func() string { return summary().Status }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
+			ui.Show(func() bool { return at().cwd != "" && !narrow() }, func() { a.scriptMenu(e) })
 			ui.Show(func() bool { return at().cwd != "" }, func() {
 				ui.DynamicOn(panelOpen, func(open bool) {
 					label := "Show changes panel"
@@ -223,7 +224,11 @@ func (a *App) timeline(e *Env) {
 			}
 			return ids
 		}), slices.Equal)
-		list := ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+		news := a.firstNew(e)
+		wentToNews, newsInView := ui.NewSignal(false), ui.NewSignal(false)
+		var line *ui.Element // while its row is made
+		var list *ui.ListElement[string, string]
+		list = ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
 			var last state.TurnItem // shown until a row that lost its item goes
 			at := 0                 // where the item was last
 			item := ui.NewMemoFunc(live(a, func() state.TurnItem {
@@ -242,6 +247,11 @@ func (a *App) timeline(e *Env) {
 				return last
 			}), sameItem)
 			centered(func() {
+				ui.Show(func() bool { return news() == id }, func() {
+					el := newsLine()
+					line = &el
+					ui.OnCleanup(func() { line = nil })
+				})
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
@@ -249,15 +259,32 @@ func (a *App) timeline(e *Env) {
 		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
+		ui.AfterFrame(func() {
+			in := false
+			if line != nil {
+				at, view := line.Bounds(), list.Bounds()
+				in = at.H > 0 && at.Y+at.H > view.Y && at.Y < view.Y+view.H
+			}
+			if in != newsInView.Peek() {
+				newsInView.Set(in)
+			}
+		})
+		// From the end, where a thread opens: a line that glides by as the news
+		// arrives has not been seen.
+		ui.Show(func() bool { return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() }, func() {
+			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
+				pill("Go to what's new", iconArrowUp, func() {
+					wentToNews.Set(true)
+					if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
+						list.HoldPlace()
+						list.ScrollTo(i, style.Start)
+					}
+				})
+			})
+		})
 		ui.Show(func() bool { return !list.AtEnd() }, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(-44, 0, 8, 0)).Children(func() {
-				ui.ButtonBase().Label("Jump to latest").Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.
-					Border), style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: style.RGBA(0, 0, 0, 0.08)})).
-					Children(func() {
-						ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
-						ui.Text("Jump to latest").Style(style.FontSize(12))
-					}).
-					OnClick(list.ScrollToEnd)
+				pill("Jump to latest", iconChevron, list.ScrollToEnd)
 			})
 		})
 	}, func() {
@@ -316,6 +343,8 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		a.planCard(e, item)
 	case "subagent":
 		a.subagentItem(e, item)
+	case "dynamic_tool":
+		a.toolItem(e, typ, item)
 	default:
 		a.workItem(e, typ, item)
 	}

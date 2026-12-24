@@ -54,6 +54,7 @@ type Env struct {
 	asking  map[string]*threadEntry // threads below the open one with a request, see watchAsking
 	access  accessState
 	tasks   tasksState
+	runs    runsState
 	pending int // threads waiting on the user
 
 	savingDefaults map[string]bool // new-thread defaults on their way, by setting; main thread only
