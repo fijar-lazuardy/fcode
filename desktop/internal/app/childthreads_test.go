@@ -304,6 +304,26 @@ func TestAProvidersOwnSubagentTakesNoMessages(t *testing.T) {
 	h.snapshot("child-native-narrow")
 }
 
+// The banners tell the user to change the model or write again, and a
+// provider's own subagent has nowhere to do either.
+func TestAProvidersOwnSubagentHasNoBanners(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		banner bool
+	}{{"provider", false}, {"mcp", true}} {
+		child := childOf("t1", "c1", "Explore", "failed", nil)
+		child.CreationSource, child.LatestRunID, child.LastError = tc.source, "r1", "Overloaded."
+		h := withChildren(t, child)
+		h.config(claudeIs(signedOut))
+		h.a.choose(itemID("thread", envID, "c1"))
+		h.settle()
+		h.childStream("c1", threadSnap{model: onClaude})
+		if got := h.tt.HasText("The last run failed"); got != tc.banner {
+			t.Errorf("%s: banner %v: %q", tc.source, got, h.tt.Texts())
+		}
+	}
+}
+
 // Pinning, settling or archiving a thread without a row could not be seen or undone.
 func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "completed", nil))

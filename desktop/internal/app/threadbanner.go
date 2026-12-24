@@ -25,8 +25,10 @@ type pageNotice struct {
 func (a *App) threadBanners(e *Env, pad s.Attr) {
 	for _, get := range []func(*Env) pageNotice{a.providerNotice, a.failureNotice} {
 		ui.DynamicOn(live(a, func() pageNotice {
-			if e.conn.Kind != session.Ready {
-				return pageNotice{} // the connection's banner says enough
+			// The connection's banner says enough, and a thread that takes no
+			// messages has no model to change or message to send.
+			if e.conn.Kind != session.Ready || a.readOnly(e) {
+				return pageNotice{}
 			}
 			return get(e)
 		}), func(n pageNotice) {
