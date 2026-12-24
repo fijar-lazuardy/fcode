@@ -266,7 +266,9 @@ func (a *App) timeline(e *Env) {
 		})
 		// From the end, where a thread opens: a line that glides by as the news
 		// arrives has not been seen.
-		ui.Show(func() bool { return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == "" }, func() {
+		ui.Show(func() bool {
+			return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == ""
+		}, func() {
 			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
 				pill("Go to what's new", iconArrowUp, func() {
 					wentToNews.Set(true)
