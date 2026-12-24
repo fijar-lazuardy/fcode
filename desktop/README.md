@@ -100,6 +100,10 @@ When you open a thread that has news, a line marks what is new since your last v
 
 A banner warns you when the model's provider has a tenth or less of a limit left, and when it has run out, with when it resets.
 
+## Threads with their own worktree
+
+A thread that works in its own worktree shows that folder at the top. Its changes, files, git buttons, scripts and @-mentions are all about the worktree, not the project's folder.
+
 ## Run a project's scripts
 
 The play button at the top of a thread runs the project's scripts in the folder the thread works in: those saved for the project, and those its `t3.json` suggests. They are in Cmd/Ctrl+K too. A `t3.json` comes with the repository, so check what a script does before you run one from a repository you don't trust; Cmd/Ctrl+K shows its command.

@@ -67,6 +67,10 @@ func (a *App) threadView(e *Env) {
 	inThread := a.page == pageThread
 	at := live(a, func() workplace {
 		if p := a.pageProject(e); p != nil {
+			if inThread {
+				cwd, _ := e.workFolder(a.threadID)
+				return workplace{cwd, p.ID}
+			}
 			return workplace{p.WorkspaceRoot, p.ID}
 		}
 		return workplace{}
@@ -130,7 +134,7 @@ func (a *App) threadView(e *Env) {
 						label = "Hide changes panel"
 					}
 					toggleIconButton(iconPanelRight, label, func() bool { return open }).
-						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.pageProjectID(e))) }))
+						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.threadID)) }))
 				})
 			})
 			threadID := a.threadID
@@ -172,15 +176,6 @@ func (a *App) threadView(e *Env) {
 			Limits(ui.SplitLimits{FirstMin: panelMinChatW, SecondMin: panelMinW}).
 			Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
 	})
-}
-
-func (a *App) pageProjectID(e *Env) string {
-	e.lock()
-	defer e.unlock()
-	if p := a.pageProject(e); p != nil {
-		return p.ID
-	}
-	return ""
 }
 
 // threadHeading is the page's title. Called with e locked.

@@ -378,14 +378,10 @@ func (a *App) choose(id string) {
 			for _, s := range e.shell.Threads {
 				if s.ID == a.threadID {
 					a.newSince = lastSeen(s)
-					for i := range e.shell.Projects {
-						if e.shell.Projects[i].ID == s.ProjectID && e.shell.Projects[i].WorkspaceRoot != "" {
-							a.loadGitStatus(e, e.shell.Projects[i].WorkspaceRoot)
-						}
-					}
 				}
 			}
 			e.unlock()
+			a.loadGitStatus(e, a.threadCwd(e, a.threadID))
 			a.visit(e, a.threadID, true)
 		}
 	case "new":
@@ -422,20 +418,46 @@ func (a *App) loadChangesSource(e *Env, cwd string) {
 	a.loadDiffPreview(e, cwd)
 }
 
-// threadCwd is the workspace root of the project a thread runs in, "" when
-// the shell does not know it yet.
-func (a *App) threadCwd(e *Env, projectID string) string {
-	if e == nil {
-		return ""
-	}
+// threadCwd is the folder a thread works in, "" when the shell does not know
+// it yet.
+func (a *App) threadCwd(e *Env, threadID string) string {
 	e.lock()
 	defer e.unlock()
-	for i := range e.shell.Projects {
-		if e.shell.Projects[i].ID == projectID {
-			return e.shell.Projects[i].WorkspaceRoot
+	cwd, _ := e.workFolder(threadID)
+	return cwd
+}
+
+// syncWorkFolder starts the open thread's git panel afresh when the thread
+// moved to another folder, as into the worktree the server makes after it. What
+// the panel knows is about the old one; how the user has it stays.
+func (a *App) syncWorkFolder() {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return
+	}
+	cwd, old := a.threadCwd(e, a.threadID), a.getGitPanel(e)
+	if cwd == "" || cwd == old.folder {
+		return
+	}
+	if old.folder == "" {
+		old.folder = cwd
+		return
+	}
+	key := a.gitPanelKey(e)
+	delete(a.gitPanels, key)
+	gp := a.getGitPanel(e)
+	gp.folder, gp.open, gp.commitMsg = cwd, old.open, old.commitMsg
+	gp.view, gp.viewIdx, gp.source, gp.sourceIdx, gp.terminal = old.view, old.viewIdx, old.source, old.sourceIdx, old.terminal
+	gp.textGenModel, gp.textGenModelLoaded = old.textGenModel, old.textGenModelLoaded
+	if !a.rightPanelOpen[key] || gp.source != "working" {
+		a.loadGitStatus(e, cwd) // the header shows it
+	}
+	if a.rightPanelOpen[key] {
+		a.loadChangesSource(e, cwd)
+		if gp.view == 1 {
+			a.loadTreeFolder(e, cwd, "")
 		}
 	}
-	return ""
 }
 
 // toggleChangesPanelShortcut toggles the panel of the env in view, for the
@@ -445,16 +467,7 @@ func (a *App) toggleChangesPanelShortcut() {
 	if e == nil || a.page != pageThread {
 		return
 	}
-	projectID := ""
-	e.lock()
-	for _, s := range e.shell.Threads {
-		if s.ID == a.threadID {
-			projectID = s.ProjectID
-			break
-		}
-	}
-	e.unlock()
-	a.toggleChangesPanel(e, a.threadCwd(e, projectID))
+	a.toggleChangesPanel(e, a.threadCwd(e, a.threadID))
 }
 
 // leavePage ends the live streams only the current page needed.
