@@ -449,6 +449,8 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		"workspaceStrategy": strategy,
 	}
 	envID, projectID := e.ID(), project.ID
+	draftKey := a.draftKey(e)
+	issues := a.takeDraftIssues(draftKey)
 	later(a, func(ctx context.Context) (string, error) {
 		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
 		if err != nil {
@@ -471,6 +473,9 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		if err == nil {
 			delete(a.models, envID+"/new/"+projectID)
 			delete(a.modes, envID+"/new/"+projectID)
+			a.linkIssues(e, threadID, text, issues)
+		} else {
+			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
 		}
 		// Only follow the new thread if the user is still on this new-thread page.
 		if err == nil && a.page == pageNewThread && a.envID == envID && a.projectID == projectID {

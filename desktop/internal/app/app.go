@@ -114,6 +114,7 @@ type App struct {
 	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
 	prPanels       map[string]*prPanel             // pull request browser state per project
 	issuePanels    map[string]*issuePanel          // issue browser state per project
+	draftIssues    map[string][]*issueDetail       // issues a new thread is to be linked to, per draft key; not saved
 	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
 	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
 	rightPanelW    *ui.Signal[float32]             // changes panel width the user chose
@@ -189,6 +190,7 @@ func New(opts Options) *App {
 		implementing:   map[string]bool{},
 		workspaces:     map[string]*workspaceChoice{},
 		attachments:    map[string][]attachment{},
+		draftIssues:    map[string][]*issueDetail{},
 		images:         map[string]*imageState{},
 		openWork:       map[string]*openWork{},
 		places:         map[string]*timelinePlace{},
