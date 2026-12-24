@@ -23,7 +23,7 @@ func TestEveryModuleHasItsLicense(t *testing.T) {
 			t.Errorf("%s: no license recognized in its text", l.name)
 		}
 	}
-	for _, module := range append(strings.Fields(string(raw)), "fcode", "Go", "Lucide icons") {
+	for _, module := range append(strings.Fields(string(raw)), "fcode", "Go", "Lucide icons", "Pele diagram renderer") {
 		if !have[module] {
 			t.Errorf("no license for %s", module)
 		}
@@ -39,7 +39,8 @@ func TestAboutPage(t *testing.T) {
 	h.shows("0.9.4")
 	h.hides("Not connected")
 	h.snapshot("settings-about")
-	h.stale = true // a new view has them closed
+	h.stale = true       // a new view has them closed
+	h.resize(1100, 1400) // the list is long
 	h.click("Lucide icons")
 	h.shows("Lucide Contributors 2022")
 }

@@ -97,7 +97,8 @@ type App struct {
 	projectID       string
 	sidebarWidth    *ui.Signal[float32]
 	md              markdown.Options
-	replyMD         markdown.Options              // md, with the pictures of an agent\'s reply
+	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
+	diagrams        diagrams
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
 	savedDrafts     map[string]savedDraft         // drafts as last written to disk
@@ -247,6 +248,7 @@ func New(opts Options) *App {
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		md.Math = func(tex string) { mathBlock(tex) }
+		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
 	}
 	a.replyMD.Block = a.replyImages
 	return a

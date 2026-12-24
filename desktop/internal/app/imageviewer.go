@@ -21,8 +21,9 @@ const shownPixels = 720
 // thread.
 type imageRef struct {
 	env, thread    string
-	id, name, mime string // an attachment
-	path           string // a file, absolute or from the thread's folder
+	id, name, mime string  // an attachment
+	path           string  // a file, absolute or from the thread's folder
+	svg            *ui.SVG // a diagram, which is on no server
 }
 
 func attachmentRef(e *Env, at chatAttachment) imageRef {
@@ -135,6 +136,9 @@ func (a *App) loadPicture(e *Env, r imageRef) {
 // fetchPicture fetches a picture, decoded to at most side pixels along its
 // longer side.
 func (a *App) fetchPicture(ctx context.Context, e *Env, r imageRef, side int) (imageState, error) {
+	if r.svg != nil {
+		return diagramPicture(r.svg, side), nil
+	}
 	data, err := a.fetchAsset(ctx, e, r.resource())
 	if err != nil {
 		return imageState{}, err
