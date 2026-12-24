@@ -163,6 +163,9 @@ var settingsGroups = []settingsGroup{
 		{"Servers", iconServer, (*App).serverSettings},
 		{"Paired devices", iconShieldCheck, (*App).deviceSettings},
 	}},
+	{"", []settingsPage{
+		{"About", iconInfo, (*App).aboutSettings},
+	}},
 }
 
 // settingsNav stands in for the sidebar while settings are open.

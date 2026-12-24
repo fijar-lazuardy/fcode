@@ -131,7 +131,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [ ] **M** Thread title instructions / text generators (source-control writer model only)
 - [ ] **M** Secrets (1Password etc.)
 - [ ] **M** Storage / maintenance / diagnostics pages
-- [ ] **M** About page (version, open-source licenses)
+- [x] **M** About page (version, open-source licenses)
 - [ ] **D** Appearance extras: custom themes, CSS editor, font picker, contrast
 - [ ] **D** Connections / linked environments / load balancing (one server)
 - [ ] **D** SnapShot, Voice, Browser import, Labs/Beta

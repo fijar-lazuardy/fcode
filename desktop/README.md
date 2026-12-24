@@ -50,6 +50,8 @@ go tool mygo build -platform linux/amd64,darwin/universal -skip-dmg
 
 The disk image (`.dmg`) can only be made on macOS: drop `-skip-dmg` there. For development, `go tool mygo dev` runs the app with live reload.
 
+After changing `go.mod`, run `scripts/licenses.sh`. It copies the licenses of what the app ships, which **Settings → About** shows beside the versions of the app and its servers.
+
 ## Pair with your server over Tailscale
 
 1. On the server, run `fcode pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`fcode://pair?…`). Codes expire after 5 minutes.

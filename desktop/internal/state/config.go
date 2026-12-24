@@ -112,6 +112,7 @@ type Config struct {
 	Policy              *ManagedPolicy
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
 	Favorites           []ModelFavorite
+	ServerVersion       string
 
 	projectModels   map[string]projectModels
 	instances       map[string]instanceSettings
@@ -195,6 +196,9 @@ type configEvent struct {
 		AvailableEditors []string       `json:"availableEditors"`
 		Settings         configSettings `json:"settings"`
 		ManagedPolicy    *ManagedPolicy `json:"managedPolicy"`
+		Environment      struct {
+			ServerVersion string `json:"serverVersion"`
+		} `json:"environment"`
 	} `json:"config"`
 	Payload struct {
 		Providers []json.RawMessage `json:"providers"`
@@ -216,6 +220,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.applySettings(ev.Config.Settings)
 		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
+		c.ServerVersion = ev.Config.Environment.ServerVersion
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
 		for _, raw := range ev.Payload.Providers {
