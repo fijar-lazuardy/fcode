@@ -483,6 +483,11 @@ func (a *App) mentionKey(e *Env, key string, area *ui.TextAreaElement, k ui.Text
 
 // composerCwd is the folder @-mentions search. Called with e.mu held.
 func (a *App) composerCwd(e *Env, th *state.Thread) string {
+	if a.page == pageThread {
+		if cwd, _ := e.workFolder(a.threadID); cwd != "" {
+			return cwd
+		}
+	}
 	pid := a.projectID
 	if th != nil && th.Info.ProjectID != "" {
 		pid = th.Info.ProjectID

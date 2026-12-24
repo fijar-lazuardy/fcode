@@ -94,7 +94,15 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
 	label, link := threadReference(e, th)
 	m.Item(label).OnClick(func() { copyText(link) })
-	m.Item("Show changes panel").OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, th.ProjectID)) }))
+	m.Item("Show changes panel").OnClick(a.do(func() {
+		if a.page != pageThread || a.envID != e.ID() || a.threadID != th.ID {
+			a.choose(itemID("thread", e.ID(), th.ID)) // the panel is the open thread's
+			if a.rightPanelOpen[a.gitPanelKey(e)] {
+				return
+			}
+		}
+		a.toggleChangesPanel(e, a.threadCwd(e, th.ID))
+	}))
 	m.Separator()
 	m.Item("Delete…").Danger().OnClick(a.do(func() {
 		a.confirmDelete = itemID("thread", e.ID(), th.ID)

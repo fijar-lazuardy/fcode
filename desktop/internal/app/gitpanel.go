@@ -18,6 +18,7 @@ import (
 
 // gitPanel holds the git operations state for a thread's workspace.
 type gitPanel struct {
+	folder  string // what it is about, see syncWorkFolder
 	open    *ui.Signal[bool]
 	loading bool
 	running bool

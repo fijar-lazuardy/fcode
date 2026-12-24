@@ -70,6 +70,7 @@ func (a *App) reconcile() {
 	a.openCreated()
 	a.dropUsageFilters()
 	a.loadMissingSpending()
+	a.syncWorkFolder()
 	a.syncChanges()
 	a.syncRuns()
 	a.syncFind()
