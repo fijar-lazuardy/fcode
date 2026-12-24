@@ -121,6 +121,9 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 			return // another file was opened meanwhile
 		}
 		f.Path, f.cwd, f.Err = path, cwd, friendly(err)
+		if failureOf(err) == "operation_failed" {
+			f.Err = "This file can't be read. It may have been moved or deleted."
+		}
 		gp.fileView = f
 	})
 }

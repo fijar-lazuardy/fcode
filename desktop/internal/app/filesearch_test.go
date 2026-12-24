@@ -281,3 +281,19 @@ func TestFoundLineMarksTheMatch(t *testing.T) {
 		t.Errorf("spot %v", spot)
 	}
 }
+
+// The server cuts a file off at 100 lines and does not say so.
+func TestFileSearchSaysWhenAFileHasMore(t *testing.T) {
+	var f fileSearch
+	for n, more := range map[int]bool{99: false, 100: true} {
+		matches := make([]fileMatch, n)
+		for i := range matches {
+			matches[i] = fileMatch{Path: "big.log", Line: i + 1, Text: "hit", Ranges: []matchRange{{0, 3}}}
+		}
+		f.searched = true
+		f.rows, f.files = foundLines(matches)
+		if got := f.status(); strings.Contains(got, "Only the first 100") != more {
+			t.Errorf("%d lines: %q", n, got)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -19,6 +20,7 @@ const (
 	fileSearchDelay = 200 * time.Millisecond // after the last key
 	fileSearchMax   = 256                    // what the server takes, in UTF-16 units
 	fileSearchLimit = 500
+	fileSearchCap   = 100 // lines the server gives of one file, without saying there are more
 )
 
 // fileSearch is the Files view's search in the text of the workspace's files.
@@ -361,6 +363,9 @@ func (f *fileSearch) status() string {
 	text := fmt.Sprintf("%d result%s in %d file%s", lines, plural(lines), f.files, plural(f.files))
 	if f.truncated {
 		return text + ". There are more: search for something longer."
+	}
+	if slices.ContainsFunc(f.rows, func(l foundLine) bool { return l.count >= fileSearchCap }) {
+		return text + fmt.Sprintf(". Only the first %d lines of a file are listed.", fileSearchCap)
 	}
 	return text
 }

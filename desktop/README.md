@@ -78,7 +78,7 @@ Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter
 
 Press Cmd/Ctrl+Shift+F in a thread, or type above the file tree in the **Files** tab of the changes panel, to search the text of the files in the folder the thread works in. Results come as you type, by file. The arrow keys and Enter, or a click, open a file at the line, and the back button returns to the results. You can match case, whole words or a regular expression. Files that Git ignores are not searched. Clear the field to have the file tree back.
 
-At most 500 lines are listed, and the panel says when there are more. A single file lists about 100 at most.
+At most 500 lines are listed, and the panel says when there are more. A single file lists its first 100.
 
 ## Subagent threads
 

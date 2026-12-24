@@ -673,7 +673,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 				centered(func() { ui.Spinner() })
 			case "error":
 				centered(func() {
-					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
 				})
 			case "empty":
 				centered(func() { ui.Text("empty").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
