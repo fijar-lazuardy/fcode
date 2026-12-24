@@ -51,6 +51,14 @@ func (a *App) pageProject(e *Env) *state.Project {
 	return nil
 }
 
+// pageProjectKey is the id of the page's project, or "". Called with e locked.
+func (a *App) pageProjectKey(e *Env) string {
+	if p := a.pageProject(e); p != nil {
+		return p.ID
+	}
+	return ""
+}
+
 // workplace is where the page's thread works; a change of it makes what works
 // there anew.
 type workplace struct{ cwd, projectID string }
@@ -386,9 +394,10 @@ func (a *App) send(e *Env, text string, queue bool) {
 		}
 		if err != nil {
 			a.sendErr = "Not sent: " + friendly(err)
-			if a.draftText(key) == "" {
-				a.putBack(key, text)
+			if had := a.draftText(key); strings.TrimSpace(had) != "" {
+				text += "\n\n" + had
 			}
+			a.putBack(key, text)
 		}
 	}
 	if a.page == pageNewThread {

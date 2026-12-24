@@ -91,7 +91,7 @@ func (a *App) defaultModelMenu(e *Env, anchor ui.Element, open *ui.Signal[bool])
 	query := a.settings.modelQuery
 	models := ui.NewMemoFunc(live(a, func() []pickerModel {
 		var out []pickerModel
-		for _, p := range usableProviders(&e.config) {
+		for _, p := range usableProviders(&e.config, "") {
 			out = append(out, pickerModels([]state.Provider{p}, p.InstanceID, query.Get())...)
 		}
 		return out

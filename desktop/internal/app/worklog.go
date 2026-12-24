@@ -175,6 +175,9 @@ func newWorkRow(it state.TurnItem) workRow {
 	}
 	r.label = workLabel(it.Type, it.Title, jsonString(f.Input), jsonString(f.Prompt), it.Text,
 		f.ToolName, f.Pattern, firstPattern, f.Message, f.Summary, f.Label)
+	if it.Type == secretRequest || it.Type == linkRequest {
+		r.label = agentRequestLabel(it)
+	}
 	r.sections = workSections(it, f)
 	r.needsFetch = f.OutputOmitted || f.PromptOmitted || f.ResultOmitted ||
 		(it.Type == "dynamic_tool" && isSummarized(f.Input)) ||

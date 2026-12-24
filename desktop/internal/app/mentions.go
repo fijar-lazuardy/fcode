@@ -252,10 +252,7 @@ func (a *App) modelItems(e *Env, query string) []menuItem {
 		return nil
 	}
 	var out []menuItem
-	for _, p := range e.config.Providers {
-		if !p.Usable() {
-			continue
-		}
+	for _, p := range usableProviders(&e.config, a.pageProjectKey(e)) {
 		for _, mdl := range p.Models {
 			hay := strings.ToLower(strings.Join([]string{mdl.Name, mdl.ShortName, p.Name(), p.Driver}, " "))
 			if !matchesWords(hay, words) {

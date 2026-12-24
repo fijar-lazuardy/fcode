@@ -42,3 +42,32 @@ func TestNewThreadModelFollowsTheProject(t *testing.T) {
 		}
 	}
 }
+
+// The server runs a provider that is on for one project and reports it as
+// enabled to all, so only the settings say where it may be used.
+func TestProvidersAreSwitchedPerProject(t *testing.T) {
+	var c Config
+	if err := c.Apply(json.RawMessage(`{"type":"snapshot","config":{"providers":[
+		{"instanceId":"claude","enabled":true,"status":"ready","models":[{"slug":"opus"}]},
+		{"instanceId":"codex","enabled":true,"status":"ready","models":[{"slug":"gpt"}]},
+		{"instanceId":"pi","enabled":true,"status":"ready","models":[{"slug":"pi"}]}],
+		"settings":{"defaultModelSelection":{"instanceId":"claude","model":"opus"},
+			"providerInstances":{"codex":{"enabled":false},"pi":{"config":{"enabled":false}}},
+			"projectSettingsOverrides":{"p1":{"providerInstances":{"claude":{"enabled":false},"codex":{"enabled":true}}}}}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	for project, want := range map[string]string{"": "claude ", "p1": "codex ", "p2": "claude "} {
+		got := ""
+		for _, p := range c.ProvidersFor(project) {
+			if p.Enabled {
+				got += p.InstanceID + " "
+			}
+		}
+		if got != want {
+			t.Errorf("project %q can use %q, want %q", project, got, want)
+		}
+	}
+	if m, _ := c.NewThreadModel(Project{ID: "p1"}); m.Model != "gpt" {
+		t.Errorf("a new thread starts on %q, which the project switched off", m.Model)
+	}
+}

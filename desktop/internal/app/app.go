@@ -94,37 +94,38 @@ type App struct {
 	draftWrites    sync.WaitGroup
 	sendErr        string
 	sending        bool
-	responding     map[string]bool                 // runtime request ids answered
-	stopping       map[string]bool                 // run ids asked to stop
-	queueEdits     map[string]*queueEdit           // queued message being edited, per draft key
-	queueBusy      map[string]bool                 // a queue command is on its way, per draft key
-	questionDrafts map[string]questionDraft        // user_input answers in progress, keyed by request id
-	models         map[string]state.ModelSelection // model picked per draft key
-	modes          map[string]state.Modes          // modes picked for a new thread, per draft key; "" is the default
-	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
-	permissions    *ui.Signal[bool]                // the permissions menu is open
-	planOpen       map[string]bool                 // long plans shown whole, by env/item id
-	failuresSeen   map[string]string               // the failure dismissed in each thread, by env/thread id
-	bannerOpen     string                          // the banner message shown whole
-	implementing   map[string]bool                 // plan ids sent to be implemented
-	modelCommands  map[string]string               // command id of the last model pick, per draft key
-	modelSeqs      map[string]int                  // the thread's stream has that pick from here on; 0 until the server answers
-	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
-	attachments    map[string][]attachment         // images per draft key
-	images         map[string]*imageState          // decoded chat images, by env/attachment id
-	openWork       map[string]*openWork            // timeline work rows the user opened, by env/thread/item id
-	places         map[string]*timelinePlace       // where each timeline was scrolled to, by env/thread id
-	showPreview    bool                            // render the draft as Markdown below the composer
-	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
-	prPanels       map[string]*prPanel             // pull request browser state per project
-	issuePanels    map[string]*issuePanel          // issue browser state per project
-	draftIssues    map[string][]*issueDetail       // issues a new thread is to be linked to, per draft key; not saved
-	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
-	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
-	rightPanelW    *ui.Signal[float32]             // changes panel width the user chose
-	rename         threadEdit                      // sidebar title being edited
-	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
-	deleting       *ui.Signal[bool]                // the delete dialog is open
+	responding     map[string]bool                          // runtime request ids answered
+	stopping       map[string]bool                          // run ids asked to stop
+	queueEdits     map[string]*queueEdit                    // queued message being edited, per draft key
+	queueBusy      map[string]bool                          // a queue command is on its way, per draft key
+	questionDrafts map[string]questionDraft                 // user_input answers in progress, keyed by request id
+	requestInputs  map[string]map[string]*ui.Signal[string] // typed into secret and link cards, by request id; never saved
+	models         map[string]state.ModelSelection          // model picked per draft key
+	modes          map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
+	modeChanges    map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
+	permissions    *ui.Signal[bool]                         // the permissions menu is open
+	planOpen       map[string]bool                          // long plans shown whole, by env/item id
+	failuresSeen   map[string]string                        // the failure dismissed in each thread, by env/thread id
+	bannerOpen     string                                   // the banner message shown whole
+	implementing   map[string]bool                          // plan ids sent to be implemented
+	modelCommands  map[string]string                        // command id of the last model pick, per draft key
+	modelSeqs      map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
+	workspaces     map[string]*workspaceChoice              // where a new thread runs, per draft key
+	attachments    map[string][]attachment                  // images per draft key
+	images         map[string]*imageState                   // decoded chat images, by env/attachment id
+	openWork       map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
+	places         map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
+	showPreview    bool                                     // render the draft as Markdown below the composer
+	gitPanels      map[string]*gitPanel                     // git operations state per thread workspace
+	prPanels       map[string]*prPanel                      // pull request browser state per project
+	issuePanels    map[string]*issuePanel                   // issue browser state per project
+	draftIssues    map[string][]*issueDetail                // issues a new thread is to be linked to, per draft key; not saved
+	issueTrackerUI map[string]*itSettings                   // issue-tracker connect/bind state per env
+	rightPanelOpen map[string]bool                          // changes panel open per thread (gitPanelKey)
+	rightPanelW    *ui.Signal[float32]                      // changes panel width the user chose
+	rename         threadEdit                               // sidebar title being edited
+	confirmDelete  string                                   // sidebar item id of the thread the delete dialog asks about
+	deleting       *ui.Signal[bool]                         // the delete dialog is open
 	showArchived   bool
 	groupCollapse  map[string]bool // sidebar Working/Settled groups the user toggled, by key
 	sidebarErr     string
@@ -185,6 +186,7 @@ func New(opts Options) *App {
 		queueEdits:     map[string]*queueEdit{},
 		queueBusy:      map[string]bool{},
 		questionDrafts: map[string]questionDraft{},
+		requestInputs:  map[string]map[string]*ui.Signal[string]{},
 		models:         map[string]state.ModelSelection{},
 		modelCommands:  map[string]string{},
 		modelSeqs:      map[string]int{},
@@ -456,6 +458,9 @@ func (a *App) leavePage() {
 		for _, e := range a.envs {
 			e.unwatchAccess()
 		}
+	}
+	for id := range a.requestInputs {
+		a.forgetRequestInputs(id)
 	}
 	a.rename.id = ""
 	a.sendErr = ""

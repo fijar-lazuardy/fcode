@@ -70,6 +70,12 @@ Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter
 
 When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
 
+## When an agent asks for a secret or a machine
+
+If an agent needs a token or password, a card in the thread asks for it. What you type goes straight to the server's secret store, not into the chat. To answer with a 1Password reference instead, use another client.
+
+An agent can also ask to link another machine, so agents on this server can work there. Check the address, choose the access, and enter a code from `fcode pair` on that machine.
+
 ## When a provider or run fails
 
 A banner under the thread's header says when the selected model's provider is signed out, not installed, turned off or not working, and when the last run failed or hit a usage limit. Sign in to a provider on the server.

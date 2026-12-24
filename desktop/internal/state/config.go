@@ -112,6 +112,7 @@ type Config struct {
 	UsageModelFilter    json.RawMessage // passed back when asking for usage
 
 	projectModels   map[string]projectModels
+	instances       map[string]instanceSettings
 	projectsFolded  bool // project defaults live only in the settings now
 	modelVisibility map[string]modelPreferences
 }
@@ -126,6 +127,21 @@ type projectModels struct {
 	} `json:"providerInstances"`
 }
 
+// instanceSettings is whether a provider is on for the whole server. Its status
+// does not say: the server also runs one that is on for a single project.
+type instanceSettings struct {
+	Enabled *bool           `json:"enabled"`
+	Config  json.RawMessage `json:"config"`
+}
+
+func (i instanceSettings) off() bool {
+	var config struct {
+		Enabled *bool `json:"enabled"`
+	}
+	_ = json.Unmarshal(i.Config, &config)
+	return i.Enabled != nil && !*i.Enabled || config.Enabled != nil && !*config.Enabled
+}
+
 type modelPreferences struct {
 	HiddenModels []string `json:"hiddenModels"`
 }
@@ -138,6 +154,7 @@ type configSettings struct {
 		DefaultRuntimeMode string `json:"defaultRuntimeMode"`
 		projectModels
 	} `json:"projectSettingsOverrides"`
+	ProviderInstances        map[string]instanceSettings `json:"providerInstances"`
 	ProjectSettingsFolded    bool                        `json:"projectSettingsFolded"`
 	ProviderModelPreferences map[string]modelPreferences `json:"providerModelPreferences"`
 }
@@ -146,6 +163,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
 	c.UsageModelFilter = s.UsageModelFilter
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
+	c.instances = s.ProviderInstances
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
 	for id, o := range s.ProjectSettingsOverrides {
@@ -251,10 +269,7 @@ func (c *Config) projectDefaultModel(p Project) *ModelSelection {
 		return c.DefaultModel
 	}
 	provider, known := c.Provider(pick.InstanceID)
-	enabled := !known || provider.Enabled
-	if on := own.Providers[pick.InstanceID].Enabled; on != nil {
-		enabled = *on
-	}
+	enabled := c.enabled(p.ID, pick.InstanceID, !known || provider.Enabled)
 	custom := slices.ContainsFunc(provider.Models, func(m Model) bool { return m.Slug == pick.Model && m.IsCustom })
 	hidden := !custom && slices.Contains(c.modelVisibility[pick.InstanceID].HiddenModels, pick.Model)
 	if !enabled || hidden {
@@ -263,13 +278,36 @@ func (c *Config) projectDefaultModel(p Project) *ModelSelection {
 	return pick
 }
 
+// enabled is resolveProjectProviderInstanceEnabled in
+// packages/contracts/src/settings.ts, with status for what no setting says.
+func (c *Config) enabled(projectID, instanceID string, status bool) bool {
+	if on := c.projectModels[projectID].Providers[instanceID].Enabled; on != nil {
+		return *on
+	}
+	return status && !c.instances[instanceID].off()
+}
+
+// ProvidersFor lists the providers with Enabled as it is for threads of a
+// project, or of the server for "".
+func (c *Config) ProvidersFor(projectID string) []Provider {
+	out := slices.Clone(c.Providers)
+	for i := range out {
+		out[i].Enabled = c.enabled(projectID, out[i].InstanceID, out[i].Enabled)
+	}
+	return out
+}
+
 // NewThreadModel picks the model for a new thread: the project's default, the
 // server's default, then the first usable provider's default model.
 func (c *Config) NewThreadModel(project Project) (ModelSelection, bool) {
 	if m := c.projectDefaultModel(project); m != nil && m.InstanceID != "" && m.Model != "" {
-		return *m, true
+		// The server's own default stands even while it cannot run, unless the
+		// project switched its provider off.
+		if on := c.projectModels[project.ID].Providers[m.InstanceID].Enabled; on == nil || *on {
+			return *m, true
+		}
 	}
-	for _, p := range c.Providers {
+	for _, p := range c.ProvidersFor(project.ID) {
 		if !p.Usable() {
 			continue
 		}

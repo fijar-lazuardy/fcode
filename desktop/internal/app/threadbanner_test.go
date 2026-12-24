@@ -100,6 +100,20 @@ func TestProviderBannerFollowsThePickedModel(t *testing.T) {
 	h.hides("Claude is signed out")
 }
 
+// The provider works elsewhere, so without this the page would offer it and
+// the server refuse.
+func TestProviderOffForOneProject(t *testing.T) {
+	h := openThread(t, threadSnap{model: onClaude})
+	config := strings.Replace(string(claudeIs(isReady)), `"settings":{}`, `"settings":{"projectSettingsOverrides":{"p1":{"providerInstances":{"claude":{"enabled":false}}}}}`, 1)
+	h.config(json.RawMessage(config))
+	h.shows("Claude is turned off", "off for this project")
+	h.click("Change model")
+	h.shows("GPT-6")
+	if h.tt.HasText("Claude Haiku") && strings.Count(strings.Join(h.tt.Texts(), "|"), "Claude Haiku") > 1 {
+		t.Fatalf("the picker offers it: %q", h.tt.Texts())
+	}
+}
+
 func TestProviderBannerOnANewThread(t *testing.T) {
 	start := func(config string) *harness {
 		h := newHarness(t, true, nil)
