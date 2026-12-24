@@ -142,6 +142,7 @@ func (a *App) renameProject(e *Env, id string) {
 		return
 	}
 	pg.nameErr = ""
+	pg.title.Set(title)
 	a.mutateProject(e, id, "project.update", map[string]any{"title": title}, func(err error) {
 		if err != nil {
 			a.projectFailed(pg, &pg.nameErr, "Not renamed: "+friendly(err))
