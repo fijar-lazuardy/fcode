@@ -11,8 +11,8 @@ and read its section under Chunks.
 | ----- | --------------------------------------------------------------------- | ----- |
 | 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | done  |
 | 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             | done  |
-| 1c    | Live proof: a real child on each enabled provider tries to write      | next  |
-| 2a    | Team contracts, settings and project default                          |       |
+| 1c    | Live proof: a real child on each enabled provider tries to write      | part  |
+| 2a    | Team contracts, settings and project default                          | next  |
 | 2b    | Thread team id; role lookup in `delegate_task`; capabilities          |       |
 | 3a    | Desktop: Teams page and editor                                        |       |
 | 3b    | Desktop: project default and composer picker                          |       |
@@ -26,6 +26,23 @@ and read its section under Chunks.
 
 A team assigns a provider and model to each kind of work. You talk to one lead agent. It writes down
 the goal, then hands work to the others through `delegate_task`.
+
+### 1c results (2026-12-25)
+
+Each thread first wrote a file in Full access, was marked read-only, then tried to read a file, edit,
+use the shell, and call `delegate_task`.
+
+- **Claude: proven.** The read worked. Edit and shell tools were gone, and `delegate_task` was denied.
+- **Codex: not run end to end.** The CLI is not logged in on this machine. Its own sandbox, run
+  with `codex sandbox`, refused a shell write in `read-only` and allowed it in `workspace-write`.
+- **Antigravity: not run.** The account was out of quota. Only the policy is unit-tested.
+- **OpenCode: not run.** Disabled here. Rules are unit-tested for both versions.
+
+To finish: start a server with its own `--base-dir`, `fcode thread start --wait` on the provider, set
+`$.access` to `read-only` in that server's `orchestration_v2_projection_threads.payload_json`, then
+`fcode thread send --wait` the attempts. After 2b a team role does this without touching the database.
+
+A read-only Claude has no shell, so it cannot run `git diff`. Give a reviewer the diff in its task (6a).
 
 ## Decided
 
