@@ -377,7 +377,7 @@ func TestLastOpenedPreviewWins(t *testing.T) {
 			t.Errorf("newest first %v: %+v", newestFirst, gp.fileView)
 		}
 		h.a.loadFileViewer(e, "/home/u/app", "a.png")
-		gp.closeFile()
+		h.a.closeFile(gp)
 		h.settle()
 		if gp.fileView != (openFile{}) {
 			t.Errorf("a closed file came back: %+v", gp.fileView)

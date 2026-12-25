@@ -236,7 +236,7 @@ A message can be up to 120,000 characters long, quotes included. The app says ho
 
 ## File previews
 
-The **Files** tab of the changes panel previews images, Markdown, CSV and TSV tables, and Jupyter notebooks, with a switch to the source for text files. Other files, such as PDFs and Office documents, show their type and size, with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
+The **Files** tab of the changes panel previews images, Markdown, Mermaid diagrams, CSV and TSV tables, Jupyter notebooks, PDFs, Word documents (`.docx`), and Excel spreadsheets (`.xlsx`), with a switch to the source for text files. Word documents and spreadsheets show extracted text and tables without full layout or formulas; PDFs, Word documents, and spreadsheets that are too large, password-protected, or unreadable fall back to a download card. Other files, such as PowerPoint decks, legacy Office formats, fonts, audio, and video, show their type and size with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
 
 ## Defaults for new threads
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/pdf"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -101,6 +102,7 @@ type App struct {
 	md              markdown.Options
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
 	diagrams        diagrams
+	pdfs            pdf.Engine
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
 	savedDrafts     map[string]savedDraft         // drafts as last written to disk

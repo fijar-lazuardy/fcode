@@ -95,7 +95,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** File browser / explorer pane
 - [x] **M** Read-only source preview with syntax highlighting
-- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, CSV and notebooks land; the rest are a card with a download)
+- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, Mermaid files, CSV/TSV, notebooks, PDFs via trimmed PDFium/wazero, and pure-stdlib `.docx`/`.xlsx` land; `.pptx`, legacy `.doc`/`.xls`/`.ppt`, fonts, audio, and video stay download cards)
 
 ## 10. Preview browser
 

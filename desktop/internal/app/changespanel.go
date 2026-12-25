@@ -68,7 +68,7 @@ const filesPane = 1
 func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
 	gp.view = view
 	gp.selectedFile = ""
-	gp.closeFile()
+	a.closeFile(gp)
 	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
 		a.loadTreeFolder(e, cwd, "")
 	}
@@ -655,7 +655,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 			if !blank(gp.search.query.Peek()) {
 				back = "Back to results"
 			}
-			backButton(back).OnClick(a.do(gp.closeFile))
+			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
 			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
