@@ -2,8 +2,7 @@ import type { ClientConnectionMethod, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { dpopFailureText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
-import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
-import { detailFromError, errorI18nMessage, translatableDetail } from "../errors/translatable.ts";
+import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import {
   ConnectionBlockedError,
   type ConnectionAttemptError,
@@ -59,16 +58,6 @@ export function mapRemoteEnvironmentError(
   error: RemoteEnvironmentAuthError,
   connectionMethod: ClientConnectionMethod = "direct",
 ): ConnectionAttemptError {
-  const withNetworkHint = (cause: { readonly message: string }) => {
-    if (connectionMethod !== "relay") return detailFromError(cause);
-    const text = errorI18nMessage(cause);
-    return text === undefined
-      ? { detail: `${cause.message} ${NETWORK_BLOCKING_HINT}` }
-      : translatableDetail(...text, NETWORK_BLOCKING_HINT);
-  };
-  // Over T3 Connect the relay already reached the host, so a request that never
-  // arrives was blocked between this device and the tunnel.
-  const unreachableHop = connectionMethod === "relay" ? "tunnel" : "server";
   const via = connectionMethod === "relay" ? "relay" : "direct";
   switch (error._tag) {
     case "EnvironmentAuthInvalidError":
@@ -109,15 +98,15 @@ export function mapRemoteEnvironmentError(
     case "RemoteEnvironmentAuthTimeoutError":
       return new ConnectionTransientError({
         reason: "timeout",
-        ...withNetworkHint(error),
-        hop: unreachableHop,
+        ...detailFromError(error),
+        hop: "server",
         via,
       });
     case "RemoteEnvironmentAuthFetchError":
       return new ConnectionTransientError({
         reason: "network",
-        ...withNetworkHint(error),
-        hop: unreachableHop,
+        ...detailFromError(error),
+        hop: "server",
         via,
       });
     case "EnvironmentConnectApprovalPendingError":
@@ -155,7 +144,7 @@ export function mapRemoteEnvironmentError(
  */
 export function mapRemoteDpopEnvironmentError(
   error: RemoteEnvironmentAuthError,
-  connectionMethod: "relay" | "direct" = "relay",
+  connectionMethod: "relay" | "direct" = "direct",
 ): ConnectionAttemptError {
   if (error._tag === "EnvironmentAuthInvalidError" && error.reason === "invalid_credential") {
     return new ConnectionBlockedError({

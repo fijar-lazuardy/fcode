@@ -77,7 +77,7 @@ func TestAFailedActionOffersNoUndoAndAFailedUndoSaysSo(t *testing.T) {
 func TestCopyLink(t *testing.T) {
 	h := undoHarness(t, state.ThreadSummary{})
 	h.menu("Fix the bug", "Copy Thread Link")
-	if got := h.tt.Clipboard(); got != "https://app.t3.codes/threads/env-1/t1" {
+	if got := h.tt.Clipboard(); got != "fcode://threads/env-1/t1" {
 		t.Fatalf("copied %q", got)
 	}
 	if got := state.LinkSegment("thread:a.b"); got != "thread%3Aa%2Eb" {
@@ -109,5 +109,20 @@ func TestUndoingAnArchiveOpensTheThreadAgain(t *testing.T) {
 		}
 		h.shell([]state.Project{project}, []state.ThreadSummary{th}, 3)
 		h.at(want)
+	}
+}
+
+func TestOpenThreadLink(t *testing.T) {
+	h := undoHarness(t, state.ThreadSummary{})
+	h.a.OpenLink("fcode://threads/env%2D1/t1")
+	h.settle()
+	if h.a.threadID != "t1" || h.a.page != pageThread {
+		t.Fatalf("opened %q on page %v", h.a.threadID, h.a.page)
+	}
+	h.a.OpenLink("fcode://threads/elsewhere/t9")
+	h.settle()
+	h.shows("That thread is on a server this computer is not paired with.")
+	if h.a.threadID != "t1" || h.a.page != pageThread {
+		t.Fatalf("an unknown server moved to %q on page %v", h.a.threadID, h.a.page)
 	}
 }

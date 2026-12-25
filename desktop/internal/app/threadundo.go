@@ -141,5 +141,5 @@ func threadReference(e *Env, th state.ThreadSummary) (label, link string) {
 	if pr, ok := th.LinkedPullRequest(); ok && pr.URL != "" {
 		return "Copy PR Link", pr.URL
 	}
-	return "Copy Thread Link", "https://app.t3.codes/threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
+	return "Copy Thread Link", "fcode://threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
 }

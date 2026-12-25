@@ -10,7 +10,6 @@ import {
   type ConnectionAttemptError,
   type SupervisorConnectionState,
 } from "./model.ts";
-import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 
 const backoff = (lastFailure: ConnectionAttemptError): SupervisorConnectionState => ({
   ...AVAILABLE_CONNECTION_STATE,
@@ -22,56 +21,15 @@ const backoff = (lastFailure: ConnectionAttemptError): SupervisorConnectionState
   retryAt: Date.UTC(2026, 9, 19, 12, 0, 30),
 });
 
-const diagnose = (state: SupervisorConnectionState, via: "relay" | "direct" = "relay") =>
-  presentConnectionDiagnosis({ hostLabel: "Mac mini", state, via });
+const diagnose = (state: SupervisorConnectionState) =>
+  presentConnectionDiagnosis({ hostLabel: "Mac mini", state });
 
-const results = (state: SupervisorConnectionState, via?: "relay" | "direct") =>
-  diagnose(state, via)?.hops.map((hop) => `${hop.hop}:${hop.result}`);
+const results = (state: SupervisorConnectionState) =>
+  diagnose(state)?.hops.map((hop) => `${hop.hop}:${hop.result}`);
 
 describe("presentConnectionDiagnosis", () => {
-  it("blames this device when it cannot reach a tunnel the relay already reached", () => {
-    const failure = mapRemoteEnvironmentError(
-      new RemoteEnvironmentAuthFetchError({ message: "Failed to fetch", cause: new TypeError() }),
-      "relay",
-    );
-    // A learned LAN route makes the environment's usual route direct; the failure still names the relay.
-    const diagnosis = diagnose(backoff(failure), "direct");
-    expect(diagnosis?.headline).toBe("This device can't reach Mac mini's tunnel");
-    expect(diagnosis?.hops).toHaveLength(4);
-    expect(diagnosis?.steps.join(" ")).not.toContain("On Mac mini");
-  });
-
-  it("uses the relay health check before any connect attempt fails", () => {
-    const diagnosis = presentConnectionDiagnosis({
-      hostLabel: "Mac mini",
-      state: AVAILABLE_CONNECTION_STATE,
-      via: "relay",
-      relayStatus: { status: "offline", endpointFailure: "tunnel_down", endpointStatus: 530 },
-    });
-    expect(diagnosis?.headline).toBe("Mac mini's tunnel is offline");
-    const origin = presentConnectionDiagnosis({
-      hostLabel: "Mac mini",
-      state: AVAILABLE_CONNECTION_STATE,
-      via: "direct",
-      relayStatus: { status: "offline", endpointFailure: "origin_unreachable" },
-    });
-    expect(origin?.hops.map((hop) => hop.hop)).toEqual(["device", "relay", "tunnel", "server"]);
-  });
-
-  it("blames this device, not the host, while its own T3 Connect sign-in loads", () => {
-    const failure = new ConnectionTransientError({
-      reason: "session-pending",
-      detail: "Waiting for the T3 Connect sign-in to load.",
-    });
-    const diagnosis = diagnose(backoff(failure));
-    expect(diagnosis?.headline).not.toContain("did not answer");
-    expect(diagnosis?.hops.find((hop) => hop.result === "failed")?.hop).toBe("device");
-    expect(diagnosis?.steps.join(" ")).not.toContain("Mac mini");
-    expect(diagnosis?.moreInfoUrl).toContain("sign-in-account-or-link-problems");
-    // A host with a LAN route as well uses the direct route, still authorized through T3 Connect.
-    expect(diagnose(backoff(failure), "direct")?.moreInfoUrl).toContain(
-      "sign-in-account-or-link-problems",
-    );
+  it("says nothing before anything failed", () => {
+    expect(diagnose(AVAILABLE_CONNECTION_STATE)).toBeNull();
   });
 
   it("asks for approval on the host instead of reporting it unreachable", () => {
@@ -82,7 +40,7 @@ describe("presentConnectionDiagnosis", () => {
           detail: "Approve this device on Mac mini. It shows code K7QM-2XFD.",
           verificationCode: "K7QM-2XFD",
           hop: "server",
-          via: "relay",
+          via: "direct",
           failureCause: "approval_pending",
         }),
       ),
@@ -99,7 +57,7 @@ describe("presentConnectionDiagnosis", () => {
         traceId: "trace-1",
       }),
     );
-    const steps = diagnose(backoff(failure), "direct")?.steps.join(" ");
+    const steps = diagnose(backoff(failure))?.steps.join(" ");
     expect(steps).not.toContain("Make sure fcode is running");
     expect(steps).toMatch(/pair|sign in/i);
   });
@@ -110,18 +68,5 @@ describe("presentConnectionDiagnosis", () => {
       detail: "Your cloud sign-in changed. Sign in again to authorize the environment.",
     });
     expect(results(backoff(failure))).not.toContainEqual(expect.stringMatching(/:ok$/));
-  });
-
-  it("keeps the relay health status out of a failure that has its own cause", () => {
-    const failure = mapRemoteEnvironmentError(
-      new RemoteEnvironmentAuthFetchError({ message: "Failed to fetch", cause: new TypeError() }),
-    );
-    const diagnosis = presentConnectionDiagnosis({
-      hostLabel: "Mac mini",
-      state: backoff(failure),
-      via: "direct",
-      relayStatus: { status: "offline", endpointFailure: "tunnel_down", endpointStatus: 530 },
-    });
-    expect(diagnosis?.facts.map(([label]) => label)).not.toContain("HTTP status");
   });
 });

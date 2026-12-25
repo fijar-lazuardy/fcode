@@ -46,7 +46,7 @@ describe("shouldHandleAppLink", () => {
     "fcode://threads/env-1/thread-1",
     "fcode://pair?pairingUrl=x",
     "fcode-dev://settings/usage?tab=limits",
-    "https://app.t3.codes/threads/env/thread?prompt=Fix%20expo-development-client%20and%20fcode://expo-sharing",
+    "fcode://threads/env/thread?prompt=Fix%20expo-development-client%20and%20fcode://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(true);
   });

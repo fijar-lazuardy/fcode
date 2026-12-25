@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -29,9 +31,9 @@ func (f *pairForm) clear() {
 	f.err, f.busy = "", false
 }
 
-// OpenLink shows a pairing link the system opened the app with, filled in
-// for the user to confirm, since any web page can open one. Main thread; it
-// may come before Start.
+// OpenLink handles a link the system opened the app with: a thread link opens
+// its thread, and a pairing link is filled in for the user to confirm, since
+// any web page can open one. Main thread; it may come before Start.
 func (a *App) OpenLink(link string) {
 	if a.win == nil {
 		a.startLink = link
@@ -41,11 +43,34 @@ func (a *App) OpenLink(link string) {
 }
 
 func (a *App) showLink(link string) {
+	if envID, threadID, ok := threadLink(link); ok {
+		if a.env(envID) == nil {
+			a.toast = "That thread is on a server this computer is not paired with."
+		} else {
+			a.choose(itemID("thread", envID, threadID))
+		}
+		return
+	}
 	if a.pair.busy {
 		return
 	}
 	a.openPair("")
 	a.pair.link.Set(link)
+}
+
+// threadLink reads a copied thread link, fcode://threads/<environment>/<thread>.
+func threadLink(link string) (envID, threadID string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Scheme != "fcode" || u.Host != "threads" {
+		return "", "", false
+	}
+	env, thread, _ := strings.Cut(strings.Trim(u.EscapedPath(), "/"), "/")
+	envID, envErr := url.PathUnescape(env)
+	threadID, threadErr := url.PathUnescape(thread)
+	if envErr != nil || threadErr != nil || envID == "" || threadID == "" || strings.Contains(thread, "/") {
+		return "", "", false
+	}
+	return envID, threadID, true
 }
 
 func (a *App) pairView() {

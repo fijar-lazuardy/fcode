@@ -1,8 +1,3 @@
-import {
-  t3ConnectTroubleshootingUrl,
-  type T3ConnectTroubleshootingSection,
-} from "@t3tools/contracts";
-import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
 import type {
@@ -28,41 +23,21 @@ export interface ConnectionDiagnosis {
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending T3 Connect sign-in. */
-  readonly moreInfoUrl: string | null;
 }
 
 export interface ConnectionDiagnosisInput {
   readonly hostLabel: string;
   readonly state: SupervisorConnectionState;
-  /** The environment's usual route, used when the failure does not name one. */
-  readonly via: "relay" | "direct";
-  /** The relay's last health check, which can name a cause before any connect attempt. */
-  readonly relayStatus?: Pick<
-    RelayEnvironmentStatusResponse,
-    "status" | "endpointFailure" | "endpointStatus" | "offlineReason"
-  > | null;
   readonly clientVersion?: string | undefined;
   readonly serverVersion?: string | null | undefined;
 }
 
 interface Located {
-  readonly hop: ConnectionHop;
-  readonly cause:
-    | ConnectionFailureCause
-    | "offline"
-    | "outdated"
-    | "released"
-    | "session_pending"
-    | null;
+  readonly hop: "device" | "server";
+  readonly cause: ConnectionFailureCause | "offline" | "outdated" | null;
   /** The failure named no hop, so the hops before this one were never probed. */
   readonly guessed?: true;
 }
-
-const NOT_ANSWERING: ReadonlySet<ConnectionFailureCause> = new Set([
-  "origin_unreachable",
-  "invalid_response",
-]);
 
 function locate(input: ConnectionDiagnosisInput): Located | null {
   const failure = input.state.lastFailure;
@@ -72,29 +47,14 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   if (failure?._tag === "ConnectionBlockedError" && failure.serverUpdateRequired) {
     return { hop: "server", cause: "outdated" };
   }
-  if (failure?.reason === "session-pending") {
-    return { hop: "device", cause: "session_pending" };
-  }
-  if (failure?.hop !== undefined) {
-    return { hop: failure.hop, cause: failure.failureCause ?? null };
-  }
-  if (failure !== null) {
-    const unreachable =
-      failure.reason === "network" ||
-      failure.reason === "timeout" ||
-      failure.reason === "transport";
-    const via = failure.via ?? input.via;
+  if (failure === null) return null;
+  if (failure.hop !== undefined) {
     return {
-      hop: unreachable && via === "relay" ? "tunnel" : "server",
-      cause: null,
-      guessed: true,
+      hop: failure.hop === "device" ? "device" : "server",
+      cause: failure.failureCause ?? null,
     };
   }
-  const status = input.relayStatus;
-  if (status?.status !== "offline") return null;
-  if (status.offlineReason === "tunnel_released") return { hop: "tunnel", cause: "released" };
-  const cause = status.endpointFailure ?? null;
-  return { hop: cause !== null && NOT_ANSWERING.has(cause) ? "server" : "tunnel", cause };
+  return { hop: "server", cause: null, guessed: true };
 }
 
 function headline(
@@ -106,60 +66,21 @@ function headline(
   switch (located.cause) {
     case "offline":
       return resolve(msg("This device is offline"));
-    case "session_pending":
-      return resolve(msg("This device is still loading its T3 Connect sign-in"));
     case "approval_pending":
       return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
       return resolve(msg("{host} runs an older fcode", { host }));
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
-    case "not_linked":
-      return resolve(msg("{host} is not linked to your T3 Connect account", { host }));
-    case "relay_error":
-      return resolve(msg("T3 Connect returned an error"));
-    case "tunnel_pending":
-      return resolve(msg("{host}'s tunnel is still being set up", { host }));
-    case "tunnel_not_enabled":
-      return resolve(msg("T3 Connect is not turned on for {host}", { host }));
-    case "released":
-    case "tunnel_down":
-      return resolve(msg("{host}'s tunnel is offline", { host }));
-    case "origin_unreachable":
-      return resolve(msg("Tunnel works, but fcode on {host} did not answer", { host }));
-    case "invalid_response":
-      return resolve(msg("fcode on {host} sent an unexpected answer", { host }));
-    case "dns":
-      return resolve(msg("{host}'s tunnel address did not resolve", { host }));
-    case "tls":
-      return resolve(msg("Secure connection to {host}'s tunnel failed", { host }));
-    case "refused":
-      return resolve(msg("{host}'s tunnel refused the connection", { host }));
-    case "timeout":
-      return resolve(msg("{host} did not answer in time", { host }));
-    case "unknown":
-    case null:
+    default:
       break;
   }
-  switch (located.hop) {
-    case "device":
-      return resolve(msg("This device could not prepare the connection"));
-    case "relay":
-      return failure?.reason === "authentication"
-        ? resolve(msg("T3 Connect did not accept this device's sign-in"))
-        : resolve(msg("This device can't reach T3 Connect"));
-    case "tunnel":
-      // The relay already reached the host when this device fails on its own.
-      return failure?.reason === "network" ||
-        failure?.reason === "transport" ||
-        failure?.reason === "timeout"
-        ? resolve(msg("This device can't reach {host}'s tunnel", { host }))
-        : resolve(msg("T3 Connect could not reach {host}'s tunnel", { host }));
-    case "server":
-      return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? resolve(msg("fcode on {host} did not accept this device", { host }))
-        : resolve(msg("fcode on {host} did not answer", { host }));
+  if (located.hop === "device") {
+    return resolve(msg("This device could not prepare the connection"));
   }
+  return failure?.reason === "authentication" || failure?.reason === "permission"
+    ? resolve(msg("fcode on {host} did not accept this device", { host }))
+    : resolve(msg("fcode on {host} did not answer", { host }));
 }
 
 function steps(
@@ -168,15 +89,9 @@ function steps(
   failure: ConnectionAttemptError | null,
   resolve: MFunctionType,
 ): string[] {
-  const checkHost = resolve(msg("On {host}, check Settings > Sharing & access.", { host }));
   switch (located.cause) {
     case "offline":
       return [resolve(msg("Connect this device to the internet. fcode reconnects on its own."))];
-    case "session_pending":
-      return [
-        resolve(msg("Wait a moment. fcode retries on its own.")),
-        resolve(msg("If it keeps waiting, reload or restart fcode on this device.")),
-      ];
     case "approval_pending": {
       const code =
         failure?._tag === "ConnectionTransientError" ? failure.verificationCode : undefined;
@@ -212,166 +127,34 @@ function steps(
           }),
         ),
       ];
-    case "not_linked":
-      return [
-        resolve(
-          msg("Check that this device is signed in to the same T3 Connect account as the host."),
-        ),
-        resolve(
-          msg("On {host}, open Settings > Sharing & access and turn T3 Connect on.", { host }),
-        ),
-      ];
-    case "tunnel_pending":
-      return [resolve(msg("Wait a minute. fcode retries on its own.")), checkHost];
-    case "relay_error":
-      return [
-        resolve(msg("Wait a few minutes. fcode retries on its own.")),
-        resolve(msg("If it keeps failing, copy the diagnostics and report it.")),
-      ];
-    case "tunnel_not_enabled":
-      return [
-        resolve(
-          msg("On {host}, open Settings > Sharing & access and turn T3 Connect on.", { host }),
-        ),
-      ];
-    case "released":
-    case "tunnel_down":
-      return [
-        resolve(msg("Make sure {host} is awake and fcode is running on it.", { host })),
-        checkHost,
+    default:
+      break;
+  }
+  if (located.hop === "device") {
+    return [
+      resolve(msg("Restart fcode on this device.")),
+      resolve(
+        msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
+      ),
+    ];
+  }
+  return failure?.reason === "authentication"
+    ? [
         resolve(
           msg(
-            "A VPN or Tailscale exit node on {host} can block the tunnel (port 7844). Turn it off or allow the tunnel.",
+            "This device's sign-in to {host} expired or was revoked. Pair it again with a new pairing link from {host}.",
             { host },
           ),
         ),
+      ]
+    : [
+        resolve(msg("Make sure fcode is running on {host}.", { host })),
+        resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
-    case "origin_unreachable":
-    case "invalid_response":
-      return [resolve(msg("Open or restart fcode on {host}.", { host })), checkHost];
-    // The relay saw these on its way to the host, so the fix is on the host.
-    case "dns":
-    case "tls":
-    case "refused":
-    case "timeout":
-    case "unknown":
-      return [resolve(msg("Make sure {host} is awake and online.", { host })), checkHost];
-    case null:
-      break;
-  }
-  switch (located.hop) {
-    case "device":
-      return [
-        resolve(msg("Restart fcode on this device.")),
-        resolve(
-          msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
-        ),
-      ];
-    case "relay":
-      return failure?.reason === "authentication"
-        ? [resolve(msg("Sign out of T3 Connect and sign in again."))]
-        : [
-            resolve(msg("Check this device's internet connection.")),
-            resolve(msg("A VPN, firewall, or ad blocker on this device can block T3 Connect.")),
-          ];
-    case "tunnel":
-      return failure?.reason === "network" ||
-        failure?.reason === "transport" ||
-        failure?.reason === "timeout"
-        ? [
-            resolve(msg("A VPN, firewall, or DNS filter on this device can block the tunnel.")),
-            resolve(msg("Try another network, or add a direct route such as a Tailscale address.")),
-          ]
-        : [resolve(msg("Make sure {host} is awake and online.", { host })), checkHost];
-    case "server":
-      return failure?.reason === "authentication"
-        ? [
-            resolve(
-              msg(
-                "This device's sign-in to {host} expired or was revoked. Pair it again with a new pairing link from {host}.",
-                { host },
-              ),
-            ),
-          ]
-        : [
-            resolve(msg("Make sure fcode is running on {host}.", { host })),
-            resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
-          ];
-  }
 }
 
-function helpSection(
-  located: Located,
-  failure: ConnectionAttemptError | null,
-): T3ConnectTroubleshootingSection {
-  switch (located.cause) {
-    case "offline":
-      return "this-device-cant-reach-t3-connect";
-    case "outdated":
-      return "the-host-runs-an-older-t3-code";
-    case "clock_skew":
-      return "the-clock-is-off";
-    case "session_pending":
-    case "approval_pending":
-    case "not_linked":
-    case "tunnel_not_enabled":
-      return "sign-in-account-or-link-problems";
-    case "relay_error":
-      return "t3-connect-returned-an-error";
-    case "released":
-    case "tunnel_down":
-    case "tunnel_pending":
-      return "the-hosts-tunnel-is-offline";
-    case "origin_unreachable":
-    case "invalid_response":
-      return "the-tunnel-works-but-t3-code-does-not-answer";
-    case "dns":
-    case "tls":
-    case "refused":
-    case "timeout":
-    case "unknown":
-      return "the-t3-connect-address-does-not-resolve-or-answer";
-    case null:
-      break;
-  }
-  const onThisDevice =
-    failure?.reason === "network" ||
-    failure?.reason === "transport" ||
-    failure?.reason === "timeout";
-  switch (located.hop) {
-    case "device":
-      return "this-device-cant-reach-t3-connect";
-    case "relay":
-      return failure?.reason === "authentication"
-        ? "sign-in-account-or-link-problems"
-        : "this-device-cant-reach-t3-connect";
-    case "tunnel":
-      return onThisDevice ? "this-device-cant-reach-t3-connect" : "the-hosts-tunnel-is-offline";
-    case "server":
-      return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? "sign-in-account-or-link-problems"
-        : "the-tunnel-works-but-t3-code-does-not-answer";
-  }
-}
-
-const T3_CONNECT_NAME = "T3 Connect";
-
-const HOP_ORDER = {
-  relay: ["device", "relay", "tunnel", "server"],
-  direct: ["device", "server"],
-} as const;
-
-function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): string {
-  switch (hop) {
-    case "device":
-      return resolve(msg("This device"));
-    case "relay":
-      return T3_CONNECT_NAME;
-    case "tunnel":
-      return resolve(msg("{host} tunnel", { host }));
-    case "server":
-      return resolve(msg("fcode on {host}", { host }));
-  }
+function hopLabel(hop: Located["hop"], host: string, resolve: MFunctionType): string {
+  return hop === "device" ? resolve(msg("This device")) : resolve(msg("fcode on {host}", { host }));
 }
 
 /**
@@ -386,12 +169,7 @@ export function presentConnectionDiagnosis(
   if (located === null) return null;
   const host = input.hostLabel;
   const failure = input.state.lastFailure;
-  const relayPath =
-    located.hop === "relay" ||
-    located.hop === "tunnel" ||
-    (failure === null && input.relayStatus?.status === "offline") ||
-    (failure?.via ?? input.via) === "relay";
-  const order: ReadonlyArray<ConnectionHop> = HOP_ORDER[relayPath ? "relay" : "direct"];
+  const order: ReadonlyArray<Located["hop"]> = ["device", "server"];
   const failedIndex = order.indexOf(located.hop);
   const hops = order.map((hop, index): ConnectionDiagnosisHop => ({
     hop,
@@ -404,8 +182,6 @@ export function presentConnectionDiagnosis(
           : "unchecked",
   }));
 
-  // The relay health check only explains the state when no attempt has failed yet.
-  const httpStatus = failure !== null ? failure.httpStatus : input.relayStatus?.endpointStatus;
   const facts: Array<readonly [string, string]> = [];
   const add = (label: string, value: string | number | null | undefined) => {
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
@@ -414,7 +190,7 @@ export function presentConnectionDiagnosis(
     resolve(msg("Cause", { $context: "diagnostics field label" })),
     located.cause ?? failure?.reason,
   );
-  add(resolve(msg("HTTP status")), httpStatus);
+  add(resolve(msg("HTTP status")), failure?.httpStatus);
   add(
     resolve(msg("Attempts", { $context: "diagnostics field label" })),
     input.state.attempt > 0 ? input.state.attempt : null,
@@ -427,7 +203,7 @@ export function presentConnectionDiagnosis(
   );
   add(
     resolve(msg("Route", { $context: "diagnostics field label" })),
-    relayPath ? "T3 Connect" : resolve(msg("Direct", { $context: "connection route" })),
+    resolve(msg("Direct", { $context: "connection route" })),
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);
@@ -439,10 +215,6 @@ export function presentConnectionDiagnosis(
     hops,
     steps: steps(host, located, failure, resolve),
     facts,
-    moreInfoUrl:
-      relayPath || located.cause === "session_pending"
-        ? t3ConnectTroubleshootingUrl(helpSection(located, failure))
-        : null,
   };
 }
 
@@ -456,6 +228,5 @@ export function connectionDiagnosisText(hostLabel: string, diagnosis: Connection
     ...diagnosis.hops.map((hop) => `${hop.label}: ${HOP_MARK[hop.result]}`),
     "",
     ...diagnosis.facts.map(([label, value]) => `${label}: ${value}`),
-    ...(diagnosis.moreInfoUrl ? ["", `More info: ${diagnosis.moreInfoUrl}`] : []),
   ].join("\n");
 }

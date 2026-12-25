@@ -178,7 +178,7 @@ type App struct {
 	badge           int
 	title           string // last window title set
 	nextAttachment  int
-	startLink       string // the pairing link the app was started with
+	startLink       string // the link the app was started with
 
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.

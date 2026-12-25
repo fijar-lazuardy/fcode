@@ -36,6 +36,9 @@ stage ends in a commit with its checks passing.
 | 10    | Teams settings                                                                                  |       |
 | 11    | Notifications from the own server (Android background service, no push service; off by default) |       |
 
+Thread links (2026-12-26): a copied link is `fcode://threads/<environment>/<thread>`. Links to
+T3's web app are ordinary web links now, and nothing in the product points there.
+
 ## Names still spelled t3
 
 The app is `dev.fcode.mobile` with `fcode` schemes. These keep the old spelling on purpose:
@@ -46,6 +49,9 @@ The app is `dev.fcode.mobile` with `fcode` schemes. These keep the old spelling 
 | `t3-thread://` and similar links, the `t3-code` MCP server name, `t3.json`                                              | Written into threads and projects that already exist                    |
 | `t3-theme`, `t3-color-scheme` and other names inside rendered HTML frames                                               | Contract between server HTML and every client                           |
 | `t3code` app links (`t3code://pair`, thread and prompt links)                                                           | Read only, for links printed or copied before the rename. Never emitted |
+| `https://t3.codes/schema/t3.json`, the `app.t3.context-fragment` clipboard type                                         | Repositories reference the schema; the type is not a link               |
+| "T3 Code" in agent instructions, MCP tool text, CLI output, policy templates and provider client names                  | Not shown by a client, or read by another system                        |
+| `T3 Code · …` labels of links made before the rename                                                                    | Stored sessions                                                         |
 | Storage keys and cache folders                                                                                          | Renaming loses saved data                                               |
 | `T3CODE_*` variables, `@t3tools/*` packages, `t3-*` native module names and their `T3…` classes, `com.t3tools.*` groups | Build names that no user sees                                           |
 
