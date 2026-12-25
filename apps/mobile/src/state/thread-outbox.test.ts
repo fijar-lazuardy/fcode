@@ -1419,3 +1419,21 @@ describe("thread outbox", () => {
     ).toBe("restore");
   });
 });
+
+describe("queued task team", () => {
+  it("is stored with the task, as is a task stored without it", () => {
+    const stored = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("message"),
+      commandId: CommandId.make("command"),
+      text: "queued",
+      attachments: [],
+      createdAt: "2026-12-26T00:00:00.000Z",
+    };
+    for (const message of [stored, { ...stored, agentTeamId: null }]) {
+      expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(message))).toEqual(message);
+    }
+    expect(decodeQueuedThreadMessage({ ...stored, schemaVersion: 3 })).toEqual(stored);
+  });
+});

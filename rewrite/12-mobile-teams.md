@@ -30,7 +30,7 @@ stage ends in a commit with its checks passing.
 | 4     | fcode names, app ids and links                                                                  | done  |
 | 5     | Icons                                                                                           | done  |
 | 6     | Teams groundwork                                                                                | done  |
-| 7     | Team picker                                                                                     |       |
+| 7     | Team picker                                                                                     | done  |
 | 8     | Brief card                                                                                      |       |
 | 9     | Steps, verdicts and child rows                                                                  |       |
 | 10    | Teams settings                                                                                  |       |

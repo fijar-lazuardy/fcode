@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import { supportsAgentTeams } from "@t3tools/client-runtime/state/agent-teams";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -934,6 +935,9 @@ function ThreadRouteContent(
         modelSelection: selectedThread.modelSelection,
         runtimeMode: selectedThread.runtimeMode,
         interactionMode: selectedThread.interactionMode,
+        ...(supportsAgentTeams(routeEnvironmentRuntime?.serverConfig)
+          ? { agentTeamId: selectedThread.agentTeamId ?? null }
+          : {}),
         workspaceMode: "local",
         branch: null,
         worktreePath: null,

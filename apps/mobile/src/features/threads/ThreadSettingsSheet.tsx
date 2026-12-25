@@ -6,7 +6,11 @@ import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
@@ -93,6 +97,10 @@ import {
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { selectThreadModel } from "../../state/thread-model-selection";
+import { selectThreadTeam } from "../../state/thread-team-selection";
+import { useEnvironmentScopeDenied } from "../../state/session";
+import { agentTeamPicker, agentTeamSummary, type AgentTeamPicker } from "../../lib/agentTeams";
+import type { AgentTeamEntry } from "@t3tools/client-runtime/state/agent-teams";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -230,14 +238,18 @@ function DisclosureRow(props: {
   readonly value: string | undefined;
   readonly onPress: () => void;
   readonly isLast?: boolean;
+  readonly disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: props.disabled === true }}
+      disabled={props.disabled}
       onPress={props.onPress}
       className={cn(
         "flex-row items-center gap-2 bg-grouped-card px-4 py-2 active:bg-subtle",
         !props.isLast && "border-b border-border-subtle",
+        props.disabled && "opacity-50",
       )}
       style={{ minHeight: ROW_MIN_HEIGHT.item }}
     >
@@ -283,7 +295,12 @@ function SwitchRow(props: {
 
 type ThreadSettingsSubmenuPage =
   | { readonly kind: "descriptor"; readonly id: string }
-  | { readonly kind: "runtime" };
+  | { readonly kind: "runtime" }
+  | { readonly kind: "team" };
+
+type ThreadSettingsTeam = AgentTeamPicker & {
+  readonly onSelect: (team: AgentTeamEntry | null) => void;
+};
 
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
@@ -302,6 +319,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  /** Absent or null hides the team option. */
+  readonly team?: ThreadSettingsTeam | null;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -325,6 +344,8 @@ type ThreadSettingsSessionValue = {
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly team: ThreadSettingsTeam | null;
+  readonly selectTeam: (team: AgentTeamEntry | null) => void;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -566,6 +587,15 @@ function ThreadSettingsSessionProvider(
     return true;
   };
 
+  const selectTeam = (team: AgentTeamEntry | null) => {
+    // A model tapped but not yet saved would replace the team's lead.
+    if (team) {
+      setPendingModel(null);
+      setPendingPrompt(null);
+    }
+    props.team?.onSelect(team);
+  };
+
   const applyOptionChange = (id: string, value: string | boolean) => {
     const descriptor = displayedDescriptors.find((entry) => entry.id === id);
     const change =
@@ -647,6 +677,8 @@ function ThreadSettingsSessionProvider(
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
+    team: props.team ?? null,
+    selectTeam,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
@@ -1026,6 +1058,16 @@ function ThreadSettingsOptionsItem(props: {
             </Animated.View>
           );
         })}
+        {session.team ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <DisclosureRow
+              label={gt("Team")}
+              value={session.team.selected?.team.name ?? gt("No team")}
+              disabled={session.team.disabled}
+              onPress={() => props.onOpenSubmenu({ kind: "team" })}
+            />
+          </Animated.View>
+        ) : null}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
             isLast
@@ -1220,59 +1262,77 @@ function ThreadSettingsChoiceContent(props: {
         )
       : undefined;
 
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const config = session.environmentId ? configs.get(session.environmentId) : undefined;
+  const team = session.team;
+  const teamRow = (entry: AgentTeamEntry | null) => ({
+    id: entry?.id ?? "",
+    label: entry?.team.name ?? gt("No team"),
+    description: entry ? agentTeamSummary(entry.team, config, m) : gt("One model does everything."),
+    disabled: team?.disabled === true,
+    selected: (team?.selected?.id ?? null) === (entry?.id ?? null),
+    onPress: () => {
+      void Haptics.selectionAsync();
+      session.selectTeam(entry);
+      props.onSelected();
+    },
+  });
+
   const submenuContent =
-    props.submenu.kind === "runtime"
-      ? {
-          rows: session.runtimeModeChoices.map((choice) => ({
-            id: choice.mode,
-            label: m(choice.label),
-            description: choice.disabledReason ?? m(choice.description),
-            disabled: choice.disabledReason !== undefined,
-            selected: choice.mode === session.runtimeMode,
-            onPress: () => {
-              void Haptics.selectionAsync();
-              session.onUpdateRuntimeMode(choice.mode);
-              props.onSelected();
-            },
-          })),
-        }
-      : activeDescriptor?.type === "select"
+    props.submenu.kind === "team"
+      ? team && { rows: [null, ...team.teams].map(teamRow) }
+      : props.submenu.kind === "runtime"
         ? {
-            rows: selectableChoices(activeDescriptor).map((choice) => ({
-              id: choice.id,
-              label: choice.label,
-              description: choice.description,
-              disabled: false,
-              selected:
-                choice.id ===
-                (session.promptTraits.ultrathinkPromptControlled &&
-                activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                  ? "ultrathink"
-                  : getProviderOptionCurrentValue(
-                      activeDescriptor,
-                      session.displayedModelSelection,
-                      session.reportedModelSelection,
-                    )),
+            rows: session.runtimeModeChoices.map((choice) => ({
+              id: choice.mode,
+              label: m(choice.label),
+              description: choice.disabledReason ?? m(choice.description),
+              disabled: choice.disabledReason !== undefined,
+              selected: choice.mode === session.runtimeMode,
               onPress: () => {
                 void Haptics.selectionAsync();
-                if (
-                  session.promptTraits.ultrathinkInBodyText &&
-                  activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                ) {
-                  Dialog.alert(
-                    gt("Reasoning controlled by prompt"),
-                    gt(
-                      'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
-                    ),
-                  );
-                  return;
-                }
-                session.applyOptionChange(activeDescriptor.id, choice.id);
+                session.onUpdateRuntimeMode(choice.mode);
                 props.onSelected();
               },
             })),
           }
-        : null;
+        : activeDescriptor?.type === "select"
+          ? {
+              rows: selectableChoices(activeDescriptor).map((choice) => ({
+                id: choice.id,
+                label: choice.label,
+                description: choice.description,
+                disabled: false,
+                selected:
+                  choice.id ===
+                  (session.promptTraits.ultrathinkPromptControlled &&
+                  activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
+                    ? "ultrathink"
+                    : getProviderOptionCurrentValue(
+                        activeDescriptor,
+                        session.displayedModelSelection,
+                        session.reportedModelSelection,
+                      )),
+                onPress: () => {
+                  void Haptics.selectionAsync();
+                  if (
+                    session.promptTraits.ultrathinkInBodyText &&
+                    activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
+                  ) {
+                    Dialog.alert(
+                      gt("Reasoning controlled by prompt"),
+                      gt(
+                        'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
+                      ),
+                    );
+                    return;
+                  }
+                  session.applyOptionChange(activeDescriptor.id, choice.id);
+                  props.onSelected();
+                },
+              })),
+            }
+          : null;
 
   if (!submenuContent) {
     return <View className="flex-1 bg-sheet" />;
@@ -1303,6 +1363,11 @@ function ThreadSettingsChoiceContent(props: {
           />
         ))}
       </View>
+      {props.submenu.kind === "team" ? (
+        <Text className="px-4 pt-3 text-xs text-foreground-muted">
+          <T>Choosing a team switches this thread to its lead model.</T>
+        </Text>
+      ) : null}
     </ScrollView>
   );
 }
@@ -1422,11 +1487,13 @@ function ThreadSettingsModelsScreen() {
           bottomInset={searchToolbarInset}
           onOpenSubmenu={(submenu) => {
             const title =
-              submenu.kind === "runtime"
-                ? gt("Runtime", { $context: "agent permission mode setting" })
-                : (session.displayedDescriptors.find(
-                    (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt("Option"));
+              submenu.kind === "team"
+                ? gt("Team")
+                : submenu.kind === "runtime"
+                  ? gt("Runtime", { $context: "agent permission mode setting" })
+                  : (session.displayedDescriptors.find(
+                      (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
+                    )?.label ?? gt("Option"));
             navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
           }}
         />
@@ -1508,6 +1575,10 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const operateDenied = useEnvironmentScopeDenied(
+    route.params.environmentId,
+    AuthOrchestrationOperateScope,
+  );
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1538,6 +1609,12 @@ export function ExistingThreadSettingsRouteScreen({
     ) ?? null;
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection);
+  const teamPicker = agentTeamPicker({
+    config: serverConfig,
+    thread: selectedThread,
+    teamId: selectedThread.agentTeamId,
+    operateDenied,
+  });
 
   return (
     <ThreadSettingsPickerScreen
@@ -1568,6 +1645,18 @@ export function ExistingThreadSettingsRouteScreen({
         rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
         updateModelSelection({ ...modelSelection, options });
       }}
+      team={
+        teamPicker && {
+          ...teamPicker,
+          onSelect: (team) =>
+            void selectThreadTeam({
+              ...route.params,
+              currentTeamId: selectedThread.agentTeamId,
+              currentModel: modelSelection,
+              team,
+            }),
+        }
+      }
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       onClose={() => navigation.goBack()}
@@ -1582,6 +1671,17 @@ export function NewTaskThreadSettingsRouteScreen() {
   const optionDescriptors = resolveProviderOptionDescriptors({
     capabilities: flow.selectedModelOption?.capabilities,
     selections: flow.selectedModel?.options,
+  });
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const operateDenied = useEnvironmentScopeDenied(
+    flow.selectedEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const teamPicker = agentTeamPicker({
+    config: flow.selectedEnvironmentId ? configs.get(flow.selectedEnvironmentId) : undefined,
+    thread: null,
+    teamId: flow.agentTeam?.id,
+    operateDenied,
   });
 
   return (
@@ -1598,6 +1698,9 @@ export function NewTaskThreadSettingsRouteScreen() {
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={optionDescriptors}
       onUpdateOptionSelections={flow.setSelectedModelOptions}
+      team={
+        teamPicker && { ...teamPicker, onSelect: (team) => flow.setAgentTeam(team?.id ?? null) }
+      }
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
       onClose={() => navigation.goBack()}

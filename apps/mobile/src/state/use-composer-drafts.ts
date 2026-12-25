@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AgentTeamId as AgentTeamIdSchema,
   EnvironmentId as EnvironmentIdSchema,
   ModelSelection as ModelSelectionSchema,
   ComposerContextId,
@@ -12,6 +13,7 @@ import {
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
+  type AgentTeamId,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -447,6 +449,8 @@ export interface ComposerDraft {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
+  /** A new task's team pick: absent follows the project, null is none. */
+  readonly agentTeamId?: AgentTeamId | null;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
@@ -490,6 +494,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "modelSelection"
   | "runtimeMode"
   | "interactionMode"
+  | "agentTeamId"
   | "freshContext"
   | "workspaceSelection"
   | "project"
@@ -525,6 +530,7 @@ const ComposerDraftSchema = Schema.Struct({
   modelSelection: Schema.optional(ModelSelectionSchema),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
+  agentTeamId: Schema.optional(Schema.NullOr(AgentTeamIdSchema)),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
@@ -690,6 +696,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.modelSelection === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
+    draft.agentTeamId === undefined &&
     draft.freshContext !== true &&
     draft.workspaceSelection === undefined
   );
@@ -775,6 +782,7 @@ function parkedMessageDraft(message: QueuedThreadMessage): ComposerDraft {
     ...(modelSelection === undefined ? {} : { modelSelection }),
     ...(runtimeMode === undefined ? {} : { runtimeMode }),
     ...(interactionMode === undefined ? {} : { interactionMode }),
+    ...(message.agentTeamId === undefined ? {} : { agentTeamId: message.agentTeamId }),
     ...(creation === undefined ? {} : parkedNewTask(message, creation)),
   };
 }
@@ -815,6 +823,7 @@ export function decodePersistedComposerState(value: unknown): {
           draft.attachments.length === 0 &&
           draft.runtimeMode === undefined &&
           draft.interactionMode === undefined &&
+          draft.agentTeamId === undefined &&
           draft.workspaceSelection === undefined
           ? { ...draft, modelSelection: undefined }
           : draft,
@@ -1560,6 +1569,7 @@ export function clearComposerDraftContentState(
     importedShareIds: _importedShareIds,
     context: _context,
     modelSelection,
+    agentTeamId,
     workspaceSelection,
     project: _project,
     ...retained
@@ -1567,6 +1577,8 @@ export function clearComposerDraftContentState(
   const draft = {
     ...retained,
     ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
+    // The team goes with the model: both were picked for the task just sent.
+    ...(options?.clearModelSelection || agentTeamId === undefined ? {} : { agentTeamId }),
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
       : { workspaceSelection }),
@@ -1726,6 +1738,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.modelSelection === b.modelSelection &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
+    a.agentTeamId === b.agentTeamId &&
     a.freshContext === b.freshContext &&
     a.workspaceSelection === b.workspaceSelection
   );
@@ -1756,6 +1769,7 @@ export function undoComposerDraftMergeState(
       | "modelSelection"
       | "runtimeMode"
       | "interactionMode"
+      | "agentTeamId"
       | "freshContext"
       | "workspaceSelection",
   >(
@@ -1777,6 +1791,7 @@ export function undoComposerDraftMergeState(
     modelSelection: undoSetting("modelSelection"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
+    agentTeamId: undoSetting("agentTeamId"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
   };
@@ -1890,7 +1905,9 @@ export function retargetNewTaskDraft(
     ) {
       return current;
     }
-    const { workspaceSelection, ...retained } = normalizeDraft(existing);
+    const { workspaceSelection, agentTeamId, ...retained } = normalizeDraft(existing);
+    // Teams belong to a server; on another one the project's default applies.
+    const keepsTeam = stamp === undefined || stamp.environmentId === project.environmentId;
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
     const keptWorkspaceSelection =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
@@ -1907,6 +1924,7 @@ export function retargetNewTaskDraft(
       ...current,
       [draftKey]: {
         ...retained,
+        ...(keepsTeam && agentTeamId !== undefined ? { agentTeamId } : {}),
         ...(keptWorkspaceSelection ? { workspaceSelection: keptWorkspaceSelection } : {}),
         attachments,
         project: {

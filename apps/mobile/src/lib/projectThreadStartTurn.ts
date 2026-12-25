@@ -1,4 +1,5 @@
 import {
+  type AgentTeamId,
   CommandId,
   MessageId,
   ThreadId,
@@ -33,6 +34,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  /** Null starts without a team; absent leaves the choice to the server. */
+  readonly agentTeamId?: AgentTeamId | null;
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
@@ -70,6 +73,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
         modelSelection: spec.modelSelection,
         runtimeMode: spec.runtimeMode,
         interactionMode: spec.interactionMode,
+        ...(spec.agentTeamId === undefined ? {} : { agentTeamId: spec.agentTeamId }),
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,

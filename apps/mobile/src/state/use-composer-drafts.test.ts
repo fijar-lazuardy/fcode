@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   ComposerContextId,
+  AgentTeamId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -2842,5 +2843,52 @@ describe("mobile composer drafts", () => {
       },
     });
     expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a draft's team pick", () => {
+  const from = {
+    environmentId: EnvironmentId.make("team-environment"),
+    projectId: ProjectId.make("project-1"),
+  };
+  const teamId = AgentTeamId.make("mixed");
+
+  it("is stored, restored and left out of older drafts", () => {
+    const restored = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: {
+        none: { text: "", attachments: [], agentTeamId: null },
+        team: { text: "", attachments: [], agentTeamId: teamId },
+        old: { text: "typed", attachments: [] },
+      },
+    }).drafts;
+    expect(restored.none?.agentTeamId).toBeNull();
+    expect(restored.team?.agentTeamId).toBe(teamId);
+    expect(restored.old && "agentTeamId" in restored.old).toBe(false);
+  });
+
+  it("stays within its server when retargeted", () => {
+    const key = createNewTaskDraft(from);
+    updateComposerDraftSettings(key, { agentTeamId: teamId });
+    retargetNewTaskDraft(key, { ...from, projectId: ProjectId.make("project-2") });
+    expect(getComposerDraftSnapshot(key).agentTeamId).toBe(teamId);
+    retargetNewTaskDraft(key, { ...from, environmentId: EnvironmentId.make("elsewhere") });
+    expect("agentTeamId" in getComposerDraftSnapshot(key)).toBe(false);
+  });
+
+  it("goes with the model once sent, and undo puts an earlier pick back", () => {
+    const drafts = { key: { text: "go", attachments: [], agentTeamId: null } };
+    expect(clearComposerDraftContentState(drafts, "key", { clearModelSelection: true })).toEqual(
+      {},
+    );
+    const snapshot = { text: "", attachments: [] };
+    const merged = { text: "added", attachments: [], agentTeamId: teamId };
+    const undone = undoComposerDraftMergeState(
+      { key: { ...merged, text: "added and typed" } },
+      "key",
+      snapshot,
+      merged,
+    );
+    expect(undone.key?.agentTeamId).toBeUndefined();
   });
 });
