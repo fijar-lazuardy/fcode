@@ -21,7 +21,9 @@ and read its section under Chunks.
 | 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | done  |
 | 5a-2  | Server: approval question, the answer RPC, rewinds and forks        | done  |
 | 5b    | Desktop: brief card                                                 | done  |
-| 6a    | Server: review verdicts, round limit, Fixed order                   | next  |
+| 6a-1  | Server: review verdicts                                             | done  |
+| 6a-2  | Server: round limit, Fixed order, skip, reviews wait for writers    | next  |
+| 6a-3  | Lead instructions and evals for these rules                         |       |
 | 6b    | Desktop: step list, role and model on child rows                    |       |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
 

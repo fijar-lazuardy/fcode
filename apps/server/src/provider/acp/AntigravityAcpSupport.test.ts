@@ -159,7 +159,7 @@ describe("Antigravity Auto", () => {
             { ...policy, sandboxPolicy: { type: "readOnly" } },
             t3Call,
           ),
-        ).toBe("deny");
+        ).toBe(t3Call.toolCall.title === "MCP Tool delegate_task" ? "deny" : "allow");
       }
       for (const otherCall of [
         // Names no server, so another MCP server's tool of the same name looks identical.
@@ -182,6 +182,50 @@ describe("Antigravity Auto", () => {
       }
     },
   );
+});
+
+describe("Antigravity read-only", () => {
+  const policy = {
+    runtimeMode: "approval-required" as const,
+    approvalPolicy: "never" as const,
+    sandboxPolicy: { type: "readOnly" },
+    cwd: "/workspace",
+  };
+  const disposition = (
+    title: string,
+    rawInput?: Record<string, unknown>,
+    kind: "execute" | "edit" = "execute",
+  ) =>
+    antigravityPermissionDisposition(policy, {
+      sessionId: "session-1",
+      toolCall: { toolCallId: "call-1", title, kind, rawInput },
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+    });
+
+  it("lets a read-only worker reach T3's reading tools and nothing else", () => {
+    expect(disposition("Run mcp_t3-code_t3_submit_output?")).toBe("allow");
+    expect(
+      disposition("MCP Tool t3_submit_output", {
+        ServerName: "t3-code",
+        ToolName: "t3_submit_output",
+      }),
+    ).toBe("allow");
+
+    expect(disposition("Run mcp_t3-code_delegate_task")).toBe("deny");
+    expect(disposition("Run mcp_github_t3_submit_output")).toBe("deny");
+    expect(
+      disposition("MCP Tool t3_submit_output", {
+        ServerName: "other",
+        ToolName: "t3_submit_output",
+      }),
+    ).toBe("deny");
+    expect(disposition("Running t3_submit_output")).toBe("deny");
+    expect(disposition("Edit", undefined, "edit")).toBe("deny");
+    expect(disposition("Run mcp_t3-code_t3_submit_output", undefined, "edit")).toBe("deny");
+    for (const field of ["CommandLine", "commandLine", "command_line", "command"]) {
+      expect(disposition("Run mcp_t3-code_t3_submit_output", { [field]: "rm -rf ." })).toBe("deny");
+    }
+  });
 });
 
 describe("applyAntigravityAcpModelSelection", () => {

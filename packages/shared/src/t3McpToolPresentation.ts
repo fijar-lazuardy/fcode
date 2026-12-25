@@ -446,6 +446,28 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));
 
+/** T3 tools a read-only agent may call. ClaudeAdapterV2.test.ts checks them against `Tool.Readonly`. */
+export const READ_ONLY_T3_MCP_TOOL_NAMES: ReadonlyArray<string> = [
+  "orchestrator_capabilities",
+  "list_scheduled_tasks",
+  "t3_background_wait",
+  "t3_thread_list",
+  "t3_thread_wait",
+  "t3_worktree_status",
+  "t3_worktree_list",
+  "t3_project_list",
+  "t3_project_read",
+  "t3_thread_search",
+  "t3_preview_list",
+  "t3_environment_read",
+  "t3_environment_links",
+  "t3_theme_read",
+  "html_preview",
+  "html_render",
+  "send_to_user",
+  "t3_submit_output",
+];
+
 function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }

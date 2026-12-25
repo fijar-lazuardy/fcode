@@ -630,7 +630,7 @@ it.layer(
   const finishRun = (
     threadId: ThreadId,
     runId: RunId,
-    status: "completed" | "cancelled" | "rolled_back",
+    status: "completed" | "cancelled" | "failed" | "rolled_back",
   ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -647,7 +647,13 @@ it.layer(
             runId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...run, status, completedAt: now },
+            // A run that completes has started; settlement orders continuations by it.
+            payload: {
+              ...run,
+              ...(status === "completed" ? { startedAt: run.startedAt ?? now } : {}),
+              status,
+              completedAt: now,
+            },
           },
         ],
       });
@@ -1992,6 +1998,292 @@ it.layer(
         task: "Build it",
       });
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).subagents.length, 1);
+    }),
+  );
+
+  const startReview = (key: string, doneWhen: ReadonlyArray<string> = ["Tests pass", "Docs"]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`thread:review-${key}`);
+      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+        agentTeamId: teamNoApprovalId,
+      });
+      yield* recordBrief(threadId, `brief:review-${key}`, { doneWhen });
+      yield* delegate({
+        commandId: `del:review-${key}`,
+        parentThreadId: threadId,
+        parentRunId: runId,
+        parentNodeId: nodeId,
+        role: "review",
+        access: "read-only",
+        task: "Check the work",
+      });
+      const task = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+      const childThreadId = task.childThreadId!;
+      const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      return { threadId, runId, task, childThreadId, childRun };
+    });
+
+  const submit = (childThreadId: ThreadId, runId: RunId, ...statuses: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "run.output.submit",
+        commandId: CommandId.make(`submit:${runId}`),
+        threadId: childThreadId,
+        runId,
+        value: {
+          checks: Object.fromEntries(
+            statuses.map((status, index) => [
+              String(index + 1),
+              { status, reason: `Reason ${index + 1}` },
+            ]),
+          ),
+          findings: ["A finding"],
+        },
+      });
+    });
+
+  // Recovery settles the task before it returns, whether or not the live reaction got there first.
+  const settle = (
+    threadId: ThreadId,
+    childThreadId: ThreadId,
+    runId: RunId,
+    status: "completed" | "cancelled" | "failed" = "completed",
+  ) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* finishRun(childThreadId, runId, status);
+      yield* orchestrator.recoverDelegatedTasks;
+      return (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+    });
+
+  // Stands in for the continuation worker; the orchestrator writes the wake's text itself.
+  const wakeLead = (threadId: ThreadId, parentRunId: RunId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const delivery = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.id === parentRunId,
+      )!.delegatedCompletion!.delivery!;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`wake:${threadId}`),
+        threadId,
+        messageId: delivery.messageId,
+        text: "A delegated task ended.",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        delegatedCompletion: {
+          parentRunId,
+          generation: delivery.generation,
+          taskIds: delivery.taskIds,
+        },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      return (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        (entry) => entry.id === delivery.messageId,
+      )!;
+    });
+
+  it.effect.each([
+    { key: "pass", statuses: ["pass", "pass"], outcome: "pass" },
+    { key: "fail", statuses: ["pass", "fail"], outcome: "fail" },
+    { key: "unverified", statuses: ["not_verified", "pass"], outcome: "not_verified" },
+    { key: "missing", statuses: [], outcome: "missing" },
+  ])("stores a $outcome verdict and tells the lead before the reviewer's text", (scenario) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { threadId, runId, task, childThreadId, childRun } = yield* startReview(scenario.key);
+      assert.isDefined(childRun.outputSchema);
+      assert.equal(task.access, "read-only");
+      if (scenario.statuses.length > 0) {
+        yield* submit(childThreadId, childRun.id, ...scenario.statuses);
+      }
+      const now = yield* DateTime.now;
+      const reviewerText = "long ".repeat(10_000);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`text:${scenario.key}`),
+            type: "message.updated",
+            threadId: childThreadId,
+            runId: childRun.id,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make(`assistant:${scenario.key}`),
+              threadId: childThreadId,
+              runId: childRun.id,
+              nodeId: childRun.rootNodeId,
+              role: "assistant",
+              text: reviewerText,
+              attachments: [],
+              streaming: false,
+              createdBy: "agent",
+              creationSource: "provider",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+
+      const settled = yield* settle(threadId, childThreadId, childRun.id);
+      assert.equal(settled.reviewVerdict?.outcome, scenario.outcome);
+      assert.equal(settled.reviewVerdict?.briefRevisionId, task.briefRevisionId);
+      yield* orchestrator.recoverDelegatedTasks;
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(projection.subagents[0]?.reviewVerdict, settled.reviewVerdict);
+
+      const wake = yield* wakeLead(threadId, runId);
+      assert.include(wake.text, `Review verdict: ${scenario.outcome.toUpperCase()}`);
+      assert.include(wake.text, `task_status with taskId ${task.id}`);
+      assert.notInclude(wake.text, "long long");
+
+      // A follow-up to the finished reviewer is its own task, and not a review to judge.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`followup:${scenario.key}`),
+        threadId: childThreadId,
+        senderThreadId: threadId,
+        messageId: MessageId.make(`followup:${scenario.key}`),
+        text: "Why?",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const followUp = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+        (row) => row.id !== task.id,
+      )!;
+      assert.equal(followUp.childThreadId, childThreadId);
+      assert.equal(followUp.access, "read-only");
+      assert.isUndefined(followUp.briefRevisionId);
+      assert.isUndefined(followUp.reviewVerdict);
+    }),
+  );
+
+  it.effect("gives a cancelled or failed review no verdict", () =>
+    Effect.gen(function* () {
+      for (const status of ["cancelled", "failed"] as const) {
+        const { threadId, runId, childThreadId, childRun } = yield* startReview(status);
+        yield* submit(childThreadId, childRun.id, "pass", "pass");
+        const settled = yield* settle(threadId, childThreadId, childRun.id, status);
+        assert.equal(settled.status, status);
+        assert.isUndefined(settled.reviewVerdict);
+        if (status === "failed") {
+          assert.include((yield* wakeLead(threadId, runId)).text, "No review verdict");
+        }
+      }
+    }),
+  );
+
+  it.effect("takes a corrected verdict from a reviewer whose turn has ended", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { childThreadId, childRun } = yield* startReview("corrected");
+      yield* submit(childThreadId, childRun.id, "pass", "pass");
+      yield* finishRun(childThreadId, childRun.id, "completed");
+      const value = {
+        checks: Object.fromEntries(
+          ["1", "2"].map((key) => [key, { status: "fail", reason: "Looked again." }]),
+        ),
+        findings: [],
+      };
+      yield* orchestrator.dispatch({
+        type: "run.output.submit",
+        commandId: CommandId.make("submit:corrected"),
+        threadId: childThreadId,
+        runId: childRun.id,
+        value,
+      });
+      const [run] = (yield* orchestrator.getThreadProjection(childThreadId)).runs;
+      assert.deepEqual(run?.output?.value, value);
+    }),
+  );
+
+  it.effect("judges the checks the reviewer was given, across a restarted turn", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, task, childThreadId, childRun } = yield* startReview("edited", [
+        "Old check",
+      ]);
+      yield* recordBrief(threadId, "brief:review-edited-2", { doneWhen: ["New", "Checks"] });
+      yield* attachNativeTurn(
+        childThreadId,
+        ProviderThreadId.make("pt:review-edited"),
+        ProviderSessionId.make("ps:review-edited"),
+        childRun.id,
+        "review-edited",
+        1,
+        "running",
+      );
+      yield* submit(childThreadId, childRun.id, "pass");
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      yield* recovery.reconcile("startup");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("continue:review-edited"),
+        threadId: childThreadId,
+        messageId: MessageId.make("continue:review-edited"),
+        text: "Continue.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+        restartContinuationOfRunId: childRun.id,
+        createdBy: "system",
+        creationSource: "server",
+      });
+      const continuation = (yield* orchestrator.getThreadProjection(childThreadId)).runs.find(
+        (run) => run.id !== childRun.id,
+      )!;
+      assert.deepEqual(continuation.outputSchema, childRun.outputSchema);
+      const settled = yield* settle(threadId, childThreadId, continuation.id);
+      assert.equal(settled.reviewVerdict?.outcome, "pass");
+      assert.deepEqual(
+        settled.reviewVerdict?.checks.map((check) => check.check),
+        ["Old check"],
+      );
+      assert.equal(settled.reviewVerdict?.briefRevisionId, task.briefRevisionId);
+    }),
+  );
+
+  it.effect("asks no verdict of other roles, or of a review without a team", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const cases = [
+        { key: "other-role", agentTeamId: teamNoApprovalId, role: "research" as const },
+        { key: "no-team", agentTeamId: undefined, role: "review" as const },
+        { key: "deleted-team", agentTeamId: teamNoApprovalId, role: "review" as const },
+      ];
+      for (const { key, agentTeamId, role } of cases) {
+        const threadId = ThreadId.make(`thread:schema-${key}`);
+        const { runId, nodeId } = yield* startParentWithActiveRun(
+          threadId,
+          agentTeamId === undefined ? {} : { agentTeamId },
+        );
+        if (agentTeamId !== undefined) yield* recordBrief(threadId, `brief:schema-${key}`);
+        if (key === "deleted-team") {
+          yield* settings.updateSettings({ agentTeams: { [teamNoApprovalId]: null } });
+        }
+        yield* delegate({
+          commandId: `del:schema-${key}`,
+          parentThreadId: threadId,
+          parentRunId: runId,
+          parentNodeId: nodeId,
+          role,
+          task: "Look",
+        });
+        yield* settings.updateSettings({ agentTeams: { [teamNoApprovalId]: teamNoApproval } });
+        const task = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+        const child = yield* orchestrator.getThreadProjection(task.childThreadId!);
+        assert.isUndefined(child.runs[0]?.outputSchema, key);
+        assert.equal(task.access, "write", key);
+      }
     }),
   );
 });

@@ -149,6 +149,7 @@ import {
   teamBriefRunIds,
   threadAgentTeam,
 } from "../orchestration-v2/agentTeamBrief.ts";
+import { agentTeamReviewVerdict } from "../orchestration-v2/agentTeamReview.ts";
 import { assignDelegatedTask, teamRoleAccess } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
@@ -2005,6 +2006,17 @@ const make = Effect.gen(function* () {
         : taskResultRun !== undefined && isTerminalTaskStatus(status)
           ? resultText(taskResultRun)
           : null;
+    // This can be read just before the task settles, and reading it ends the lead's wait.
+    const reviewVerdict =
+      task.reviewVerdict ??
+      (task.role === "review" && status === "completed"
+        ? agentTeamReviewVerdict(
+            task,
+            (yield* threadManagement
+              .getThreadRecords(task.childThreadId, ["runs"])
+              .pipe(Effect.mapError(threadManagementFailure))).runs,
+          )
+        : undefined);
     const resultTransfers = childControls.contextTransfers.filter(
       (transfer) =>
         transfer.type === "subagent_result" &&
@@ -2056,6 +2068,7 @@ const make = Effect.gen(function* () {
       options: modelSelection.options ?? [],
       summary: derivedResult,
       resultContextTransferId,
+      ...(reviewVerdict === undefined ? {} : { reviewVerdict }),
       latestTerminalRunId: terminalRun?.id ?? null,
       latestTerminalStatus:
         terminalStatus !== null && isTerminalTaskStatus(terminalStatus) ? terminalStatus : null,

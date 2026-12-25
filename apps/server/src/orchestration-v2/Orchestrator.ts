@@ -259,6 +259,13 @@ import {
   threadAgentTeam,
   type NormalizedTeamBriefContent,
 } from "./agentTeamBrief.ts";
+import {
+  AGENT_TEAM_REVIEW_UNFINISHED,
+  agentTeamReviewOutputSchema,
+  agentTeamReviewVerdict,
+  formatAgentTeamReviewVerdict,
+  isAgentTeamReviewRun,
+} from "./agentTeamReview.ts";
 import { UserOnlyRequestAnswerAllowed } from "./UserOnlyRequestAnswer.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -1023,18 +1030,31 @@ function delegatedCompletionWakeDetail(
   return taskIds
     .map((taskId) => {
       const task = tasks.find((candidate) => candidate.id === taskId);
+      // Ahead of the reviewer's text and never dropped for its size.
+      const verdict =
+        task?.reviewVerdict !== undefined
+          ? formatAgentTeamReviewVerdict(task.reviewVerdict)
+          : task?.role === "review" &&
+              task.briefRevisionId !== undefined &&
+              task.status !== "completed"
+            ? AGENT_TEAM_REVIEW_UNFINISHED
+            : undefined;
       // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
       const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
       const label = `Delegated task ${taskId}${task?.title == null ? "" : ` (${task.title})`}${thread}${task === undefined ? " reached a terminal state" : ` [${task.status}]`}`;
+      const heading = verdict === undefined ? `${label}:` : `${label}:\n${verdict}\n`;
       if (task?.result != null) {
-        const detail = `${label}:\n${task.result}`;
+        const detail = `${heading}\n${task.result}`;
         const bytes = Buffer.byteLength(detail);
         if (bytes <= remainingBytes) {
           remainingBytes -= bytes;
           return detail;
         }
       }
-      return `${label}. Use task_status with taskId ${taskId} to read the result.`;
+      const readResult = `Use task_status with taskId ${taskId} to read the result.`;
+      if (verdict === undefined) return `${label}. ${readResult}`;
+      remainingBytes -= Buffer.byteLength(heading);
+      return `${heading}\n${readResult}`;
     })
     .join("\n\n");
 }
@@ -11053,6 +11073,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         title: command.title ?? null,
         ...(command.role === undefined ? {} : { role: command.role }),
         ...(teamBrief === undefined ? {} : { briefRevisionId: teamBrief.revisionId }),
+        access: command.access === "read-only" ? "read-only" : "write",
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -11156,6 +11177,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: taskText,
         attachments: [],
         modelSelection: command.modelSelection,
+        ...(command.role === "review" && teamBrief !== undefined
+          ? { outputSchema: agentTeamReviewOutputSchema(teamBrief.doneWhen) }
+          : {}),
         dispatchMode:
           command.workspaceStrategy === undefined
             ? { type: "start_immediately" }
@@ -11332,6 +11356,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       status: run.status === "queued" ? (run.queueHeld === true ? "idle" : "pending") : "running",
       progress: undefined,
       cancelledRunId: undefined,
+      // A follow-up is a conversation: only a delegated review is asked for a verdict.
+      briefRevisionId: undefined,
+      reviewVerdict: undefined,
       result: null,
       startedAt: now,
       completedAt: null,
@@ -13463,7 +13490,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // The service picks the active run, but the run can end before this command is its turn. A
     // turn that completed without its result still owes it, and a later turn may give it.
-    const owes = run.status === "completed" && run.output === undefined;
+    // A reviewer may also correct a verdict it gave too early.
+    const owes =
+      run.status === "completed" && (run.output === undefined || isAgentTeamReviewRun(run));
     if (!isActiveRun(run) && !owes) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -16504,8 +16533,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const parentTurnItem = parentTask.turnItems.find(
         (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
       );
+      // All runs: a submission can be in an older one than `childControls` holds.
+      const reviewVerdict =
+        terminalStatus === "completed" && task.role === "review"
+          ? agentTeamReviewVerdict(
+              task,
+              (yield* projectionStore.getThreadRecords(childThreadId, ["runs"])).runs,
+            )
+          : undefined;
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
+        ...(reviewVerdict === undefined ? {} : { reviewVerdict }),
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
         result: result.text,

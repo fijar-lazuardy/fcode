@@ -2,7 +2,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { AgentTeam, AgentTeamBriefContent, AgentTeamRole } from "./agentTeam.ts";
+import {
+  AgentTeam,
+  AgentTeamBriefContent,
+  AgentTeamReviewVerdict,
+  AgentTeamRole,
+} from "./agentTeam.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -249,6 +254,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   options: Schema.optional(Schema.Array(ProviderOptionSelection)),
   summary: Schema.NullOr(Schema.String),
   resultContextTransferId: Schema.NullOr(ContextTransferId),
+  reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
       "A question blocks the child and ends a wait. Answer via `t3_pending_request` on `childThreadId`, or the user does.",

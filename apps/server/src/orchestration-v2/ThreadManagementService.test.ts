@@ -4,6 +4,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
@@ -38,6 +39,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { agentTeamReviewOutputSchema } from "./agentTeamReview.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import {
@@ -632,6 +634,29 @@ it.effect(
         })
         .pipe(Effect.flip);
       expect(again.message).toContain("not asked for a result");
+
+      // A team's reviewer may correct its verdict until a follow-up, which is another task.
+      const verdict = (status: string) => ({
+        checks: { "1": { status, reason: "Because." } },
+        findings: [],
+      });
+      const review = run(runId, 1, {
+        status: "completed",
+        outputSchema: agentTeamReviewOutputSchema(["Tests pass"]),
+        output: { value: verdict("pass"), submittedAt: "2026-01-01T00:00:00.000Z" },
+      });
+      const correct = service.submitRunOutput({
+        threadId,
+        commandId: CommandId.make("command:thread-management:owed:verdict"),
+        json: JSON.stringify(verdict("fail")),
+      });
+      runs = [review, run(wakeRunId, 2, { status: "running" })];
+      expect((yield* correct).runId).toBe(runId);
+      runs = [
+        review,
+        run(wakeRunId, 2, { status: "running", delegatedTaskId: NodeId.make("follow-up") }),
+      ];
+      expect((yield* Effect.flip(correct)).message).toContain("not asked for a result");
     }),
 );
 

@@ -71,6 +71,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { agentTeamReviewOutputSchema } from "../orchestration-v2/agentTeamReview.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -116,6 +117,8 @@ describe("OrchestratorMcpService", () => {
             driver: "codex",
             model: "gpt-5.6-terra",
             result: "terminal result",
+            role: "review",
+            briefRevisionId: "rev",
             completionDelivery: { state: "pending" },
           },
         ],
@@ -129,6 +132,10 @@ describe("OrchestratorMcpService", () => {
             status: "completed",
             startedAt: DateTime.makeUnsafe("2026-10-03T10:00:00Z"),
             completedAt: DateTime.makeUnsafe("2026-10-03T10:10:00Z"),
+            outputSchema: agentTeamReviewOutputSchema(["Tests pass"]),
+            output: {
+              value: { checks: { "1": { status: "fail", reason: "They do not." } }, findings: [] },
+            },
           },
           {
             id: RunId.make("run:mcp-ack-continuation"),
@@ -241,6 +248,7 @@ describe("OrchestratorMcpService", () => {
         assert.equal(pending.status, "running");
         assert.equal(pending.workState, "waiting_for_children");
         assert.isNull(pending.summary);
+        assert.isUndefined(pending.reviewVerdict);
         assert.isNull(pending.resultContextTransferId);
         assert.equal(yield* Ref.get(acknowledgementAttempts), 0);
         hasNestedWork = false;
@@ -251,6 +259,7 @@ describe("OrchestratorMcpService", () => {
         hasNestedWork = true;
         settleAfterTaskRead = true;
         const result = yield* service.taskStatus(scope, taskId);
+        assert.equal(result.reviewVerdict?.outcome, "fail");
         assert.equal(result.status, "completed");
         assert.equal(result.summary, "terminal result");
         assert.equal(result.latestTerminalRunId, childRunId);

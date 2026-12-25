@@ -77,6 +77,7 @@ import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
+import { isAgentTeamReviewRun } from "./agentTeamReview.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
@@ -1092,7 +1093,13 @@ const make = Effect.gen(function* () {
           !cancelledBeforeStart(candidate),
       )
       .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-    const owing = asked?.status === "completed" && asked.output === undefined ? asked : undefined;
+    // A follow-up to a reviewer is another task, and its verdict is settled by then. Until then
+    // the reviewer may correct it.
+    const takesResult =
+      asked !== undefined && isAgentTeamReviewRun(asked)
+        ? asked.delegatedTaskId === active?.delegatedTaskId
+        : asked?.output === undefined;
+    const owing = asked?.status === "completed" && takesResult ? asked : undefined;
     const forgotten =
       owing !== undefined &&
       records.runs.some((later) => later.freshContext === true && later.ordinal > owing.ordinal) &&

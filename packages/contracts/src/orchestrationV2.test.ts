@@ -825,6 +825,19 @@ describe("teamBrief contracts", () => {
     const encoded = encodeOrchestrationV2SubagentJson(subagent);
     expect(encoded.role).toBe("research");
     expect(encoded.briefRevisionId).toBe("rev-1");
+    expect(subagent.access).toBeUndefined();
+    expect(subagent.reviewVerdict).toBeUndefined();
+
+    // A later build's outcome or status must not cost this one the task row.
+    const reviewVerdict = {
+      outcome: "waived",
+      checks: [{ check: "Tests pass", status: "skipped", reason: "" }],
+      findings: [],
+      briefRevisionId: "rev-1",
+    };
+    expect(decodeOrchestrationV2Subagent({ ...subagent, reviewVerdict }).reviewVerdict).toEqual(
+      reviewVerdict,
+    );
   });
 
   it("checks size limits on brief input and excludes team_brief.set from client commands", () => {

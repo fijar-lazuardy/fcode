@@ -98,6 +98,18 @@ export const AgentTeamBrief = Schema.Struct({
 });
 export type AgentTeamBrief = typeof AgentTeamBrief.Type;
 
+/** A reviewer's answer to each check. Stored loosely, like the brief. */
+export const AgentTeamReviewVerdict = Schema.Struct({
+  /** pass, fail, not_verified, or missing when the reviewer submitted none. */
+  outcome: Schema.String,
+  checks: Schema.Array(
+    Schema.Struct({ check: Schema.String, status: Schema.String, reason: Schema.String }),
+  ),
+  findings: Schema.Array(Schema.String),
+  briefRevisionId: Schema.String,
+});
+export type AgentTeamReviewVerdict = typeof AgentTeamReviewVerdict.Type;
+
 /** Size limits apply only when writing a brief through the tool or internal command. */
 export const AgentTeamBriefContent = Schema.Struct({
   goal: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),

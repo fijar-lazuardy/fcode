@@ -1,4 +1,9 @@
-import { AgentTeamBrief, AgentTeamBriefContent, AgentTeamId } from "./agentTeam.ts";
+import {
+  AgentTeamBrief,
+  AgentTeamBriefContent,
+  AgentTeamId,
+  AgentTeamReviewVerdict,
+} from "./agentTeam.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -1072,6 +1077,9 @@ export const OrchestrationV2Subagent = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   role: Schema.optional(Schema.String),
   briefRevisionId: Schema.optional(Schema.String),
+  /** What the task was delegated with. Missing on older rows and remote tasks. */
+  access: Schema.optional(Schema.Literals(["read-only", "write"])),
+  reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
