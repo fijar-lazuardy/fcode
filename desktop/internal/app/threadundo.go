@@ -65,7 +65,11 @@ func (a *App) offerUndo(e *Env, typ string, before state.ThreadSummary, wasOpen 
 			if wasOpen {
 				a.reopen = itemID("thread", e.ID(), before.ID)
 			}
-			a.runThreadSteps(e, before.ID, steps)
+			a.runThreadSteps(e, before.ID, steps, func(err error) {
+				if err != nil {
+					a.sidebarErr, a.reopen = "Not undone: "+friendly(err), ""
+				}
+			})
 		}),
 	})
 }
@@ -97,30 +101,36 @@ func (a *App) openRestored() {
 
 // dropUndo takes back the offer once a later action moved the thread on.
 func (a *App) dropUndo(e *Env, typ, threadID string) {
-	if typ == "thread.metadata.update" || typ == "thread.mark-unread" || a.refs.window == nil {
+	if typ == "thread.metadata.update" || typ == "thread.mark-unread" || typ == "thread.visit" || a.refs.window == nil {
 		return
 	}
-	a.refs.window.CloseToast(undoToastID(e, threadID))
+	id := undoToastID(e, threadID)
+	a.refs.window.CloseToast(id)
+	if lot := a.lotUndos[id]; lot != "" {
+		a.refs.window.CloseToast(lot)
+	}
 }
 
-func (a *App) runThreadSteps(e *Env, threadID string, steps []threadStep) {
+// runThreadSteps sends steps one after another up to one that fails.
+func (a *App) runThreadSteps(e *Env, threadID string, steps []threadStep, done func(error)) {
 	if len(steps) == 0 {
+		done(nil)
 		return
 	}
 	next := steps[0]
 	if next.typ == "thread.snooze" {
 		// The server refuses a snooze that ended in the meantime.
 		if until, err := time.Parse(time.RFC3339, next.extra["snoozedUntil"].(string)); err != nil || !until.After(time.Now()) {
-			a.runThreadSteps(e, threadID, steps[1:])
+			a.runThreadSteps(e, threadID, steps[1:], done)
 			return
 		}
 	}
 	a.threadCommand(e, next.typ, threadID, next.extra, "", func(err error) {
 		if err != nil {
-			a.sidebarErr, a.reopen = "Not undone: "+friendly(err), ""
+			done(err)
 			return
 		}
-		a.runThreadSteps(e, threadID, steps[1:])
+		a.runThreadSteps(e, threadID, steps[1:], done)
 	})
 }
 

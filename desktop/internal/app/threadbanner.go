@@ -258,7 +258,7 @@ func (a *App) noticeDetail(detail string) {
 			OnClick(a.do(func() { a.bannerOpen = open }))
 	}
 	ui.Show(live(a, func() bool { return a.bannerOpen == detail }), func() {
-		ui.ScrollView().Style(s.MaxHeight(200)).Children(func() { ui.Text(detail).Selectable().Style(look) })
+		ui.ScrollView().Style(s.MaxHeight(200)).Children(func() { ui.Text(detail).Selectable().Style(look, s.Padding(0, 10, 0, 0)) })
 		toggle("Show less", "")
 	}, func() {
 		cut := ui.Text(detail).Selectable().Style(look, s.MaxLines(2)).Truncated()

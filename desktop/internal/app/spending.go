@@ -341,11 +341,13 @@ func (v spendView) summary() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(usageColor(driver)))
 					providerIcon(driver, name, 16)
-					ui.Text(name).Style(s.SingleLine(true))
-					ui.Text(sessionCount(p.Sessions)).Style(s.FontSize(11), muted, s.SingleLine(true), s.Shrink(1), s.Grow(1))
+					ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 					ui.Text(value).Style(s.NoWrap(true))
 				})
-				ui.Text(detail).Style(s.FontSize(12), muted)
+				ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(2), s.Align(s.Center)).Children(func() {
+					ui.Text(sessionCount(p.Sessions)).Style(s.FontSize(12), muted, s.NoWrap(true))
+					ui.Text(detail).Style(s.FontSize(12), muted)
+				})
 			})
 		}
 	})

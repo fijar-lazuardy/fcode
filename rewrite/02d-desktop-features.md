@@ -58,7 +58,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** Pinned threads section (all projects and servers, order changed from the menu; no dragging)
 - [x] **M** Project favicons / icons (sidebar only; an icon picked by name shows as a folder in its color, and a changed favicon shows after a restart)
 - [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
-- [ ] **M** Saved views
+- [ ] **M** Saved views (built-in sidebar filters for needs you, running, unread, and has a pull request, plus next-waiting jump, land across projects and servers; custom saved views, combined filters, archived threads in filters, and saving the active filter across restarts do not)
+- [x] **M** Multi-select bulk thread actions (Cmd/Ctrl+click, Shift+click, keyboard selection, bulk lifecycle actions across servers, partial-failure re-selection, and batch undo; snooze presets come from the first selected thread's server, and dragging selected rows does not land)
 - [x] **M** Search across project contents (in the Files view, from a thread only; result lines have no syntax colors)
 - [x] **M** Thread status indicators (running, needs input, unread) — see [06](06-sidebar-thread-list.md)
 
@@ -78,7 +79,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** Link a PR to a thread / show it on the thread (link and unlink in the thread details)
 - [x] PR browser in the thread header: list, state and author filters, detail, checks, comments, reviews, merge/close — see [05](05-pr-review-actions.md)
-- [ ] **D** Rest of the PR page: line comments, editing labels and reviewers, stacks
+- [x] Line comments, review threads, editing labels and reviewers, fix in thread (stacks are left out)
 
 ## 7. Issues page
 
@@ -94,7 +95,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** File browser / explorer pane
 - [x] **M** Read-only source preview with syntax highlighting
-- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, CSV and notebooks land; the rest are a card with a download)
+- [ ] **K** Rich previews: PDF, Office, notebooks, fonts, audio, CSV, Mermaid files (images, Markdown, Mermaid files, CSV/TSV, notebooks, PDFs via trimmed PDFium/wazero, and pure-stdlib `.docx`/`.xlsx` land; `.pptx`, legacy `.doc`/`.xls`/`.ppt`, fonts, audio, and video stay download cards)
 
 ## 10. Preview browser
 
@@ -121,12 +122,12 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
 - [x] **M** Providers: add/configure instances, auth from the client (status, on/off, name, program path, home folder, models shown and their order, sign-in by link, code or key; environment variables and keys, other driver options, custom models, accent color, installing or updating a CLI, agents from the ACP registry, sign-ins that need a terminal, and settings for one project do not)
-- [x] **K** Chat/thread defaults (default model and permission mode, per server; no per-project editing)
+- [x] **K** Chat/thread defaults (default model and permission mode, per server and per project with reset to follow server)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)
-- [ ] **M** Worktrees layout + branch naming (branch naming and automatic cleanup land, per server; the folder, layout commands, submodules, rules for one project, and running a cleanup or reading its report do not)
-- [x] **M** Keybindings editor (kept on this computer, as the commands are not the server's; the keys of a project's scripts come from the server and are not edited here; sending in the background and the model numbers are fixed; `[`, `]`, `;` and similar keys cannot be recorded, because MyGo has no name for them)
-- [ ] **M** Project settings: scripts, icon, repositories (rename, scripts and removing a project land; the icon, tracked folders, a script's icon, preview page and shortcut, importing scripts from `t3.json`, and editing the server's own scripts do not)
+- [ ] **M** Worktrees layout + branch naming (branch naming and automatic cleanup land per server, with per-project cleanup overrides and custom rules; the folder, layout commands, submodules, and running a cleanup or reading its report do not)
+- [x] **M** Keybindings editor (kept on this computer, as the commands are not the server's; a script's shortcut is edited in its script form and saved on the server, showing inactive `when`-guarded rules without dropping them; sending in the background and the model numbers are fixed; `[`, `]`, `;` and similar keys cannot be recorded, because MyGo has no name for them)
+- [ ] **M** Project settings: scripts, icon, repositories (rename, per-project default model/permissions/worktree cleanup overrides, scripts with icon, preview URL, auto-open preview and server-synced shortcut, importing scripts from `t3.json`, editing the server's default scripts under Settings → Threads, and removing a project land; the project icon, tracked folders, and an embedded preview browser do not)
 - [x] **M** Snooze presets (used in the menu and palette, with a custom time, and edited in Settings)
 - [ ] **M** Thread title instructions / text generators (instructions, the model for generated text, and auto-settle land; text generators and a model's reasoning level do not)
 - [ ] **M** Secrets (1Password etc.)

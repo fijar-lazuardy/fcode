@@ -164,6 +164,8 @@ func appMenu(a *app.App) *mygo.Menu {
 			item("Forward", app.CmdForward),
 			item("Next Thread", app.CmdNextThread),
 			item("Previous Thread", app.CmdPrevThread),
+			item("Next Thread That Needs You", app.CmdNextWaiting),
+			item("Select Threads", app.CmdSelectThreads),
 			mygo.Separator(),
 			// Greyed while no thread is open; the click also no-ops.
 			threadItem("thread-rename", "Rename Thread…", app.CmdRenameThread),

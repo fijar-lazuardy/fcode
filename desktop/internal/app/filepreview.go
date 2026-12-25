@@ -49,6 +49,8 @@ const (
 	showsMarkdown previewKind = "markdown"
 	showsTable    previewKind = "table"
 	showsNotebook previewKind = "notebook"
+	showsPDF      previewKind = "pdf"
+	showsMermaid  previewKind = "mermaid"
 	showsCard     previewKind = "card"
 )
 
@@ -58,12 +60,16 @@ type filePreview struct {
 	info string // such as its size
 	note string // what went wrong or was left out
 
-	image  ui.ImageSource
-	w, h   float32 // the image's own size, which image may be scaled down from
-	text   string  // Markdown
-	header []string
-	rows   []tableRow
-	cells  []notebookRow
+	image    ui.ImageSource
+	w, h     float32 // the image's own size, which image may be scaled down from
+	text     string  // Markdown
+	header   []string
+	rows     []tableRow
+	sheets   []tableSheet
+	sheetIdx *ui.Signal[int]
+	cells    []notebookRow
+	diagram  diagram
+	pdf      *pdfPreview
 }
 
 type tableRow struct {
@@ -92,8 +98,11 @@ var cardTypes = map[string]string{
 func fileExt(path string) string { return strings.ToLower(filepath.Ext(path)) }
 
 // closeFile leaves the viewer, along with what is still loading for it.
-func (gp *gitPanel) closeFile() {
+func (a *App) closeFile(gp *gitPanel) {
 	gp.fileViewSeq++
+	if gp.fileView.Preview != nil {
+		gp.fileView.Preview.pdf.close(a)
+	}
 	gp.fileView = openFile{}
 	gp.fileSpot = nil
 }
@@ -118,7 +127,13 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 		return a.readOpenFile(ctx, e, cwd, path)
 	}, func(f openFile, err error) {
 		if seq != gp.fileViewSeq {
+			if f.Preview != nil {
+				f.Preview.pdf.close(a)
+			}
 			return // another file was opened meanwhile
+		}
+		if gp.fileView.Preview != nil && gp.fileView.Preview != f.Preview {
+			gp.fileView.Preview.pdf.close(a)
 		}
 		f.Path, f.cwd, f.Err = path, cwd, friendly(err)
 		if failureOf(err) == "operation_failed" {
@@ -133,6 +148,7 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 func (a *App) syncPreviews(e *Env, shown *gitPanel) {
 	for _, gp := range a.gitPanels {
 		if f := &gp.fileView; gp != shown && f.Preview != nil {
+			f.Preview.pdf.close(a)
 			f.Preview, f.dropped = nil, true
 		}
 	}
@@ -155,6 +171,23 @@ func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string) (openF
 		p, err := imagePreview(data)
 		if err != nil {
 			return a.fileCard(ctx, e, cwd, path, imageFailure(err))
+		}
+		return openFile{Preview: p}, nil
+	}
+	if ext == ".pdf" {
+		return a.openPDFPreview(ctx, e, cwd, path)
+	}
+	if ext == ".docx" || ext == ".xlsx" {
+		data, err := a.fetchAsset(ctx, e, workspaceFile(cwd, path))
+		if errors.Is(err, errAssetTooLarge) {
+			return a.fileCard(ctx, e, cwd, path, "Too large to show here.")
+		}
+		if err != nil {
+			return openFile{}, err
+		}
+		p, err := officePreview(ext, data)
+		if err != nil {
+			return a.fileCard(ctx, e, cwd, path, err.Error())
 		}
 		return openFile{Preview: p}, nil
 	}
@@ -183,6 +216,8 @@ func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string) (openF
 	switch ext {
 	case ".svg":
 		f.Preview = svgPreview(f.Contents, f.Truncated)
+	case ".mmd", ".mermaid":
+		f.Preview = mermaidFilePreview(&a.diagrams.engine, f.Contents, f.Truncated)
 	case ".md", ".markdown", ".mdown", ".mkd":
 		f.Preview = &filePreview{kind: showsMarkdown, text: f.Contents}
 		if len(f.Contents) > maxMarkdownBytes {
@@ -361,13 +396,24 @@ func cellText(field string) string {
 	return field
 }
 
+// activeSheet returns the selected worksheet, or the preview's own table.
+func (p *filePreview) activeSheet() (header []string, rows []tableRow, info, note string) {
+	if len(p.sheets) > 0 && p.sheetIdx != nil {
+		idx := min(max(p.sheetIdx.Get(), 0), len(p.sheets)-1)
+		sh := p.sheets[idx]
+		return sh.header, sh.rows, sh.info, sh.note
+	}
+	return p.header, p.rows, p.info, p.note
+}
+
 // columns are the table's columns, as wide as the text at its top.
 func (p *filePreview) columns() []ui.TableColumn {
+	header, rows, _, _ := p.activeSheet()
 	const narrowest, widest, perRune, perTitleRune, padding, sample = 56, 280, 7, 10, 28, 200
-	cols := make([]ui.TableColumn, len(p.header))
-	for i, title := range p.header {
+	cols := make([]ui.TableColumn, len(header))
+	for i, title := range header {
 		width := utf8.RuneCountInString(title) * perTitleRune
-		for _, r := range p.rows[:min(len(p.rows), sample)] {
+		for _, r := range rows[:min(len(rows), sample)] {
 			if i < len(r.cells) {
 				width = max(width, utf8.RuneCountInString(r.cells[i])*perRune)
 			}
@@ -410,7 +456,19 @@ func (a *App) previewBar(gp *gitPanel) {
 			return fn(gp.fileView.Preview)
 		})
 	}
-	info, note := text(func(p *filePreview) string { return p.info }), text(func(p *filePreview) string { return p.note })
+	info, note := text(func(p *filePreview) string {
+		if len(p.sheets) > 0 {
+			_, _, shInfo, _ := p.activeSheet()
+			return shInfo
+		}
+		return p.info
+	}), text(func(p *filePreview) string {
+		if len(p.sheets) > 0 {
+			_, _, _, shNote := p.activeSheet()
+			return shNote
+		}
+		return p.note
+	})
 	both := shown(func(f *openFile) bool { return f.Preview.kind != showsSource && f.Contents != "" })
 	ui.Show(shown(func(f *openFile) bool { return f.Contents != "" || f.Preview.info != "" }), func() {
 		ui.Column().Style(s.Gap(6), s.Padding(8, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
@@ -453,14 +511,60 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 			})
 		})
 	case showsTable:
-		ui.DynamicOn(func() string { return strings.Join(p.Get().header, "\x00") }, func(string) {
-			table := ui.Table(func() []tableRow { return p.Get().rows }, func(r tableRow) int { return r.n }, ui.Untrack(p.Get).columns(), func(r tableRow, col int) {
-				if col < len(r.cells) {
-					ui.Text(r.cells[col]).Style(s.FontSize(12), s.SingleLine(true))
+		ui.DynamicOn(p.Get, func(cur *filePreview) {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				if len(cur.sheets) > 1 {
+					ui.Row().Style(s.Gap(4), s.Padding(6, 12), s.Wrap(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+						for i, sh := range cur.sheets {
+							idx := i
+							active := func() bool { return cur.sheetIdx != nil && cur.sheetIdx.Get() == idx }
+							ui.ButtonBase().Label(sh.name).
+								Style(s.Padding(3, 8), s.Radius(6), lit(active, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+								Children(func() {
+									ui.Text(sh.name).Style(s.FontSize(12), s.SingleLine(true), s.TextColor(func() s.Color {
+										if active() {
+											return s.Palette.Text
+										}
+										return s.Palette.TextMuted
+									}))
+								}).
+								OnClick(a.do(func() {
+									if cur.sheetIdx != nil {
+										cur.sheetIdx.Set(idx)
+										gp.previewScroll = ui.NewScrollState()
+									}
+								}))
+						}
+					})
 				}
-			}).VirtualColumns().RowHeight(28).Label("Table")
-			table.Rows.TrackScroll(gp.previewScroll)
-			fill(table.Element)
+				ui.DynamicOn(func() string {
+					header, _, _, _ := cur.activeSheet()
+					idx := 0
+					if cur.sheetIdx != nil {
+						idx = cur.sheetIdx.Get()
+					}
+					return fmt.Sprintf("%d:%s", idx, strings.Join(header, "\x00"))
+				}, func(string) {
+					table := ui.Table(func() []tableRow {
+						_, rows, _, _ := cur.activeSheet()
+						return rows
+					}, func(r tableRow) int { return r.n }, ui.Untrack(cur.columns), func(r tableRow, col int) {
+						if col < len(r.cells) {
+							ui.Text(r.cells[col]).Style(s.FontSize(12), s.SingleLine(true))
+						}
+					}).VirtualColumns().RowHeight(28).Label("Table")
+					table.Rows.TrackScroll(gp.previewScroll)
+					fill(table.Element)
+				})
+			})
+		})
+	case showsPDF:
+		ui.DynamicOn(p.Get, func(cur *filePreview) {
+			a.pdfPreviewBody(e, gp, cwd, path, cur)
+		})
+	case showsMermaid:
+		ui.DynamicOn(p.Get, func(cur *filePreview) {
+			a.mermaidPreviewBody(gp, path, cur)
 		})
 	case showsNotebook:
 		fill(ui.List(func() []notebookRow { return p.Get().cells }, func(r notebookRow) int { return r.n }, func(r notebookRow, _ ui.ListRow) {

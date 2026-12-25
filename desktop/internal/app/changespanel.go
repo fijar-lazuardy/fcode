@@ -40,7 +40,9 @@ func (a *App) changesPanel(e *Env, cwd string) {
 		})
 
 		// The view selector.
-		segmented(gp.viewIdx, "Changes", "Files", "Output")
+		ui.Row().Style(s.Padding(8, 12, 0, 12)).Children(func() {
+			segmented(gp.viewIdx, "Changes", "Files", "Output").Style(s.Grow(1))
+		})
 		ui.Watch(gp.viewIdx.Get, func(view, _ int) {
 			if view == gp.view { // not picked here
 				return
@@ -68,7 +70,7 @@ const filesPane = 1
 func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
 	gp.view = view
 	gp.selectedFile = ""
-	gp.closeFile()
+	a.closeFile(gp)
 	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
 		a.loadTreeFolder(e, cwd, "")
 	}
@@ -82,7 +84,9 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 	// The source selector: the working tree, this thread, or a chosen
 	// branch. Branch shows committed changes since the merge-base with
 	// the picked base branch, not uncommitted edits.
-	segmented(gp.sourceIdx, "Working tree", "This thread", "Branch")
+	ui.Row().Style(s.Padding(6, 12, 0, 12)).Children(func() {
+		segmented(gp.sourceIdx, "Working tree", "This thread", "Branch").Style(s.Grow(1))
+	})
 	ui.Watch(gp.sourceIdx.Get, func(i, _ int) {
 		if gp.source == changesSources[i] { // not picked here
 			return
@@ -136,7 +140,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 					}
 				}
 				return fmt.Sprintf("%d file%s changed  (+%d / -%d)", len(files), plural(len(files)), ins, del)
-			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12, 0, 12))
 		})
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12)).Children(func() {
 			ui.List(files, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
@@ -655,7 +659,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 			if !blank(gp.search.query.Peek()) {
 				back = "Back to results"
 			}
-			backButton(back).OnClick(a.do(gp.closeFile))
+			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
 			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {

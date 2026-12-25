@@ -44,20 +44,59 @@ func (a *App) commandPalette() {
 	})
 }
 
+type paletteCache struct {
+	valid    bool
+	envs     []envShellKey
+	selected string
+	threads  []paletteEntry
+	projects []paletteEntry
+	settings []paletteEntry
+}
+
+func (a *App) paletteData() *paletteCache {
+	c := &a.paletteCache
+	if c.valid && c.selected == a.selected && len(c.envs) == len(a.envs) {
+		match := true
+		for i, e := range a.envs {
+			if c.envs[i] != (envShellKey{env: e, shellRev: e.shell.Rev, projects: len(e.shell.Projects)}) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return c
+		}
+	}
+	envs := make([]envShellKey, len(a.envs))
+	for i, e := range a.envs {
+		envs[i] = envShellKey{env: e, shellRev: e.shell.Rev, projects: len(e.shell.Projects)}
+	}
+	threads, projects := a.buildPaletteThreads()
+	*c = paletteCache{
+		valid:    true,
+		envs:     envs,
+		selected: a.selected,
+		threads:  threads,
+		projects: projects,
+		settings: a.buildPaletteProjectSettings(),
+	}
+	return c
+}
+
 // paletteEntries lists the palette before anything is typed: the latest
 // threads besides the open one, the commands, a new thread per project, then
 // the older threads and the archived ones, and each project's settings. Threads
 // found by their messages come last. Called with every env locked.
 func (a *App) paletteEntries() []paletteEntry {
-	threads, projects := a.paletteThreads()
-	recent := min(recentThreads, len(threads))
-	return slices.Concat(threads[:recent], a.paletteCommands(), projects, threads[recent:], a.paletteProjectSettings(), a.paletteMessages())
+	d := a.paletteData()
+	recent := min(recentThreads, len(d.threads))
+	return slices.Concat(d.threads[:recent], a.paletteCommands(), d.projects, d.threads[recent:], d.settings, a.paletteMessages())
 }
 
-func (a *App) paletteProjectSettings() []paletteEntry {
+func (a *App) buildPaletteProjectSettings() []paletteEntry {
 	var out []paletteEntry
 	for _, e := range a.envs {
-		projects, _ := e.sorted()
+		projects := e.sortedProjects()
 		for _, p := range projects {
 			out = append(out, paletteEntry{command.Item{
 				ID: itemID("project", e.ID(), p.ID), Title: "Project settings: " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "rename edit scripts remove delete",
@@ -68,14 +107,19 @@ func (a *App) paletteProjectSettings() []paletteEntry {
 }
 
 func (a *App) paletteThreads() (threads, projects []paletteEntry) {
+	d := a.paletteData()
+	return d.threads, d.projects
+}
+
+func (a *App) buildPaletteThreads() (threads, projects []paletteEntry) {
 	type row struct {
 		e       *Env
-		th      state.ThreadSummary
+		th      *state.ThreadSummary
 		project string
 	}
 	var rows []row
 	for _, e := range a.envs {
-		list, _ := e.sorted()
+		list := e.sortedProjects()
 		titles := map[string]string{}
 		for _, p := range list {
 			titles[p.ID] = p.Title
@@ -84,8 +128,9 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 				ID: id, Title: "New thread in " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "project",
 			}, func() { a.choose(id) }})
 		}
-		for _, th := range e.shell.Threads {
-			if itemID("thread", e.ID(), th.ID) != a.selected && inPalette(th) {
+		for i := range e.shell.Threads {
+			th := &e.shell.Threads[i]
+			if itemID("thread", e.ID(), th.ID) != a.selected && inPalette(*th) {
 				rows = append(rows, row{e, th, titles[th.ProjectID]})
 			}
 		}
@@ -118,7 +163,7 @@ func (a *App) paletteThreads() (threads, projects []paletteEntry) {
 			detail = append(detail, "archived")
 		}
 		threads = append(threads, paletteEntry{command.Item{
-			ID: id, Title: threadTitle(r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
+			ID: id, Title: threadTitle(*r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
 		}, func() { a.choose(id) }})
 	}
 	return threads, projects
@@ -151,7 +196,11 @@ func (a *App) paletteCommands() []paletteEntry {
 		return item
 	}
 
+	a.palettePicks(add)
 	cmd(CmdNewThread, "New thread", "create chat")
+	if ids := a.waiting(); len(dropKeys(ids, []string{a.openRow})) > 0 {
+		cmd(CmdNextWaiting, "Next thread that needs you", "attention waiting approval question")
+	}
 	if a.page == pageThread {
 		if e := a.env(a.envID); e != nil {
 			if th, ok := e.summary(a.threadID); ok {
@@ -198,6 +247,10 @@ func (a *App) paletteCommands() []paletteEntry {
 			detail = "In use"
 		}
 		add("sort|"+by.id, "Sort projects: "+strings.ToLower(by.label), detail, "sidebar order", func() { a.sortProjects(by.id) })
+	}
+	a.paletteFilters(add)
+	if a.page != pageSettings {
+		cmd(CmdSelectThreads, "Select threads", "several multiple bulk sidebar")
 	}
 	if a.hasArchived() {
 		title := "Show archived threads"
@@ -255,5 +308,5 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	for _, c := range e.config.SnoozeChoices(time.Now()) {
 		add("snooze|"+c.Preset.Kind+c.Preset.Day+c.Preset.Time+strconv.Itoa(c.Preset.Minutes), "Snooze: "+c.Label, c.When, "later hide", func() { a.snoozeAs(e, th.ID, c) })
 	}
-	add("snooze", "Snooze: pick a time…", "", "later hide until", func() { a.openSnooze(e, th.ID) })
+	add("snooze", "Snooze: pick a time…", "", "later hide until", func() { a.openSnooze(itemID("thread", e.ID(), th.ID)) })
 }

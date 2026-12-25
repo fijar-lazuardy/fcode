@@ -277,7 +277,7 @@ func TestAChangeGoesToTheServerItIsUnder(t *testing.T) {
 	h.b.opts.OnConfig(withSettings(twoModels, settingsNow))
 	laptop.opts.OnConfig(withSettings(twoModels, replaced(settingsNow, `AfterDays":7`, `AfterDays":3`)))
 	h.settle()
-	h.resize(900, 1500)
+	h.resize(900, 1900)
 	h.openSettingsPage("Threads")
 	h.snapshot("settings-threads-two-servers")
 	h.click("When inactive for: 3 days")

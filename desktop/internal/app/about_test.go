@@ -23,7 +23,7 @@ func TestEveryModuleHasItsLicense(t *testing.T) {
 			t.Errorf("%s: no license recognized in its text", l.name)
 		}
 	}
-	for _, module := range append(strings.Fields(string(raw)), "fcode", "Go", "Lucide icons", "Pele diagram renderer") {
+	for _, module := range append(strings.Fields(string(raw)), "fcode", "Go", "Lucide icons", "Pele diagram renderer", "PDFium") {
 		if !have[module] {
 			t.Errorf("no license for %s", module)
 		}

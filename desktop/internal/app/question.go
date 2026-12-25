@@ -124,15 +124,17 @@ func (a *App) questionCard(requestID string, q question, draft *questionAnswer) 
 			return
 		}
 		key := questionKey(requestID, q.ID)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
 			ui.Text("Other:").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(s.FontSize(13), s.Grow(1)).
-				OnChange(func() {
-					if draft.custom.Peek() != "" {
-						draft.selected.Clear()
-					}
-				})
-			iconButton(iconPaperclip, "Attach files to this answer").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
+			ui.Row().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(s.FontSize(13), s.Grow(1), s.MinWidth(0)).
+					OnChange(func() {
+						if draft.custom.Peek() != "" {
+							draft.selected.Clear()
+						}
+					})
+				iconButton(iconPaperclip, "Attach files to this answer").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
+			})
 		})
 		a.attachmentChips(key)
 	})

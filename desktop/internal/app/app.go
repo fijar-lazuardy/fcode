@@ -20,6 +20,7 @@ import (
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/pdf"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -101,6 +102,7 @@ type App struct {
 	md              markdown.Options
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
 	diagrams        diagrams
+	pdfs            pdf.Engine
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
 	savedDrafts     map[string]savedDraft         // drafts as last written to disk
@@ -146,11 +148,16 @@ type App struct {
 	rightPanelOpen  map[string]bool                          // changes panel open per thread (gitPanelKey)
 	rightPanelW     *ui.Signal[float32]                      // changes panel width the user chose
 	rename          threadEdit                               // sidebar title being edited
-	confirmDelete   string                                   // sidebar item id of the thread the delete dialog asks about
+	confirmDelete   []string                                 // sidebar item ids of the threads the delete dialog asks about
 	deleting        *ui.Signal[bool]                         // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
-	groupCollapse   map[string]bool // sidebar groups and long lists the user opened or closed, by key
+	picks           threadPicks
+	lots            int               // how many times an undo was offered for several threads
+	lotUndos        map[string]string // the toast that offers it, by undoToastID of each thread
+	filter          *threadFilter     // nil shows every thread
+	filterKept      string            // sidebar item id of the open thread while it stays in the filtered list
+	groupCollapse   map[string]bool   // sidebar groups and long lists the user opened or closed, by key
 	sidebarErr      string
 	sides           sideChats
 	commands        *command.State
@@ -178,6 +185,11 @@ type App struct {
 	settings    settingsForm
 	usage       usagePage
 	toast       string // message waiting for c.Toast in View
+
+	openWorkRev      uint64
+	groupCollapseRev uint64
+	sidebarCache     sidebarCache
+	paletteCache     paletteCache
 }
 
 func New(opts Options) *App {
@@ -252,6 +264,7 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
+		lotUndos:        map[string]string{},
 		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
 		project:         newProjectForm(),

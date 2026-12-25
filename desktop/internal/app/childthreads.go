@@ -48,8 +48,8 @@ type childRow struct {
 // something first, then the newest. Called with e locked.
 func (a *App) childRows(e *Env) []childRow {
 	var children []state.ThreadSummary
-	for _, t := range e.shell.Threads {
-		if t.Lineage.ParentThreadID == a.threadID && !t.IsListed() && !t.IsArchived() {
+	for _, t := range e.shell.Children(a.threadID) {
+		if !t.IsArchived() {
 			children = append(children, t)
 		}
 	}

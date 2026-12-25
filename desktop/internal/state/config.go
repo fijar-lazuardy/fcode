@@ -124,8 +124,10 @@ type Config struct {
 	SettingsSeq         int  // counts the settings received; 0 before the first
 	ThreadSettings      ThreadSettings
 	ScriptKeys          []ScriptKey
+	ScratchRoot         string // where threads without a project work; "" for a server without them
 
 	projectModels   map[string]projectModels
+	projectEntries  map[string]map[string]json.RawMessage // all a project's own settings, by project id
 	instances       map[string]instanceSettings
 	projectsFolded  bool // project defaults live only in the settings now
 	modelVisibility map[string]modelPreferences
@@ -191,13 +193,10 @@ type modelPreferences struct {
 }
 
 type configSettings struct {
-	DefaultModelSelection    *ModelSelection `json:"defaultModelSelection"`
-	DefaultRuntimeMode       string          `json:"defaultRuntimeMode"`
-	UsageModelFilter         json.RawMessage `json:"usageModelFilter"`
-	ProjectSettingsOverrides map[string]struct {
-		DefaultRuntimeMode string `json:"defaultRuntimeMode"`
-		projectModels
-	} `json:"projectSettingsOverrides"`
+	DefaultModelSelection    *ModelSelection             `json:"defaultModelSelection"`
+	DefaultRuntimeMode       string                      `json:"defaultRuntimeMode"`
+	UsageModelFilter         json.RawMessage             `json:"usageModelFilter"`
+	ProjectSettingsOverrides map[string]projectOverrides `json:"projectSettingsOverrides"`
 	ProviderInstances        map[string]instanceSettings `json:"providerInstances"`
 	ProjectSettingsFolded    bool                        `json:"projectSettingsFolded"`
 	ProviderModelPreferences map[string]modelPreferences `json:"providerModelPreferences"`
@@ -224,9 +223,11 @@ func (c *Config) applySettings(s configSettings) {
 	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
+	c.projectEntries = map[string]map[string]json.RawMessage{}
 	for id, o := range s.ProjectSettingsOverrides {
 		c.ProjectRuntimeModes[id] = o.DefaultRuntimeMode
 		c.projectModels[id] = o.projectModels
+		c.projectEntries[id] = o.fields
 	}
 }
 
@@ -238,6 +239,7 @@ type configEvent struct {
 		Settings         configSettings  `json:"settings"`
 		ManagedPolicy    *ManagedPolicy  `json:"managedPolicy"`
 		Keybindings      json.RawMessage `json:"keybindings"`
+		ScratchRoot      string          `json:"scratchWorkspaceRoot"`
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
 			Capabilities  struct {
@@ -267,6 +269,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.Policy = ev.Config.ManagedPolicy
 		c.Editors = ev.Config.AvailableEditors
 		c.ScriptKeys = scriptKeys(ev.Config.Keybindings)
+		c.ScratchRoot = ev.Config.ScratchRoot
 		c.ServerVersion = ev.Config.Environment.ServerVersion
 		c.SideChats = ev.Config.Environment.Capabilities.SideChats
 	case "providerStatuses":

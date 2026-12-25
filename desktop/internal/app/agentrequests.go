@@ -51,6 +51,9 @@ const (
 // apps/server/src/orchestration-v2/ProjectionStore.ts tells: a secret while its
 // run lives, a link until the user writes again. Called with e locked.
 func agentRequests(th *state.Thread) []pendingRequest {
+	if th.AgentReqKnown && th.AgentReqCount == 0 {
+		return nil
+	}
 	var out []pendingRequest
 	for i, it := range th.TurnItems {
 		if it.Type != secretRequest && it.Type != linkRequest {

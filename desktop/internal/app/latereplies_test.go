@@ -166,6 +166,7 @@ func TestLateWriteRepliesLeaveTheOpenItemAlone(t *testing.T) {
 		h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
 		h.settle()
 
+		h.stale = true // a toast is the window's, not something the view draws
 		h.a.addPRComment(e, "p1", "first")
 		h.a.addIssueComment(e, "p1", "first")
 		h.a.loadPRDetail(e, "p1", prEntry(2))

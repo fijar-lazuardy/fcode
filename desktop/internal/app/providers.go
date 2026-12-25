@@ -349,9 +349,9 @@ func (a *App) providerRow(e *Env, id string) {
 	open := live(a, func() bool { return a.settings.providers.open == key })
 	r := a.providerSetting(e, id, "enabled", "")
 
-	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 16, 4, 6)).Children(func() {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(4, 10, 4, 6)).Children(func() {
 		ui.ButtonBase().Label(func() string { return name() + ", " + status() }).Expanded(open).
-			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 10), s.Radius(8), s.Gap(12), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 6), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
 			Children(func() {
 				ui.Row().Style(s.Width(20), s.NoShrink(true), s.Justify(s.Center)).Children(func() { providerIcon(driver, driverName(driver), 18) })
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {

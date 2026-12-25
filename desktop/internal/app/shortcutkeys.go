@@ -27,6 +27,7 @@ var shortcutCommands = []shortcutCommand{
 	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
 	{CmdNextThread, "nextThread", "Next thread", ui.KeyShortcut{Mods: ui.Ctrl, Key: ui.KeyTab}},
 	{CmdPrevThread, "previousThread", "Previous thread", ui.KeyShortcut{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyTab}},
+	{CmdNextWaiting, "nextNeedsYou", "Next thread that needs you", ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyJ}},
 	{CmdBack, "back", "Go back", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyBracketLeft}},
 	{CmdForward, "forward", "Go forward", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyBracketRight}},
 	{CmdFocusComposer, "focusMessage", "Go to the message box", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyL}},
@@ -41,6 +42,7 @@ var shortcutCommands = []shortcutCommand{
 	{CmdRenameThread, "renameThread", "Rename thread", ui.KeyShortcut{}},
 	{CmdPinThread, "pinThread", "Pin or unpin thread", ui.KeyShortcut{}},
 	{CmdArchiveThread, "archiveThread", "Archive or unarchive thread", ui.KeyShortcut{}},
+	{CmdSelectThreads, "selectThreads", "Select threads", ui.KeyShortcut{}},
 	{CmdCopyReference, "copyLink", "Copy link to thread", ui.KeyShortcut{}},
 }
 
@@ -275,19 +277,11 @@ func (a *App) scriptKeys(e *Env) map[string]ui.KeyShortcut {
 	}
 	out, taken := map[string]ui.KeyShortcut{}, map[ui.KeyShortcut]bool{}
 	for _, r := range slices.Backward(e.config.ScriptKeys) { // the last rule wins
-		if !mine[r.Script] || !out[r.Script].IsZero() {
+		if r.Off || !mine[r.Script] || !out[r.Script].IsZero() {
 			continue
 		}
-		k, err := parseKeys(r.Key)
-		for _, m := range []struct {
-			on  bool
-			mod ui.Modifiers
-		}{{r.Mod, ui.Cmd}, {r.Meta, ui.Super}, {r.Ctrl, ui.Ctrl}, {r.Shift, ui.Shift}, {r.Alt, ui.Alt}} {
-			if m.on {
-				k.Mods |= m.mod
-			}
-		}
-		if err == nil && !taken[k] && whyNot(k) == "" && a.keyOwner(k, -1) == "" {
+		k, ok := shortcutFromScriptKey(r)
+		if ok && !taken[k] && whyNot(k) == "" && a.keyOwner(k, -1) == "" {
 			out[r.Script], taken[k] = k, true
 		}
 	}

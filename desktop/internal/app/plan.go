@@ -95,7 +95,7 @@ func (a *App) planToggle(e *Env) {
 			Tooltip(either("Plan mode is on. Turn it off to build. Applies from the next turn.",
 				"Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn.")).
 			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Style(s.Padding(5, 6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
 				ui.Icon(iconListTodo).Style(s.FontSize(15), fg)
 				ui.Text("Plan").Style(fg, s.NoWrap(true), s.Dynamic(func() s.Attr {

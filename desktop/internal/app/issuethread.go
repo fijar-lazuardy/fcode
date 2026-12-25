@@ -24,11 +24,17 @@ func (a *App) startIssueThread(e *Env, projectID string, issue *issueDetail) {
 	a.choose(itemID("new", e.ID(), projectID))
 }
 
-// issuePrompt names an issue to an agent. Strangers write the title: it stays
-// on its line, opens no code, and has no characters the user cannot see. Its
-// body and comments are left for the agent to fetch.
+// issuePrompt names an issue to an agent. Its body and comments are left for
+// the agent to fetch.
 func issuePrompt(issue *issueDetail) string {
-	title := strings.Map(func(r rune) rune {
+	return "Work on issue " + issue.DisplayKey + ": " + plainLine(issue.Title) + "\n" + issue.URL
+}
+
+// plainLine is text a stranger wrote, such as a title, for a message to an
+// agent: it stays on its line, opens no code, and has no characters the user
+// cannot see.
+func plainLine(text string) string {
+	text = strings.Map(func(r rune) rune {
 		switch {
 		case r == '`':
 			return '\''
@@ -38,8 +44,8 @@ func issuePrompt(issue *issueDetail) string {
 			return -1
 		}
 		return r
-	}, issue.Title)
-	return "Work on issue " + issue.DisplayKey + ": " + strings.Join(strings.Fields(title), " ") + "\n" + issue.URL
+	}, text)
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // namesURL reports whether text has url itself, not a longer one it begins,

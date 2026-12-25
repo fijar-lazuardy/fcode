@@ -223,15 +223,17 @@ func (a *App) usageView() {
 		return a.spendStatus().loading
 	})
 
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
+	size := ui.Current().Size()
+	narrow := func() bool { return size.Get().Width-a.sidebarWidth.Get() < 560 }
+	filters := func() {
 		ui.Show(func() bool { return len(servers()) > 2 }, func() {
 			ui.Select(u.server, servers).Label("Server").OnChange(a.changed)
 		})
 		ui.Show(func() bool { return len(names()) > 2 }, func() {
 			ui.Select(u.provider, names).Label("Provider").OnChange(a.changed)
 		})
-		ui.Box().Style(s.Grow(1))
+	}
+	switches := func() {
 		ui.Show(func() bool { return !limits() }, func() {
 			segmented(u.window, "Past 24h", "7 days", "30 days").Label("Time").OnChange(a.do(a.showUsage))
 		})
@@ -244,6 +246,8 @@ func (a *App) usageView() {
 			shown = u.view.Peek()
 			a.showUsage()
 		}))
+	}
+	actions := func() {
 		ui.Show(busy, func() { ui.Spinner() }, func() {
 			usageButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
 				for _, e := range a.envs {
@@ -256,6 +260,29 @@ func (a *App) usageView() {
 			}))
 		})
 		usageButton(iconX, "Close usage").OnClick(a.do(a.closeUsage))
+	}
+
+	ui.DynamicOn(narrow, func(compact bool) {
+		if compact {
+			ui.Column().Style(s.Gap(8), s.Padding(10, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Grow(1))
+					actions()
+				})
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+					filters()
+					switches()
+				})
+			})
+			return
+		}
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
+			filters()
+			ui.Box().Style(s.Grow(1))
+			switches()
+			actions()
+		})
 	})
 
 	ui.ScrollView().Style(s.Grow(1)).Children(func() {

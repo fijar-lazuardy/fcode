@@ -258,7 +258,8 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 	var server state.ModelSelection
 	ok := false
 	if a.page == pageThread && th != nil && th.HasSnapshot {
-		ok = json.Unmarshal(th.Info.ModelSelection, &server) == nil && server.Model != ""
+		server = th.Info.ParsedModel
+		ok = server.Model != ""
 	} else if a.page == pageNewThread {
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
@@ -283,8 +284,8 @@ func (a *App) modelReplaced(key string, th *state.Thread) bool {
 // it, or something newer. Called with e.mu held.
 func (a *App) modelCaughtUp(key string, th *state.Thread) bool {
 	pick, picked := a.models[key]
-	var server state.ModelSelection
-	if !picked || json.Unmarshal(th.Info.ModelSelection, &server) != nil || server.Model == "" {
+	server := th.Info.ParsedModel
+	if !picked || server.Model == "" {
 		return false
 	}
 	return a.modelReplaced(key, th) || pick.Same(server)

@@ -56,7 +56,7 @@ func (t ThreadSummary) HasLiveRun() bool {
 func (s *Shell) above(t ThreadSummary) []int {
 	var out []int
 	for !t.IsListed() {
-		i := slices.IndexFunc(s.Threads, func(p ThreadSummary) bool { return p.ID == t.Lineage.ParentThreadID })
+		i := s.threadIndex(t.Lineage.ParentThreadID)
 		if i < 0 || slices.Contains(out, i) {
 			break
 		}
@@ -74,21 +74,71 @@ func (s *Shell) ListedAncestor(t ThreadSummary) ThreadSummary {
 	return t
 }
 
-// AskingBelow lists the threads anywhere below a thread that ask through it.
-func (s *Shell) AskingBelow(id string) []ThreadSummary {
-	var out []ThreadSummary
-	for _, t := range s.Threads {
-		if t.ID != id && t.AsksParent() && slices.ContainsFunc(s.above(t), func(i int) bool { return s.Threads[i].ID == id }) {
-			out = append(out, t)
+// Children lists the direct unlisted children of parentID.
+func (s *Shell) Children(parentID string) []ThreadSummary {
+	if s.children == nil {
+		var out []ThreadSummary
+		for _, t := range s.Threads {
+			if t.Lineage.ParentThreadID == parentID && !t.IsListed() {
+				out = append(out, t)
+			}
 		}
+		return out
+	}
+	indices := s.children[parentID]
+	if len(indices) == 0 {
+		return nil
+	}
+	out := make([]ThreadSummary, len(indices))
+	for i, idx := range indices {
+		out[i] = s.Threads[idx]
 	}
 	return out
 }
 
+// AskingBelow lists the threads anywhere below a thread that ask through it.
+func (s *Shell) AskingBelow(id string) []ThreadSummary {
+	if s.children == nil {
+		var out []ThreadSummary
+		for _, t := range s.Threads {
+			if t.ID != id && t.AsksParent() && slices.ContainsFunc(s.above(t), func(i int) bool { return s.Threads[i].ID == id }) {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	var out []ThreadSummary
+	var seen map[string]bool
+	var walk func(parent string)
+	walk = func(parent string) {
+		for _, idx := range s.children[parent] {
+			t := s.Threads[idx]
+			if t.ID == id || seen[t.ID] {
+				continue
+			}
+			if seen == nil {
+				seen = map[string]bool{}
+			}
+			seen[t.ID] = true
+			if t.AsksParent() {
+				out = append(out, t)
+			}
+			walk(t.ID)
+		}
+	}
+	walk(id)
+	return out
+}
+
 func (s *Shell) markParents() {
+	children := make(map[string][]int)
 	for i := range s.Threads {
 		s.Threads[i].ChildNeedsUser = false
+		if t := &s.Threads[i]; !t.IsListed() && t.Lineage.ParentThreadID != "" {
+			children[t.Lineage.ParentThreadID] = append(children[t.Lineage.ParentThreadID], i)
+		}
 	}
+	s.children = children
 	for _, t := range s.Threads {
 		if t.AsksUser() {
 			for _, i := range s.above(t) {

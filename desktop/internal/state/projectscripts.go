@@ -18,6 +18,8 @@ type Script struct {
 	Async        *bool  `json:"async"` // false has the agent wait for one run on creation
 	OnSettle     bool   `json:"runOnSettle"`
 	StopOnSettle bool   `json:"stopOnSettle"`
+	PreviewURL   string `json:"previewUrl"` // the web page it serves
+	OpensPreview bool   `json:"autoOpenPreview"`
 
 	fields map[string]json.RawMessage // as the server sent it, with what this client does not know
 }
@@ -41,10 +43,14 @@ func (s Script) MarshalJSON() ([]byte, error) {
 		out[k] = v
 	}
 	out["id"], out["name"], out["command"], out["runOnWorktreeCreate"] = s.ID, s.Name, s.Command, s.OnCreate
-	for k, on := range map[string]bool{"runOnSettle": s.OnSettle, "stopOnSettle": s.StopOnSettle} {
+	for k, on := range map[string]bool{"runOnSettle": s.OnSettle, "stopOnSettle": s.StopOnSettle, "autoOpenPreview": s.OpensPreview} {
 		if _, sent := out[k]; on || sent {
 			out[k] = on
 		}
+	}
+	delete(out, "previewUrl")
+	if s.PreviewURL != "" {
+		out["previewUrl"] = s.PreviewURL
 	}
 	delete(out, "async")
 	if s.Async != nil {
@@ -71,6 +77,42 @@ func SaveScript(list []Script, sc Script) []Script {
 	return append(out, sc)
 }
 
+var scriptIcons = []string{"play", "test", "lint", "configure", "build", "debug"} // ProjectScriptIcon
+
+// ScriptIcons lists the icon names the server accepts for a script.
+func ScriptIcons() []string { return slices.Clone(scriptIcons) }
+
+// Icon is the script's icon name, defaulting to "play".
+func (s Script) Icon() string {
+	var name string
+	if json.Unmarshal(s.fields["icon"], &name) == nil && slices.Contains(scriptIcons, name) {
+		return name
+	}
+	return "play"
+}
+
+// SetIcon sets the script's icon, falling back to "play" for unknown names.
+func (s *Script) SetIcon(name string) {
+	if !slices.Contains(scriptIcons, name) {
+		name = "play"
+	}
+	if s.fields == nil {
+		s.fields = map[string]json.RawMessage{}
+	}
+	s.fields["icon"] = json.RawMessage(strconv.Quote(name))
+}
+
+// Imported is a script of a repository's t3.json as one of the project's own.
+func (s Script) Imported(id string) Script {
+	s.ID, s.Name, s.Command, s.PreviewURL = id, strings.TrimSpace(s.Name), strings.TrimSpace(s.Command), strings.TrimSpace(s.PreviewURL)
+	icon := s.fields["icon"]
+	s.fields = nil
+	if slices.ContainsFunc(scriptIcons, func(name string) bool { return string(icon) == strconv.Quote(name) }) {
+		s.fields = map[string]json.RawMessage{"icon": icon}
+	}
+	return s
+}
+
 const maxScriptID = 24 // MAX_SCRIPT_ID_LENGTH in packages/contracts/src/keybindings.ts
 
 var notInScriptID = regexp.MustCompile(`[^a-z0-9]+`)
@@ -83,6 +125,9 @@ func (c *Config) NewScriptID(name string, projects []Project) string {
 		for _, s := range list {
 			taken[s.ID] = true
 		}
+	}
+	for _, k := range c.ScriptKeys {
+		taken[k.Script] = true // a rule left from a script that is gone
 	}
 	add(c.scripts)
 	for _, own := range c.projectModels {
@@ -123,6 +168,15 @@ func (c *Config) OwnScripts(p Project) bool {
 // ServerScripts are those of every project without its own.
 func (c *Config) ServerScripts() []Script { return c.scripts }
 
+// ScriptInUse reports that the server or any of the projects has a script with
+// the id. They share its shortcut.
+func (c *Config) ScriptInUse(id string, projects []Project) bool {
+	has := func(list []Script) bool {
+		return slices.ContainsFunc(list, func(s Script) bool { return s.ID == id })
+	}
+	return has(c.scripts) || slices.ContainsFunc(projects, func(p Project) bool { return has(c.ScriptsFor(p)) })
+}
+
 func (c *Config) projectScripts(p Project) (list []Script, own bool) {
 	if own := c.projectModels[p.ID].Scripts; own != nil {
 		return *own, true
@@ -154,4 +208,9 @@ func ScriptsPatch(projectID string, list []Script) map[string]any {
 		value = list
 	}
 	return map[string]any{"projectScriptOverrides": map[string]any{projectID: value}}
+}
+
+// ServerScriptsPatch is the same for the server's own scripts.
+func ServerScriptsPatch(list []Script) map[string]any {
+	return map[string]any{"defaultProjectScripts": append([]Script{}, list...)}
 }

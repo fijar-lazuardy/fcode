@@ -89,6 +89,7 @@ var (
 	iconStar           = mustIcon("star")
 	iconStarFilled     = mustIcon("star-filled")
 	iconClock          = mustIcon("clock")
+	iconFilter         = mustIcon("list-filter")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.

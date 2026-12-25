@@ -110,6 +110,10 @@ A banner under the thread's header says when the selected model's provider is si
 
 Open an issue from the thread's header and press **Start thread**. A new thread opens with the issue's key, title and link in the message box, for you to edit and send. Keep the link in the message to have the thread linked to the issue.
 
+## Review a pull request
+
+Open a pull request from the thread's header to see its overview or switch to **Changes** for its diff. Click a line number to draft a comment that goes with your next review, reply to or resolve review threads, and edit labels or reviewers where the host allows it. **Fix…** on a review thread or failing check copies it into this thread's message box or a new thread's, for you to edit and send. Stacks are not shown here.
+
 ## Quote a reply
 
 Select text in an agent's reply and press **Quote in your message**. The quote goes above your message, with room for a comment on it. You can add several, also from different replies, and send them with or without a message of your own.
@@ -172,11 +176,17 @@ Projects are sorted by name. **Sort Projects By** in a project's menu, also in C
 
 A project shows the icon picked for it on another client, or the favicon the server finds in its folder.
 
+## Filter and act on several threads
+
+The sidebar can narrow all projects and servers to threads that need you, are running, are unread, or have a pull request (also from Cmd/Ctrl+K). A thread you open stays visible even after reading it clears the filter, and archived threads stay excluded. Cmd/Ctrl+Shift+J jumps to the next thread that needs you.
+
+Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from Cmd/Ctrl+K and use Shift+arrows or Space—to pin, mark read or unread, settle, reopen, snooze, unsnooze, archive, unarchive, or delete several threads together across projects and servers. Most bulk actions offer a single **Undo** for the batch; if some threads fail, they stay selected with the reason. Escape clears the selection.
+
 ## Project settings
 
-Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.
+Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permissions, and worktree cleanup rules (or follow the server again), and remove it from the server.
 
-A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's icon and preview page, set from another client, are kept but not shown here. Its shortcut works here too, in the threads of its project, unless you gave those keys to something else.
+A script has an icon, an optional preview URL (and auto-open option saved for desktop clients with an embedded preview), and a server-synced keyboard shortcut. Shortcuts with a condition that does not match this client are listed as inactive and left alone unless you remove them. A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. **Import from t3.json** copies scripts from the repository's `t3.json` into the project without overwriting scripts of the same name or existing setup hooks. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
 Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
 
@@ -226,7 +236,7 @@ A message can be up to 120,000 characters long, quotes included. The app says ho
 
 ## File previews
 
-The **Files** tab of the changes panel previews images, Markdown, CSV and TSV tables, and Jupyter notebooks, with a switch to the source for text files. Other files, such as PDFs and Office documents, show their type and size, with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
+The **Files** tab of the changes panel previews images, Markdown, Mermaid diagrams, CSV and TSV tables, Jupyter notebooks, PDFs, Word documents (`.docx`), and Excel spreadsheets (`.xlsx`), with a switch to the source for text files. Word documents and spreadsheets show extracted text and tables without full layout or formulas; PDFs, Word documents, and spreadsheets that are too large, password-protected, or unreadable fall back to a download card. Other files, such as PowerPoint decks, legacy Office formats, fonts, audio, and video, show their type and size with a button to download them in your browser. A preview that leaves something out, as for a very long table, says so.
 
 ## Defaults for new threads
 
@@ -234,7 +244,7 @@ The **Files** tab of the changes panel previews images, Markdown, CSV and TSV ta
 
 ## Settings of a server
 
-**Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
+**Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, default project scripts shared by projects without their own, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
 
 Deleting worktrees is off until you turn a rule on. The server then clears them away within the hour, and right after a change here. Commits and branches stay, but files that Git ignores, such as `.env`, are gone for good unless you choose to keep worktrees with **any file not in Git**. A project with rules of its own keeps using those.
 
