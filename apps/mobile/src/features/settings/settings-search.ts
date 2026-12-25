@@ -123,6 +123,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg("login", { $context: "settings search keyword" }),
     msg("auth", { $context: "settings search keyword" }),
   ],
+  SettingsTeams: [
+    msg("agent teams", { $context: "settings search keyword" }),
+    msg("lead", { $context: "settings search keyword" }),
+    msg("roles", { $context: "settings search keyword" }),
+    msg("subagents", { $context: "settings search keyword" }),
+    msg("review", { $context: "settings search keyword" }),
+    msg("planning", { $context: "settings search keyword" }),
+  ],
   SettingsEnvironmentSourceControl: [
     "git",
     msg("pull requests", { $context: "settings search keyword" }),

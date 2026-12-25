@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { restoreSettingsLinkState, settingsLinkAction } from "../../settings/settings-navigation";
 import {
+  rememberedSettingsPage,
   workspaceSelectionsIn,
   workspaceTabColumns,
   workspaceTabNavigationState,
@@ -260,5 +261,11 @@ describe("Settings links", () => {
     const appearance = follow("settings/appearance");
     expect(names(appearance)).toEqual(["Home", "Settings", "SettingsAppearance"]);
     expect(appearance.routes[1]!.key).toBe(open.routes[1]!.key);
+  });
+});
+
+describe("Teams settings", () => {
+  it("is a Settings page the tab reopens on", () => {
+    expect(rememberedSettingsPage({ settings: "SettingsTeams" })).toBe("SettingsTeams");
   });
 });

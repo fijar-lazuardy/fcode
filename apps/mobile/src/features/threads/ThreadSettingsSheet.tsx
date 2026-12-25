@@ -109,6 +109,7 @@ import {
   type AgentTeamEntry,
   type TeamPlanStatus,
 } from "@t3tools/client-runtime/state/agent-teams";
+import { openSettings } from "../settings/settings-navigation";
 import { TeamBriefText } from "./TeamBriefText";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
@@ -340,6 +341,10 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   /** Absent or null hides the team option. */
   readonly team?: ThreadSettingsTeam | null;
+  /** Picks a model and its options alone, with no prompt or permissions to change. */
+  readonly modelOnly?: boolean;
+  /** Replaces the sheet's title. */
+  readonly title?: string;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -366,6 +371,8 @@ type ThreadSettingsSessionValue = {
   readonly team: ThreadSettingsTeam | null;
   readonly selectTeam: (team: AgentTeamEntry | null) => void;
   readonly teamPlan: ThreadSettingsTeamPlan | null;
+  readonly modelOnly: boolean;
+  readonly title: string | undefined;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -700,6 +707,8 @@ function ThreadSettingsSessionProvider(
     team: props.team ?? null,
     selectTeam,
     teamPlan: props.teamPlan ?? null,
+    modelOnly: props.modelOnly === true,
+    title: props.title,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
@@ -1102,19 +1111,21 @@ function ThreadSettingsOptionsItem(props: {
             />
           </Animated.View>
         ) : null}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <DisclosureRow
-            isLast
-            label={gt("Runtime", { $context: "agent permission mode setting" })}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
-          />
-        </Animated.View>
+        {session.modelOnly ? null : (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <DisclosureRow
+              isLast
+              label={gt("Runtime", { $context: "agent permission mode setting" })}
+              value={(() => {
+                const label = session.runtimeModeChoices.find(
+                  (choice) => choice.mode === session.runtimeMode,
+                )?.label;
+                return label === undefined ? undefined : m(label);
+              })()}
+              onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
+            />
+          </Animated.View>
+        )}
       </Animated.View>
 
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
@@ -1286,6 +1297,7 @@ function ThreadSettingsChoiceContent(props: {
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const session = useThreadSettingsSession();
   const descriptorId = props.submenu.kind === "descriptor" ? props.submenu.id : null;
 
@@ -1332,39 +1344,45 @@ function ThreadSettingsChoiceContent(props: {
           }
         : activeDescriptor?.type === "select"
           ? {
-              rows: selectableChoices(activeDescriptor).map((choice) => ({
-                id: choice.id,
-                label: choice.label,
-                description: choice.description,
-                disabled: false,
-                selected:
-                  choice.id ===
-                  (session.promptTraits.ultrathinkPromptControlled &&
-                  activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                    ? "ultrathink"
-                    : getProviderOptionCurrentValue(
-                        activeDescriptor,
-                        session.displayedModelSelection,
-                        session.reportedModelSelection,
-                      )),
-                onPress: () => {
-                  void Haptics.selectionAsync();
-                  if (
-                    session.promptTraits.ultrathinkInBodyText &&
+              rows: selectableChoices(activeDescriptor)
+                .filter(
+                  (choice) =>
+                    !session.modelOnly ||
+                    !activeDescriptor.promptInjectedValues?.includes(choice.id),
+                )
+                .map((choice) => ({
+                  id: choice.id,
+                  label: choice.label,
+                  description: choice.description,
+                  disabled: false,
+                  selected:
+                    choice.id ===
+                    (session.promptTraits.ultrathinkPromptControlled &&
                     activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                  ) {
-                    Dialog.alert(
-                      gt("Reasoning controlled by prompt"),
-                      gt(
-                        'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
-                      ),
-                    );
-                    return;
-                  }
-                  session.applyOptionChange(activeDescriptor.id, choice.id);
-                  props.onSelected();
-                },
-              })),
+                      ? "ultrathink"
+                      : getProviderOptionCurrentValue(
+                          activeDescriptor,
+                          session.displayedModelSelection,
+                          session.reportedModelSelection,
+                        )),
+                  onPress: () => {
+                    void Haptics.selectionAsync();
+                    if (
+                      session.promptTraits.ultrathinkInBodyText &&
+                      activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
+                    ) {
+                      Dialog.alert(
+                        gt("Reasoning controlled by prompt"),
+                        gt(
+                          'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
+                        ),
+                      );
+                      return;
+                    }
+                    session.applyOptionChange(activeDescriptor.id, choice.id);
+                    props.onSelected();
+                  },
+                })),
             }
           : null;
 
@@ -1426,6 +1444,17 @@ function ThreadSettingsChoiceContent(props: {
           <T>Choosing a team switches this thread to its lead model.</T>
         </Text>
       ) : null}
+      {props.submenu.kind === "team" ? (
+        <Pressable
+          accessibilityRole="button"
+          className="mt-2 self-start px-4 py-2 active:opacity-60"
+          onPress={() => openSettings(navigation, "SettingsTeams")}
+        >
+          <Text className="text-sm font-t3-medium text-primary">
+            <T>Edit teams…</T>
+          </Text>
+        </Pressable>
+      ) : null}
     </ScrollView>
   );
 }
@@ -1485,7 +1514,7 @@ function ThreadSettingsModelsScreen() {
   return (
     <>
       <AppBar
-        title={gt("Thread settings")}
+        title={session.title ?? gt("Thread settings")}
         onClose={presentation.onClose}
         closeAccessibilityLabel={gt("Cancel thread settings")}
         search={search}

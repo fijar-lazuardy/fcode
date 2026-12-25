@@ -124,6 +124,11 @@ import {
   ScheduledTaskBranchPickerRouteScreen,
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
+import { SettingsTeamsRouteScreen } from "./features/settings/SettingsTeamsRouteScreen";
+import {
+  SettingsTeamRouteScreen,
+  SettingsTeamModelRouteScreen,
+} from "./features/settings/SettingsTeamRouteScreen";
 import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
 import { SettingsVoiceRouteScreen } from "./features/settings/SettingsVoiceRouteScreen";
 import { SettingsVoiceModelsRouteScreen } from "./features/settings/SettingsVoiceModelsRouteScreen";
@@ -188,6 +193,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
+  SettingsTeams: msg("Teams", { $context: "agent teams" }),
+  SettingsTeam: msg("Team"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
@@ -354,6 +361,20 @@ const SETTINGS_SCREENS = {
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
     options: settingsPage(),
+  }),
+  SettingsTeams: createNativeStackScreen({
+    screen: SettingsTeamsRouteScreen,
+    linking: "settings/teams",
+    options: settingsPage(),
+  }),
+  SettingsTeam: createNativeStackScreen({
+    screen: SettingsTeamRouteScreen,
+    linking: "settings/teams/:environmentId/:teamId",
+    options: settingsPage(),
+  }),
+  SettingsTeamModel: createNativeStackScreen({
+    screen: SettingsTeamModelRouteScreen,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
