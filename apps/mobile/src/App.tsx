@@ -55,6 +55,10 @@ import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { pairingFormPath, shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
+import {
+  refuseUnpairedLaunchLink,
+  refuseUnpairedThreadLink,
+} from "./features/threads/unpairedThreadLink";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
 import {
   pairingFormLinkAction,
@@ -136,8 +140,13 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [Linking.createURL("/"), "fcode://", "fcode-dev://", "fcode-preview://"],
   config: { initialRouteName: "Home" },
-  filter: shouldHandleAppLink,
-  getInitialURL: async () => (await Linking.getInitialURL()) ?? (await launchWorkspaceURL()),
+  filter: (url: string) => shouldHandleAppLink(url) && !refuseUnpairedThreadLink(url),
+  getInitialURL: async () => {
+    const url = await Linking.getInitialURL();
+    // A link that can't open starts the app where a launch without one would.
+    if (url !== null && !(await refuseUnpairedLaunchLink(url))) return url;
+    return launchWorkspaceURL();
+  },
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],
