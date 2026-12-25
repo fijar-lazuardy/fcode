@@ -253,7 +253,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
-  fun quietWorkUsesAbsoluteRelayLifetimeInsteadOfTenMinuteRemoval() {
+  fun quietWorkUsesAbsoluteLifetimeInsteadOfTenMinuteRemoval() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     val expiresAt = System.currentTimeMillis() + 2 * 60 * 60 * 1000L
     AgentNotifications.receive(
@@ -435,7 +435,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
-  fun olderRelayRowsStillSelectTheNativeStateAndAction() {
+  fun olderRowsStillSelectTheNativeStateAndAction() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     AgentNotifications.receive(
       context,

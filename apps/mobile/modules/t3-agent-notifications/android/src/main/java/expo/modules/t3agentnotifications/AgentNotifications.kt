@@ -15,19 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.google.firebase.messaging.RemoteMessage
-import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import java.security.MessageDigest
-
-class AgentMessagingService : ExpoFirebaseMessagingService() {
-  override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    if (remoteMessage.data["t3_kind"] == "agent_activity") {
-      AgentNotifications.receive(this, remoteMessage.data)
-    } else {
-      super.onMessageReceived(remoteMessage)
-    }
-  }
-}
 
 class AgentActivityDismissReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -41,7 +29,7 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
   }
 }
 
-/** Handles data pushes natively so delivery does not depend on a running JS bridge. */
+/** Renders agent notifications natively so it does not depend on a running JS bridge. */
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
@@ -136,7 +124,7 @@ object AgentNotifications {
     }
   }
 
-  // The relay sends this hash instead of the account id, which FCM would see.
+  // Payloads carry this hash instead of the raw user id.
   private fun userHash(userId: String, deviceId: String): String =
     MessageDigest.getInstance("SHA-256").digest("$userId:$deviceId".toByteArray())
       .joinToString("") { "%02x".format(it) }
@@ -218,7 +206,7 @@ object AgentNotifications {
   }
 
   /**
-   * Renders a relay-shaped payload without the registration, freshness and
+   * Renders a payload without the registration, freshness and
    * foreground checks, for the showcase capture's staged notifications.
    */
   @Synchronized
@@ -248,7 +236,7 @@ object AgentNotifications {
     prefs.edit().putLong("lastUpdate", updatedAt).putString("lastTerminal", terminal).apply()
     val active = data["active"] == "true"
     // Use absolute state expiry: a replay must not extend a finished card or
-    // make an abandoned host look active indefinitely. Older relays omit it.
+    // make an abandoned host look active indefinitely. Older senders omit it.
     val expiresAt = data["activity_expires_at"]?.toLongOrNull()
       ?: if (active) updatedAt + RUNNING_LIFETIME_MS else 0L
     val remainingMs = (expiresAt - System.currentTimeMillis()).coerceAtMost(MAX_LIFETIME_MS)

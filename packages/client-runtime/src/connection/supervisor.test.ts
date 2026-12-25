@@ -945,7 +945,7 @@ describe("EnvironmentSupervisor", () => {
       }).pipe(Effect.provide(harness.dependencies));
 
       yield* awaitState(supervisor.state, (state) => state.phase === "blocked");
-      yield* harness.wake("credentials-changed");
+      yield* harness.wake("application-active");
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
 
       expect(yield* Ref.get(harness.prepareCount)).toBe(2);
@@ -966,9 +966,9 @@ describe("EnvironmentSupervisor", () => {
       yield* Deferred.await(firstAttemptStarted);
       yield* Effect.all(
         [
-          harness.wake("credentials-changed"),
           harness.wake("application-active"),
-          harness.wake("credentials-changed"),
+          harness.wake("application-active"),
+          harness.wake("application-active"),
         ],
         { concurrency: "unbounded" },
       );
@@ -1854,7 +1854,7 @@ describe("EnvironmentSupervisor", () => {
       }).pipe(Effect.provide(harness.dependencies));
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      yield* harness.wake("credentials-changed");
+      yield* harness.wake("application-active");
       yield* Effect.yieldNow;
 
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
@@ -1874,9 +1874,9 @@ describe("EnvironmentSupervisor", () => {
       yield* Effect.all(
         [
           supervisor.disconnect,
-          harness.wake("credentials-changed"),
           harness.wake("application-active"),
-          harness.wake("credentials-changed"),
+          harness.wake("application-active"),
+          harness.wake("application-active"),
         ],
         { concurrency: "unbounded" },
       );

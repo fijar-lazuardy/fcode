@@ -15,6 +15,7 @@ const native =
     ? requireOptionalNativeModule<AndroidAgentNotifications>("T3AgentNotifications")
     : null;
 
+/** @public */
 export function supportsAndroidAgentNotifications(): boolean {
   return typeof native?.configure === "function" && typeof native?.clear === "function";
 }
@@ -24,6 +25,7 @@ function appScheme(): string {
   return (Array.isArray(scheme) ? scheme[0] : scheme) ?? "t3code";
 }
 
+/** @public */
 export function configureAndroidAgentNotifications(
   deviceId: string,
   userId: string,
@@ -38,6 +40,7 @@ export function showAndroidShowcaseAgentActivity(data: Record<string, string>): 
   return true;
 }
 
+/** @public */
 export function clearAndroidAgentNotifications(): void {
   native?.clear?.();
 }
@@ -46,10 +49,12 @@ export function setAndroidThreadOnScreen(path: string | null): void {
   native?.setThreadOnScreen?.(path);
 }
 
+/** @public */
 export function supportsAndroidLiveUpdateSettings(): boolean {
   return Platform.OS === "android" && Number(Platform.Version) >= 36;
 }
 
+/** @public */
 export async function openAndroidLiveUpdateSettings(): Promise<void> {
   if (!native?.openLiveUpdateSettings?.()) {
     await Linking.openSettings();

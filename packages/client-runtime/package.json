@@ -147,10 +147,6 @@
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
     },
-    "./connect-device-notices": {
-      "types": "./src/connectDeviceNotices.ts",
-      "default": "./src/connectDeviceNotices.ts"
-    },
     "./environment": {
       "types": "./src/environment/index.ts",
       "default": "./src/environment/index.ts"
@@ -212,8 +208,8 @@
       "default": "./src/t3ToolSummary.ts"
     },
     "./relay": {
-      "types": "./src/relay/index.ts",
-      "default": "./src/relay/index.ts"
+      "types": "./src/relay/errorPresentation.ts",
+      "default": "./src/relay/errorPresentation.ts"
     },
     "./state/auth": {
       "types": "./src/state/auth.ts",

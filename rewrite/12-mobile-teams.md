@@ -25,7 +25,7 @@ stage ends in a commit with its checks passing.
 | Stage | Work                                                                                            | State |
 | ----- | ----------------------------------------------------------------------------------------------- | ----- |
 | 1     | Untangle pairing from T3 Connect                                                                | done  |
-| 2     | Remove sign-in, T3 Connect and push                                                             |       |
+| 2     | Remove sign-in, T3 Connect and push                                                             | done  |
 | 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                        |       |
 | 4     | fcode names, app ids and links                                                                  |       |
 | 5     | Icons                                                                                           |       |

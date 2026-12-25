@@ -1,7 +1,6 @@
 import type { DpopFailureReason } from "@t3tools/contracts";
 import { T3CHAT_PLAN_TUNNEL_LIMITS, type RelayProtectedError } from "@t3tools/contracts/relay";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 
@@ -30,135 +29,61 @@ export function dpopFailureText(
   return [message, dpopFailureHint(reason)];
 }
 
-/** The relay's refusal as marked sentences, for errors that carry `i18nMessage`. */
-export function relayProtectedErrorText(error: RelayProtectedError): MarkedText {
+/** English only: nothing shows this to a user; `infra/relay`'s tests read it. */
+/* oxlint-disable t3code/no-untranslated-copy -- never shown to a user */
+export function relayProtectedErrorMessage(error: RelayProtectedError): string {
   switch (error._tag) {
     case "RelayAuthInvalidError":
       switch (error.reason) {
         case "missing_bearer":
         case "invalid_bearer":
-          return [msg("Relay rejected the cloud session token.")];
+          return "Relay rejected the cloud session token.";
         case "invalid_dpop":
-          return dpopFailureText(msg("Relay rejected the DPoP proof."), error.dpopFailureReason);
+          return resolveMarkedText(
+            ["Relay rejected the DPoP proof.", dpopFailureHint(error.dpopFailureReason)],
+            mFallback,
+          );
         case "not_authorized":
-          return [msg("Relay rejected the authenticated request.")];
+          return "Relay rejected the authenticated request.";
       }
     case "RelayEnvironmentLinkProofExpiredError":
-      return [msg("Relay rejected an expired environment link proof.")];
+      return "Relay rejected an expired environment link proof.";
     case "RelayEnvironmentLinkProofInvalidError":
-      return [
-        msg("Relay rejected the environment link proof ({reason}).", { reason: error.reason }),
-      ];
+      return `Relay rejected the environment link proof (${error.reason}).`;
     case "RelayEnvironmentConnectNotAuthorizedError":
       // "Not authorized" covers non-auth causes too; surface the reason so a
       // missing link does not read as a credential problem.
       if (error.reason === "environment_link_not_found") {
-        return [
-          msg(
-            "Relay has no active link for this environment. If it was deregistered from T3 Connect, link it again on that machine.",
-          ),
-        ];
+        return "Relay has no active link for this environment. If it was deregistered from T3 Connect, link it again on that machine.";
       }
       if (error.reason === "managed_endpoint_allocation_not_ready") {
-        return [msg("The environment's T3 Connect tunnel is still being set up.")];
+        return "The environment's T3 Connect tunnel is still being set up.";
       }
       if (error.reason === "endpoint_provider_not_managed") {
-        return [
-          msg(
-            "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn T3 Connect on.",
-          ),
-        ];
+        return "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn T3 Connect on.";
       }
       return error.reason
-        ? [
-            msg("Relay rejected the environment connection request ({reason}).", {
-              reason: error.reason,
-            }),
-          ]
-        : [msg("Relay rejected the environment connection request.")];
+        ? `Relay rejected the environment connection request (${error.reason}).`
+        : "Relay rejected the environment connection request.";
     case "RelayEnvironmentEndpointUnavailableError":
-      return [
-        msg("Relay could not reach the environment endpoint ({reason}).", { reason: error.reason }),
-      ];
+      return `Relay could not reach the environment endpoint (${error.reason}).`;
     case "RelayEnvironmentEndpointTimedOutError":
-      return [msg("Relay timed out while contacting the environment endpoint.")];
+      return "Relay timed out while contacting the environment endpoint.";
     case "RelayEnvironmentLinkFailedError":
-      return [msg("Relay could not link the environment ({reason}).", { reason: error.reason })];
+      return `Relay could not link the environment (${error.reason}).`;
     case "RelayEnvironmentLinkUnavailableError":
       return error.provisioningStage
-        ? [
-            msg("Relay cannot provision the managed endpoint ({reason}). Failed stage: {stage}.", {
-              reason: error.reason,
-              stage: error.provisioningStage,
-            }),
-          ]
-        : [
-            msg("Relay cannot provision the managed endpoint ({reason}).", {
-              reason: error.reason,
-            }),
-          ];
+        ? `Relay cannot provision the managed endpoint (${error.reason}). Failed stage: ${error.provisioningStage}.`
+        : `Relay cannot provision the managed endpoint (${error.reason}).`;
     case "RelayEnvironmentLinkLimitExceededError":
       return error.maxTunnels < T3CHAT_PLAN_TUNNEL_LIMITS.premier
-        ? [
-            msg(
-              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment, or link a paid T3 Chat account in your T3 Connect account settings on web or desktop. Pro raises the default limit to {pro} and Premier to {premier}.",
-              {
-                maxTunnels: error.maxTunnels,
-                pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro,
-                premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier,
-              },
-            ),
-          ]
-        : [
-            msg(
-              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment to free one up.",
-              { maxTunnels: error.maxTunnels },
-            ),
-          ];
+        ? `Relay refused the link: this account already has its maximum of ${error.maxTunnels} managed tunnels. Unlink an environment, or link a paid T3 Chat account in your T3 Connect account settings on web or desktop. Pro raises the default limit to ${T3CHAT_PLAN_TUNNEL_LIMITS.pro} and Premier to ${T3CHAT_PLAN_TUNNEL_LIMITS.premier}.`
+        : `Relay refused the link: this account already has its maximum of ${error.maxTunnels} managed tunnels. Unlink an environment to free one up.`;
     case "RelayAgentActivityPublishProofExpiredError":
-      return [msg("Relay rejected an expired agent activity publish proof.")];
+      return "Relay rejected an expired agent activity publish proof.";
     case "RelayAgentActivityPublishProofInvalidError":
-      return [
-        msg("Relay rejected the agent activity publish proof ({reason}).", {
-          reason: error.reason,
-        }),
-      ];
+      return `Relay rejected the agent activity publish proof (${error.reason}).`;
     case "RelayInternalError":
-      return [msg("Relay encountered an internal error ({reason}).", { reason: error.reason })];
+      return `Relay encountered an internal error (${error.reason}).`;
   }
-}
-
-export function relayProtectedErrorMessage(
-  error: RelayProtectedError,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolveMarkedText(relayProtectedErrorText(error), resolve);
-}
-
-// The relay cuts off a request it cannot finish in time with a 504 that no
-// endpoint declares, so the client sees only the status.
-export const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
-  "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
-);
-
-export function relayRequestFailureText(error: {
-  readonly relayError?: RelayProtectedError | undefined;
-  readonly status?: number | undefined;
-}): MarkedText | null {
-  if (error.relayError) return relayProtectedErrorText(error.relayError);
-  if (error.status === 504) return [RELAY_GATEWAY_TIMEOUT_MESSAGE];
-  if (error.status !== undefined)
-    return [msg("Relay returned an unexpected HTTP {status}.", { status: error.status })];
-  return null;
-}
-
-export function relayRequestFailureDetail(
-  error: {
-    readonly relayError?: RelayProtectedError | undefined;
-    readonly status?: number | undefined;
-  },
-  resolve: MFunctionType = mFallback,
-): string | null {
-  const text = relayRequestFailureText(error);
-  return text === null ? null : resolveMarkedText(text, resolve);
 }

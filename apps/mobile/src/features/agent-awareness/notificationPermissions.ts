@@ -33,6 +33,7 @@ export class NotificationPermissionRequestError extends Schema.TaggedError<Notif
   }
 }
 
+/** @public */
 export const requestAgentNotificationPermission: Effect.Effect<
   NotificationPermissionResult,
   NotificationPermissionReadError | NotificationPermissionRequestError
