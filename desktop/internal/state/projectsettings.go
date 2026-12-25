@@ -109,3 +109,37 @@ func (c *Config) cleanupRules(projectID string, raw json.RawMessage) map[string]
 	maps.Copy(rules, policy.Rules)
 	return rules
 }
+
+const projectProvidersKey = "providerInstances"
+
+// ProjectProviderOverride is a project's enabled override for one provider
+// instance, or nil when the project follows the server.
+func (c *Config) ProjectProviderOverride(projectID, instanceID string) *bool {
+	return c.projectModels[projectID].Providers[instanceID].Enabled
+}
+
+// ProjectProviderPatch overrides one provider instance for a project while
+// keeping other instances and unknown fields. A nil enabled removes the override.
+func (c *Config) ProjectProviderPatch(projectID, instanceID string, enabled *bool) map[string]any {
+	providers := map[string]map[string]any{}
+	if raw, ok := c.projectEntries[projectID][projectProvidersKey]; ok {
+		_ = json.Unmarshal(raw, &providers)
+	}
+	if providers == nil {
+		providers = map[string]map[string]any{}
+	}
+	if enabled == nil {
+		delete(providers, instanceID)
+	} else {
+		entry := providers[instanceID]
+		if entry == nil {
+			entry = map[string]any{}
+		}
+		entry["enabled"] = *enabled
+		providers[instanceID] = entry
+	}
+	if len(providers) == 0 {
+		return c.ProjectReset(projectID, projectProvidersKey)
+	}
+	return c.ProjectPatch(projectID, projectProvidersKey, providers)
+}

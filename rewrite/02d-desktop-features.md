@@ -21,7 +21,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **K** Answer an agent's question (`user_input`)
 - [x] **M** Answer an agent's secret and link requests (typed values and pairing codes; no 1Password references, no minted codes)
-- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (steps between two messages can fold into one line, off by default; no live output)
+- [x] **K** Work log / tool-call rows that open to their details — see [09](09-work-log.md) (steps between two messages can fold into one line, off by default; live command output, tool-result images, and links from subagent, notification, created-thread, and fork rows land)
 - [x] **K** Proposed-plan cards (plan mode) — see [10](10-permission-and-plan-mode.md)
 - [x] **K** Queued messages: queue while a turn runs; edit, reorder, remove, resume or "steer" one — see [08](08-queued-messages.md)
 - [x] **M** Find in thread, Cmd+F (user and assistant messages; not tool output)
@@ -29,7 +29,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** Mermaid diagrams, tables, zoomable images in messages (also display math as its source; no links, pictures or math within diagrams)
 - [x] **M** HTML render output (`html_render`: a card that opens the page in the browser, not inline; `send_to_user` messages read as the agent's own)
 - [x] **M** Citations + selection toolbar (quote or comment on assistant text; clicking a sent quote does not go to its source, and plans cannot be quoted)
-- [x] **M** Subagent / child-thread bar, child-thread approvals and questions (no stop button)
+- [x] **M** Subagent / child-thread bar, child-thread approvals and questions, and Stop button (for app-owned subagents, side chats, and stoppable Claude native/workflow subagents, in both the child-thread bar and header)
 - [ ] **M** Side threads and linked threads (side chats start from the thread menu, the palette or selected text, and open in the main view; `/side` and `/btw`, opening beside the thread, adding a side chat to its thread's message, and linked servers' threads do not land)
 - [x] **M** Thread details panel (context, limits, linked PRs and issues, parent and forks; a card rather than a panel, and it does not say which sections to show)
 - [x] **K** Thread actions: rename, archive/unarchive, pin
@@ -121,7 +121,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] Settings menu in T3's groups, with a page per topic (Appearance, Keybindings, Source control & issues, Servers, Paired devices)
 - [x] **K** Providers: show installed provider instances and models (read-only)
-- [x] **M** Providers: add/configure instances, auth from the client (status, on/off, name, program path, home folder, models shown and their order, sign-in by link, code or key; environment variables and keys, other driver options, custom models, accent color, installing or updating a CLI, agents from the ACP registry, sign-ins that need a terminal, and settings for one project do not)
+- [x] **M** Providers: add/configure instances, auth from the client (status, on/off, name, program path, home folder, driver options, environment variables and keys, custom models, models shown and their order, ACP registry browsing/install, per-project on/off overrides, sign-in by link, code or key; accent color, installing or updating a CLI from Providers, and sign-ins that need a terminal do not)
 - [x] **K** Chat/thread defaults (default model and permission mode, per server and per project with reset to follow server)
 - [x] **K** Notification settings (which events notify)
 - [x] **K** Archived threads page (with unarchive)

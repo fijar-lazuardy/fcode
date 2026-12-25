@@ -20,11 +20,13 @@ Client-only.
   which is too much for this change.
 - Long output leaves out its middle on screen. T3 lays out everything the server sends.
 
+## Update (2026-12-25)
+
+- Live output of an open running command streams via `orchestration.subscribeCommandOutput` (folded through `state/cmdoutput.go` and synced in `live.go`).
+- Raster images in `dynamic_tool` results render as zoomable thumbnails via `assets.createUrl` (`_tag: "tool-output-image"`), omitting the redundant `[image]` line.
+- `subagent`, `notification`, `thread_created`, and `fork` rows show **Open** when their target thread is in the shell.
+
 ## Not done
 
-- Live output of a running command (`subscribeCommandOutput` on mobile). An open row shows what the
-  server had when it was opened.
-- Images in tool results show as `[image]`.
-- Links from a subagent, notification or created-thread row to its thread.
 - On Linux, Pango adds a hyphen where it breaks a long word, also in output. Copy is unaffected.
 - Not run in the real GTK window here; checked with rendered snapshots.

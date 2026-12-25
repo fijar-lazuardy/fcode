@@ -126,6 +126,7 @@ func (a *App) threadView(e *Env) {
 			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
 				ui.Text(func() string { return summary().Status }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
+			a.childHeaderStop(e, narrow)
 			ui.Show(func() bool { return summary().ID != "" && !narrow() }, func() { a.detailsButton(e) })
 			ui.Show(func() bool { return at().cwd != "" && !narrow() }, func() { a.scriptMenu(e) })
 			ui.Show(func() bool { return at().cwd != "" }, func() {
@@ -395,6 +396,8 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		a.planCard(e, item)
 	case "subagent":
 		a.subagentItem(e, item)
+	case "notification", "thread_created", "fork":
+		a.linkedWorkItem(e, typ, item)
 	case "dynamic_tool":
 		a.toolItem(e, typ, item)
 	default:
@@ -410,6 +413,7 @@ func workLabel(typ string, details ...string) string {
 		"proposed_plan": "Proposed a plan", "approval_request": "Asked for approval",
 		"user_input_request": "Asked a question", "system_notice": "Notice", "compaction": "Compacted the context",
 		"subagent": "Subagent", "dynamic_tool": "Tool", "checkpoint": "Checkpoint",
+		"notification": "Notification", "thread_created": "Created thread", "fork": "Forked thread",
 		"run_interrupt_request": "Stop requested", "run_interrupt_result": "Stopped",
 	}[typ]
 	if label == "" {
