@@ -7,22 +7,23 @@ Status: **in progress (2026-12-25)**, branch `feat/agent-teams`.
 Each stage ends in a commit with its checks passing. To resume: take the first stage not marked done,
 and read its section under Chunks.
 
-| Stage | Work                                                                  | State |
-| ----- | --------------------------------------------------------------------- | ----- |
-| 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | done  |
-| 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             | done  |
-| 1c    | Live proof: a real child on each enabled provider tries to write      | part  |
-| 2a    | Team contracts, settings and project default                          | done  |
-| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | done  |
-| 3a    | Desktop: Teams page and editor                                        | done  |
-| 3b    | Desktop: project default and composer picker                          | done  |
-| 4a    | Eval cases, failing first                                             | done  |
-| 4b    | Lead instructions for every enabled provider                          | done  |
-| 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands | next  |
-| 5b    | Desktop: brief card                                                   |       |
-| 6a    | Server: review verdicts, round limit, Fixed order                     |       |
-| 6b    | Desktop: step list, role and model on child rows                      |       |
-| M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                   |       |
+| Stage | Work                                                                | State |
+| ----- | ------------------------------------------------------------------- | ----- |
+| 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it | done  |
+| 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode           | done  |
+| 1c    | Live proof: a real child on each enabled provider tries to write    | part  |
+| 2a    | Team contracts, settings and project default                        | done  |
+| 2b    | Thread team id; role lookup in `delegate_task`; capabilities        | done  |
+| 3a    | Desktop: Teams page and editor                                      | done  |
+| 3b    | Desktop: project default and composer picker                        | done  |
+| 4a    | Eval cases, failing first                                           | done  |
+| 4b    | Lead instructions for every enabled provider                        | done  |
+| 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | next  |
+| 5a-2  | Server: approval question, the answer RPC, rewinds and forks        |       |
+| 5b    | Desktop: brief card                                                 |       |
+| 6a    | Server: review verdicts, round limit, Fixed order                   |       |
+| 6b    | Desktop: step list, role and model on child rows                    |       |
+| M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
 
 The aim is a self-hosted alternative to Ampcode that uses your own subscriptions.
 
@@ -126,6 +127,43 @@ Rules the server enforces in `delegateTask` when the thread has a team:
 The brief is a card in the thread, with Approve, Edit and Request changes. Approving wakes the lead.
 Approval is also asked as an ordinary question in the thread, so a client without the card, such as
 today's phone app, can answer it.
+
+### 5a design (2026-12-25)
+
+Planned by the planner, checked by the advisor. Waiting for approval; nothing is built.
+
+- **Stored** as one optional field, `teamBrief`, on the thread, never on the shell. Internal commands
+  change it and emit `thread.metadata-updated`; no new event, no migration.
+- **Approval belongs to a revision**, not to a flag. Each change of content gets a new server-made
+  `revisionId`, and a decision names the revision it is about. The brief counts as approved only if the
+  decision is on the current revision and neither the run that recorded the brief nor the run it was
+  approved after was rolled back. That covers our rewind and the provider's own, which writes no thread
+  event.
+- **Stored loosely, checked strictly**: sizes are limited on commands and tools only, the status is an
+  open string, and anything unknown means not approved. Dropping an unreadable brief to null would
+  delete it on the next write of the thread.
+- **The question** is an ordinary message-type `user_input` request outside any run, so it outlives the
+  turn and a restart. It holds the whole brief. Only the exact Approve option approves; other text is a
+  request for changes. `userOnly` requests are refused by the orchestrator unless the user's own
+  connection sent the answer: today any agent can answer a question through `t3_pending_request`.
+- **One RPC for the card**: thread, revision, decision, optional feedback and the user's own edits. Edits
+  make a new revision and its approval in one commit. It works with no question open, because a question
+  can be dismissed, and settling a thread cancels it.
+- **The gate** runs in the orchestrator under the thread's lock, and its refusals leave no rejected
+  receipt. It holds every task that is not read-only, also with the roles `design`, `test`, `general` or
+  none. Whether a running child can write is read from its own thread.
+- Recording the same content again does nothing if it is approved or waiting, and asks again otherwise.
+- Children never get the brief field, only its text in their task. Forks keep the content without a
+  decision. Each task records the revision it was given.
+- A team that was deleted holds nothing back: only the user can delete one.
+- `team_brief` is offered to every top-level thread while the server has teams. Hiding it by thread would
+  lock out a thread that joins a team later, because providers keep the tool list of a session.
+- Two provider events write back a whole thread without its lock (`ProviderEventIngestor`,
+  `app_thread.created` and `thread_model_selection.updated`). They could bring back an old brief with its
+  old approval, so they take the lock.
+
+Left out on purpose: a running writer is not stopped when the brief changes, the lead is told. A message
+to a finished writer is not gated yet. An agent with a shell and your credentials can act as a client.
 
 ## Flow
 
