@@ -1,0 +1,189 @@
+# 11 — Agent teams
+
+Status: **in progress (2026-12-25)**, branch `feat/agent-teams`.
+
+## Progress
+
+Each stage ends in a commit with its checks passing. To resume: take the first stage not marked done,
+and read its section under Chunks.
+
+| Stage | Work                                                                  | State |
+| ----- | --------------------------------------------------------------------- | ----- |
+| 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | next  |
+| 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             |       |
+| 1c    | Live proof: a real child on each enabled provider tries to write      |       |
+| 2a    | Team contracts, settings and project default                          |       |
+| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          |       |
+| 3a    | Desktop: Teams page and editor                                        |       |
+| 3b    | Desktop: project default and composer picker                          |       |
+| 4a    | Eval cases, failing first                                             |       |
+| 4b    | Lead instructions for every enabled provider                          |       |
+| 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands |       |
+| 5b    | Desktop: brief card                                                   |       |
+| 6a    | Server: review verdicts, round limit, Fixed order                     |       |
+| 6b    | Desktop: step list, role and model on child rows                      |       |
+| 7     | Mobile: show and approve the brief                                    |       |
+
+A team assigns a provider and model to each kind of work. You talk to one lead agent. It writes down
+the goal, then hands work to the others through `delegate_task`.
+
+## Decided
+
+- Flow: both. **Auto** lets the lead choose the steps. **Fixed** makes it follow your order.
+- The goal is written down before any work is handed out.
+- Plan approval is a per-team toggle, on by default.
+- Teams are global, with a default. A project can choose another team or none.
+- Any enabled provider can fill any role.
+- All roles share the thread's checkout, with one writer at a time.
+
+## What exists already
+
+- `delegate_task` runs a child on any enabled provider, in the parent's checkout or its own worktree.
+  The child's end wakes the parent.
+- It already takes `role`: `research`, `implementation`, `review`, `design`, `test`, `general`. Today
+  this only adds "Act as the … sub-agent" to the prompt.
+- Server settings already support per-project overrides.
+- The desktop app already lists child threads, with status and Stop.
+- This install can delegate to Claude, Codex and Antigravity. Neon and Hydrogen are both in
+  Antigravity's model list. OpenCode, Cursor, Grok, fx, Kiro, Muse and Pi are disabled.
+
+## Model
+
+A team has a name, a lead model, `flow` (`auto` or `fixed`), `planApproval`, limits, and roles. A role
+has a provider instance, model, options, access and optional instructions.
+
+| Role             | Example                    | Access    | Returns                               |
+| ---------------- | -------------------------- | --------- | ------------------------------------- |
+| Lead             | Claude Opus                | thread's  | The answer to you                     |
+| `research`       | Claude Haiku               | read-only | Files, facts, open questions          |
+| `plan` (new)     | Gemini Neon                | read-only | Steps, risks, how each is checked     |
+| `implementation` | Gemini Hydrogen            | write     | What changed, commands run, results   |
+| `review`         | Codex, not the implementer | read-only | Pass or fail against each "done when" |
+
+- Settings: `agentTeams` (global list) and `defaultAgentTeamId` (global, overridable per project,
+  `null` for none). To vary a team for one project, duplicate it and select the copy there.
+- A thread stores its team id. The composer can change it; a change applies to later delegations.
+- `delegate_task` with a `role` and no `target` uses the team's model. An explicit `target` wins, so
+  "use Sonnet for this one" still works. No team means today's behavior.
+- If a role's provider is disabled or signed out, the call fails with that reason. No silent switch.
+
+## Goal and approval
+
+A new tool, `team_brief`, records:
+
+- **Goal**: one or two sentences.
+- **Done when**: checks someone else could verify.
+- **Limits**: what not to touch.
+- **Plan**: added later, before implementation.
+
+Rules the server enforces in `delegateTask` when the thread has a team:
+
+1. No role runs before there is a goal and at least one "done when". If your request is unclear, the
+   lead asks you first.
+2. With approval on, a role with write access is refused until you approve the brief and plan.
+3. Changing the goal or plan cancels the approval.
+4. The server adds the current goal, "done when" and limits to every child's task, so each model gets
+   the same text and not the lead's retelling.
+
+The brief is a card in the thread, with Approve, Edit and Request changes. Approving wakes the lead.
+
+## Flow
+
+- **Auto**: the lead picks roles. It may skip any of them for a small fix. Rules 1–4 still apply.
+- **Fixed**: an ordered list, by default research → plan → implementation → review. The server refuses
+  a role whose earlier steps have not completed. You can skip a step from the card; the lead cannot.
+- A failed review goes back to a new `implementation` child with the findings, at most 2 rounds by
+  default. Then the lead stops and asks you.
+- Children running at once are capped, 4 by default. Only one child with write access runs at a time.
+- A review waits until no child with write access is running.
+
+All roles use the thread's checkout at first, so the reviewer sees the implementer's edits. Child
+worktrees start from the parent's commit and would hide uncommitted work. Put the thread itself in a
+worktree to keep your main checkout clean.
+
+### Not using the workflow engine
+
+It is durable and can already run agents on chosen models. But it is off by default, the desktop app
+has no page for it, its runs are not children of your thread, and clients have no RPC to start one.
+Fixed flow through `delegate_task` keeps one path. Use workflows later for unattended runs.
+
+## Read-only
+
+Plan mode is not a guarantee. On Codex it leaves Full access's sandbox open, and Antigravity's
+adapter sets only a permission mode. The narrower runtime modes ask you; they do not block.
+
+Add `access: "read-only"` to the child thread. `RuntimePolicy` turns it into the `readOnly` sandbox
+policy, which some adapters already understand:
+
+| Provider        | Today with a `readOnly` policy                                                       |
+| --------------- | ------------------------------------------------------------------------------------ |
+| Codex           | Passed to Codex's own sandbox                                                        |
+| Claude          | Tools limited to Read, Glob and Grep, so no shell                                    |
+| Antigravity     | Must also run in `default` mode, where it asks and we refuse. `yolo` would skip that |
+| OpenCode        | The v1 adapter handles it; v2 needs checking                                         |
+| Other providers | Check when enabled                                                                   |
+
+Settings labels a provider "not enforced" until a test proves it. It can still be picked.
+
+A read-only reviewer may be unable to run tests. The implementer therefore runs them and returns the
+output, and the lead can rerun them.
+
+## Desktop UI
+
+- **Settings → Teams**: the list of teams, with add, duplicate, delete and "use by default".
+- **Team editor**: name, Auto or Fixed, plan approval, limits, and one row per role. Each row has a
+  model picker covering every enabled provider, that model's own options (such as effort), and
+  optional instructions. Reuse the composer's model picker rather than building a second one.
+- A role row warns when its provider is disabled or signed out, its model is gone, or read-only is not
+  enforced there. A role can be left empty; the lead then does that work itself.
+- **Project settings**: use the global default, another team, or none.
+- **Composer**: a team picker beside the model picker. Picking a team sets the thread's model to the
+  team's lead; changing the model afterwards changes only this thread's lead.
+- **Thread**: the brief card, the steps in Fixed flow, and role and model on each child row.
+
+## Chunks
+
+Each one is usable by itself.
+
+1. **Read-only proof.** Add `access`, then try to write a file through Claude, Codex and Antigravity
+   children. This comes first because the role design depends on it.
+2. **Teams on the server.** Contracts, settings, project default, thread team id, role lookup in
+   `delegate_task`, and the `plan` role. `orchestrator_capabilities` returns the thread's team.
+3. **Desktop: set up and pick a team.** The Teams page, project default and composer picker below.
+4. **Lead instructions.** A section sent only to threads with a team, for every enabled provider. It
+   must tell the lead to use `delegate_task` for team roles even on its own provider: today's text
+   prefers native subagents, which would skip the team's rules. Add eval cases first.
+5. **Brief and approval.** `team_brief`, the gate, the approve, edit and skip commands, and the caps,
+   with the desktop brief card.
+6. **Review loop.** Structured verdict per "done when", round limit, and Fixed order, with the desktop
+   step list.
+7. **Mobile.** Show the brief and approve it. Editing teams stays on desktop.
+
+After chunk 4 you can try your example team, set up entirely in the app. Chunk 5 adds the enforced
+goal and approval.
+
+### Later: parallel writers
+
+The lead splits work into parts that should not overlap and commits the starting point. Each writer
+gets a worktree and commits to its own branch. The lead merges the branches one at a time, resolves
+conflicts, and asks you when a conflict is a choice between two behaviors. Tests and review run on
+the merged result.
+
+Later: a backup model per role, usage per role, two implementers racing in worktrees, custom roles.
+
+## Known limits
+
+- The gate covers `delegate_task`. The lead can still edit files itself, or use its provider's native
+  subagents. Instructions discourage it; only a read-only lead would prevent it.
+- Children start without the thread's history. Bad briefs give bad results.
+- One request spends several subscriptions. The caps bound the number of children, not their usage.
+- Children on a linked environment use that machine's providers. Teams are local-only at first.
+
+## Tests
+
+- Role lookup: team, explicit target, project override, disabled provider.
+- Gate: no goal, no approval, plan changed after approval, out of order, over the cap, retried call.
+- Read-only: a write attempt per provider adapter.
+- Restart while waiting for approval, and while a child runs.
+- Evals: records a goal first, uses the team's roles, skips delegation for trivial work in Auto,
+  stops after the last review round.
