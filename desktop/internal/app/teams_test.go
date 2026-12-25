@@ -40,7 +40,7 @@ func TestTeamChangesKeepTheRestOfTheTeam(t *testing.T) {
 	h := openTeams(t, teamsNow)
 	h.replySettings(teamsNow)
 	h.click(mixedRow)
-	h.shows("The lead does this itself.")
+	h.shows("The lead does this itself.", "The lead decides alone.")
 	h.snapshot("teams")
 
 	h.click("Implementation: Not set")
@@ -67,6 +67,13 @@ func TestTeamChangesKeepTheRestOfTheTeam(t *testing.T) {
 	h.click("Research: Haiku")
 	h.click("Not set")
 	want = append(want, team(func(m jsonMap) { delete(m["roles"].(jsonMap), "research") }))
+	h.wantPatches(want...)
+
+	h.click("Advisor: Not set")
+	h.click("GPT-6")
+	want = append(want, team(func(m jsonMap) {
+		m["roles"].(jsonMap)["advisor"] = jsonMap{"modelSelection": jsonMap{"instanceId": "codex", "model": "gpt"}}
+	}))
 	h.wantPatches(want...)
 
 	h.click("Use for new threads")

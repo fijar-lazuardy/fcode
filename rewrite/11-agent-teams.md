@@ -24,6 +24,8 @@ and read its section under Chunks.
 | 6b    | Desktop: step list, role and model on child rows                      |       |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                   |       |
 
+The aim is a self-hosted alternative to Ampcode that uses your own subscriptions.
+
 A team assigns a provider and model to each kind of work. You talk to one lead agent. It writes down
 the goal, then hands work to the others through `delegate_task`.
 
@@ -72,13 +74,14 @@ A team has a name, a lead model, `flow` (`auto` or `fixed`), `planApproval`, lim
 has a provider instance, model, options and optional instructions. Its access follows from the role:
 only `implementation` writes.
 
-| Role             | Example                    | Access    | Returns                               |
-| ---------------- | -------------------------- | --------- | ------------------------------------- |
-| Lead             | Claude Opus                | thread's  | The answer to you                     |
-| `research`       | Claude Haiku               | read-only | Files, facts, open questions          |
-| `plan` (new)     | Gemini Neon                | read-only | Steps, risks, how each is checked     |
-| `implementation` | Gemini Hydrogen            | write     | What changed, commands run, results   |
-| `review`         | Codex, not the implementer | read-only | Pass or fail against each "done when" |
+| Role             | Example                                            | Access    | Returns                               |
+| ---------------- | -------------------------------------------------- | --------- | ------------------------------------- |
+| Lead             | Claude Opus                                        | thread's  | The answer to you                     |
+| `research`       | Claude Haiku                                       | read-only | Files, facts, open questions          |
+| `plan` (new)     | Gemini Neon                                        | read-only | Steps, risks, how each is checked     |
+| `implementation` | Gemini Hydrogen                                    | write     | What changed, commands run, results   |
+| `review`         | Codex, not the implementer                         | read-only | Pass or fail against each "done when" |
+| `advisor`        | A strong model from another provider than the lead | read-only | A recommendation with reasons         |
 
 - Settings: `agentTeams` (global list) and `defaultAgentTeamId` (global, overridable per project,
   `null` for none). To vary a team for one project, duplicate it and select the copy there.
@@ -115,6 +118,9 @@ today's phone app, can answer it.
 - **Auto**: the lead picks roles. It may skip any of them for a small fix. Rules 1–4 still apply.
 - **Fixed**: an ordered list, by default research → plan → implementation → review. The server refuses
   a role whose earlier steps have not completed. You can skip a step from the card; the lead cannot.
+- The **advisor** is not a step. In either flow the lead may ask it about a hard decision: a choice
+  between approaches, a bug nobody can explain, or a reviewer and implementer who disagree. The lead
+  still decides, or you do if the goal or plan would change. It never approves each step.
 - A failed review goes back to a new `implementation` child with the findings, at most 2 rounds by
   default. Then the lead stops and asks you.
 - Children running at once are capped, 4 by default. Only one child with write access runs at a time.
@@ -210,4 +216,4 @@ Later: a backup model per role, usage per role, two implementers racing in workt
 - Read-only: a write attempt per provider adapter.
 - Restart while waiting for approval, and while a child runs.
 - Evals: records a goal first, uses the team's roles, skips delegation for trivial work in Auto,
-  stops after the last review round.
+  stops after the last review round, asks the advisor on a hard choice and not on an easy one.

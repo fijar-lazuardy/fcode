@@ -8,8 +8,8 @@ import (
 )
 
 // TeamRoles are the kinds of work a team's lead hands out, in the order they
-// usually happen (AgentTeamRole in packages/contracts/src/agentTeam.ts).
-var TeamRoles = []string{"research", "plan", "implementation", "review"}
+// usually happen, then the advisor it may ask at any time (AgentTeamRole in packages/contracts/src/agentTeam.ts).
+var TeamRoles = []string{"research", "plan", "implementation", "review", "advisor"}
 
 // TeamMember is who does one kind of work in a team.
 type TeamMember struct {

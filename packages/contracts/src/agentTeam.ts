@@ -11,8 +11,11 @@ export const AgentTeamId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).p
 );
 export type AgentTeamId = typeof AgentTeamId.Type;
 
-/** The roles a lead hands work to, in the order a Fixed team runs them by default. */
-export const AgentTeamRole = Schema.Literals(["research", "plan", "implementation", "review"]);
+/** The roles a Fixed team runs one after another, in their default order. */
+const AgentTeamStep = Schema.Literals(["research", "plan", "implementation", "review"]);
+
+/** The roles a lead hands work to. It asks the advisor when a decision is hard, at no set step. */
+export const AgentTeamRole = Schema.Literals([...AgentTeamStep.literals, "advisor"]);
 export type AgentTeamRole = typeof AgentTeamRole.Type;
 
 const AgentTeamMember = Schema.Struct({
@@ -31,14 +34,15 @@ export const AgentTeam = Schema.Struct({
     plan: Schema.optionalKey(AgentTeamMember),
     implementation: Schema.optionalKey(AgentTeamMember),
     review: Schema.optionalKey(AgentTeamMember),
+    advisor: Schema.optionalKey(AgentTeamMember),
   } satisfies Record<AgentTeamRole, unknown>),
   /** Auto lets the lead choose the steps; Fixed holds it to `steps`. */
   flow: Schema.Literals(["auto", "fixed"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("auto" as const)),
   ),
-  steps: Schema.Array(AgentTeamRole)
+  steps: Schema.Array(AgentTeamStep)
     .check(Schema.isUnique())
-    .pipe(Schema.withDecodingDefault(Effect.succeed([...AgentTeamRole.literals]))),
+    .pipe(Schema.withDecodingDefault(Effect.succeed([...AgentTeamStep.literals]))),
   planApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   maxParallel: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
     Schema.withDecodingDefault(Effect.succeed(4)),

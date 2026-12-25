@@ -143,6 +143,7 @@ export const OrchestratorMcpTaskRole = Schema.Literals([
   "research",
   "plan",
   "review",
+  "advisor",
   "design",
   "test",
   "general",

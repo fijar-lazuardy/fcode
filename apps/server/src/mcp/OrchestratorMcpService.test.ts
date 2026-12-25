@@ -4130,6 +4130,12 @@ describe("OrchestratorMcpService provider resolution", () => {
       ],
     },
     {
+      name: "the lead's own model for an advisor left out, read-only",
+      input: { role: "advisor" },
+      model: { instanceId: "codex", model: "gpt-5.4" },
+      access: "read-only",
+    },
+    {
       name: "a named model, still read-only",
       input: { role: "review", target: { providerInstanceId: "codex" } },
       model: { instanceId: "codex", model: "gpt-5.4" },

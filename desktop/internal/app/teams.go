@@ -25,6 +25,7 @@ var teamRoleText = map[string]struct{ title, detail string }{
 	"plan":           {"Planning", "Works out the steps and risks. Can't change files."},
 	"implementation": {"Implementation", "Makes the changes."},
 	"review":         {"Review", "Checks the changes. Can't change files."},
+	"advisor":        {"Advisor", "Gives the lead a second opinion on hard decisions. Can't change files."},
 }
 
 // readOnlyDrivers are the providers whose adapters refuse a read-only thread's
@@ -212,6 +213,10 @@ func (a *App) teamEditor(e *Env, id string) {
 	})
 	for _, role := range state.TeamRoles {
 		text := teamRoleText[role]
+		unset := "The lead does this itself."
+		if role == "advisor" {
+			unset = "The lead decides alone."
+		}
 		member := func(c *state.Config) *state.TeamMember {
 			t, _ := c.AgentTeam(id)
 			if m, ok := t.Roles[role]; ok {
@@ -220,7 +225,7 @@ func (a *App) teamEditor(e *Env, id string) {
 			return nil
 		}
 		divided(func() {
-			a.teamModelRow(e, id, role, text.title, text.detail, "The lead does this itself.",
+			a.teamModelRow(e, id, role, text.title, text.detail, unset,
 				func(c *state.Config) *state.ModelSelection {
 					if m := member(c); m != nil {
 						return &m.Model

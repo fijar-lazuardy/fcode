@@ -1,11 +1,11 @@
-import type {
-  AgentTeam,
+import {
+  type AgentTeam,
   AgentTeamRole,
-  OrchestrationV2AppThread,
-  OrchestrationV2ThreadAccess,
-  OrchestratorMcpDelegateTaskInput,
-  OrchestratorMcpTaskRole,
-  ServerSettings,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadAccess,
+  type OrchestratorMcpDelegateTaskInput,
+  type OrchestratorMcpTaskRole,
+  type ServerSettings,
 } from "@t3tools/contracts";
 
 type DelegateTarget = Exclude<OrchestratorMcpDelegateTaskInput["target"], string | undefined>;
@@ -20,7 +20,7 @@ export const threadAgentTeam = (
     : undefined;
 
 const isTeamRole = (role: OrchestratorMcpTaskRole | undefined): role is AgentTeamRole =>
-  role === "research" || role === "plan" || role === "implementation" || role === "review";
+  AgentTeamRole.literals.some((teamRole) => teamRole === role);
 
 export const teamRoleAccess = (role: AgentTeamRole): OrchestrationV2ThreadAccess | undefined =>
   role === "implementation" ? undefined : "read-only";
