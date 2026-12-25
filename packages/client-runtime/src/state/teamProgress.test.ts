@@ -27,6 +27,8 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import type { EnvironmentThreadStructure } from "./models.ts";
+import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
+import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
 import { createTeamProgressAtoms } from "./orchestration.ts";
 import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { EMPTY_SHELL_STATE } from "./shell.ts";
@@ -114,7 +116,7 @@ const harness = Effect.fn("TestTeamProgress.harness")(function* (agentTeams: boo
       Effect.tap(() => Effect.yieldNow),
     );
   const reconnect = SubscriptionRef.set(current, Option.some(session()));
-  return { registry, view, threadAtom, requests, used, settle, reconnect };
+  return { registry, view, runtime, threadAtom, requests, used, settle, reconnect };
 });
 
 describe("team progress query", () => {
@@ -151,6 +153,47 @@ describe("team progress query", () => {
       expect(used()).toBe(1);
       yield* settle(afterReconnect, 2);
       expect(used()).toBe(2);
+    }),
+  );
+
+  it.effect("sends nothing for a long streamed answer, nor once the thread is left", () =>
+    Effect.gen(function* () {
+      const { registry, runtime, requests } = yield* harness(true);
+      const answer = (text: string, runs: number) =>
+        AsyncResult.success<EnvironmentThreadState>({
+          ...EMPTY_ENVIRONMENT_THREAD_STATE,
+          data: Option.some({
+            ...thread(runs).projection,
+            messages: [{ id: "m1", role: "assistant", text, streaming: true }],
+            turnItems: [{ id: "i1", type: "assistant_message", status: "running", text }],
+            visibleTurnItems: [],
+          } as never),
+          status: "live",
+        });
+      const stateAtom = Atom.make(answer("a", 1));
+      // The thread as the app reads it, streamed text and all.
+      const { quietThreadAtom } = createEnvironmentThreadDetailAtoms(() => stateAtom);
+      const view = createTeamProgressAtoms(runtime, {
+        thread: (environmentId, threadId) => quietThreadAtom({ environmentId, threadId }),
+        serverConfig: () => Atom.make<ServerConfig | null>(serverConfig(true)),
+        shellState: () => Atom.make(EMPTY_SHELL_STATE),
+      })(TARGET.environmentId, v2ThreadId);
+
+      const leave = registry.mount(view);
+      yield* Deferred.succeed(yield* Queue.take(requests), progress(0));
+      yield* AtomRegistry.getResult(registry, view, { suspendOnWaiting: true });
+      yield* Effect.yieldNow;
+      for (let length = 2; length < 200; length += 1) {
+        registry.set(stateAtom, answer("a".repeat(length), 1));
+      }
+      yield* Effect.yieldNow;
+      expect(yield* Queue.size(requests)).toBe(0);
+
+      leave();
+      yield* Effect.yieldNow;
+      registry.set(stateAtom, answer("done", 2));
+      yield* Effect.yieldNow;
+      expect(yield* Queue.size(requests)).toBe(0);
     }),
   );
 

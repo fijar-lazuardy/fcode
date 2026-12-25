@@ -11,6 +11,8 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { supportsAgentTeams } from "@t3tools/client-runtime/state/agent-teams";
+import { teamChildrenAtom } from "../../state/team-progress";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
@@ -190,6 +192,8 @@ import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { TeamBriefCard } from "./TeamBriefCard";
 import { useTeamPlanBrief } from "./useTeamPlanBrief";
+import { TeamChildNote } from "./TeamChildNote";
+import { TeamProgressStrip } from "./TeamProgressStrip";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import {
@@ -392,6 +396,9 @@ const threadVisitTracker = createThreadVisitTracker({
 
 // Past the composer's 180 ms height animation.
 const COMPOSER_HEIGHT_SETTLE_MS = 220;
+const NO_TEAM_CHILDREN_ATOM = Atom.make<ReadonlyMap<unknown, unknown>>(new Map()).pipe(
+  Atom.withLabel("mobile:team-children:none"),
+);
 const NO_RUN_STOP_ATOM = Atom.make<RunStopPresentation | null>(null).pipe(
   Atom.withLabel("mobile-thread-run-stop:empty"),
 );
@@ -520,7 +527,24 @@ function ThreadDetailBody(
     : "showAll";
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
-  const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
+  // A team's earlier workers stay reachable after their turn has left the pill.
+  const teamAgentCount = useAtomValue(
+    props.selectedThreadDetailRef === null
+      ? NO_TEAM_CHILDREN_ATOM
+      : teamChildrenAtom(props.selectedThreadDetailRef),
+    (children) => children.size,
+  );
+  const agentsSegment =
+    resolveSubagentPillSegment(turnSubagents, messages) ??
+    (teamAgentCount === 0
+      ? null
+      : {
+          label: String(teamAgentCount),
+          accessibilityLabel: gt(
+            "{count, plural, one {{count} team agent} other {{count} team agents}}",
+            { count: teamAgentCount },
+          ),
+        });
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
@@ -1005,6 +1029,13 @@ function ThreadDetailBody(
     serverConfig: props.serverConfig,
     requestId: activeUserInputRequestId,
   });
+  // What a team's steps and a worker's note give way to.
+  const teamInfoCovered =
+    isKeyboardVisible ||
+    props.activePendingApproval !== null ||
+    activeUserInputRequestId !== null ||
+    childThreadInputs.length > 0 ||
+    props.queuedRunEdit !== null;
   const composerSlotHidden =
     activeUserInputRequestId !== null || props.creationState?.kind === "failed";
   const pendingMessageEditBlocked =
@@ -1729,6 +1760,31 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
+                    {/* The keyboard and anything waiting for an answer get the room. */}
+                    {props.selectedThreadDetailRef === null ? null : (
+                      <TeamProgressStrip
+                        key={selectedThreadKey}
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                        covered={teamInfoCovered}
+                        canOperateThread={props.canOperateThread}
+                        connected={props.connectionStateLabel === "connected"}
+                      />
+                    )}
+                    {!teamInfoCovered &&
+                    !isProviderSubagent &&
+                    props.selectedThread.lineage.relationshipToParent === "subagent" &&
+                    props.selectedThread.lineage.parentThreadId !== null &&
+                    supportsAgentTeams(props.serverConfig) ? (
+                      <TeamChildNote
+                        environmentId={props.environmentId}
+                        parentThreadId={props.selectedThread.lineage.parentThreadId}
+                        threadId={props.selectedThread.id}
+                        modelSelection={props.selectedThread.modelSelection}
+                        readOnly={props.selectedThread.source.access === "read-only"}
+                        serverConfig={props.serverConfig}
+                      />
+                    ) : null}
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"

@@ -8,11 +8,13 @@ import {
   ProviderDriverKind,
   RunId,
   ThreadId,
+  type OrchestrationV2Subagent,
   type OrchestrationV2SubagentWorkflow,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  earlierTeamAgents,
   nextWorkflowSelection,
   resolveSubagentRowPresentation,
   resolveSubagentStopTarget,
@@ -353,5 +355,27 @@ describe("resolveSubagentStopTarget", () => {
         nativeTaskRef: { ...native.nativeTaskRef, nativeId: "" },
       }),
     ).toBeNull();
+  });
+});
+
+describe("earlierTeamAgents", () => {
+  const task = (id: string, childThreadId: string, runId: string, title: string) =>
+    ({ id, childThreadId, runId, title, prompt: title }) as unknown as OrchestrationV2Subagent;
+
+  it("keeps each worker of an earlier turn once, newest task under its first name", () => {
+    const first = task("1", "a", "r1", "Review the fix");
+    const again = task("2", "a", "r2", "Check again");
+    const current = task("3", "b", "r3", "Implement");
+    const other = task("4", "c", "r1", "Not the team's");
+    const undone = task("5", "d", "r0", "Rolled back");
+    const rows = earlierTeamAgents(
+      {
+        runs: [{ id: "r0", status: "rolled_back" }],
+        subagents: [undone, first, other, again, current],
+      },
+      [current],
+      new Map(["a", "b", "d"].map((id) => [ThreadId.make(id), {}])),
+    );
+    expect(rows.map((row) => [row.id, row.title])).toEqual([["2", "Review the fix"]]);
   });
 });
