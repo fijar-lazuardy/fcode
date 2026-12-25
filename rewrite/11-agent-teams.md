@@ -14,15 +14,15 @@ and read its section under Chunks.
 | 1c    | Live proof: a real child on each enabled provider tries to write      | part  |
 | 2a    | Team contracts, settings and project default                          | done  |
 | 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | done  |
-| 3a    | Desktop: Teams page and editor                                        | next  |
-| 3b    | Desktop: project default and composer picker                          |       |
+| 3a    | Desktop: Teams page and editor                                        | done  |
+| 3b    | Desktop: project default and composer picker                          | next  |
 | 4a    | Eval cases, failing first                                             |       |
 | 4b    | Lead instructions for every enabled provider                          |       |
 | 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands |       |
 | 5b    | Desktop: brief card                                                   |       |
 | 6a    | Server: review verdicts, round limit, Fixed order                     |       |
 | 6b    | Desktop: step list, role and model on child rows                      |       |
-| 7     | Mobile: show and approve the brief                                    |       |
+| M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                   |       |
 
 A team assigns a provider and model to each kind of work. You talk to one lead agent. It writes down
 the goal, then hands work to the others through `delegate_task`.
@@ -107,6 +107,8 @@ Rules the server enforces in `delegateTask` when the thread has a team:
    the same text and not the lead's retelling.
 
 The brief is a card in the thread, with Approve, Edit and Request changes. Approving wakes the lead.
+Approval is also asked as an ordinary question in the thread, so a client without the card, such as
+today's phone app, can answer it.
 
 ## Flow
 
@@ -152,9 +154,10 @@ output, and the lead can rerun them.
 ## Desktop UI
 
 - **Settings → Teams**: the list of teams, with add, duplicate, delete and "use by default".
-- **Team editor**: name, Auto or Fixed, plan approval, limits, and one row per role. Each row has a
-  model picker covering every enabled provider, that model's own options (such as effort), and
-  optional instructions. Reuse the composer's model picker rather than building a second one.
+- **Team editor**: name, lead, and one row per role with a model picker covering every enabled provider,
+  that model's own options (such as effort), and optional instructions. Changes save at once. Auto or
+  Fixed, plan approval and the limits are added with the stages that enforce them (5b, 6b), so that no
+  switch does nothing.
 - A role row warns when its provider is disabled or signed out, its model is gone, or read-only is not
   enforced there. A role can be left empty; the lead then does that work itself.
 - **Project settings**: use the global default, another team, or none.
@@ -178,7 +181,7 @@ Each one is usable by itself.
    with the desktop brief card.
 6. **Review loop.** Structured verdict per "done when", round limit, and Fixed order, with the desktop
    step list.
-7. **Mobile.** Show the brief and approve it. Editing teams stays on desktop.
+7. **Phone.** Its own plan, [12-mobile-teams.md](12-mobile-teams.md).
 
 After chunk 4 you can try your example team, set up entirely in the app. Chunk 5 adds the enforced
 goal and approval.

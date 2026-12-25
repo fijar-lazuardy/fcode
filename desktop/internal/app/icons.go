@@ -73,6 +73,7 @@ var (
 	iconGauge          = mustIcon("gauge")
 	iconWrench         = mustIcon("wrench")
 	iconTicket         = mustIcon("ticket")
+	iconUsers          = mustIcon("users")
 	iconTrendingUp     = mustIcon("trending-up")
 	iconTrendingDown   = mustIcon("trending-down")
 	iconLock           = mustIcon("lock")

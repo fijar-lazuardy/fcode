@@ -48,10 +48,14 @@ type modelSetting struct {
 	selected   func(c *state.Config) *state.ModelSelection
 	offers     func(p state.Provider) bool
 	automatic  string // what no choice means; empty offers none
-	gone       string // what happens while the model is unavailable
-	off        func() bool
-	save       func(value any)
+	// automaticName is what no choice is called, "Automatic" when empty.
+	automaticName string
+	gone          string // what happens while the model is unavailable
+	off           func() bool
+	save          func(value any)
 }
+
+func (m modelSetting) noChoice() string { return firstNonEmpty(m.automaticName, "Automatic") }
 
 type shownModel struct {
 	usable                         bool
@@ -62,7 +66,7 @@ func (a *App) shownModel(e *Env, m modelSetting) func() shownModel {
 	return live(a, func() shownModel {
 		sel := m.selected(&e.config)
 		if sel == nil {
-			return shownModel{usable: true, name: "Automatic", detail: m.automatic}
+			return shownModel{usable: true, name: m.noChoice(), detail: m.automatic}
 		}
 		p, model, ok := e.config.Model(*sel)
 		out := shownModel{usable: ok && p.Usable(), instance: sel.InstanceID, driver: p.Driver, name: model.DisplayName(), detail: firstNonEmpty(p.Name(), sel.InstanceID)}
@@ -154,7 +158,7 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 						if setting.automatic == "" {
 							return
 						}
-						defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted)) },
+						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted)) },
 							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
 					}, func() {
 						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {

@@ -114,6 +114,7 @@ type Config struct {
 	DefaultModel *ModelSelection
 	Editors      []string
 
+	DefaultTeam         string            // id of the team new threads lead; "" for none
 	DefaultRuntimeMode  string            // for new threads; "" when the server did not say
 	ProjectRuntimeModes map[string]string // the project's own default, by project id
 	Policy              *ManagedPolicy
@@ -132,7 +133,8 @@ type Config struct {
 	instances       map[string]instanceSettings
 	projectsFolded  bool // project defaults live only in the settings now
 	modelVisibility map[string]modelPreferences
-	scripts         []Script // of every project without its own
+	agentTeams      map[string]json.RawMessage // nil from a server without them
+	scripts         []Script                   // of every project without its own
 	scriptOverrides map[string]json.RawMessage
 	worktreeCleanup json.RawMessage
 	storageCleanup  CleanupRules
@@ -196,6 +198,8 @@ type modelPreferences struct {
 type configSettings struct {
 	DefaultModelSelection    *ModelSelection             `json:"defaultModelSelection"`
 	DefaultRuntimeMode       string                      `json:"defaultRuntimeMode"`
+	AgentTeams               map[string]json.RawMessage  `json:"agentTeams"`
+	DefaultAgentTeamID       string                      `json:"defaultAgentTeamId"`
 	UsageModelFilter         json.RawMessage             `json:"usageModelFilter"`
 	ProjectSettingsOverrides map[string]projectOverrides `json:"projectSettingsOverrides"`
 	ProviderInstances        map[string]instanceSettings `json:"providerInstances"`
@@ -215,6 +219,7 @@ type configSettings struct {
 
 func (c *Config) applySettings(s configSettings) {
 	c.DefaultModel, c.DefaultRuntimeMode = s.DefaultModelSelection, s.DefaultRuntimeMode
+	c.agentTeams, c.DefaultTeam = s.AgentTeams, s.DefaultAgentTeamID
 	c.UsageModelFilter, c.Favorites = s.UsageModelFilter, s.Favorites
 	c.projectsFolded, c.modelVisibility = s.ProjectSettingsFolded, s.ProviderModelPreferences
 	c.instances = s.ProviderInstances

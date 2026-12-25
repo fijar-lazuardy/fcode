@@ -96,6 +96,7 @@ type settingsForm struct {
 	snooze        *snoozePresetForm             // the preset being edited or added
 	serverScripts map[string]*serverScriptState // default script editor state, by environment id
 	providers     providersForm
+	team          teamForm
 	err           string
 }
 
@@ -113,6 +114,7 @@ func (a *App) openSettings() {
 
 func (a *App) showSettingsPage(title string) {
 	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+	a.settings.team = teamForm{}
 	clear(a.settings.failed)
 	for _, e := range a.envs {
 		if title == scheduledTasksPage {
@@ -179,6 +181,7 @@ var settingsGroups = []settingsGroup{
 		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
 		{threadsPage, iconMessage, (*App).threadSettings},
 		{providersPage, iconSparkles, (*App).providerSettings},
+		{teamsPage, iconUsers, (*App).teamSettings},
 		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
