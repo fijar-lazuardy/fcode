@@ -1,5 +1,8 @@
 # 12 — Teams on the phone
 
+> On hold since 2026-12-25. The phone app is to be revamped first, perhaps in its own folder and with
+> parts left out. Plan that before any stage below.
+
 Status: **planned (2026-12-25)**. Follows [11-agent-teams.md](11-agent-teams.md). Goal: start and steer
 team work from an Android phone, with the desktop off.
 
