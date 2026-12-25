@@ -79,6 +79,8 @@ function track(environmentId: EnvironmentId, streamed: ServerSettings): Tracked 
         state.unshown.length > 0
           ? (rebase(state.streamed, next, state.newest) as ServerSettings)
           : next;
+      // The stream may skip an echo; once it shows all our saves, none is left to wait for.
+      if (Equal.equals(state.newest, next)) state.unshown = [];
     }
     state.streamed = next;
     state.during.push(next);
@@ -141,7 +143,8 @@ export function writeTeamSettings(
       };
     }
     const state = track(environmentId, streamed);
-    const patch = change(state.newest);
+    const sentFrom = state.newest;
+    const patch = change(sentFrom);
     if (patch === null) return { status: "gone" };
     state.during = [];
     const result = await runAtomCommand(
@@ -161,8 +164,10 @@ export function writeTeamSettings(
       state.during.some((settings) => Equal.equals(settings, answer)) ||
       (state.unshown.length === 0 && Equal.equals(state.streamed, answer));
     if (!shown) {
-      state.unshown.push(answer);
-      state.newest = answer;
+      // What the stream brought meanwhile may be newer than this answer.
+      state.newest = rebase(sentFrom, state.newest, answer) as ServerSettings;
+      if (Equal.equals(state.newest, state.streamed)) state.unshown = [];
+      else state.unshown.push(answer);
       publish(environmentId, state);
     }
     return { status: "saved" };

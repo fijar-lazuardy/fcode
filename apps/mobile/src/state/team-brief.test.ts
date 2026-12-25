@@ -85,8 +85,14 @@ describe("drafts and newer plans", () => {
 describe("seeing the newer plan", () => {
   it("keeps written feedback, ready to send against the new revision", () => {
     const draft = { ...newTeamBriefDraft(brief, requestId, false), feedback: "Smaller" };
-    const seen = seeNewTeamPlan(draft, revised);
-    expect(seen).toMatchObject({ base: revised, feedback: "Smaller", editing: false });
+    const next = "request-2" as RuntimeRequestId;
+    const seen = seeNewTeamPlan(draft, revised, next);
+    expect(seen).toMatchObject({
+      requestId: next,
+      base: revised,
+      feedback: "Smaller",
+      editing: false,
+    });
     expect(teamBriefAnswerInput(threadId, revised, "request_changes", seen)).toMatchObject({
       revisionId: "rev-2",
       feedback: "Smaller",
@@ -95,7 +101,7 @@ describe("seeing the newer plan", () => {
 
   it("drops an edited version of the old plan", () => {
     const draft = edit(newTeamBriefDraft(brief, requestId, true), "Mine");
-    expect(seeNewTeamPlan(draft, revised)).toBeNull();
+    expect(seeNewTeamPlan(draft, revised, requestId)).toBeNull();
   });
 });
 

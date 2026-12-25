@@ -121,7 +121,8 @@ function PairingForm({
       setHostInput(pairing.host);
       setCodeInput(pairing.code);
     } else {
-      setHostInput(value);
+      // These can hide the real host, so such a paste shows it at once.
+      setHostInput(/[@?\\]/.test(value) ? pairing.host : value);
     }
     clearError();
   };

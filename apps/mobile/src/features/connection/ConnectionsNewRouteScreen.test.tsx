@@ -151,6 +151,10 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+
+    // The name before "@" is not where the request goes, so it never stays in the box.
+    enter(address, "https://trusted.local@evil.example");
+    expect(address.value).toBe("https://evil.example");
   } finally {
     act(() => root.unmount());
   }

@@ -282,6 +282,22 @@ describe("writeTeamSettings", () => {
     expect(teamOn(a)).toEqual({ ...mixed, name: "Ours", flow: "fixed", maxParallel: 2 });
   });
 
+  it("keeps a change made elsewhere that the stream brings, with ours, before our answer", async () => {
+    const [a] = servers2();
+    mocks.held = [];
+    const first = writeTeamSettings(a, rename("Ours"));
+    await vi.waitFor(() => expect(mocks.held).toHaveLength(1));
+    stream(
+      a,
+      changeElsewhere(a, (team) => ({ ...team, flow: "fixed" })),
+    );
+    mocks.held[0]!();
+    await first;
+    mocks.held = null;
+    await writeTeamSettings(a, parallel(2));
+    expect(teamOn(a)).toEqual({ ...mixed, name: "Ours", flow: "fixed", maxParallel: 2 });
+  });
+
   it("keeps the save before a refused one", async () => {
     const [a] = servers2();
     await writeTeamSettings(a, rename("Renamed"));

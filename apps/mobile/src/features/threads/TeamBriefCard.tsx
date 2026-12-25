@@ -182,7 +182,7 @@ export function TeamBriefCard(props: TeamBriefCardProps) {
               size="compact"
               label={gt("See the new plan")}
               onPress={() => {
-                setTeamBriefDraft(threadKey, seeNewTeamPlan(draft, brief));
+                setTeamBriefDraft(threadKey, seeNewTeamPlan(draft, brief, requestId));
                 clearTeamBriefError(threadKey);
               }}
             />
@@ -190,7 +190,7 @@ export function TeamBriefCard(props: TeamBriefCardProps) {
               <Button
                 size="compact"
                 label={gt("Keep my version")}
-                onPress={() => patchDraft((latest) => ({ ...latest, base: brief }))}
+                onPress={() => patchDraft((latest) => ({ ...latest, base: brief, requestId }))}
               />
             ) : null}
           </View>

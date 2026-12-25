@@ -110,10 +110,11 @@ export function currentTeamBriefDraft(
 export function seeNewTeamPlan(
   draft: TeamBriefDraft,
   brief: AgentTeamBrief,
+  requestId: RuntimeRequestId,
 ): TeamBriefDraft | null {
   return draft.editing
     ? null
-    : { ...newTeamBriefDraft(brief, draft.requestId, false), feedback: draft.feedback };
+    : { ...newTeamBriefDraft(brief, requestId, false), feedback: draft.feedback };
 }
 
 /**
