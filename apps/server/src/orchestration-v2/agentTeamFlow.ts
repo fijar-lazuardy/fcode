@@ -144,6 +144,8 @@ const skipTime = (skip: AgentTeamStepSkip): number => Date.parse(skip.skippedAt)
 
 export interface TeamPiece {
   readonly done: ReadonlySet<string>;
+  /** The done steps the user skipped and nobody did. */
+  readonly skipped: ReadonlySet<string>;
   /** The user's skips after this count for the piece. */
   readonly skipAfter: number;
   /** When its last step was done or skipped. A later skip is for the next piece. */
@@ -173,6 +175,7 @@ export function currentTeamPiece(
   let skipAfter = -Infinity;
   for (;;) {
     const done = new Set<string>();
+    const skipped = new Set<string>();
     let end = -Infinity;
     let worked = false;
     for (const step of steps) {
@@ -184,27 +187,35 @@ export function currentTeamPiece(
         .map(skipTime);
       if (taskTimes.length + skipTimes.length === 0) continue;
       done.add(step);
+      if (taskTimes.length === 0) skipped.add(step);
       worked ||= taskTimes.length > 0;
       end = Math.max(end, Math.min(...taskTimes, ...skipTimes));
     }
     if (steps.length === 0 || done.size < steps.length) {
-      return { done, skipAfter, finishedAt: null };
+      return { done, skipped, skipAfter, finishedAt: null };
     }
     // Skipping every step is for the message that follows, not the end of a piece.
     const asked = worked ? end : firstMessageAfter(end);
-    if (asked === Infinity) return { done, skipAfter, finishedAt: null };
+    if (asked === Infinity) return { done, skipped, skipAfter, finishedAt: null };
     const finishedAt = Math.max(start, end, asked);
     const next = firstMessageAfter(finishedAt);
-    if (next === Infinity) return { done, skipAfter, finishedAt };
+    if (next === Infinity) return { done, skipped, skipAfter, finishedAt };
     start = next;
     skipAfter = finishedAt;
   }
 }
 
+const mayBeSkipped = ({ team, thread, role }: TeamFlowRequest): boolean =>
+  team.flow === "fixed" && (thread.teamSkips ?? []).some((skip) => skip.step === role);
+
 function orderRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string | undefined {
   const before = stepsBefore(input);
-  if (before.length === 0) return undefined;
-  const { done } = currentTeamPiece(input, history);
+  if (before.length === 0 && !mayBeSkipped(input)) return undefined;
+  const { done, skipped } = currentTeamPiece(input, history);
+  // How the lead learns of the skip.
+  if (input.role !== undefined && skipped.has(input.role)) {
+    return `The user skipped the "${input.role}" step for this work. Go on without it, and hand out the next step if there is one.`;
+  }
   const missing = before.filter((step) => !done.has(step));
   if (missing.length === 0) return undefined;
   const held =
@@ -269,7 +280,7 @@ export const loadTeamDelegationRefusal = <E, R>(
   input: TeamFlowRequest,
   history: Effect.Effect<TeamFlowHistory, E, R>,
 ): Effect.Effect<string | undefined, E, R> =>
-  stepsBefore(input).length === 0 && !roundsNeedHistory(input)
+  stepsBefore(input).length === 0 && !mayBeSkipped(input) && !roundsNeedHistory(input)
     ? Effect.undefined
     : Effect.map(history, (rows) => teamDelegationRefusal(input, rows));
 

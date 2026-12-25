@@ -352,6 +352,25 @@ describe("agentTeamFlow order", () => {
     assert.deepEqual([...piece([10, 12]).done], ["research"]);
   });
 
+  it.effect("tells the lead a step is skipped, unless it was done or the piece is over", () =>
+    Effect.gen(function* () {
+      const asks = (tasks: ReadonlyArray<TeamFlowTask>, messages: ReadonlyArray<number> = []) =>
+        loadTeamDelegationRefusal(
+          {
+            team: fixed,
+            thread: { ...thread, teamSkips: [skip("research", 2)] },
+            tasks,
+            role: "research",
+            writable: false,
+          },
+          Effect.succeed(history(messages.map((at) => userMessage(at)))),
+        );
+      assert.include(yield* asks([]), 'The user skipped the "research" step');
+      assert.isUndefined(yield* asks([research]));
+      assert.isUndefined(yield* asks([plan, built, reviewed], [9]));
+    }),
+  );
+
   it("drops skips of an earlier piece, of another team and of a rewound run", () => {
     const done = (teamSkips: ReadonlyArray<ReturnType<typeof skip>>, rows = history()) => [
       ...currentTeamPiece({ team: fixed, thread: { ...thread, teamSkips }, tasks: [] }, rows).done,

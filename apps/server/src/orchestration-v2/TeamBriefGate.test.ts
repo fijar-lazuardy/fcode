@@ -2763,6 +2763,7 @@ it.layer(makeLayer(flowTeams))("TeamFlow", (it) => {
       yield* skip(lead.threadId, "after all", "research");
       yield* tick;
       const next = yield* nextTurn(lead, "Now something else");
+      yield* refusedWith(request(next, "research", "research"), "The user skipped the");
       yield* refusedWith(request(next, "build-2", "implementation"), "waits for: plan.");
       yield* work(next, "plan-2", "plan");
       yield* request(next, "build-2", "implementation");

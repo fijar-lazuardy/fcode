@@ -57,3 +57,44 @@ it("adds the plan approval instructions only when planApproval is on", () => {
   expect(off).not.toContain("put the plan in `team_brief`");
   expect(off).not.toContain("The user sees the plan in the approval question");
 });
+
+it("tells a Fixed team about its order, and an Auto team nothing of skipping", () => {
+  expect(agentTeamInstructions({ ...team, flow: "fixed" })).toContain(
+    "only the user can skip a step",
+  );
+  expect(agentTeamInstructions({ ...team, flow: "auto" })).not.toContain("skip a step");
+});
+
+it("states the team's limit on new work after a failed review", () => {
+  const limited = (maxReviewRounds: number) => agentTeamInstructions({ ...team, maxReviewRounds });
+  expect(limited(0)).toContain("start no task that changes files");
+  expect(limited(0)).not.toContain("gives new rounds");
+  expect(limited(1)).toContain("at most 1 more task may change files");
+  expect(limited(2)).toContain("at most 2 more tasks may change files");
+});
+
+it("speaks of verdicts only with a review role, and of rounds only with implementation too", () => {
+  const alone = agentTeamInstructions({ ...team, roles: { review: member } });
+  expect(alone).toContain("No verdict is neither pass nor fail");
+  expect(alone).toContain("Fix what it finds yourself.");
+  expect(alone).not.toContain("After a failed or unverified check");
+
+  const { review: _review, ...others } = team.roles;
+  const none = agentTeamInstructions({
+    ...team,
+    roles: { research: member, implementation: member, advisor: member, ...others },
+  });
+  expect(none).not.toMatch(/review|verdict|verified|rounds/i);
+});
+
+it("names no steps or implementation that the team does not have", () => {
+  for (const flow of ["auto", "fixed"] as const) {
+    const text = agentTeamInstructions({
+      ...team,
+      flow,
+      planApproval: true,
+      roles: { advisor: member },
+    });
+    expect(text).not.toMatch(/in this order|steps in order|an implementation/);
+  }
+});

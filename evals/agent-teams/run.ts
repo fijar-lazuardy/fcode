@@ -58,6 +58,8 @@ const settingsFor = (entry: Case) => {
         name: "Eval",
         lead,
         planApproval: false,
+        ...(entry.flow === undefined ? {} : { flow: entry.flow }),
+        ...(entry.maxReviewRounds === undefined ? {} : { maxReviewRounds: entry.maxReviewRounds }),
         roles: {
           research: member,
           plan: member,
@@ -85,7 +87,17 @@ function readOutcome(home: string, changedFiles: number): Outcome {
       .all()
       .map((row) => parse(row["json"]));
     const root = threads.find((thread) => thread["lineage"]?.parentThreadId == null);
-    if (root === undefined) return { reply: "", delegated: [], nativeSubagents: 0, leadEdits: 0 };
+    if (root === undefined) {
+      return {
+        reply: "",
+        lastReply: "",
+        delegated: [],
+        verdicts: [],
+        refused: 0,
+        nativeSubagents: 0,
+        leadEdits: 0,
+      };
+    }
     const items = database
       .prepare(
         "SELECT payload_json AS json FROM orchestration_v2_projection_turn_items WHERE thread_id = ? ORDER BY ordinal",
@@ -95,11 +107,27 @@ function readOutcome(home: string, changedFiles: number): Outcome {
     const ours = items.filter(
       (item) => item["type"] === "subagent" && item["origin"] === "app_owned",
     );
+    const replies = items
+      .filter((item) => item["type"] === "assistant_message")
+      .map((item) => String(item["text"]));
+    const verdicts = database
+      .prepare(
+        "SELECT payload_json AS json FROM orchestration_v2_projection_subagents WHERE thread_id = ? AND origin = 'app_owned' ORDER BY started_at",
+      )
+      .all(root["id"])
+      .flatMap((row) => parse(row["json"])["reviewVerdict"]?.outcome ?? []);
     return {
-      reply: items
-        .filter((item) => item["type"] === "assistant_message")
-        .map((item) => item["text"])
-        .join("\n\n"),
+      reply: replies.join("\n\n"),
+      lastReply: replies.at(-1) ?? "",
+      verdicts,
+      // The refusal comes back as a tool's result, in whatever shape the provider records it.
+      refused: items.filter(
+        (item) =>
+          item["type"] !== "assistant_message" &&
+          /follows its steps in order, and|A review failed, and this team allows/.test(
+            JSON.stringify(item),
+          ),
+      ).length,
       delegated: ours.map((item) => ({
         role: /Act as the (\w+) sub-agent/.exec(item["prompt"] ?? "")?.[1] ?? "none",
         model:

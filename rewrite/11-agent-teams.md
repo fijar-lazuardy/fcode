@@ -23,8 +23,8 @@ and read its section under Chunks.
 | 5b    | Desktop: brief card                                                 | done  |
 | 6a-1  | Server: review verdicts                                             | done  |
 | 6a-2  | Server: round limit, Fixed order, skip, reviews wait for writers    | done  |
-| 6a-3  | Lead instructions and evals for these rules                         | next  |
-| 6b    | Desktop: step list, role and model on child rows                    |       |
+| 6a-3  | Lead instructions and evals for these rules                         | done  |
+| 6b    | Desktop: step list, role and model on child rows                    | next  |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
 
 The aim is a self-hosted alternative to Ampcode that uses your own subscriptions.
@@ -51,7 +51,7 @@ To finish: start a server with its own `--base-dir`, `fcode thread start --wait`
 `$.access` to `read-only` in that server's `orchestration_v2_projection_threads.payload_json`, then
 `fcode thread send --wait` the attempts. After 2b a team role does this without touching the database.
 
-A read-only Claude has no shell, so it cannot run `git diff`. Give a reviewer the diff in its task (6a).
+A read-only Claude has no shell, so it cannot run `git diff`. Give a reviewer the diff in its task.
 
 ### 4 results (2026-12-25)
 
@@ -167,11 +167,35 @@ Left out on purpose: a running writer is not stopped when the brief changes, the
 to a finished writer is not gated yet. An agent with a shell and your credentials can act as a client. While a
 question is open, a thread stopped by a usage limit does not resume by itself, as with any question.
 
+### 6a design (2026-12-25)
+
+Built. A full run with a Haiku team and a real Neon reviewer went through not verified, fail, stop, the
+user's reply, pass, and a skipped step.
+
+- **Verdict**: a review's run declares a result schema made from the brief's "done when", and the
+  reviewer hands it in with `t3_submit_output`. The server derives the outcome. The checks are read back
+  from the run's own schema, so a brief changed during the review does not change what was judged.
+- **No verdict** is stored as `missing`: neither pass nor fail. A follow-up to a reviewer is a
+  conversation and gives none. Neon ends its turn silently after a refused edit, which ends this way.
+- **Not verified** completes the review step, because a read-only reviewer often cannot run tests and a
+  Fixed team would be stuck. It still starts the count of rounds, so the lead cannot loop on it.
+- **Rounds and order are worked out from stored rows** each time, never from a counter. After a failed
+  review every task the lead starts that can change files counts, however it ends.
+- **The user steps in** with a message, an answer or a plan decision that came over their own connection.
+  `fcode thread send` does not count, because an agent with a shell can run it too.
+- **A piece of work** ends when every step is done or skipped, and the user's next message starts another.
+  `briefRevisionId` cannot mark it: adding a plan or editing the brief changes it midway.
+- **A skip** belongs to the piece it was made in, or to the next one if that piece had ended. The server
+  refuses a skipped step, which is how the lead learns of the skip.
+
+For 6b: the stored skips include those of earlier pieces, so a client cannot tell which hold. The server
+should send the step list with its state.
+
 ## Flow
 
 - **Auto**: the lead picks roles. It may skip any of them for a small fix. Rules 1–4 still apply.
 - **Fixed**: an ordered list, by default research → plan → implementation → review. The server refuses
-  a role whose earlier steps have not completed. You can skip a step from the card; the lead cannot.
+  a role whose earlier steps have not completed. You can skip a step (the button comes in 6b); the lead cannot.
 - The **advisor** is not a step. In either flow the lead may ask it about a hard decision: a choice
   between approaches, a bug nobody can explain, or a reviewer and implementer who disagree. The lead
   still decides, or you do if the goal or plan would change. It never approves each step.
@@ -260,6 +284,11 @@ Later: a backup model per role, usage per role, two implementers racing in workt
 
 - The gate covers `delegate_task`. The lead can still edit files itself, or use its provider's native
   subagents. Instructions discourage it; only a read-only lead would prevent it.
+- Dropping a request halfway and asking for something else keeps the steps already done. A new thread
+  starts clean.
+- A message from an unrelated thread to a finished writer does not hold back a review.
+- A task on another machine follows the order and the rounds but holds back no review here. A message to a
+  finished one counts as a round and is not refused.
 - Children start without the thread's history. Bad briefs give bad results.
 - One request spends several subscriptions. The caps bound the number of children, not their usage.
 - Children on a linked environment use that machine's providers. Teams are local-only at first.
