@@ -31,7 +31,7 @@ stage ends in a commit with its checks passing.
 | 5     | Icons                                                                                           | done  |
 | 6     | Teams groundwork                                                                                | done  |
 | 7     | Team picker                                                                                     | done  |
-| 8     | Brief card                                                                                      |       |
+| 8     | Brief card                                                                                      | done  |
 | 9     | Steps, verdicts and child rows                                                                  |       |
 | 10    | Teams settings                                                                                  |       |
 | 11    | Notifications from the own server (Android background service, no push service; off by default) |       |

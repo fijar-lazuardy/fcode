@@ -188,6 +188,8 @@ import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
+import { TeamBriefCard } from "./TeamBriefCard";
+import { useTeamPlanBrief } from "./useTeamPlanBrief";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import {
@@ -997,6 +999,12 @@ function ThreadDetailBody(
   } | null>(null);
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
+  // A team's plan approval shows as its own card in the question's place.
+  const teamPlanBrief = useTeamPlanBrief({
+    threadRef: props.selectedThreadDetailRef,
+    serverConfig: props.serverConfig,
+    requestId: activeUserInputRequestId,
+  });
   const composerSlotHidden =
     activeUserInputRequestId !== null || props.creationState?.kind === "failed";
   const pendingMessageEditBlocked =
@@ -1851,7 +1859,30 @@ function ThreadDetailBody(
                             />
                           </Animated.ScrollView>
                         ) : null}
-                        {props.activePendingUserInput ? (
+                        {props.activePendingUserInput && teamPlanBrief ? (
+                          <TeamBriefCard
+                            key={selectedThreadKey}
+                            environmentId={props.environmentId}
+                            threadId={props.selectedThread.id}
+                            workspaceRoot={props.threadCwd}
+                            canOperateThread={props.canOperateThread}
+                            connected={props.connectionStateLabel === "connected"}
+                            request={props.activePendingUserInput}
+                            brief={teamPlanBrief}
+                            maxHeight={pendingUserInputMaxHeight}
+                            collapsed={userInputCollapsed}
+                            onToggleCollapsed={handleToggleUserInputCollapsed}
+                            onStopThread={props.onStopThread}
+                            cardProgress={userInputCardProgress}
+                            cardCoverage={userInputCardCoverage}
+                            onLayout={
+                              Platform.OS === "ios"
+                                ? (event) => userInputCardTop.set(event.nativeEvent.layout.y)
+                                : undefined
+                            }
+                            onInputFocusChange={handleOwnedInputFocusChange}
+                          />
+                        ) : props.activePendingUserInput ? (
                           <PendingUserInputCard
                             environmentId={props.environmentId}
                             threadId={props.selectedThread.id}

@@ -16,6 +16,7 @@ import {
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
 import type {
+  AgentTeamBrief,
   EnvironmentId,
   ModelSelection,
   ProjectId,
@@ -100,7 +101,15 @@ import { selectThreadModel } from "../../state/thread-model-selection";
 import { selectThreadTeam } from "../../state/thread-team-selection";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { agentTeamPicker, agentTeamSummary, type AgentTeamPicker } from "../../lib/agentTeams";
-import type { AgentTeamEntry } from "@t3tools/client-runtime/state/agent-teams";
+import {
+  agentTeamById,
+  supportsAgentTeams,
+  teamPlanStatus,
+  teamPlanStatusText,
+  type AgentTeamEntry,
+  type TeamPlanStatus,
+} from "@t3tools/client-runtime/state/agent-teams";
+import { TeamBriefText } from "./TeamBriefText";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -296,13 +305,23 @@ function SwitchRow(props: {
 type ThreadSettingsSubmenuPage =
   | { readonly kind: "descriptor"; readonly id: string }
   | { readonly kind: "runtime" }
-  | { readonly kind: "team" };
+  | { readonly kind: "team" }
+  | { readonly kind: "plan" };
 
 type ThreadSettingsTeam = AgentTeamPicker & {
   readonly onSelect: (team: AgentTeamEntry | null) => void;
 };
 
+/** What the thread's own team is after. */
+type ThreadSettingsTeamPlan = {
+  readonly brief: AgentTeamBrief;
+  readonly status: TeamPlanStatus | null;
+  readonly threadId: ThreadId;
+  readonly workspaceRoot: string | null;
+};
+
 type ThreadSettingsSessionProps = {
+  readonly teamPlan?: ThreadSettingsTeamPlan | null;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -346,6 +365,7 @@ type ThreadSettingsSessionValue = {
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   readonly team: ThreadSettingsTeam | null;
   readonly selectTeam: (team: AgentTeamEntry | null) => void;
+  readonly teamPlan: ThreadSettingsTeamPlan | null;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -679,6 +699,7 @@ function ThreadSettingsSessionProvider(
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
     team: props.team ?? null,
     selectTeam,
+    teamPlan: props.teamPlan ?? null,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
@@ -1068,6 +1089,19 @@ function ThreadSettingsOptionsItem(props: {
             />
           </Animated.View>
         ) : null}
+        {session.teamPlan ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <DisclosureRow
+              label={gt("Team plan")}
+              value={
+                session.teamPlan.status === null
+                  ? undefined
+                  : teamPlanStatusText(session.teamPlan.status, m)
+              }
+              onPress={() => props.onOpenSubmenu({ kind: "plan" })}
+            />
+          </Animated.View>
+        ) : null}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
             isLast
@@ -1334,6 +1368,30 @@ function ThreadSettingsChoiceContent(props: {
             }
           : null;
 
+  const plan = session.teamPlan;
+  if (props.submenu.kind === "plan" && plan && session.environmentId) {
+    return (
+      <ScrollView
+        className="flex-1 bg-sheet"
+        style={READABLE_WIDTH_STYLE}
+        contentContainerStyle={{ gap: 12, padding: 16, paddingBottom: insets.bottom + 12 }}
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        {plan.status === null ? null : (
+          <Text className="font-t3-bold text-base text-foreground">
+            {teamPlanStatusText(plan.status, m)}
+          </Text>
+        )}
+        <TeamBriefText
+          brief={plan.brief}
+          environmentId={session.environmentId}
+          threadId={plan.threadId}
+          workspaceRoot={plan.workspaceRoot}
+        />
+      </ScrollView>
+    );
+  }
+
   if (!submenuContent) {
     return <View className="flex-1 bg-sheet" />;
   }
@@ -1489,11 +1547,14 @@ function ThreadSettingsModelsScreen() {
             const title =
               submenu.kind === "team"
                 ? gt("Team")
-                : submenu.kind === "runtime"
-                  ? gt("Runtime", { $context: "agent permission mode setting" })
-                  : (session.displayedDescriptors.find(
-                      (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                    )?.label ?? gt("Option"));
+                : submenu.kind === "plan"
+                  ? gt("Team plan")
+                  : submenu.kind === "runtime"
+                    ? gt("Runtime", { $context: "agent permission mode setting" })
+                    : (session.displayedDescriptors.find(
+                        (descriptor) =>
+                          descriptor.type === "select" && descriptor.id === submenu.id,
+                      )?.label ?? gt("Option"));
             navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
           }}
         />
@@ -1615,9 +1676,25 @@ export function ExistingThreadSettingsRouteScreen({
     teamId: selectedThread.agentTeamId,
     operateDenied,
   });
+  // The thread's own brief; a child thread has none and never shows its parent's.
+  const projection = structure?.projection;
+  const brief = supportsAgentTeams(serverConfig) ? projection?.thread.teamBrief : undefined;
+  const teamPlan =
+    projection && brief && serverConfig
+      ? {
+          brief,
+          status: teamPlanStatus(
+            projection,
+            agentTeamById(serverConfig.settings.agentTeams, projection.thread.agentTeamId),
+          ),
+          threadId: selectedThread.id,
+          workspaceRoot: selectedThreadCwd,
+        }
+      : null;
 
   return (
     <ThreadSettingsPickerScreen
+      teamPlan={teamPlan}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
