@@ -750,6 +750,7 @@ describe("mobile composer drafts", () => {
           drafts: {
             "environment-1:thread-1": contextDraft(0, 2),
             "pending-task:edited": { text: "Edited task", attachments: [] },
+            "pending-task:gone": { text: "Edit of a sent task", attachments: [] },
           },
           queuedMessages: [
             queued("waiting", "thread-2", "Send later"),

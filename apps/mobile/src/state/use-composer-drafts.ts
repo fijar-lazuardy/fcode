@@ -836,10 +836,12 @@ export function decodePersistedComposerState(value: unknown): {
       mergeParkedDraft(
         drafts,
         message.creation ? restoredNewTaskDraftKey(message.messageId) : scopedThreadKey(message),
-        { ...parkedMessageDraft(message), ...edit },
+        restoreMissingComposerFileReferences({ ...parkedMessageDraft(message), ...edit }),
       );
     }
     for (const [key, draft] of Object.entries(parked)) {
+      // Its message is gone, so nothing could open this edit, yet it would hold its files.
+      if (key.startsWith("pending-task:")) continue;
       mergeParkedDraft(drafts, ...migrateLegacyNewTaskDraft(key, draft, now));
     }
   }

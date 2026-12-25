@@ -379,12 +379,16 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const signer = yield* Effect.serviceOption(DpopSigner.DpopSigner);
 
   // Provisioning retains the delegated onboarding operation spans.
   return ConnectionOnboarding.of({
     registerPairing: Effect.fnUntraced(
       function* (input) {
-        return yield* registerPairingConnection(input);
+        const register = registerPairingConnection(input);
+        return yield* Option.isSome(signer)
+          ? register.pipe(Effect.provideService(DpopSigner.DpopSigner, signer.value))
+          : register;
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
