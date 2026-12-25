@@ -1458,6 +1458,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
     Schema.Struct({ type: Schema.Literal("message") }),
     Schema.Struct({ type: Schema.Literal("not_resumable"), reason: Schema.String }),
   ]),
+  /** Only the user's own connection may answer; coordinating agents cannot. */
+  userOnly: Schema.optional(Schema.Boolean),
   createdAt: Schema.DateTimeUtc,
   resolvedAt: Schema.NullOr(Schema.DateTimeUtc),
   decision: Schema.optional(ProviderApprovalDecision),
@@ -3880,8 +3882,16 @@ const OrchestrationV2InternalCommand = Schema.Union([
     type: Schema.Literal("team_brief.set"),
     commandId: CommandId,
     threadId: ThreadId,
-    recordedInRunId: Schema.NullOr(RunId),
     ...AgentTeamBriefContent.fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("team_brief.answer"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    revisionId: TrimmedNonEmptyString,
+    decision: Schema.Literals(["approve", "request_changes"]),
+    feedback: Schema.optional(Schema.String),
+    brief: Schema.optional(AgentTeamBriefContent),
   }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
@@ -4149,6 +4159,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
+  answerTeamBrief: "orchestration.answerTeamBrief",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -4544,6 +4555,30 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
   },
 ) {}
 
+export const OrchestrationV2AnswerTeamBriefInput = Schema.Struct({
+  threadId: ThreadId,
+  revisionId: TrimmedNonEmptyString,
+  decision: Schema.Literals(["approve", "request_changes"]),
+  feedback: Schema.optional(Schema.String),
+  brief: Schema.optional(AgentTeamBriefContent),
+});
+export type OrchestrationV2AnswerTeamBriefInput = typeof OrchestrationV2AnswerTeamBriefInput.Type;
+
+export const OrchestrationV2AnswerTeamBriefResult = Schema.Struct({
+  revisionId: Schema.String,
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2AnswerTeamBriefResult = typeof OrchestrationV2AnswerTeamBriefResult.Type;
+
+export class OrchestrationV2AnswerTeamBriefError extends Schema.TaggedError<OrchestrationV2AnswerTeamBriefError>()(
+  "OrchestrationV2AnswerTeamBriefError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -4853,6 +4888,10 @@ export const OrchestrationV2RpcSchemas = {
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,
     output: OrchestrationV2ForceStopThreadResult,
+  },
+  answerTeamBrief: {
+    input: OrchestrationV2AnswerTeamBriefInput,
+    output: OrchestrationV2AnswerTeamBriefResult,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,

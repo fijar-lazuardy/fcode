@@ -114,7 +114,6 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           ? undefined
           : {
               revisionId: yield* randomUuidV4,
-              recordedInRunId: null,
               goal: sourceTeamBrief.goal,
               doneWhen: [...sourceTeamBrief.doneWhen],
               ...(sourceTeamBrief.limits === undefined ? {} : { limits: sourceTeamBrief.limits }),

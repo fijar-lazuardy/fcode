@@ -757,7 +757,6 @@ describe("teamBrief contracts", () => {
   it("stores teamBrief loosely on the app thread JSON schema and omits it from the shell", () => {
     const teamBrief = {
       revisionId: "rev-1",
-      recordedInRunId: "run-1",
       goal: "g".repeat(2_000),
       doneWhen: ["d".repeat(1_000)],
       limits: "l".repeat(3_000),
@@ -849,7 +848,6 @@ describe("teamBrief contracts", () => {
         type: "team_brief.set",
         commandId: "cmd-1",
         threadId: "thread-1",
-        recordedInRunId: null,
         goal: "Ship it",
         doneWhen: ["tests pass"],
       }),

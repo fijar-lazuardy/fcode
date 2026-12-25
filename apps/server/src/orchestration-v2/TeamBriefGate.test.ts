@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   type AgentTeam,
@@ -9,6 +11,9 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
   type RunId,
   RuntimeRequestId,
   ThreadId,
@@ -19,19 +24,31 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
+import * as EventStore from "./EventStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { UserOnlyRequestAnswerAllowed } from "./UserOnlyRequestAnswer.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
 const teamId = AgentTeamId.make("team-1");
+const team2Id = AgentTeamId.make("team-2");
+const teamToggleId = AgentTeamId.make("team-toggle");
+const teamNoApprovalId = AgentTeamId.make("team-no-approval");
 const team: AgentTeam = {
   name: "Core",
   lead: modelSelection,
@@ -48,6 +65,9 @@ const team: AgentTeam = {
   maxParallel: 2,
   maxReviewRounds: 2,
 };
+const team2: AgentTeam = { ...team, name: "Other" };
+const teamToggle: AgentTeam = { ...team, name: "Toggle", planApproval: true };
+const teamNoApproval: AgentTeam = { ...team, name: "Fast", planApproval: false };
 
 const adapter = {
   instanceId,
@@ -60,15 +80,41 @@ const adapter = {
 const makeLayer = (agentTeams: Record<string, AgentTeam>) => {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerSettings = ServerSettings.layerTest({ agentTeams }).pipe(Layer.orDie);
+  const layerStores = Layer.mergeAll(
+    EventStore.layer,
+    ProjectionStore.layer,
+    CommandReceiptStore.layer,
+  ).pipe(Layer.provide(layerDatabase));
+  const layerReplay = ProviderReplayHarness.layerWithRegistry(
+    { name: "team-brief-gate" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false, serverSettingsLayer: layerSettings },
+  );
+  const layerIngestor = ProviderEventIngestor.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstance: () => Effect.undefined,
+        }),
+        layerStores,
+        layerReplay,
+        IdAllocator.layer,
+        ThreadCommandExecutor.layer,
+        GitVcsDriver.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "team-brief-gate-git-" })),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+  );
   return Layer.mergeAll(
     layerDatabase,
     layerSettings,
-    CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
-    ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-    ProviderReplayHarness.layerWithRegistry(
-      { name: "team-brief-gate" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
-      { databaseLayer: layerDatabase, runEffectWorker: false, serverSettingsLayer: layerSettings },
+    layerStores,
+    layerReplay,
+    layerIngestor,
+    ProviderRuntimeRecoveryService.layer.pipe(
+      Layer.provide(Layer.mergeAll(layerReplay, layerSettings, IdAllocator.layer, layerStores)),
     ),
   );
 };
@@ -114,7 +160,6 @@ const startParentWithActiveRun = (
 const recordBrief = (
   threadId: ThreadId,
   commandId: string,
-  recordedInRunId: RunId | null,
   overrides?: {
     readonly goal?: string;
     readonly doneWhen?: ReadonlyArray<string>;
@@ -128,7 +173,6 @@ const recordBrief = (
       type: "team_brief.set",
       commandId: CommandId.make(commandId),
       threadId,
-      recordedInRunId,
       goal: overrides?.goal ?? "Ship feature X",
       doneWhen: overrides?.doneWhen ?? ["Tests pass"],
       ...(overrides?.limits === undefined ? {} : { limits: overrides.limits }),
@@ -197,14 +241,21 @@ const finishSubagent = (parentThreadId: ThreadId, subagentId: NodeId) =>
     });
   });
 
-it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
+it.layer(
+  makeLayer({
+    [teamId]: team,
+    [team2Id]: team2,
+    [teamToggleId]: teamToggle,
+    [teamNoApprovalId]: teamNoApproval,
+  }),
+)("TeamBriefGate", (it) => {
   it.effect("refuses team_brief.set without a team and records no rejected receipt", () =>
     Effect.gen(function* () {
       const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
       const threadId = ThreadId.make("thread:no-team");
-      const { runId } = yield* startParentWithActiveRun(threadId);
+      yield* startParentWithActiveRun(threadId);
       const commandId = CommandId.make("brief:no-team");
-      const error = yield* recordBrief(threadId, commandId, runId).pipe(Effect.flip);
+      const error = yield* recordBrief(threadId, commandId).pipe(Effect.flip);
       assert.equal(error._tag, "OrchestratorTeamDelegationRefusedError");
       assert.equal(
         error.message,
@@ -221,9 +272,11 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("thread:brief-rev");
-        const { runId } = yield* startParentWithActiveRun(threadId, { agentTeamId: teamId });
+        const { runId } = yield* startParentWithActiveRun(threadId, {
+          agentTeamId: teamNoApprovalId,
+        });
 
-        const first = yield* recordBrief(threadId, "brief:1", runId, {
+        const first = yield* recordBrief(threadId, "brief:1", {
           goal: "Ship feature X",
           doneWhen: ["Tests pass"],
           limits: "No mobile changes",
@@ -232,7 +285,6 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
         assert.equal(first.storedEvents.length, 1);
         assert.equal(first.storedEvents[0]?.event.type, "thread.metadata-updated");
         const brief1 = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
-        assert.equal(brief1.recordedInRunId, runId);
 
         // Simulate an existing decision/pending request to verify edits clear them.
         const now = yield* DateTime.now;
@@ -263,7 +315,7 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
           ],
         });
 
-        const unchanged = yield* recordBrief(threadId, "brief:2", runId, {
+        const unchanged = yield* recordBrief(threadId, "brief:2", {
           goal: "  Ship feature X  ",
           doneWhen: [" Tests pass "],
           limits: "  No mobile changes ",
@@ -274,7 +326,7 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
           .teamBrief!;
         assert.equal(afterUnchanged.revisionId, brief1.revisionId);
 
-        const changed = yield* recordBrief(threadId, "brief:3", runId, {
+        const changed = yield* recordBrief(threadId, "brief:3", {
           goal: "Ship feature X",
           doneWhen: ["Tests pass"],
           limits: "No mobile changes",
@@ -293,7 +345,9 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
       const threadId = ThreadId.make("thread:no-brief");
-      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, { agentTeamId: teamId });
+      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+        agentTeamId: teamId,
+      });
       const commandId = CommandId.make("delegate:before-brief");
 
       const refused = yield* delegate({
@@ -313,7 +367,7 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).subagents.length, 0);
       assert.isTrue(Option.isNone(yield* receipts.getByCommandId(commandId)));
 
-      yield* recordBrief(threadId, "brief:retry-unlock", runId, {
+      yield* recordBrief(threadId, "brief:retry-unlock", {
         goal: "Ship X",
         doneWhen: ["Tests pass"],
         limits: "No mobile",
@@ -350,8 +404,10 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
       const threadId = ThreadId.make("thread:max-parallel");
-      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, { agentTeamId: teamId });
-      yield* recordBrief(threadId, "brief:parallel", runId);
+      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+        agentTeamId: teamId,
+      });
+      yield* recordBrief(threadId, "brief:parallel");
 
       yield* delegate({
         commandId: "del:p1",
@@ -412,9 +468,9 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
         const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
         const threadId = ThreadId.make("thread:one-writer");
         const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
-          agentTeamId: teamId,
+          agentTeamId: teamNoApprovalId,
         });
-        yield* recordBrief(threadId, "brief:writer", runId);
+        yield* recordBrief(threadId, "brief:writer");
 
         const [first, second] = yield* Effect.all(
           [
@@ -469,7 +525,9 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("thread:other-role");
-      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, { agentTeamId: teamId });
+      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+        agentTeamId: teamNoApprovalId,
+      });
       const parent = { parentThreadId: threadId, parentRunId: runId, parentNodeId: nodeId };
       yield* delegate({ ...parent, commandId: "del:other", role: "general", task: "Anything" });
       const [other] = (yield* orchestrator.getThreadProjection(threadId)).subagents;
@@ -477,7 +535,7 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
       assert.equal(other?.prompt, "Anything");
       assert.isUndefined(other?.briefRevisionId);
 
-      yield* recordBrief(threadId, "brief:other", runId);
+      yield* recordBrief(threadId, "brief:other");
       const refused = yield* delegate({
         ...parent,
         commandId: "del:other-writer",
@@ -504,11 +562,16 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("thread:followups");
         const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
-          agentTeamId: teamId,
+          agentTeamId: teamNoApprovalId,
         });
-        yield* recordBrief(threadId, "brief:followups", runId);
+        yield* recordBrief(threadId, "brief:followups");
         const parent = { parentThreadId: threadId, parentRunId: runId, parentNodeId: nodeId };
-        const reader = { ...parent, role: "research", access: "read-only", task: "Read" } as const;
+        const reader = {
+          ...parent,
+          role: "research",
+          access: "read-only",
+          task: "Read",
+        } as const;
         const writer = { ...parent, role: "implementation", task: "Build" } as const;
         yield* delegate({ ...writer, commandId: "del:f1" });
         const first = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
@@ -561,6 +624,1374 @@ it.layer(makeLayer({ [teamId]: team }))("TeamBriefGate", (it) => {
       assert.equal(subagents.length, 3);
       assert.isUndefined(subagents[0]?.briefRevisionId);
       assert.equal(subagents[0]?.prompt, "Plain task 1");
+    }),
+  );
+
+  const finishRun = (
+    threadId: ThreadId,
+    runId: RunId,
+    status: "completed" | "cancelled" | "rolled_back",
+  ) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const run = projection.runs.find((candidate) => candidate.id === runId)!;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`run:${runId}:${status}:${DateTime.toEpochMillis(now)}`),
+            type: "run.updated",
+            threadId,
+            runId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status, completedAt: now },
+          },
+        ],
+      });
+    });
+
+  const startNextRun = (threadId: ThreadId, key: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const before = new Set(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.id),
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`msg:${key}`),
+        threadId,
+        messageId: MessageId.make(`message:${key}`),
+        text: key,
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => !before.has(run.id),
+      )!;
+    });
+
+  const attachNativeTurn = (
+    threadId: ThreadId,
+    providerThreadId: ProviderThreadId,
+    providerSessionId: ProviderSessionId,
+    runId: RunId,
+    nativeTurnId: string,
+    ordinal: number,
+    turnStatus: "completed" | "running" = "completed",
+  ) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const run = projection.runs.find((candidate) => candidate.id === runId)!;
+      const attempt = projection.attempts.find(
+        (candidate) => candidate.id === run.activeAttemptId,
+      )!;
+      const now = yield* DateTime.now;
+      const driver = ProviderDriverKind.make("codex");
+      const turnId = ProviderTurnId.make(`turn:${nativeTurnId}`);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`pt:${providerThreadId}:${ordinal}:${turnStatus}`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: providerThreadId,
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              providerSessionId,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef: { driver, nativeId: providerThreadId, strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: turnStatus === "running" ? "active" : "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: ordinal,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make(`attempt:${nativeTurnId}:${turnStatus}`),
+            type: "run-attempt.updated",
+            threadId,
+            runId,
+            nodeId: run.rootNodeId!,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              ...attempt,
+              providerThreadId,
+              providerTurnId: turnId,
+              status: turnStatus,
+              startedAt: now,
+              completedAt: turnStatus === "running" ? null : now,
+            },
+          },
+          {
+            id: EventId.make(`pturn:${nativeTurnId}:${turnStatus}`),
+            type: "provider-turn.updated",
+            threadId,
+            runId,
+            nodeId: run.rootNodeId!,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: turnId,
+              providerThreadId,
+              nodeId: run.rootNodeId!,
+              runAttemptId: attempt.id,
+              nativeTurnRef: { driver, nativeId: nativeTurnId, strength: "strong" },
+              ordinal,
+              status: turnStatus,
+              startedAt: now,
+              completedAt: turnStatus === "running" ? null : now,
+            },
+          },
+          {
+            id: EventId.make(`run-link:${nativeTurnId}:${turnStatus}`),
+            type: "run.updated",
+            threadId,
+            runId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              ...run,
+              providerThreadId,
+              activeAttemptId: attempt.id,
+              ...(turnStatus === "running" ? { status: "running" as const } : {}),
+            },
+          },
+        ],
+      });
+    });
+
+  it.effect(
+    "enforces every planApproval gate message for writers while letting read-only roles run",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+        const threadId = ThreadId.make("thread:approval-messages");
+        const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+          agentTeamId: teamId,
+        });
+        const parent = { parentThreadId: threadId, parentRunId: runId, parentNodeId: nodeId };
+
+        // 1. No brief (any non-read-only role, including general and implementation).
+        for (const [cmd, role] of [
+          ["del:no-brief-impl", "implementation"],
+          ["del:no-brief-general", "general"],
+          ["del:no-brief-none", undefined],
+        ] as const) {
+          const err = yield* delegate({
+            ...parent,
+            commandId: cmd,
+            ...(role === undefined ? {} : { role }),
+            task: "Write code",
+          }).pipe(Effect.flip);
+          assert.equal(err._tag, "OrchestratorTeamDelegationRefusedError");
+          assert.equal(
+            err.message,
+            "This team requires plan approval before changing files. Call team_brief with a goal, at least one doneWhen check, and a plan, then wait for the user to approve it.",
+          );
+          assert.isTrue(Option.isNone(yield* receipts.getByCommandId(CommandId.make(cmd))));
+        }
+
+        // 2. Brief without a plan: writers refused, read-only allowed.
+        yield* recordBrief(threadId, "brief:no-plan", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+        });
+        assert.isUndefined(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief
+            ?.pendingApprovalRequestId,
+        );
+        const noPlanErr = yield* delegate({
+          ...parent,
+          commandId: "del:no-plan-impl",
+          role: "implementation",
+          task: "Write code",
+        }).pipe(Effect.flip);
+        assert.equal(
+          noPlanErr.message,
+          "This team requires plan approval before changing files. Add a plan with team_brief and wait for the user to approve it.",
+        );
+        yield* delegate({
+          ...parent,
+          commandId: "del:no-plan-read",
+          role: "research",
+          access: "read-only",
+          task: "Read files",
+        });
+
+        // 3. Brief with a plan opens a userOnly question tied to the current run; writers wait.
+        const existingRunItemOrdinals = (yield* orchestrator.getThreadProjection(
+          threadId,
+        )).turnItems
+          .filter((entry) => entry.runId === runId)
+          .map((entry) => entry.ordinal);
+        assert.isNotEmpty(existingRunItemOrdinals);
+        yield* recordBrief(threadId, "brief:with-plan", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests",
+        });
+        const waitingProj = yield* orchestrator.getThreadProjection(threadId);
+        const requestId = waitingProj.thread.teamBrief?.pendingApprovalRequestId;
+        assert.isDefined(requestId);
+        const request = waitingProj.runtimeRequests.find((entry) => entry.id === requestId)!;
+        assert.equal(request.kind, "user_input");
+        assert.equal(request.status, "pending");
+        assert.equal(request.responseCapability.type, "message");
+        assert.equal(request.userOnly, true);
+        const node = waitingProj.nodes.find((entry) => entry.id === request.nodeId)!;
+        assert.equal(node.runId, runId);
+        const item = waitingProj.turnItems.find(
+          (entry) => entry.type === "user_input_request" && entry.requestId === requestId,
+        );
+        assert.isDefined(item);
+        assert.equal(item!.runId, runId);
+        assert.isAbove(item!.ordinal, Math.max(...existingRunItemOrdinals));
+        if (item!.type === "user_input_request") {
+          assert.equal(item!.responseMode, "message");
+          assert.equal(item!.questions.length, 1);
+          assert.equal(item!.questions[0]?.id, "team_plan_approval");
+          assert.equal(item!.questions[0]?.allowCustomAnswer, true);
+          assert.include(item!.questions[0]?.question ?? "", "Goal: Ship feature");
+          assert.include(item!.questions[0]?.question ?? "", "- Tests pass");
+          assert.include(item!.questions[0]?.question ?? "", "Limits: Keep API stable");
+          assert.include(item!.questions[0]?.question ?? "", "1. Edit a.ts\n2. Add tests");
+          assert.deepEqual(
+            item!.questions[0]?.options.map((opt) => ({ value: opt.value, label: opt.label })),
+            [
+              { value: "approve_plan", label: "Approve plan" },
+              { value: "request_changes", label: "Request changes" },
+            ],
+          );
+        }
+        const shell = yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadShell(threadId);
+        assert.equal(shell?.pendingRuntimeRequest?.id, requestId);
+        assert.equal(shell?.pendingRuntimeRequest?.userOnly, true);
+
+        const waitingErr = yield* delegate({
+          ...parent,
+          commandId: "del:waiting-impl",
+          role: "implementation",
+          task: "Write code",
+        }).pipe(Effect.flip);
+        assert.equal(
+          waitingErr.message,
+          "Waiting for the user to approve the current plan before changing files. Wait for the user's response, or revise the plan with team_brief. Read-only roles can still run.",
+        );
+        yield* delegate({
+          ...parent,
+          commandId: "del:waiting-read",
+          role: "plan",
+          access: "read-only",
+          task: "Refine notes",
+        });
+
+        // 4. An agent (without UserOnlyRequestAnswerAllowed) cannot answer the question.
+        const agentErr = yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:agent-attempt"),
+            threadId,
+            requestId: requestId!,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.flip);
+        assert.equal(agentErr.message, "Only the user can answer this request.");
+        assert.isTrue(
+          Option.isNone(yield* receipts.getByCommandId(CommandId.make("respond:agent-attempt"))),
+        );
+
+        // 5. Same content while question is really pending does nothing.
+        const revId = waitingProj.thread.teamBrief!.revisionId;
+        const noop = yield* recordBrief(threadId, "brief:same-waiting", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests",
+        });
+        assert.equal(noop.storedEvents.length, 0);
+        const afterNoop = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        assert.equal(afterNoop.revisionId, revId);
+        assert.equal(afterNoop.pendingApprovalRequestId, requestId);
+
+        // 6. Request changes via question with custom feedback.
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:changes"),
+            threadId,
+            requestId: requestId!,
+            answers: { team_plan_approval: ["request_changes", "Split step 1"] },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        const changesProj = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(changesProj.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(changesProj.thread.teamBrief?.decision?.status, "changes_requested");
+        assert.equal(changesProj.thread.teamBrief?.decision?.feedback, "Split step 1");
+        assert.isTrue(
+          changesProj.messages.some(
+            (msg) =>
+              msg.text ===
+              "The user asked for changes to the team plan:\n\nSplit step 1\n\nUpdate the brief with team_brief to ask again.",
+          ),
+        );
+        const changesErr = yield* delegate({
+          ...parent,
+          commandId: "del:changes-impl",
+          role: "implementation",
+          task: "Write code",
+        }).pipe(Effect.flip);
+        assert.equal(
+          changesErr.message,
+          "The user asked for changes to the plan before changing files. Update the brief with team_brief and wait for approval.",
+        );
+
+        // 7. Re-calling same content after changes_requested opens a new question without new revision.
+        yield* recordBrief(threadId, "brief:reask-after-changes", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests",
+        });
+        const reasked = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        assert.equal(reasked.revisionId, revId);
+        assert.isDefined(reasked.pendingApprovalRequestId);
+        assert.notEqual(reasked.pendingApprovalRequestId, requestId);
+
+        // 8. Non-exact approval value does NOT approve (treated as request for changes).
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:not-exact"),
+            threadId,
+            requestId: reasked.pendingApprovalRequestId!,
+            answers: { team_plan_approval: " approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief?.decision?.status,
+          "changes_requested",
+        );
+
+        // 9. Dismiss clears pending id, records no decision, wakes nobody.
+        yield* recordBrief(threadId, "brief:for-dismiss", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests\n3. Verify",
+        });
+        const beforeDismiss = yield* orchestrator.getThreadProjection(threadId);
+        const dismissMsgCount = beforeDismiss.messages.length;
+        const dismissReqId = beforeDismiss.thread.teamBrief!.pendingApprovalRequestId!;
+        yield* orchestrator.dispatch({
+          type: "thread.user-input.dismiss",
+          commandId: CommandId.make("dismiss:brief"),
+          threadId,
+          requestId: dismissReqId,
+        });
+        const afterDismiss = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(afterDismiss.thread.teamBrief?.pendingApprovalRequestId);
+        assert.isUndefined(afterDismiss.thread.teamBrief?.decision);
+        assert.equal(afterDismiss.messages.length, dismissMsgCount);
+        const dismissedErr = yield* delegate({
+          ...parent,
+          commandId: "del:dismissed-impl",
+          role: "implementation",
+          task: "Write code",
+        }).pipe(Effect.flip);
+        assert.equal(
+          dismissedErr.message,
+          "The current plan is not approved. Call team_brief again to ask the user.",
+        );
+
+        // 10. Ask again without changing content, approve via exact approve_plan.
+        yield* recordBrief(threadId, "brief:reask-after-dismiss", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests\n3. Verify",
+        });
+        const reasked2 = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        assert.equal(reasked2.revisionId, afterDismiss.thread.teamBrief!.revisionId);
+        assert.isDefined(reasked2.pendingApprovalRequestId);
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:approve"),
+            threadId,
+            requestId: reasked2.pendingApprovalRequestId!,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        const approvedProj = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(approvedProj.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(approvedProj.thread.teamBrief?.decision?.status, "approved");
+        assert.equal(approvedProj.thread.teamBrief?.decision?.afterRunId, runId);
+        assert.isTrue(
+          approvedProj.messages.some(
+            (msg) =>
+              msg.text ===
+              "The user approved the team plan. You may now hand out work that changes files. Changing the brief would cancel this approval.",
+          ),
+        );
+        assert.isFalse(approvedProj.runtimeRequests.some((entry) => entry.status === "pending"));
+
+        // Same content while approved does nothing.
+        const approvedNoop = yield* recordBrief(threadId, "brief:same-approved", {
+          goal: "Ship feature",
+          doneWhen: ["Tests pass"],
+          limits: "Keep API stable",
+          plan: "1. Edit a.ts\n2. Add tests\n3. Verify",
+        });
+        assert.equal(approvedNoop.storedEvents.length, 0);
+
+        const noPlanRead = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+        yield* finishSubagent(threadId, noPlanRead.id);
+
+        // Now writer delegation succeeds!
+        yield* delegate({
+          ...parent,
+          commandId: "del:approved-impl",
+          role: "implementation",
+          task: "Write code",
+        });
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(threadId)).subagents.some(
+            (sub) => sub.role === "implementation",
+          ),
+        );
+
+        // Changed content voids approval and opens a new question.
+        yield* recordBrief(threadId, "brief:changed-after-approve", {
+          goal: "Ship feature Y",
+          doneWhen: ["Tests pass"],
+          plan: "1. New plan",
+        });
+        const voided = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        assert.isUndefined(voided.decision);
+        assert.isDefined(voided.pendingApprovalRequestId);
+      }),
+  );
+
+  it.effect(
+    "answers through team_brief.answer with same state, wrong revision refusal, edits, and no open question",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("thread:answer-rpc");
+        const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+          agentTeamId: teamId,
+        });
+        yield* recordBrief(threadId, "brief:rpc-1", {
+          goal: "Initial goal",
+          doneWhen: ["Check 1"],
+          plan: "Step 1",
+        });
+        const rev1 = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+
+        // Refused without user marker.
+        const denied = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:denied"),
+            threadId,
+            revisionId: rev1.revisionId,
+            decision: "approve",
+          })
+          .pipe(Effect.flip);
+        assert.equal(denied.message, "Only the user can answer this request.");
+
+        // Refused on wrong revision.
+        const wrongRev = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:wrong-rev"),
+            threadId,
+            revisionId: "wrong-revision",
+            decision: "approve",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.include(wrongRev.message, "team brief changed");
+
+        // Request changes with no feedback resolves open question and wakes with empty-details copy.
+        yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:changes-empty"),
+            threadId,
+            revisionId: rev1.revisionId,
+            decision: "request_changes",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        const afterChanges = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(afterChanges.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(afterChanges.thread.teamBrief?.decision?.status, "changes_requested");
+        assert.isFalse(afterChanges.runtimeRequests.some((r) => r.status === "pending"));
+        assert.isTrue(
+          afterChanges.messages.some(
+            (msg) =>
+              msg.text ===
+              "The user asked for changes to the team plan but gave no details. Ask what to change.",
+          ),
+        );
+
+        // Approve with edited brief when NO question is open creates a new revision and decision.
+        yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:edit-approve"),
+            threadId,
+            revisionId: rev1.revisionId,
+            decision: "approve",
+            brief: {
+              goal: "Edited goal",
+              doneWhen: ["Edited check"],
+              limits: "No breaking changes",
+              plan: "Edited plan",
+            },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        const afterEdit = yield* orchestrator.getThreadProjection(threadId);
+        assert.notEqual(afterEdit.thread.teamBrief!.revisionId, rev1.revisionId);
+        assert.equal(afterEdit.thread.teamBrief!.goal, "Edited goal");
+        assert.equal(
+          afterEdit.thread.teamBrief!.decision?.revisionId,
+          afterEdit.thread.teamBrief!.revisionId,
+        );
+        assert.equal(afterEdit.thread.teamBrief!.decision?.status, "approved");
+        assert.isTrue(
+          afterEdit.messages.some(
+            (msg) =>
+              msg.text.startsWith("The user edited the team plan and approved it.") &&
+              msg.text.includes("do not call team_brief") &&
+              msg.text.includes("Goal: Edited goal") &&
+              msg.text.includes("Edited plan"),
+          ),
+        );
+
+        yield* delegate({
+          commandId: "del:after-edit-approve",
+          parentThreadId: threadId,
+          parentRunId: runId,
+          parentNodeId: nodeId,
+          role: "implementation",
+          task: "Proceed",
+        });
+      }),
+  );
+
+  it.effect(
+    "settle cancels open approval question without decision or wake, and old question cannot approve newer revision",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("thread:settle-and-stale");
+        const { runId } = yield* startParentWithActiveRun(threadId, {
+          agentTeamId: teamId,
+        });
+        yield* finishRun(threadId, runId, "completed");
+
+        yield* recordBrief(threadId, "brief:settle-1", {
+          goal: "Goal A",
+          doneWhen: ["Check A"],
+          plan: "Plan A",
+        });
+        const beforeSettle = yield* orchestrator.getThreadProjection(threadId);
+        const msgCount = beforeSettle.messages.length;
+        const firstReqId = beforeSettle.thread.teamBrief!.pendingApprovalRequestId!;
+        assert.isDefined(firstReqId);
+
+        yield* orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("settle:thread"),
+          threadId,
+        });
+        const afterSettle = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(afterSettle.thread.teamBrief?.pendingApprovalRequestId);
+        assert.isUndefined(afterSettle.thread.teamBrief?.decision);
+        assert.equal(afterSettle.messages.length, msgCount);
+        const settledReq = yield* (yield* ProjectionStore.ProjectionStoreV2).getRuntimeRequest(
+          threadId,
+          firstReqId,
+        );
+        assert.equal(settledReq?.status, "resolved");
+
+        // Changing content cancels the open question and opens a new one.
+        yield* recordBrief(threadId, "brief:stale-1", {
+          goal: "Goal B",
+          doneWhen: ["Check B"],
+          plan: "Plan B",
+        });
+        const revB = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        yield* recordBrief(threadId, "brief:stale-2", {
+          goal: "Goal C",
+          doneWhen: ["Check C"],
+          plan: "Plan C",
+        });
+        const projC = yield* orchestrator.getThreadProjection(threadId);
+        const oldReq = (yield* (yield* ProjectionStore.ProjectionStoreV2).getRuntimeRequest(
+          threadId,
+          revB.pendingApprovalRequestId!,
+        ))!;
+        assert.equal(oldReq.status, "cancelled");
+        assert.isDefined(projC.thread.teamBrief?.pendingApprovalRequestId);
+
+        // Even if an old question were somehow still pending, answering it cannot approve revC.
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("force-stale-pending"),
+              type: "runtime-request.updated",
+              threadId,
+              nodeId: oldReq.nodeId,
+              occurredAt: yield* DateTime.now,
+              payload: { ...oldReq, status: "pending", resolvedAt: null },
+            },
+          ],
+        });
+        const staleErr = yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:stale"),
+            threadId,
+            requestId: oldReq.id,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(staleErr._tag, "OrchestratorDispatchError");
+        assert.include(String(staleErr.cause), "no longer current");
+        assert.isUndefined(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief?.decision,
+        );
+
+        // If pendingApprovalRequestId points to a request that is no longer pending,
+        // recording the same content opens a fresh question without a new revision.
+        const currentProj = yield* orchestrator.getThreadProjection(threadId);
+        const revC = currentProj.thread.teamBrief!;
+        const currentReq = (yield* (yield* ProjectionStore.ProjectionStoreV2).getRuntimeRequest(
+          threadId,
+          revC.pendingApprovalRequestId!,
+        ))!;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("force-current-cancelled"),
+              type: "runtime-request.updated",
+              threadId,
+              nodeId: currentReq.nodeId,
+              occurredAt: yield* DateTime.now,
+              payload: { ...currentReq, status: "cancelled", resolvedAt: yield* DateTime.now },
+            },
+          ],
+        });
+        yield* recordBrief(threadId, "brief:reopen-stale-id", {
+          goal: "Goal C",
+          doneWhen: ["Check C"],
+          plan: "Plan C",
+        });
+        const reopened = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!;
+        assert.equal(reopened.revisionId, revC.revisionId);
+        assert.isDefined(reopened.pendingApprovalRequestId);
+        assert.notEqual(reopened.pendingApprovalRequestId, revC.pendingApprovalRequestId);
+      }),
+  );
+
+  it.effect(
+    "survives turn end, Stop on a later turn, and restart; Stop on same turn lets lead ask again; rewinds via ProviderEventIngestor",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+        const threadId = ThreadId.make("thread:restart-rewind");
+        const providerThreadId = ProviderThreadId.make("pt:restart-rewind");
+        const providerSessionId = ProviderSessionId.make("ps:restart-rewind");
+        const driver = ProviderDriverKind.make("codex");
+        const { runId: run1Id, nodeId } = yield* startParentWithActiveRun(threadId, {
+          agentTeamId: teamId,
+        });
+        yield* recordBrief(threadId, "brief:restart-1", {
+          goal: "Survive restart",
+          doneWhen: ["Still pending"],
+          plan: "Plan step",
+        });
+        const initialReqId = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+
+        // Stop on the same turn cancels the question; the lead can ask again.
+        yield* attachNativeTurn(
+          threadId,
+          providerThreadId,
+          providerSessionId,
+          run1Id,
+          "native-1",
+          1,
+          "running",
+        );
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop:same-turn"),
+          threadId,
+          runId: run1Id,
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (r) => r.id === initialReqId,
+          )?.status,
+          "cancelled",
+        );
+        yield* recordBrief(threadId, "brief:reask-after-stop", {
+          goal: "Survive restart",
+          doneWhen: ["Still pending"],
+          plan: "Plan step",
+        });
+        const reqId = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+        assert.notEqual(reqId, initialReqId);
+
+        // End of turn leaves the question pending.
+        yield* finishRun(threadId, run1Id, "completed");
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (r) => r.id === reqId,
+          )?.status,
+          "pending",
+        );
+
+        // Restart while question is open: stays pending and answerable.
+        yield* recovery.reconcile("startup");
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (r) => r.id === reqId,
+          )?.status,
+          "pending",
+        );
+
+        // Second run completed + third run cancelled -> Stop on run2 leaves question open;
+        // approving anchors to run2 (skipping cancelled run3).
+        const run2 = yield* startNextRun(threadId, "run2");
+        yield* attachNativeTurn(
+          threadId,
+          providerThreadId,
+          providerSessionId,
+          run2.id,
+          "native-2",
+          2,
+          "running",
+        );
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop:later-turn"),
+          threadId,
+          runId: run2.id,
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (r) => r.id === reqId,
+          )?.status,
+          "pending",
+        );
+        yield* finishRun(threadId, run2.id, "completed");
+        const run3 = yield* startNextRun(threadId, "run3");
+        yield* finishRun(threadId, run3.id, "cancelled");
+
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:after-restart"),
+            threadId,
+            requestId: reqId,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief?.decision
+            ?.afterRunId,
+          run2.id,
+        );
+
+        // Restart after approval: approval stays valid.
+        yield* recovery.reconcile("startup");
+        const wakeRuns = (yield* orchestrator.getThreadProjection(threadId)).runs.filter(
+          (r) => r.status !== "completed" && r.status !== "cancelled" && r.status !== "rolled_back",
+        );
+        for (const wakeRun of wakeRuns) {
+          yield* finishRun(threadId, wakeRun.id, "completed");
+        }
+        const run4 = yield* startNextRun(threadId, "run4");
+        yield* delegate({
+          commandId: "del:after-restart-approved",
+          parentThreadId: threadId,
+          parentRunId: run4.id,
+          parentNodeId: run4.rootNodeId!,
+          role: "implementation",
+          task: "Allowed after restart",
+        });
+
+        // Real ProviderEventIngestor rewind drops run2 (leaving run1); cancelled run3 stays
+        // cancelled and approval is voided.
+        const now = yield* DateTime.now;
+        const makeProviderThread = (lastRunOrdinal: number) => ({
+          id: providerThreadId,
+          driver,
+          providerInstanceId: modelSelection.instanceId,
+          providerSessionId,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: { driver, nativeId: providerThreadId, strength: "strong" as const },
+          nativeConversationHeadRef: null,
+          status: "idle" as const,
+          firstRunOrdinal: 1,
+          lastRunOrdinal,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          runId: run4.id,
+          event: {
+            type: "provider_thread.updated",
+            driver,
+            providerThread: makeProviderThread(4),
+            retainedNativeTurnIds: ["native-1"],
+          },
+        });
+        const afterRewind1 = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(afterRewind1.runs.find((r) => r.id === run2.id)?.status, "rolled_back");
+        assert.equal(afterRewind1.runs.find((r) => r.id === run3.id)?.status, "cancelled");
+        const voidAfterRun = yield* delegate({
+          commandId: "del:after-run2-rollback",
+          parentThreadId: threadId,
+          parentRunId: run4.id,
+          parentNodeId: run4.rootNodeId!,
+          role: "implementation",
+          task: "Should be refused",
+        }).pipe(Effect.flip);
+        assert.equal(
+          voidAfterRun.message,
+          "The current plan is not approved. Call team_brief again to ask the user.",
+        );
+
+        // Rewind while the question is STILL OPEN (tied to run4).
+        yield* recordBrief(threadId, "brief:open-before-rewind", {
+          goal: "Survive restart",
+          doneWhen: ["Still pending"],
+          plan: "Plan step",
+        });
+        const openReqId = (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+        const openItem = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
+          (entry) => entry.type === "user_input_request" && entry.requestId === openReqId,
+        )!;
+        assert.equal(openItem.runId, run4.id);
+
+        yield* finishRun(threadId, run4.id, "completed");
+        yield* attachNativeTurn(
+          threadId,
+          providerThreadId,
+          providerSessionId,
+          run4.id,
+          "native-4",
+          4,
+        );
+        const run5 = yield* startNextRun(threadId, "run5");
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          runId: run5.id,
+          event: {
+            type: "provider_thread.updated",
+            driver,
+            providerThread: makeProviderThread(5),
+            retainedNativeTurnIds: ["native-1"],
+          },
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.find((r) => r.id === run4.id)
+            ?.status,
+          "rolled_back",
+        );
+
+        for (const [cmd, answers] of [
+          ["respond:rewound-approve", { team_plan_approval: "approve_plan" }],
+          ["respond:rewound-changes", { team_plan_approval: ["request_changes", "Edit"] }],
+        ] as const) {
+          const err = yield* orchestrator
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId: CommandId.make(cmd),
+              threadId,
+              requestId: openReqId,
+              answers,
+            })
+            .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+          assert.equal(
+            err.message,
+            "You rewound past this plan. Send the lead a message to go on.",
+          );
+        }
+        const rewoundCardErr = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:rewound-card"),
+            threadId,
+            revisionId: (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief!
+              .revisionId,
+            decision: "approve",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(
+          rewoundCardErr.message,
+          "You rewound past this plan. Send the lead a message to go on.",
+        );
+
+        const gateAfterOpenRewind = yield* delegate({
+          commandId: "del:gate-after-open-rewind",
+          parentThreadId: threadId,
+          parentRunId: run5.id,
+          parentNodeId: run5.rootNodeId!,
+          role: "implementation",
+          task: "Should ask again",
+        }).pipe(Effect.flip);
+        assert.equal(
+          gateAfterOpenRewind.message,
+          "The current plan is not approved. Call team_brief again to ask the user.",
+        );
+
+        // Recording the same content cancels the rewound request and asks anew on run5.
+        yield* recordBrief(threadId, "brief:reask-after-open-rewind", {
+          goal: "Survive restart",
+          doneWhen: ["Still pending"],
+          plan: "Plan step",
+        });
+        const reaskedProj = yield* orchestrator.getThreadProjection(threadId);
+        const reaskReqId = reaskedProj.thread.teamBrief!.pendingApprovalRequestId!;
+        assert.notEqual(reaskReqId, openReqId);
+        assert.equal(
+          reaskedProj.runtimeRequests.find((r) => r.id === openReqId)?.status,
+          "cancelled",
+        );
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:approve-reasked-run5"),
+            threadId,
+            requestId: reaskReqId,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.teamBrief?.decision
+            ?.afterRunId,
+          run5.id,
+        );
+        const writer = {
+          commandId: "del:approved-after-rewind",
+          parentThreadId: threadId,
+          parentRunId: run5.id,
+          parentNodeId: run5.rootNodeId!,
+          role: "implementation",
+          task: "Allowed again",
+        } as const;
+        // Only the earlier writer still holds it back, not the approval.
+        const held = yield* delegate(writer).pipe(Effect.flip);
+        assert.include(held.message, "Only one child that can write");
+        assert.isDefined(nodeId);
+      }),
+  );
+
+  it.effect(
+    "refuses decline without user marker, clears on user decline, refuses approval without a plan or run, handles archive/delete, team switch, and planApproval toggle",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const settings = yield* ServerSettings.ServerSettingsService;
+
+        // 1. decision: "decline" on the question
+        const declineThread = ThreadId.make("thread:decline-question");
+        yield* startParentWithActiveRun(declineThread, { agentTeamId: teamId });
+        yield* recordBrief(declineThread, "brief:decline", {
+          goal: "Decline test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const declineBefore = yield* orchestrator.getThreadProjection(declineThread);
+        const declineReqId = declineBefore.thread.teamBrief!.pendingApprovalRequestId!;
+        const declineMsgCount = declineBefore.messages.length;
+        const agentDeclineErr = yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("decline:agent"),
+            threadId: declineThread,
+            requestId: declineReqId,
+            decision: "decline",
+          })
+          .pipe(Effect.flip);
+        assert.equal(agentDeclineErr.message, "Only the user can answer this request.");
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("decline:user"),
+            threadId: declineThread,
+            requestId: declineReqId,
+            decision: "decline",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        const declineAfter = yield* orchestrator.getThreadProjection(declineThread);
+        assert.isUndefined(declineAfter.thread.teamBrief?.pendingApprovalRequestId);
+        assert.isUndefined(declineAfter.thread.teamBrief?.decision);
+        assert.equal(declineAfter.messages.length, declineMsgCount);
+
+        // 2. Approval without a plan, both ways; request_changes still allowed.
+        const noPlanThread = ThreadId.make("thread:approve-no-plan");
+        yield* startParentWithActiveRun(noPlanThread, { agentTeamId: teamId });
+        yield* recordBrief(noPlanThread, "brief:no-plan-ans", {
+          goal: "No plan yet",
+          doneWhen: ["Checked"],
+        });
+        const noPlanRev = (yield* orchestrator.getThreadProjection(noPlanThread)).thread.teamBrief!
+          .revisionId;
+        const noPlanCardErr = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:no-plan"),
+            threadId: noPlanThread,
+            revisionId: noPlanRev,
+            decision: "approve",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(noPlanCardErr.message, "There is no plan to approve yet.");
+        const noPlanEditErr = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:no-plan-edit"),
+            threadId: noPlanThread,
+            revisionId: noPlanRev,
+            decision: "approve",
+            brief: { goal: "Still no plan", doneWhen: ["Checked"] },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(noPlanEditErr.message, "There is no plan to approve yet.");
+        // Question path with no plan on brief
+        yield* recordBrief(noPlanThread, "brief:with-plan-then-strip", {
+          goal: "No plan yet",
+          doneWhen: ["Checked"],
+          plan: "1. Temp plan",
+        });
+        const tempProj = yield* orchestrator.getThreadProjection(noPlanThread);
+        const tempReqId = tempProj.thread.teamBrief!.pendingApprovalRequestId!;
+        const { plan: _stripped, ...briefWithoutPlan } = tempProj.thread.teamBrief!;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("strip-plan"),
+              type: "thread.metadata-updated",
+              threadId: noPlanThread,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              payload: { ...tempProj.thread, teamBrief: briefWithoutPlan, updatedAt: now },
+            },
+          ],
+        });
+        const noPlanQuestionErr = yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:no-plan"),
+            threadId: noPlanThread,
+            requestId: tempReqId,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(noPlanQuestionErr.message, "There is no plan to approve yet.");
+        // Asking for changes without a plan stays possible.
+        yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:changes-no-plan"),
+            threadId: noPlanThread,
+            revisionId: briefWithoutPlan.revisionId,
+            decision: "request_changes",
+            feedback: "Please add a plan",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(noPlanThread)).thread.teamBrief?.decision
+            ?.status,
+          "changes_requested",
+        );
+
+        // 3. Approval with afterRunId null is refused.
+        const noRunThread = ThreadId.make("thread:approve-no-run");
+        const { runId: onlyRunId } = yield* startParentWithActiveRun(noRunThread, {
+          agentTeamId: teamId,
+        });
+        yield* recordBrief(noRunThread, "brief:no-run", {
+          goal: "No active run",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const noRunRev = (yield* orchestrator.getThreadProjection(noRunThread)).thread.teamBrief!
+          .revisionId;
+        yield* finishRun(noRunThread, onlyRunId, "cancelled");
+        const noRunErr = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:no-run"),
+            threadId: noRunThread,
+            revisionId: noRunRev,
+            decision: "approve",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.equal(
+          noRunErr.message,
+          "You rewound past this plan. Send the lead a message to go on.",
+        );
+        assert.isUndefined(
+          (yield* orchestrator.getThreadProjection(noRunThread)).thread.teamBrief?.decision,
+        );
+
+        // 4. Archive cancels open question and clears pendingApprovalRequestId; answering refused.
+        const archiveThread = ThreadId.make("thread:archive-brief");
+        yield* startParentWithActiveRun(archiveThread, { agentTeamId: teamId });
+        yield* recordBrief(archiveThread, "brief:archive", {
+          goal: "Archive me",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const archiveBefore = (yield* orchestrator.getThreadProjection(archiveThread)).thread
+          .teamBrief!;
+        const archiveReqId = archiveBefore.pendingApprovalRequestId!;
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive:brief-thread"),
+          threadId: archiveThread,
+        });
+        const archiveAfter = yield* orchestrator.getThreadProjection(archiveThread);
+        assert.isNotNull(archiveAfter.thread.archivedAt);
+        assert.isUndefined(archiveAfter.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(
+          archiveAfter.runtimeRequests.find((r) => r.id === archiveReqId)?.status,
+          "resolved",
+        );
+        const ansArchivedErr = yield* orchestrator
+          .dispatch({
+            type: "team_brief.answer",
+            commandId: CommandId.make("ans:archived"),
+            threadId: archiveThread,
+            revisionId: archiveBefore.revisionId,
+            decision: "approve",
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.include(String(ansArchivedErr.cause), "is archived.");
+        // Reopen request row artificially to confirm respond also refuses archived threads.
+        const archReq = archiveAfter.runtimeRequests.find((r) => r.id === archiveReqId)!;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("reopen-archived-req"),
+              type: "runtime-request.updated",
+              threadId: archiveThread,
+              nodeId: archReq.nodeId,
+              occurredAt: now,
+              payload: { ...archReq, status: "pending", resolvedAt: null },
+            },
+          ],
+        });
+        const respArchivedErr = yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("resp:archived"),
+            threadId: archiveThread,
+            requestId: archiveReqId,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true), Effect.flip);
+        assert.include(String(respArchivedErr.cause), "is archived.");
+
+        // 5. Team switch with open question (to another team and to null) and after approval.
+        const switchThread = ThreadId.make("thread:team-switch");
+        const { runId: switchRunId, nodeId: switchNodeId } = yield* startParentWithActiveRun(
+          switchThread,
+          { agentTeamId: teamId },
+        );
+        yield* recordBrief(switchThread, "brief:switch-1", {
+          goal: "Switch test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const switchReq1 = (yield* orchestrator.getThreadProjection(switchThread)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+        // Same team keeps question open.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("switch:same"),
+          threadId: switchThread,
+          agentTeamId: teamId,
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(switchThread)).thread.teamBrief
+            ?.pendingApprovalRequestId,
+          switchReq1,
+        );
+        // Switch to another team cancels open question and clears pendingApprovalRequestId.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("switch:to-team2"),
+          threadId: switchThread,
+          agentTeamId: team2Id,
+        });
+        const afterSwitch1 = yield* orchestrator.getThreadProjection(switchThread);
+        assert.equal(afterSwitch1.thread.agentTeamId, team2Id);
+        assert.isUndefined(afterSwitch1.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(
+          afterSwitch1.runtimeRequests.find((r) => r.id === switchReq1)?.status,
+          "resolved",
+        );
+        // Ask again on team2, then switch to null -> cancels and clears.
+        yield* recordBrief(switchThread, "brief:switch-2", {
+          goal: "Switch test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const switchReq2 = (yield* orchestrator.getThreadProjection(switchThread)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("switch:to-null"),
+          threadId: switchThread,
+          agentTeamId: null,
+        });
+        const afterNull = yield* orchestrator.getThreadProjection(switchThread);
+        assert.isNull(afterNull.thread.agentTeamId);
+        assert.isUndefined(afterNull.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(
+          afterNull.runtimeRequests.find((r) => r.id === switchReq2)?.status,
+          "resolved",
+        );
+        // Switch back to team1, approve, then switch to team2 -> approval does not count.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("switch:back-team1"),
+          threadId: switchThread,
+          agentTeamId: teamId,
+        });
+        yield* recordBrief(switchThread, "brief:switch-3", {
+          goal: "Switch test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const switchReq3 = (yield* orchestrator.getThreadProjection(switchThread)).thread.teamBrief!
+          .pendingApprovalRequestId!;
+        yield* orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond:approve-team1"),
+            threadId: switchThread,
+            requestId: switchReq3,
+            answers: { team_plan_approval: "approve_plan" },
+          })
+          .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("switch:after-approve-team2"),
+          threadId: switchThread,
+          agentTeamId: team2Id,
+        });
+        const switchGateErr = yield* delegate({
+          commandId: "del:after-team-switch",
+          parentThreadId: switchThread,
+          parentRunId: switchRunId,
+          parentNodeId: switchNodeId,
+          role: "implementation",
+          task: "Should require new approval",
+        }).pipe(Effect.flip);
+        assert.equal(
+          switchGateErr.message,
+          "The current plan is not approved. Call team_brief again to ask the user.",
+        );
+
+        // 6. planApproval switched off while a question is open: recording same content cancels it.
+        const toggleThread = ThreadId.make("thread:toggle-approval");
+        yield* startParentWithActiveRun(toggleThread, { agentTeamId: teamToggleId });
+        yield* recordBrief(toggleThread, "brief:toggle-1", {
+          goal: "Toggle test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const toggleReqId = (yield* orchestrator.getThreadProjection(toggleThread)).thread
+          .teamBrief!.pendingApprovalRequestId!;
+        yield* settings.updateSettings({
+          agentTeams: {
+            [teamId]: team,
+            [team2Id]: team2,
+            [teamToggleId]: { ...teamToggle, planApproval: false },
+            [teamNoApprovalId]: teamNoApproval,
+          },
+        });
+        yield* recordBrief(toggleThread, "brief:toggle-same", {
+          goal: "Toggle test",
+          doneWhen: ["Checked"],
+          plan: "1. Edit",
+        });
+        const afterToggle = yield* orchestrator.getThreadProjection(toggleThread);
+        assert.isUndefined(afterToggle.thread.teamBrief?.pendingApprovalRequestId);
+        assert.equal(
+          afterToggle.runtimeRequests.find((r) => r.id === toggleReqId)?.status,
+          "cancelled",
+        );
+      }),
+  );
+
+  it.effect("opens no approval question and gates no writers when planApproval is off", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:plan-approval-off");
+      const { runId, nodeId } = yield* startParentWithActiveRun(threadId, {
+        agentTeamId: teamNoApprovalId,
+      });
+      yield* recordBrief(threadId, "brief:off-1", {
+        goal: "Ship fast",
+        doneWhen: ["Works"],
+        plan: "Just do it",
+      });
+      const proj = yield* orchestrator.getThreadProjection(threadId);
+      assert.isUndefined(proj.thread.teamBrief?.pendingApprovalRequestId);
+      assert.equal(proj.runtimeRequests.length, 0);
+      yield* delegate({
+        commandId: "del:off-impl",
+        parentThreadId: threadId,
+        parentRunId: runId,
+        parentNodeId: nodeId,
+        role: "implementation",
+        task: "Build it",
+      });
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).subagents.length, 1);
     }),
   );
 });

@@ -142,7 +142,13 @@ import {
   taskPrompt,
   taskTitle,
 } from "./delegatedTaskModes.ts";
-import { threadAgentTeam } from "../orchestration-v2/agentTeamBrief.ts";
+import {
+  hasTeamBriefPlan,
+  isTeamBriefApproved,
+  teamBriefApprovalRefusal,
+  teamBriefRunIds,
+  threadAgentTeam,
+} from "../orchestration-v2/agentTeamBrief.ts";
 import { assignDelegatedTask, teamRoleAccess } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
@@ -2947,9 +2953,6 @@ const make = Effect.gen(function* () {
     }),
     teamBrief: Effect.fn("OrchestratorMcpService.teamBrief")(function* (callerScope, input) {
       const { scope, parent } = yield* loadThreadCaller(callerScope, "team_brief");
-      const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
       const key = yield* requestKey(input.clientRequestId);
       const commandId = stableCommandId({
         scope,
@@ -2961,7 +2964,6 @@ const make = Effect.gen(function* () {
           type: "team_brief.set",
           commandId,
           threadId: scope.thread.threadId,
-          recordedInRunId: parentRun?.id ?? null,
           goal: input.goal,
           doneWhen: input.doneWhen,
           ...(input.limits === undefined ? {} : { limits: input.limits }),
@@ -2983,21 +2985,37 @@ const make = Effect.gen(function* () {
         (stored) =>
           stored.event.type === "thread.metadata-updated" && stored.event.payload.teamBrief != null,
       );
-      if (
+      const changed =
         briefEvent?.event.type === "thread.metadata-updated" &&
-        briefEvent.event.payload.teamBrief != null
-      ) {
-        return {
-          revisionId: briefEvent.event.payload.teamBrief.revisionId,
-          changed: true,
-          message: "Team brief recorded. Team roles can now run.",
-        };
+        briefEvent.event.payload.teamBrief != null;
+      const brief = changed
+        ? briefEvent.event.payload.teamBrief
+        : (yield* loadThreadRecords(scope.thread.threadId, [])).thread.teamBrief;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const team = threadAgentTeam(settings, parent.thread);
+      const prefix = changed ? "Team brief recorded." : "Team brief unchanged.";
+      let message: string;
+      if (team?.planApproval !== true) {
+        message = `${prefix} Team roles can now run.`;
+      } else if (!hasTeamBriefPlan(brief)) {
+        message = `${prefix} Read-only roles can run now. Work that changes files needs a plan in team_brief and the user's approval.`;
+      } else {
+        const briefRunIds = teamBriefRunIds(brief);
+        const briefRuns =
+          briefRunIds.length === 0
+            ? []
+            : (yield* loadThreadRecords(scope.thread.threadId, ["runs"], { runIds: briefRunIds }))
+                .runs;
+        message = isTeamBriefApproved(brief, parent.thread.agentTeamId, briefRuns)
+          ? `${prefix} The plan is approved, so work can continue.`
+          : `${prefix} The user was asked to approve the plan. End your turn and wait for the user's response before handing out work that changes files. Read-only roles can still run.`;
       }
-      const current = yield* loadThreadRecords(scope.thread.threadId, []);
       return {
-        revisionId: current.thread.teamBrief?.revisionId ?? "",
-        changed: false,
-        message: "Team brief unchanged. Team roles can now run.",
+        revisionId: brief?.revisionId ?? "",
+        changed,
+        message,
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
@@ -3008,6 +3026,49 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        );
+        if (Object.keys(settings.agentTeams).length > 0) {
+          const { thread } = yield* loadThreadRecords(scope.thread.threadId, []);
+          const team = threadAgentTeam(settings, thread);
+          if (team?.planApproval === true) {
+            const brief = thread.teamBrief;
+            let refusal: string | undefined;
+            if (brief?.pendingApprovalRequestId !== undefined) {
+              const { runs, runtimeRequests, nodes } = yield* loadThreadRecords(
+                scope.thread.threadId,
+                ["runs", "runtimeRequests", "nodes"],
+              );
+              const request = runtimeRequests.find(
+                (entry) => entry.id === brief.pendingApprovalRequestId,
+              );
+              const node =
+                request === undefined
+                  ? undefined
+                  : nodes.find((entry) => entry.id === request.nodeId);
+              const pendingOpen =
+                request?.status === "pending" &&
+                !(
+                  node?.runId != null &&
+                  runs.some((run) => run.id === node.runId && run.status === "rolled_back")
+                );
+              refusal = teamBriefApprovalRefusal(brief, thread.agentTeamId, runs, pendingOpen);
+            } else {
+              const briefRunIds = teamBriefRunIds(brief);
+              const briefRuns =
+                briefRunIds.length === 0
+                  ? []
+                  : (yield* loadThreadRecords(scope.thread.threadId, ["runs"], {
+                      runIds: briefRunIds,
+                    })).runs;
+              refusal = teamBriefApprovalRefusal(brief, thread.agentTeamId, briefRuns);
+            }
+            if (refusal !== undefined) {
+              return yield* failure("invalid_request", refusal);
+            }
+          }
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,

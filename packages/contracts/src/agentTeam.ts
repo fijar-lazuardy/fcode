@@ -81,13 +81,13 @@ export const AgentTeamBriefDecision = Schema.Struct({
   feedback: Schema.optional(Schema.String),
   decidedAt: IsoDateTime,
   teamId: Schema.String,
+  /** The latest run when the user decided. Rolling it back voids the decision. */
   afterRunId: Schema.NullOr(RunId),
 });
 export type AgentTeamBriefDecision = typeof AgentTeamBriefDecision.Type;
 
 export const AgentTeamBrief = Schema.Struct({
   revisionId: Schema.String,
-  recordedInRunId: Schema.NullOr(RunId),
   goal: Schema.String,
   doneWhen: Schema.Array(Schema.String),
   limits: Schema.optional(Schema.String),

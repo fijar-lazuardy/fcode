@@ -24,6 +24,11 @@ export function agentTeamInstructions(team: AgentTeam): string {
     "",
     "Hand work out with the t3-code `delegate_task` tool: pass `role` and `task`, and no `target`, `model` or `runtimeMode`. The role picks the model and what it may do. Never use your native subagents for this work, even for a role on your own model. You need no `orchestrator_capabilities` call first. If you have no `delegate_task` tool, tell the user that this provider cannot lead a team.",
     "Before your first hand-out, call `team_brief` with goal, doneWhen checks and any limits; call it again when the goal changes.",
+    ...(team.planApproval
+      ? [
+          "Before handing out an implementation, put the plan in `team_brief`, end your turn and wait for the user to approve it. The user sees the plan in the approval question, so in your message only say that it is waiting; do not repeat the plan or ask for approval yourself.",
+        ]
+      : []),
     "",
     "Your team:",
     ...members.map(

@@ -2,7 +2,6 @@ import {
   AgentTeamId,
   NodeId,
   ProviderInstanceId,
-  RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -41,7 +40,6 @@ describe("makeSubagentChildThread", () => {
         agentTeamId: AgentTeamId.make("team-1"),
         teamBrief: {
           revisionId: "rev-1",
-          recordedInRunId: RunId.make("run-1"),
           goal: "Ship it",
           doneWhen: ["tests pass"],
           limits: "No schema changes",

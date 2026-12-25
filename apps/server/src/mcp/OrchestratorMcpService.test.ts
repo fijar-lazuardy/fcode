@@ -26,6 +26,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
@@ -4267,7 +4268,6 @@ describe("OrchestratorMcpService provider resolution", () => {
       };
       const brief = {
         revisionId: "rev-1",
-        recordedInRunId: parentRunId,
         goal: "Ship it",
         doneWhen: ["Tests pass"],
         updatedAt: "2026-12-25T00:00:00.000Z",
@@ -4350,6 +4350,267 @@ describe("OrchestratorMcpService provider resolution", () => {
           .pipe(Effect.flip);
         assert.equal(refused.code, "invalid_request");
         assert.equal(refused.message, refuseMsg);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("teamBrief reports next steps for planApproval and gates remote writers", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const lead = { instanceId: codexInstanceId, model: "gpt-5.4" };
+      const teamId = AgentTeamId.make("approval-team");
+      const approvalTeam = {
+        name: "Approval Team",
+        lead,
+        roles: {
+          research: { modelSelection: lead },
+          implementation: { modelSelection: lead },
+        },
+        flow: "auto" as const,
+        steps: ["research", "plan", "implementation", "review"] as const,
+        planApproval: true,
+        maxParallel: 2,
+        maxReviewRounds: 2,
+      };
+      const baseParent = {
+        ...parentProjection([], lead),
+        thread: { ...parentProjection([], lead).thread, agentTeamId: teamId },
+      };
+      const noPlanBrief = {
+        revisionId: "rev-no-plan",
+        goal: "Ship it",
+        doneWhen: ["Tests pass"],
+        updatedAt: "2026-12-25T00:00:00.000Z",
+      };
+      const waitingBrief = {
+        ...noPlanBrief,
+        revisionId: "rev-waiting",
+        plan: "1. Edit file",
+        pendingApprovalRequestId: RuntimeRequestId.make("req-approval"),
+      };
+      const approvedBrief = {
+        revisionId: "rev-approved",
+        goal: "Ship it",
+        doneWhen: ["Tests pass"],
+        plan: "1. Edit file",
+        updatedAt: "2026-12-25T00:00:00.000Z",
+        decision: {
+          revisionId: "rev-approved",
+          status: "approved",
+          decidedAt: "2026-12-25T00:01:00.000Z",
+          teamId,
+          afterRunId: parentRunId,
+        },
+      };
+      let currentBrief: typeof noPlanBrief | typeof waitingBrief | typeof approvedBrief | undefined;
+      const waitingNodeId = NodeId.make("node:req-approval");
+      let remoteCalls = 0;
+      const remoteEnvId = EnvironmentId.make("env:peer-b");
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          assertProviderInstanceEnabled: () => Effect.void,
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...baseParent,
+              thread: { ...baseParent.thread, teamBrief: currentBrief },
+              runs: baseParent.runs,
+              nodes:
+                currentBrief === waitingBrief
+                  ? [
+                      {
+                        id: waitingNodeId,
+                        threadId: baseParent.thread.id,
+                        runId: parentRunId,
+                        parentNodeId: null,
+                        rootNodeId: waitingNodeId,
+                        kind: "user_input_request" as const,
+                        status: "waiting" as const,
+                        countsForRun: false,
+                        providerThreadId: null,
+                        providerTurnId: null,
+                        nativeItemRef: null,
+                        runtimeRequestId: waitingBrief.pendingApprovalRequestId,
+                        checkpointScopeId: null,
+                        startedAt: baseParent.thread.createdAt,
+                        completedAt: null,
+                      },
+                    ]
+                  : [],
+              runtimeRequests:
+                currentBrief === waitingBrief
+                  ? [
+                      {
+                        id: waitingBrief.pendingApprovalRequestId,
+                        nodeId: waitingNodeId,
+                        providerTurnId: null,
+                        nativeRequestRef: null,
+                        kind: "user_input" as const,
+                        status: "pending" as const,
+                        responseCapability: { type: "message" as const },
+                        userOnly: true,
+                        createdAt: baseParent.thread.createdAt,
+                        resolvedAt: null,
+                      },
+                    ]
+                  : [],
+              subagents: [
+                {
+                  id: NodeId.make("task:remote-1"),
+                  threadId: baseParent.thread.id,
+                  runId: parentRunId,
+                  parentNodeId: baseParent.runs[0]!.rootNodeId!,
+                  origin: "app_owned" as const,
+                  createdBy: "agent" as const,
+                  driver,
+                  providerInstanceId: codexInstanceId,
+                  providerThreadId: null,
+                  childThreadId: null,
+                  remoteChild: {
+                    environmentId: remoteEnvId,
+                    threadId: ThreadId.make("thread:remote-child"),
+                    projectId: baseParent.thread.projectId,
+                  },
+                  nativeTaskRef: null,
+                  prompt: "Edit remotely",
+                  title: "Edit remotely",
+                  status: "running" as const,
+                  startedAt: baseParent.thread.createdAt,
+                  completedAt: null,
+                  updatedAt: baseParent.thread.updatedAt,
+                },
+              ],
+            } as never),
+          dispatch: () =>
+            Effect.succeed({
+              sequence: 1,
+              storedEvents:
+                currentBrief === undefined
+                  ? []
+                  : [
+                      {
+                        sequence: 1,
+                        event: {
+                          type: "thread.metadata-updated",
+                          payload: { ...baseParent.thread, teamBrief: currentBrief },
+                        },
+                      },
+                    ],
+            } as never),
+        }),
+        ServerSettings.layerTest({ agentTeams: { [teamId]: approvalTeam } }),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver,
+            model: "gpt-5.4",
+            enabled: true,
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({
+          delegate: () => {
+            remoteCalls += 1;
+            return Effect.succeed({ taskId: NodeId.make("task:remote-1") } as never);
+          },
+        }),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const linkedScope = {
+        ...scope,
+        linkedEnvironments: true,
+        environmentId: EnvironmentId.make("env:local"),
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+
+        currentBrief = noPlanBrief;
+        const noPlanRes = yield* service.teamBrief(linkedScope, {
+          goal: "Ship it",
+          doneWhen: ["Tests pass"],
+        });
+        assert.include(noPlanRes.message, "needs a plan in team_brief and the user's approval");
+
+        const refusedNoPlan = yield* service
+          .delegateTask(linkedScope, {
+            task: "Edit remotely",
+            role: "implementation",
+            target: { environmentId: remoteEnvId },
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusedNoPlan.code, "invalid_request");
+        assert.equal(
+          refusedNoPlan.message,
+          "This team requires plan approval before changing files. Add a plan with team_brief and wait for the user to approve it.",
+        );
+        const refusedNoPlanReadOnly = yield* service
+          .delegateTask(linkedScope, {
+            task: "Read remotely",
+            role: "research",
+            target: { environmentId: remoteEnvId },
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusedNoPlanReadOnly.code, "invalid_request");
+        assert.equal(
+          refusedNoPlanReadOnly.message,
+          "This team requires plan approval before changing files. Add a plan with team_brief and wait for the user to approve it.",
+        );
+        assert.equal(remoteCalls, 0);
+
+        currentBrief = waitingBrief;
+        const waitingRes = yield* service.teamBrief(linkedScope, {
+          goal: "Ship it",
+          doneWhen: ["Tests pass"],
+          plan: "1. Edit file",
+        });
+        assert.include(waitingRes.message, "The user was asked to approve the plan");
+        assert.include(waitingRes.message, "End your turn and wait");
+
+        const refusedWaiting = yield* service
+          .delegateTask(linkedScope, {
+            task: "Edit remotely",
+            role: "implementation",
+            target: { environmentId: remoteEnvId },
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusedWaiting.code, "invalid_request");
+        assert.equal(
+          refusedWaiting.message,
+          "Waiting for the user to approve the current plan before changing files. Wait for the user's response, or revise the plan with team_brief. Read-only roles can still run.",
+        );
+        const refusedWaitingReadOnly = yield* service
+          .delegateTask(linkedScope, {
+            task: "Read remotely",
+            role: "research",
+            target: { environmentId: remoteEnvId },
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusedWaitingReadOnly.code, "invalid_request");
+        assert.equal(
+          refusedWaitingReadOnly.message,
+          "Waiting for the user to approve the current plan before changing files. Wait for the user's response, or revise the plan with team_brief. Read-only roles can still run.",
+        );
+        assert.equal(remoteCalls, 0);
+
+        currentBrief = approvedBrief;
+        const approvedRes = yield* service.teamBrief(linkedScope, {
+          goal: "Ship it",
+          doneWhen: ["Tests pass"],
+          plan: "1. Edit file",
+        });
+        assert.include(approvedRes.message, "The plan is approved, so work can continue.");
+
+        yield* service.delegateTask(linkedScope, {
+          task: "Edit remotely",
+          role: "implementation",
+          target: { environmentId: remoteEnvId },
+        });
+        assert.equal(remoteCalls, 1);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );

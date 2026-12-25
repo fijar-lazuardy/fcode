@@ -378,7 +378,6 @@ it.effect("copies teamBrief content with a new revisionId and clears approval fi
     const sourceProjection = makeSourceProjection(sourceRun);
     const originalBrief = {
       revisionId: "rev-source",
-      recordedInRunId: sourceRunId,
       goal: "Ship feature",
       doneWhen: ["tests pass"],
       limits: "Do not touch mobile",
@@ -401,7 +400,6 @@ it.effect("copies teamBrief content with a new revisionId and clears approval fi
     const forkedBrief = plan.targetThread.teamBrief;
     assert.isDefined(forkedBrief);
     assert.notEqual(forkedBrief?.revisionId, originalBrief.revisionId);
-    assert.equal(forkedBrief?.recordedInRunId, null);
     assert.equal(forkedBrief?.goal, originalBrief.goal);
     assert.deepEqual(forkedBrief?.doneWhen, originalBrief.doneWhen);
     assert.equal(forkedBrief?.limits, originalBrief.limits);

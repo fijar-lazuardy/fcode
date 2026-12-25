@@ -19,8 +19,8 @@ and read its section under Chunks.
 | 4a    | Eval cases, failing first                                           | done  |
 | 4b    | Lead instructions for every enabled provider                        | done  |
 | 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | done  |
-| 5a-2  | Server: approval question, the answer RPC, rewinds and forks        | next  |
-| 5b    | Desktop: brief card                                                 |       |
+| 5a-2  | Server: approval question, the answer RPC, rewinds and forks        | done  |
+| 5b    | Desktop: brief card                                                 | next  |
 | 6a    | Server: review verdicts, round limit, Fixed order                   |       |
 | 6b    | Desktop: step list, role and model on child rows                    |       |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
@@ -130,25 +130,23 @@ today's phone app, can answer it.
 
 ### 5a design (2026-12-25)
 
-Planned by the planner, checked by the advisor. Waiting for approval; nothing is built.
+Planned by the planner, checked by the advisor. Built.
 
 - **Stored** as one optional field, `teamBrief`, on the thread, never on the shell. Internal commands
   change it and emit `thread.metadata-updated`; no new event, no migration.
-- **Approval belongs to a revision**, not to a flag. Each change of content gets a new server-made
-  `revisionId`, and a decision names the revision it is about. The brief counts as approved only if the
-  decision is on the current revision and neither the run that recorded the brief nor the run it was
-  approved after was rolled back. That covers our rewind and the provider's own, which writes no thread
-  event.
+- **Approval belongs to a revision and a team**, not to a flag. Each change of content gets a new
+  server-made `revisionId`, and a decision names the revision and the team it is about. It is void once
+  the latest run at the time of the decision was rolled back, by our rewind or by the provider's own.
 - **Stored loosely, checked strictly**: sizes are limited on commands and tools only, the status is an
   open string, and anything unknown means not approved. Dropping an unreadable brief to null would
   delete it on the next write of the thread.
-- **The question** is an ordinary message-type `user_input` request outside any run, so it outlives the
-  turn and a restart. It holds the whole brief. Only the exact Approve option approves; other text is a
-  request for changes. `userOnly` requests are refused by the orchestrator unless the user's own
-  connection sent the answer: today any agent can answer a question through `t3_pending_request`.
+- **The question** is an ordinary message-type `user_input` request tied to the lead's current run, so it
+  shows where it was asked and outlives the turn and a restart. It holds the whole brief. Only the exact
+  Approve option approves; other text is a request for changes. `userOnly` requests are refused by the
+  orchestrator unless the user's own websocket connection sent the answer.
 - **One RPC for the card**: thread, revision, decision, optional feedback and the user's own edits. Edits
   make a new revision and its approval in one commit. It works with no question open, because a question
-  can be dismissed, and settling a thread cancels it.
+  can be dismissed, and settling or archiving a thread, or changing its team, cancels it.
 - **The gate** runs in the orchestrator under the thread's lock, and its refusals leave no rejected
   receipt. It holds every task that is not read-only, also with the roles `design`, `test`, `general` or
   none. Whether a running child can write is read from its own thread.
@@ -161,8 +159,11 @@ Planned by the planner, checked by the advisor. Waiting for approval; nothing is
   steps and tasks from another machine see it too; it refuses them. A side chat keeps neither the team nor
   the brief.
 
+With approval on, nothing goes to another machine before it: a task there can always write.
+
 Left out on purpose: a running writer is not stopped when the brief changes, the lead is told. A message
-to a finished writer is not gated yet. An agent with a shell and your credentials can act as a client.
+to a finished writer is not gated yet. An agent with a shell and your credentials can act as a client. While a
+question is open, a thread stopped by a usage limit does not resume by itself, as with any question.
 
 ## Flow
 
