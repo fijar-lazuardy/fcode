@@ -36,6 +36,7 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly access?: OrchestrationV2AppThread["access"];
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -48,6 +49,7 @@ function makeThread(input: {
     modelSelection,
     runtimeMode: input.runtimeMode ?? "full-access",
     interactionMode: "default",
+    ...(input.access === undefined ? {} : { access: input.access }),
     branch: null,
     worktreePath: input.worktreePath,
     activeProviderThreadId: null,
@@ -204,6 +206,33 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "auto"), "auto");
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
+    }),
+  );
+
+  it.effect("refuses a read-only thread's writes without asking, even in Full access", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const resolved = yield* policy.resolve({
+        thread: makeThread({
+          now: yield* DateTime.now,
+          worktreePath: null,
+          runtimeMode: "full-access",
+          access: "read-only",
+        }),
+        modelSelection: { instanceId: antigravityInstanceId, model: "test-model" },
+      });
+      const disposition = (kind: "read" | "edit" | "execute") =>
+        acpPermissionDisposition(resolved, {
+          sessionId: "session-1",
+          toolCall: { toolCallId: "call-1", title: "Call", kind },
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }],
+        });
+
+      assert.equal(resolved.runtimeMode, "approval-required");
+      assert.deepEqual(
+        [disposition("read"), disposition("edit"), disposition("execute")],
+        ["allow", "deny", "deny"],
+      );
     }),
   );
 

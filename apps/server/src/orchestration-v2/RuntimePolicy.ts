@@ -90,6 +90,16 @@ export function providerRuntimeMode(
     : "approval-required";
 }
 
+/**
+ * Supervised is the one mode in which every provider asks before it acts, and `never` answers those
+ * requests from the sandbox instead of the user. In a broader mode some providers would not ask.
+ */
+const READ_ONLY_POLICY = {
+  runtimeMode: "approval-required",
+  approvalPolicy: "never",
+  sandboxPolicy: { type: "readOnly" },
+} as const;
+
 const refuseAboveCeiling = (
   managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
   thread: OrchestrationV2AppThread,
@@ -191,7 +201,11 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+          ...(input.thread.access === "read-only"
+            ? READ_ONLY_POLICY
+            : {
+                runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+              }),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),

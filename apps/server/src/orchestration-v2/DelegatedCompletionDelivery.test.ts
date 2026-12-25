@@ -396,11 +396,18 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
+          access: "read-only",
           completionWake: "always",
         });
         const delegated = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
           (task) => task.runId === wake.id,
         )!;
+        const readOnlyChildId = delegated.childThreadId!;
+        assert.equal((yield* orchestrator.getThreadShell(readOnlyChildId))?.access, "read-only");
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(readOnlyChildId)).thread.access,
+          "read-only",
+        );
         yield* orchestrator.dispatch({
           type: "run.interrupt",
           commandId: CommandId.make("stop-wake-interrupt"),

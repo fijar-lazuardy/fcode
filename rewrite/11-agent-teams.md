@@ -9,8 +9,8 @@ and read its section under Chunks.
 
 | Stage | Work                                                                  | State |
 | ----- | --------------------------------------------------------------------- | ----- |
-| 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | next  |
-| 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             |       |
+| 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | done  |
+| 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             | next  |
 | 1c    | Live proof: a real child on each enabled provider tries to write      |       |
 | 2a    | Team contracts, settings and project default                          |       |
 | 2b    | Thread team id; role lookup in `delegate_task`; capabilities          |       |
