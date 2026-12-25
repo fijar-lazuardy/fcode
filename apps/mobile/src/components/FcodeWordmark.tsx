@@ -4,7 +4,7 @@ import { withUniwind } from "uniwind";
 
 const ThemedText = withUniwind(SvgText);
 
-export function T3Wordmark(props: {
+export function FcodeWordmark(props: {
   readonly height: number;
   readonly color?: ColorValue;
   readonly colorClassName?: string;
@@ -17,7 +17,6 @@ export function T3Wordmark(props: {
       width={props.height * aspectRatio}
       viewBox="15.5309 37 94.3941 56.96"
     >
-      {/* Stands in until the fcode mark is drawn. */}
       <ThemedText
         x="62.73"
         y="77"

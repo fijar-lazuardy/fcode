@@ -28,7 +28,7 @@ stage ends in a commit with its checks passing.
 | 2     | Remove sign-in, T3 Connect and push                                                             | done  |
 | 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                        | done  |
 | 4     | fcode names, app ids and links                                                                  | done  |
-| 5     | Icons                                                                                           |       |
+| 5     | Icons                                                                                           | done  |
 | 6     | Teams groundwork                                                                                |       |
 | 7     | Team picker                                                                                     |       |
 | 8     | Brief card                                                                                      |       |
