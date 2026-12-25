@@ -106,6 +106,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         teamBrief: sourceTeamBrief,
+        // A skip is about work done in the source thread.
+        teamSkips: _teamSkips,
         agentTeamId,
         ...inherited
       } = input.sourceProjection.thread;

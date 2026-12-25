@@ -610,15 +610,28 @@ export const layer: Layer.Layer<
                   nodeId: input.event.turnItem.nodeId,
                 }),
               ];
-            case "runtime_request.updated":
+            case "runtime_request.updated": {
+              const { runtimeRequest } = input.event;
+              // The provider confirms an answer without knowing who gave it.
+              const stored =
+                runtimeRequest.kind === "user_input" && runtimeRequest.status === "resolved"
+                  ? yield* projections.getRuntimeRequest(
+                      input.event.threadId ?? input.threadId,
+                      runtimeRequest.id,
+                    )
+                  : undefined;
               return [
                 yield* makeDomainEvent(input, {
                   type: "runtime-request.updated",
                   ...(input.event.threadId === undefined ? {} : { threadId: input.event.threadId }),
-                  payload: input.event.runtimeRequest,
-                  nodeId: input.event.runtimeRequest.nodeId,
+                  payload:
+                    stored?.answeredByUser === true
+                      ? { ...runtimeRequest, answeredByUser: true }
+                      : runtimeRequest,
+                  nodeId: runtimeRequest.nodeId,
                 }),
               ];
+            }
             case "plan.updated": {
               const occurredAt = yield* DateTime.now;
               const plan = input.event.plan;

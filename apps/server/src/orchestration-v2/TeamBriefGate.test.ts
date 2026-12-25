@@ -5,6 +5,7 @@ import {
   type AgentTeam,
   AgentTeamId,
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -16,6 +17,7 @@ import {
   ProviderTurnId,
   type RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -23,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { TestClock } from "effect/testing";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ServerConfig from "../config.ts";
@@ -239,6 +242,123 @@ const finishSubagent = (parentThreadId: ThreadId, subagentId: NodeId) =>
         },
       ],
     });
+  });
+
+const finishRun = (
+  threadId: ThreadId,
+  runId: RunId,
+  status: "completed" | "cancelled" | "failed" | "rolled_back",
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const run = projection.runs.find((candidate) => candidate.id === runId)!;
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`run:${runId}:${status}:${DateTime.toEpochMillis(now)}`),
+          type: "run.updated",
+          threadId,
+          runId,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          // A run that completes has started; settlement orders continuations by it.
+          payload: {
+            ...run,
+            ...(status === "completed" ? { startedAt: run.startedAt ?? now } : {}),
+            status,
+            completedAt: now,
+          },
+        },
+      ],
+    });
+  });
+
+const startNextRun = (threadId: ThreadId, key: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const before = new Set(
+      (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.id),
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`msg:${key}`),
+      threadId,
+      messageId: MessageId.make(`message:${key}`),
+      text: key,
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      (run) => !before.has(run.id),
+    )!;
+  });
+
+const submit = (childThreadId: ThreadId, runId: RunId, ...statuses: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "run.output.submit",
+      commandId: CommandId.make(`submit:${runId}`),
+      threadId: childThreadId,
+      runId,
+      value: {
+        checks: Object.fromEntries(
+          statuses.map((status, index) => [
+            String(index + 1),
+            { status, reason: `Reason ${index + 1}` },
+          ]),
+        ),
+        findings: ["A finding"],
+      },
+    });
+  });
+
+// Recovery settles the task before it returns, whether or not the live reaction got there first.
+const settle = (
+  threadId: ThreadId,
+  childThreadId: ThreadId,
+  runId: RunId,
+  status: "completed" | "cancelled" | "failed" = "completed",
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* finishRun(childThreadId, runId, status);
+    yield* orchestrator.recoverDelegatedTasks;
+    return (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+  });
+
+// Stands in for the continuation worker; the orchestrator writes the wake's text itself.
+const wakeLead = (threadId: ThreadId, parentRunId: RunId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const delivery = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      (run) => run.id === parentRunId,
+    )!.delegatedCompletion!.delivery!;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`wake:${threadId}`),
+      threadId,
+      messageId: delivery.messageId,
+      text: "A delegated task ended.",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      delegatedCompletion: {
+        parentRunId,
+        generation: delivery.generation,
+        taskIds: delivery.taskIds,
+      },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+    return (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+      (entry) => entry.id === delivery.messageId,
+    )!;
   });
 
 it.layer(
@@ -547,7 +667,7 @@ it.layer(
       yield* delegate({
         ...parent,
         commandId: "del:other-reader",
-        role: "review",
+        role: "research",
         access: "read-only",
         task: "Read",
       });
@@ -626,61 +746,6 @@ it.layer(
       assert.equal(subagents[0]?.prompt, "Plain task 1");
     }),
   );
-
-  const finishRun = (
-    threadId: ThreadId,
-    runId: RunId,
-    status: "completed" | "cancelled" | "failed" | "rolled_back",
-  ) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const projection = yield* orchestrator.getThreadProjection(threadId);
-      const run = projection.runs.find((candidate) => candidate.id === runId)!;
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make(`run:${runId}:${status}:${DateTime.toEpochMillis(now)}`),
-            type: "run.updated",
-            threadId,
-            runId,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: now,
-            // A run that completes has started; settlement orders continuations by it.
-            payload: {
-              ...run,
-              ...(status === "completed" ? { startedAt: run.startedAt ?? now } : {}),
-              status,
-              completedAt: now,
-            },
-          },
-        ],
-      });
-    });
-
-  const startNextRun = (threadId: ThreadId, key: string) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const before = new Set(
-        (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.id),
-      );
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`msg:${key}`),
-        threadId,
-        messageId: MessageId.make(`message:${key}`),
-        text: key,
-        attachments: [],
-        modelSelection,
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
-      });
-      return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => !before.has(run.id),
-      )!;
-    });
 
   const attachNativeTurn = (
     threadId: ThreadId,
@@ -2024,68 +2089,6 @@ it.layer(
       return { threadId, runId, task, childThreadId, childRun };
     });
 
-  const submit = (childThreadId: ThreadId, runId: RunId, ...statuses: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* orchestrator.dispatch({
-        type: "run.output.submit",
-        commandId: CommandId.make(`submit:${runId}`),
-        threadId: childThreadId,
-        runId,
-        value: {
-          checks: Object.fromEntries(
-            statuses.map((status, index) => [
-              String(index + 1),
-              { status, reason: `Reason ${index + 1}` },
-            ]),
-          ),
-          findings: ["A finding"],
-        },
-      });
-    });
-
-  // Recovery settles the task before it returns, whether or not the live reaction got there first.
-  const settle = (
-    threadId: ThreadId,
-    childThreadId: ThreadId,
-    runId: RunId,
-    status: "completed" | "cancelled" | "failed" = "completed",
-  ) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* finishRun(childThreadId, runId, status);
-      yield* orchestrator.recoverDelegatedTasks;
-      return (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
-    });
-
-  // Stands in for the continuation worker; the orchestrator writes the wake's text itself.
-  const wakeLead = (threadId: ThreadId, parentRunId: RunId) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const delivery = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => run.id === parentRunId,
-      )!.delegatedCompletion!.delivery!;
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`wake:${threadId}`),
-        threadId,
-        messageId: delivery.messageId,
-        text: "A delegated task ended.",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        delegatedCompletion: {
-          parentRunId,
-          generation: delivery.generation,
-          taskIds: delivery.taskIds,
-        },
-        createdBy: "agent",
-        creationSource: "server",
-      });
-      return (yield* orchestrator.getThreadProjection(threadId)).messages.find(
-        (entry) => entry.id === delivery.messageId,
-      )!;
-    });
-
   it.effect.each([
     { key: "pass", statuses: ["pass", "pass"], outcome: "pass" },
     { key: "fail", statuses: ["pass", "fail"], outcome: "fail" },
@@ -2284,6 +2287,571 @@ it.layer(
         assert.isUndefined(child.runs[0]?.outputSchema, key);
         assert.equal(task.access, "write", key);
       }
+    }),
+  );
+});
+
+const limitId = AgentTeamId.make("team-limit");
+const fixedId = AgentTeamId.make("team-fixed");
+const strictId = AgentTeamId.make("team-strict");
+const limitTeam: AgentTeam = { ...team, planApproval: false, maxParallel: 4, maxReviewRounds: 1 };
+const flowTeams = {
+  [limitId]: limitTeam,
+  [fixedId]: { ...team, planApproval: false, maxParallel: 4, flow: "fixed" },
+  [strictId]: { ...team, maxReviewRounds: 0 },
+} satisfies Record<string, AgentTeam>;
+
+type Role = NonNullable<Parameters<typeof delegate>[0]["role"]>;
+
+/** Timestamps order a team's work, and the test clock stands still unless told. */
+const tick = TestClock.adjust("1 second");
+
+const startTeam = (key: string, agentTeamId: AgentTeamId) =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make(`thread:flow-${key}`);
+    const run = yield* startParentWithActiveRun(threadId, { agentTeamId });
+    yield* recordBrief(threadId, `brief:flow-${key}`);
+    yield* tick;
+    return { threadId, ...run };
+  });
+
+type Lead = Effect.Success<ReturnType<typeof startTeam>>;
+
+const request = (lead: Lead, key: string, role: Role) =>
+  delegate({
+    commandId: `del:${lead.threadId}:${key}`,
+    parentThreadId: lead.threadId,
+    parentRunId: lead.runId,
+    parentNodeId: lead.nodeId,
+    role,
+    ...(role === "implementation" || role === "general" ? {} : { access: "read-only" as const }),
+    task: `Task ${key}`,
+  });
+
+const threadOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    return yield* orchestrator.getThreadProjection(threadId);
+  });
+
+const start = (lead: Lead, key: string, role: Role) =>
+  Effect.gen(function* () {
+    yield* request(lead, key, role);
+    yield* tick;
+    return (yield* threadOf(lead.threadId)).subagents.find((row) => row.prompt.endsWith(key))!;
+  });
+
+/** Ends a child's run and lets the server settle the task. */
+const end = (
+  lead: Lead,
+  taskId: NodeId,
+  status: "completed" | "cancelled" | "failed" = "completed",
+  ...verdict: ReadonlyArray<string>
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const task = (yield* threadOf(lead.threadId)).subagents.find((row) => row.id === taskId)!;
+    const childRun = (yield* threadOf(task.childThreadId!)).runs.at(-1)!;
+    if (verdict.length > 0) yield* submit(task.childThreadId!, childRun.id, ...verdict);
+    yield* finishRun(task.childThreadId!, childRun.id, status);
+    yield* orchestrator.recoverDelegatedTasks;
+    yield* tick;
+  });
+
+const work = (lead: Lead, key: string, role: Role, ...verdict: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const task = yield* start(lead, key, role);
+    yield* end(lead, task.id, "completed", ...verdict);
+    return task;
+  });
+
+const send = (
+  threadId: ThreadId,
+  key: string,
+  from: { readonly lead?: ThreadId; readonly notification?: true } = {},
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const byAgent = from.lead !== undefined || from.notification === true;
+    return yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`send:${threadId}:${key}`),
+      threadId,
+      messageId: MessageId.make(`send:${threadId}:${key}`),
+      text: key,
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: from.notification ? "queue_after_active" : "start_immediately" },
+      createdBy: byAgent ? "agent" : "user",
+      creationSource: from.notification ? "server" : byAgent ? "mcp" : "web",
+      ...(from.lead === undefined ? {} : { senderThreadId: from.lead }),
+      ...(from.notification === undefined
+        ? {}
+        : {
+            notification: {
+              source: { kind: "system" as const },
+              outcome: "updated" as const,
+              summary: "Something happened",
+            },
+          }),
+    });
+  });
+
+/** Ends the lead's turn, then has `from` start its next one. */
+const nextTurn = (lead: Lead, key: string, from: Parameters<typeof send>[2] = {}) =>
+  Effect.gen(function* () {
+    yield* finishRun(lead.threadId, lead.runId, "completed");
+    yield* tick;
+    yield* send(lead.threadId, key, from);
+    yield* tick;
+    const run = (yield* threadOf(lead.threadId)).runs.at(-1)!;
+    return { threadId: lead.threadId, runId: run.id, nodeId: run.rootNodeId! };
+  });
+
+const skip = (threadId: ThreadId, key: string, step: string, skipped = true, asUser = true) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    return yield* orchestrator
+      .dispatch({
+        type: "team_step.set_skipped",
+        commandId: CommandId.make(`skip:${threadId}:${key}`),
+        threadId,
+        step,
+        skipped,
+      })
+      .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, asUser));
+  });
+
+const refusedWith = <A, E extends { readonly message: string; readonly _tag: string }, R>(
+  effect: Effect.Effect<A, E, R>,
+  text: string,
+) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error) => {
+      assert.equal(error._tag, "OrchestratorTeamDelegationRefusedError");
+      assert.include(error.message, text);
+    }),
+  );
+
+const remoteTask = (lead: Lead, key: string, role: Role) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    return yield* orchestrator.dispatch({
+      type: "delegated_task.remote.request",
+      commandId: CommandId.make(`remote:${lead.threadId}:${key}`),
+      parentThreadId: lead.threadId,
+      parentRunId: lead.runId,
+      parentNodeId: lead.nodeId,
+      task: `Task ${key}`,
+      role,
+      driver: ProviderDriverKind.make("remote"),
+      modelSelection,
+      remoteChild: {
+        environmentId: EnvironmentId.make("env:other"),
+        threadId: ThreadId.make(`thread:remote-${key}`),
+        label: "Other",
+      },
+    });
+  });
+
+it.layer(makeLayer(flowTeams))("TeamFlow", (it) => {
+  it.effect("limits fixes after a failed review until the user writes", () =>
+    Effect.gen(function* () {
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      let lead = yield* startTeam("limit", limitId);
+      yield* work(lead, "review", "review", "fail");
+      yield* work(lead, "fix-1", "implementation");
+      const limit = "allows at most 1 further task";
+      yield* refusedWith(request(lead, "fix-2", "implementation"), limit);
+      yield* refusedWith(request(lead, "general", "general"), limit);
+      assert.isTrue(
+        Option.isNone(yield* receipts.getByCommandId(CommandId.make(`del:${lead.threadId}:fix-2`))),
+      );
+      // Readers go on, and a review without a verdict settles nothing.
+      yield* work(lead, "advice", "advisor");
+      yield* work(lead, "review-missing", "review");
+      yield* recordBrief(lead.threadId, "brief:flow-limit-2", { goal: "Another goal" });
+      yield* refusedWith(request(lead, "fix-2", "implementation"), limit);
+
+      // Nothing but stored rows: a restart changes nothing.
+      yield* finishRun(lead.threadId, lead.runId, "completed");
+      yield* recovery.reconcile("startup");
+      yield* tick;
+      for (const [key, from] of [
+        ["notification", { notification: true }],
+        ["other-thread", { lead: ThreadId.make("thread:someone-else") }],
+        ["/compact", {}],
+      ] as const) {
+        lead = yield* nextTurn(lead, key, from);
+        yield* refusedWith(request(lead, "fix-2", "implementation"), limit);
+      }
+
+      lead = yield* nextTurn(lead, "Go on");
+      yield* request(lead, "fix-2", "implementation");
+      assert.isTrue((yield* request(lead, "fix-2", "implementation")).replayed);
+    }),
+  );
+
+  it.effect("does not start over on a wake or a scheduled task", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const lead = yield* startTeam("wake", limitId);
+      yield* work(lead, "review", "review", "fail");
+      yield* wakeLead(lead.threadId, lead.runId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("scheduled:flow-wake"),
+        threadId: lead.threadId,
+        messageId: MessageId.make("scheduled:flow-wake"),
+        scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+        text: "Nightly run",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "server",
+      });
+      yield* finishRun(lead.threadId, lead.runId, "completed");
+      yield* tick;
+      // Ends the turns they queued.
+      for (const row of (yield* threadOf(lead.threadId)).runs) {
+        if (row.id !== lead.runId) yield* finishRun(lead.threadId, row.id, "completed");
+      }
+      yield* tick;
+      yield* send(lead.threadId, "/compact");
+      const latest = (yield* threadOf(lead.threadId)).runs.at(-1)!;
+      const next = { threadId: lead.threadId, runId: latest.id, nodeId: latest.rootNodeId! };
+      yield* work(next, "fix-1", "implementation");
+      yield* refusedWith(request(next, "fix-2", "implementation"), "at most 1");
+    }),
+  );
+
+  it.effect("starts over on a passed review and on a raised limit", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const lead = yield* startTeam("pass", limitId);
+      yield* work(lead, "review", "review", "not_verified");
+      yield* work(lead, "fix-1", "implementation");
+      yield* refusedWith(request(lead, "fix-2", "implementation"), "at most 1");
+      yield* settings.updateSettings({
+        agentTeams: { [limitId]: { ...limitTeam, maxReviewRounds: 2 } },
+      });
+      yield* work(lead, "fix-2", "implementation");
+      yield* refusedWith(request(lead, "fix-3", "implementation"), "at most 2");
+      yield* settings.updateSettings({ agentTeams: { [limitId]: limitTeam } });
+      yield* work(lead, "review-2", "review", "pass");
+      yield* request(lead, "fix-3", "implementation");
+    }),
+  );
+
+  it.effect("starts over on the user's decision on the plan", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const lead = yield* startTeam("decision", strictId);
+      const answer = (key: string) =>
+        Effect.gen(function* () {
+          const { revisionId } = (yield* threadOf(lead.threadId)).thread.teamBrief!;
+          yield* orchestrator
+            .dispatch({
+              type: "team_brief.answer",
+              commandId: CommandId.make(`answer:${key}`),
+              threadId: lead.threadId,
+              revisionId,
+              decision: "approve",
+            })
+            .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true));
+          yield* tick;
+        });
+      yield* recordBrief(lead.threadId, "brief:decision-plan", { plan: "1. Build" });
+      yield* answer("first");
+      yield* work(lead, "review", "review", "fail");
+      yield* refusedWith(request(lead, "fix", "implementation"), "allows no further tasks");
+      yield* recordBrief(lead.threadId, "brief:decision-plan-2", { plan: "1. Fix" });
+      yield* answer("second");
+      yield* request(lead, "fix", "implementation");
+      const { messages } = yield* store.getTeamHistory(lead.threadId);
+      assert.equal(messages.filter((message) => message.decision).length, 2);
+    }),
+  );
+
+  it.effect.each([
+    { key: "agent", asUser: false, live: false, counted: 0 },
+    { key: "user", asUser: true, live: false, counted: 1 },
+    { key: "agent-live", asUser: false, live: true, counted: 0 },
+    { key: "user-live", asUser: true, live: true, counted: 1 },
+  ])("counts a question answered by the $key as the user stepping in: $asUser", (scenario) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const lead = yield* startTeam(`question-${scenario.key}`, strictId);
+      yield* recordBrief(lead.threadId, `brief:question-${scenario.key}`, { plan: "1. Build" });
+      // Turns the plan's question into an ordinary one an agent may answer.
+      const projection = yield* threadOf(lead.threadId);
+      const pending = projection.runtimeRequests[0]!;
+      const item = projection.turnItems.find((entry) => entry.type === "user_input_request")!;
+      assert.equal(item.type, "user_input_request");
+      if (item.type !== "user_input_request") return;
+      const { userOnly: _userOnly, ...openRequest } = pending;
+      if (scenario.live) {
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`session:${scenario.key}`),
+              type: "provider-session.attached",
+              threadId: lead.threadId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                id: ProviderSessionId.make(`ps:${scenario.key}`),
+                driver: ProviderDriverKind.make("codex"),
+                providerInstanceId: modelSelection.instanceId,
+                status: "running",
+                cwd: process.cwd(),
+                model: modelSelection.model,
+                capabilities: CodexProviderCapabilitiesV2,
+                createdAt: yield* DateTime.now,
+                updatedAt: yield* DateTime.now,
+                lastError: null,
+              },
+            },
+          ],
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`open:${scenario.key}`),
+            type: "runtime-request.updated",
+            threadId: lead.threadId,
+            nodeId: pending.nodeId,
+            occurredAt: now,
+            payload: {
+              ...openRequest,
+              ...(scenario.live
+                ? {
+                    responseCapability: {
+                      type: "live",
+                      providerSessionId: ProviderSessionId.make(`ps:${scenario.key}`),
+                    },
+                  }
+                : {}),
+            },
+          },
+          {
+            id: EventId.make(`ordinary:${scenario.key}`),
+            type: "turn-item.updated",
+            threadId: lead.threadId,
+            occurredAt: now,
+            payload: { ...item, questions: [{ ...item.questions[0]!, id: "ordinary" }] },
+          },
+        ],
+      });
+      const before = (yield* store.getTeamHistory(lead.threadId)).messages.length;
+      yield* orchestrator
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`answer-question:${scenario.key}`),
+          threadId: lead.threadId,
+          requestId: pending.id,
+          answers: { ordinary: "Go on" },
+        })
+        .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, scenario.asUser));
+      assert.equal(
+        (yield* store.getTeamHistory(lead.threadId)).messages.length - before,
+        scenario.counted,
+      );
+    }),
+  );
+
+  it.effect("counts the lead's follow-up to a writer, and never refuses the user's", () =>
+    Effect.gen(function* () {
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const lead = yield* startTeam("followup", limitId);
+      const built = yield* work(lead, "build", "implementation");
+      const child = built.childThreadId!;
+      yield* work(lead, "review", "review", "fail");
+
+      yield* send(child, "fix-it", { lead: lead.threadId });
+      yield* tick;
+      // The follow-up is a running writer: no review yet.
+      yield* refusedWith(request(lead, "review-2", "review"), "A review waits until");
+      const followUp = (yield* threadOf(lead.threadId)).subagents.at(-1)!;
+      yield* end(lead, followUp.id);
+      yield* refusedWith(request(lead, "fix-2", "implementation"), "at most 1");
+      yield* refusedWith(send(child, "again", { lead: lead.threadId }), "at most 1");
+      assert.isTrue(
+        Option.isNone(yield* receipts.getByCommandId(CommandId.make(`send:${child}:again`))),
+      );
+      const count = (yield* threadOf(lead.threadId)).subagents.length;
+      yield* send(child, "from the user");
+      assert.equal((yield* threadOf(lead.threadId)).subagents.length, count + 1);
+    }),
+  );
+
+  it.effect("holds a review for running writers, not for readers or other machines", () =>
+    Effect.gen(function* () {
+      const lead = yield* startTeam("review-waits", limitId);
+      yield* start(lead, "read", "research");
+      yield* remoteTask(lead, "remote", "implementation");
+      yield* request(lead, "review-1", "review");
+      const writer = yield* start(lead, "write", "implementation");
+      yield* refusedWith(request(lead, "review-2", "review"), "Task write");
+      yield* end(lead, writer.id, "cancelled");
+      yield* request(lead, "review-2", "review");
+    }),
+  );
+
+  it.effect("holds a task on another machine to the order and the limit", () =>
+    Effect.gen(function* () {
+      const fixed = yield* startTeam("remote-order", fixedId);
+      yield* refusedWith(remoteTask(fixed, "early", "implementation"), "waits for: research, plan");
+      const lead = yield* startTeam("remote-limit", limitId);
+      yield* work(lead, "review", "review", "fail");
+      yield* remoteTask(lead, "fix-1", "implementation");
+      yield* refusedWith(remoteTask(lead, "fix-2", "review"), "at most 1");
+      yield* refusedWith(request(lead, "fix-3", "implementation"), "at most 1");
+    }),
+  );
+
+  it.effect("follows a Fixed team's steps, also past a deleted child", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const lead = yield* startTeam("fixed", fixedId);
+      yield* refusedWith(request(lead, "build", "implementation"), "waits for: research, plan");
+      yield* work(lead, "advice", "advisor");
+      const failed = yield* start(lead, "research-failed", "research");
+      yield* end(lead, failed.id, "failed");
+      yield* refusedWith(request(lead, "plan", "plan"), "waits for: research");
+      const research = yield* work(lead, "research", "research");
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:flow-research"),
+        threadId: research.childThreadId!,
+      });
+      yield* work(lead, "plan", "plan");
+      yield* refusedWith(request(lead, "review", "review"), "waits for: implementation");
+      yield* work(lead, "build", "implementation");
+      yield* work(lead, "review", "review", "fail");
+      // A fix goes straight to implementation and review.
+      const fix = yield* work(lead, "fix", "implementation");
+      yield* work(lead, "review-2", "review", "pass");
+
+      const next = yield* nextTurn(lead, "Now something else");
+      yield* refusedWith(request(next, "more", "implementation"), "waits for: research, plan");
+      // Nor may the lead go around the order through a finished writer. The user may.
+      const child = fix.childThreadId!;
+      yield* refusedWith(send(child, "more", { lead: lead.threadId }), "waits for: research, plan");
+      yield* send(child, "from the user");
+    }),
+  );
+
+  it.effect("keeps a skip made between two requests for the second", () =>
+    Effect.gen(function* () {
+      const lead = yield* startTeam("skip-ahead", fixedId);
+      yield* skip(lead.threadId, "first", "research");
+      yield* tick;
+      yield* work(lead, "plan", "plan");
+      yield* work(lead, "build", "implementation");
+      yield* work(lead, "review", "review", "pass");
+      assert.equal((yield* skip(lead.threadId, "again", "research")).storedEvents.length, 1);
+      yield* tick;
+      assert.equal((yield* skip(lead.threadId, "undo", "research", false)).storedEvents.length, 1);
+      yield* tick;
+      yield* skip(lead.threadId, "after all", "research");
+      yield* tick;
+      const next = yield* nextTurn(lead, "Now something else");
+      yield* refusedWith(request(next, "build-2", "implementation"), "waits for: plan.");
+      yield* work(next, "plan-2", "plan");
+      yield* request(next, "build-2", "implementation");
+    }),
+  );
+
+  it.effect("skips a step for the user only, and undoes it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const lead = yield* startTeam("skip", fixedId);
+      yield* refusedWith(skip(lead.threadId, "agent", "research", true, false), "Only the user");
+      yield* refusedWith(skip(lead.threadId, "unknown", "advisor"), 'no "advisor" step');
+      assert.equal((yield* skip(lead.threadId, "first", "research")).storedEvents.length, 1);
+      assert.equal((yield* skip(lead.threadId, "twice", "research")).storedEvents.length, 0);
+      assert.equal((yield* skip(lead.threadId, "none", "plan", false)).storedEvents.length, 0);
+      yield* tick;
+      yield* skip(lead.threadId, "plan", "plan");
+      assert.equal((yield* threadOf(lead.threadId)).thread.teamSkips?.length, 2);
+      yield* tick;
+      const build = yield* start(lead, "build", "implementation");
+      yield* end(lead, build.id, "cancelled");
+      // Children, forks and side chats take no skips with them.
+      assert.isUndefined((yield* threadOf(build.childThreadId!)).thread.teamSkips);
+
+      yield* skip(lead.threadId, "undo", "plan", false);
+      yield* refusedWith(request(lead, "build-2", "implementation"), "waits for: plan");
+
+      // Another team voids them, and undoing still works there.
+      const setTeam = (key: string, agentTeamId: AgentTeamId | null) =>
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`team:${key}`),
+          threadId: lead.threadId,
+          agentTeamId,
+        });
+      yield* setTeam("auto", limitId);
+      yield* refusedWith(skip(lead.threadId, "auto", "plan"), "runs in Auto");
+      yield* setTeam("none", null);
+      yield* refusedWith(skip(lead.threadId, "no-team", "plan"), "does not lead an agent team");
+      yield* skip(lead.threadId, "undo-anywhere", "research", false);
+      assert.deepEqual((yield* threadOf(lead.threadId)).thread.teamSkips, []);
+
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive:flow-skip"),
+        threadId: lead.threadId,
+      });
+      const archived = yield* skip(lead.threadId, "archived", "plan").pipe(Effect.flip);
+      assert.include(String((archived as { cause?: unknown }).cause), "is archived.");
+    }),
+  );
+
+  it.effect("keeps a fork free of skips and voids them when their run is rewound", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const lead = yield* startTeam("rewind", fixedId);
+      yield* finishRun(lead.threadId, lead.runId, "completed");
+      yield* tick;
+      yield* send(lead.threadId, "second");
+      const second = (yield* threadOf(lead.threadId)).runs.at(-1)!;
+      yield* skip(lead.threadId, "research", "research");
+      const next = { threadId: lead.threadId, runId: second.id, nodeId: second.rootNodeId! };
+      yield* work(next, "plan", "plan");
+      yield* request(next, "build", "implementation");
+
+      for (const sideChat of [false, true]) {
+        const targetThreadId = ThreadId.make(`thread:flow-fork-${sideChat}`);
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make(`fork:${sideChat}`),
+          sourceThreadId: lead.threadId,
+          targetThreadId,
+          sourcePoint: { type: "run", runId: lead.runId },
+          sideChat,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.isUndefined((yield* threadOf(targetThreadId)).thread.teamSkips);
+      }
+
+      yield* finishRun(lead.threadId, second.id, "rolled_back");
+      yield* tick;
+      yield* send(lead.threadId, "third");
+      const third = (yield* threadOf(lead.threadId)).runs.at(-1)!;
+      const after = { threadId: lead.threadId, runId: third.id, nodeId: third.rootNodeId! };
+      // Both the skip and the completed plan went with the run.
+      yield* refusedWith(request(after, "plan-2", "plan"), "waits for: research");
+      yield* skip(lead.threadId, "again", "research");
+      yield* request(after, "plan-2", "plan");
     }),
   );
 });

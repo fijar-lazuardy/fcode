@@ -1,0 +1,289 @@
+/**
+ * The rules an agent team's work follows beyond the brief: Fixed order, the limit on new writing
+ * tasks after a failed review, and reviews waiting for writers. They take stored rows only, so a
+ * restart changes nothing, and answer with the text of a refusal or undefined.
+ */
+import type {
+  AgentTeam,
+  AgentTeamStepSkip,
+  NodeId,
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+
+import { isProviderCommand } from "./runOutput.ts";
+
+export const TEAM_STEP_SKIP_ONLY_USER_ERROR = "Only the user can skip a step.";
+
+export interface TeamFlowTask {
+  readonly id: NodeId;
+  readonly runId: string | null;
+  readonly childThreadId: ThreadId | null;
+  readonly role: string | undefined;
+  /** What it was delegated with. Missing on older rows and remote tasks. */
+  readonly access: string | undefined;
+  readonly remote: boolean;
+  readonly createdBy: string;
+  readonly status: OrchestrationV2Subagent["status"];
+  readonly startedAt: number | null;
+  readonly completedAt: number | null;
+  readonly reviewOutcome: string | undefined;
+}
+
+export interface TeamFlowHistory {
+  /** Only runs that were rewound, or that may not have started. */
+  readonly runs: ReadonlyArray<{
+    readonly id: RunId;
+    readonly status: OrchestrationV2Run["status"];
+    readonly startedAt: number | null;
+  }>;
+  /**
+   * What the user wrote in the thread. A decision, on a plan or to a question the lead's turn waits
+   * on, lets work go on but asks for nothing new.
+   */
+  readonly messages: ReadonlyArray<{
+    readonly runId: string | null;
+    readonly createdAt: number;
+    readonly decision: boolean;
+    /** The text of a message that may be a command. */
+    readonly commandText: string | undefined;
+    readonly attachments: number;
+  }>;
+}
+
+type TeamFlowThread = Pick<OrchestrationV2AppThread, "agentTeamId" | "teamBrief" | "teamSkips">;
+
+export interface TeamFlowRequest {
+  readonly team: AgentTeam;
+  readonly thread: TeamFlowThread;
+  readonly tasks: ReadonlyArray<TeamFlowTask>;
+  readonly role: string | undefined;
+  readonly writable: boolean;
+}
+
+const READ_ONLY_ROLES = new Set(["research", "plan", "review", "advisor"]);
+
+// A task on another machine cannot be held to reading, whatever its role.
+const canWrite = (task: TeamFlowTask): boolean =>
+  task.remote ||
+  (task.access === undefined
+    ? task.role === undefined || !READ_ONLY_ROLES.has(task.role)
+    : task.access === "write");
+
+const isFailedReview = (task: TeamFlowTask): boolean =>
+  task.role === "review" &&
+  task.status === "completed" &&
+  (task.reviewOutcome === "fail" || task.reviewOutcome === "not_verified");
+
+const satisfiesStep = (task: TeamFlowTask, step: string): boolean =>
+  task.role === step &&
+  task.status === "completed" &&
+  (step !== "review" ||
+    task.reviewOutcome === "pass" ||
+    task.reviewOutcome === "not_verified" ||
+    // From before verdicts, or remote. A follow-up has an access and no verdict: not a review.
+    (task.reviewOutcome === undefined && task.access === undefined));
+
+/** A Fixed team's steps: those in its order whose role it has set up. */
+const teamSteps = (team: AgentTeam): ReadonlyArray<string> =>
+  team.steps.filter((step) => team.roles[step] !== undefined);
+
+function stepsBefore({
+  team,
+  role,
+  writable,
+}: Pick<TeamFlowRequest, "team" | "role" | "writable">): ReadonlyArray<string> {
+  if (team.flow !== "fixed") return [];
+  // Placed by the whole order: a role that is not set up can still be asked for.
+  const own = team.steps.findIndex((step) => step === role);
+  if (own < 0 && (!writable || role === "advisor")) return [];
+  const place = own < 0 ? Math.max(0, team.steps.indexOf("implementation")) : own;
+  return team.steps.slice(0, place).filter((step) => team.roles[step] !== undefined);
+}
+
+function rolledBackRunIds(history: TeamFlowHistory): ReadonlySet<string> {
+  return new Set(history.runs.filter((run) => run.status === "rolled_back").map((run) => run.id));
+}
+
+const inHistory = (tasks: ReadonlyArray<TeamFlowTask>, rolledBack: ReadonlySet<string>) =>
+  tasks.filter((task) => task.runId === null || !rolledBack.has(task.runId));
+
+/** When the user wrote what their lead has been given. */
+function userMessageTimes(history: TeamFlowHistory): ReadonlyArray<number> {
+  const rolledBack = rolledBackRunIds(history);
+  // Still queued, or taken back out of the queue.
+  const undelivered = new Set<string>(
+    history.runs
+      .filter(
+        (run) => run.status === "queued" || (run.status === "cancelled" && run.startedAt === null),
+      )
+      .map((run) => run.id),
+  );
+  return history.messages
+    .filter(
+      (message) =>
+        !message.decision &&
+        (message.runId === null ||
+          (!rolledBack.has(message.runId) && !undelivered.has(message.runId))) &&
+        !(
+          message.commandText !== undefined &&
+          isProviderCommand({
+            text: message.commandText,
+            attachments: Array.from({ length: message.attachments }),
+          })
+        ),
+    )
+    .map((message) => message.createdAt);
+}
+
+const skipTime = (skip: AgentTeamStepSkip): number => Date.parse(skip.skippedAt);
+
+export interface TeamPiece {
+  readonly done: ReadonlySet<string>;
+  /** The user's skips after this count for the piece. */
+  readonly skipAfter: number;
+  /** When its last step was done or skipped. A later skip is for the next piece. */
+  readonly finishedAt: number | null;
+}
+
+/**
+ * The current piece of work. A piece ends once every step is done or skipped, and the user's next
+ * message starts another, which earlier tasks do not count towards.
+ */
+export function currentTeamPiece(
+  input: Pick<TeamFlowRequest, "team" | "thread" | "tasks">,
+  history: TeamFlowHistory,
+): TeamPiece {
+  const rolledBack = rolledBackRunIds(history);
+  const steps = teamSteps(input.team);
+  const tasks = inHistory(input.tasks, rolledBack);
+  const skips = (input.thread.teamSkips ?? []).filter(
+    (skip) =>
+      skip.teamId === input.thread.agentTeamId &&
+      (skip.afterRunId === null || !rolledBack.has(skip.afterRunId)),
+  );
+  const messages = userMessageTimes(history);
+  const firstMessageAfter = (time: number) =>
+    Math.min(...messages.filter((message) => message > time));
+  let start = -Infinity;
+  let skipAfter = -Infinity;
+  for (;;) {
+    const done = new Set<string>();
+    let end = -Infinity;
+    let worked = false;
+    for (const step of steps) {
+      const taskTimes = tasks
+        .filter((task) => (task.startedAt ?? 0) >= start && satisfiesStep(task, step))
+        .map((task) => task.completedAt ?? task.startedAt ?? 0);
+      const skipTimes = skips
+        .filter((skip) => skip.step === step && skipTime(skip) > skipAfter)
+        .map(skipTime);
+      if (taskTimes.length + skipTimes.length === 0) continue;
+      done.add(step);
+      worked ||= taskTimes.length > 0;
+      end = Math.max(end, Math.min(...taskTimes, ...skipTimes));
+    }
+    if (steps.length === 0 || done.size < steps.length) {
+      return { done, skipAfter, finishedAt: null };
+    }
+    // Skipping every step is for the message that follows, not the end of a piece.
+    const asked = worked ? end : firstMessageAfter(end);
+    if (asked === Infinity) return { done, skipAfter, finishedAt: null };
+    const finishedAt = Math.max(start, end, asked);
+    const next = firstMessageAfter(finishedAt);
+    if (next === Infinity) return { done, skipAfter, finishedAt };
+    start = next;
+    skipAfter = finishedAt;
+  }
+}
+
+function orderRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string | undefined {
+  const before = stepsBefore(input);
+  if (before.length === 0) return undefined;
+  const { done } = currentTeamPiece(input, history);
+  const missing = before.filter((step) => !done.has(step));
+  if (missing.length === 0) return undefined;
+  const held =
+    input.role !== undefined && teamSteps(input.team).some((step) => step === input.role)
+      ? `the "${input.role}" role`
+      : "a task that can change files";
+  return `This team follows its steps in order, and ${held} waits for: ${missing.join(", ")}. Delegate the "${missing[0]}" role and wait for it to succeed first, or ask the user to skip that step.`;
+}
+
+/**
+ * After a failed review, the writing tasks the lead may still start before the user steps in. A
+ * passed review, a message from the user or their decision on the plan starts the count over.
+ */
+function teamRoundRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string | undefined {
+  if (!input.writable) return undefined;
+  const rolledBack = rolledBackRunIds(history);
+  const tasks = inHistory(input.tasks, rolledBack);
+  const decision = input.thread.teamBrief?.decision;
+  const reset = Math.max(
+    -Infinity,
+    ...userMessageTimes(history),
+    ...history.messages
+      .filter(
+        (message) => message.decision && !(message.runId !== null && rolledBack.has(message.runId)),
+      )
+      .map((message) => message.createdAt),
+    // Kept too: a plan answer's run can be rewound while the decision still stands.
+    ...(decision === undefined ||
+    (decision.afterRunId !== null && rolledBack.has(decision.afterRunId))
+      ? []
+      : [Date.parse(decision.decidedAt)]),
+    ...tasks
+      .filter(
+        (task) =>
+          task.role === "review" && task.status === "completed" && task.reviewOutcome === "pass",
+      )
+      .map((task) => task.completedAt ?? 0),
+  );
+  const failed = tasks.filter((task) => isFailedReview(task) && (task.completedAt ?? 0) >= reset);
+  if (failed.length === 0) return undefined;
+  // From the review's start: its verdict can be read just before its task is stored as ended.
+  const from = Math.max(reset, Math.min(...failed.map((task) => task.startedAt ?? 0)));
+  const started = tasks.filter(
+    (task) => canWrite(task) && task.createdBy === "agent" && (task.startedAt ?? 0) >= from,
+  ).length;
+  const limit = input.team.maxReviewRounds;
+  if (started < limit) return undefined;
+  return `A review failed, and this team allows ${limit === 0 ? "no" : `at most ${limit}`} further ${limit === 1 ? "task" : "tasks"} that can change files before the user steps in (${started} started). Do not start another. Tell the user what the review found and ask how to go on; their reply lets you hand out work again. Read-only roles can still run.`;
+}
+
+/** Why the lead may not start this task, by the round limit or else by the steps' order. */
+export const teamDelegationRefusal = (
+  input: TeamFlowRequest,
+  history: TeamFlowHistory,
+): string | undefined => teamRoundRefusal(input, history) ?? orderRefusal(input, history);
+
+const roundsNeedHistory = (input: TeamFlowRequest): boolean =>
+  input.writable && input.tasks.some(isFailedReview);
+
+/** `teamDelegationRefusal`, reading the history only when the case needs it. */
+export const loadTeamDelegationRefusal = <E, R>(
+  input: TeamFlowRequest,
+  history: Effect.Effect<TeamFlowHistory, E, R>,
+): Effect.Effect<string | undefined, E, R> =>
+  stepsBefore(input).length === 0 && !roundsNeedHistory(input)
+    ? Effect.undefined
+    : Effect.map(history, (rows) => teamDelegationRefusal(input, rows));
+
+export const teamReviewWaitsRefusal = (writer: {
+  readonly id: NodeId;
+  readonly title: string;
+}): string =>
+  `A review waits until no child that can write is running (currently running: "${writer.title}", task ${writer.id}). Wait for it to finish or cancel it, then ask for the review again.`;
+
+export function teamStepSkipRefusal(team: AgentTeam | undefined, step: string): string | undefined {
+  if (team === undefined) return "This thread does not lead an agent team, so it has no steps.";
+  if (team.flow !== "fixed") return "This team runs in Auto, which has no steps to skip.";
+  const steps = teamSteps(team);
+  return steps.some((candidate) => candidate === step)
+    ? undefined
+    : `This team has no "${step}" step. Its steps are: ${steps.join(", ") || "none"}.`;
+}

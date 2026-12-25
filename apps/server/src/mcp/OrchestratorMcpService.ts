@@ -1,4 +1,5 @@
 import {
+  type AgentTeam,
   type ProviderDriverKind,
   AgentTeamRole,
   CommandId,
@@ -3042,9 +3043,10 @@ const make = Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
         );
+        let team: AgentTeam | undefined;
         if (Object.keys(settings.agentTeams).length > 0) {
           const { thread } = yield* loadThreadRecords(scope.thread.threadId, []);
-          const team = threadAgentTeam(settings, thread);
+          team = threadAgentTeam(settings, thread);
           if (team?.planApproval === true) {
             const brief = thread.teamBrief;
             let refusal: string | undefined;
@@ -3083,10 +3085,11 @@ const make = Effect.gen(function* () {
           }
         }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
-          target: { ...input.target, environmentId },
-        });
+        const { taskId } = yield* remoteDelegation.delegate(
+          scope,
+          { ...input, target: { ...input.target, environmentId } },
+          team,
+        );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
@@ -3956,10 +3959,12 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             isThreadManagementError(error)
               ? threadManagementFailure(error)
-              : failure(
-                  "orchestration_error",
-                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                ),
+              : error._tag === "OrchestratorTeamDelegationRefusedError"
+                ? failure("invalid_request", error.message)
+                : failure(
+                    "orchestration_error",
+                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
           ),
         );
       return {

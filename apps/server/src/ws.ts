@@ -63,6 +63,7 @@ import {
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
   OrchestrationV2AnswerTeamBriefError,
+  OrchestrationV2SetTeamStepSkippedError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
@@ -2042,6 +2043,37 @@ export const layerWsRpc = (
                   return new OrchestrationV2AnswerTeamBriefError({
                     threadId: input.threadId,
                     message: detail ?? "Failed to answer team brief",
+                    cause,
+                  });
+                }),
+              ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.thread_id": input.threadId,
+          }).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const commandId = yield* serverCommandId("team-step-skip");
+                const result = yield* startup.enqueueCommand(
+                  threadManagement
+                    .dispatch({
+                      type: "team_step.set_skipped",
+                      commandId,
+                      threadId: input.threadId,
+                      step: input.step,
+                      skipped: input.skipped,
+                    })
+                    .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true)),
+                );
+                return { sequence: result.sequence };
+              }).pipe(
+                Effect.mapError((cause) => {
+                  const detail = userFacingDispatchErrorMessage(cause);
+                  return new OrchestrationV2SetTeamStepSkippedError({
+                    threadId: input.threadId,
+                    message: detail ?? "Failed to change the team step",
                     cause,
                   });
                 }),

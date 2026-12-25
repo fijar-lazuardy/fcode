@@ -98,6 +98,16 @@ export const AgentTeamBrief = Schema.Struct({
 });
 export type AgentTeamBrief = typeof AgentTeamBrief.Type;
 
+/** A step of a Fixed team the user skipped. Stored loosely, like the brief. */
+export const AgentTeamStepSkip = Schema.Struct({
+  step: Schema.String,
+  teamId: Schema.String,
+  /** The latest run when the user skipped. Rolling it back voids the skip. */
+  afterRunId: Schema.NullOr(RunId),
+  skippedAt: IsoDateTime,
+});
+export type AgentTeamStepSkip = typeof AgentTeamStepSkip.Type;
+
 /** A reviewer's answer to each check. Stored loosely, like the brief. */
 export const AgentTeamReviewVerdict = Schema.Struct({
   /** pass, fail, not_verified, or missing when the reviewer submitted none. */

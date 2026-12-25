@@ -266,6 +266,13 @@ import {
   formatAgentTeamReviewVerdict,
   isAgentTeamReviewRun,
 } from "./agentTeamReview.ts";
+import {
+  currentTeamPiece,
+  TEAM_STEP_SKIP_ONLY_USER_ERROR,
+  loadTeamDelegationRefusal,
+  teamReviewWaitsRefusal,
+  teamStepSkipRefusal,
+} from "./agentTeamFlow.ts";
 import { UserOnlyRequestAnswerAllowed } from "./UserOnlyRequestAnswer.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -746,6 +753,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "run.output.submit":
     case "team_brief.set":
     case "team_brief.answer":
+    case "team_step.set_skipped":
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
@@ -10376,6 +10384,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly messageId: MessageId;
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
+    /** "mcp" when an agent wrote it in the user's place. */
+    readonly creationSource?: "server" | "mcp";
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
     readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
   }) {
@@ -10420,7 +10430,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       text: input.text,
       attachments: [...input.attachments],
       createdBy: "user" as const,
-      creationSource: "server" as const,
+      creationSource: input.creationSource ?? ("server" as const),
       dispatchMode,
     };
     yield* dispatchMessage(answer, input.events, input.effects);
@@ -10850,6 +10860,103 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const dispatchTeamStepSetSkipped = Effect.fn("orchestrationV2.dispatch.teamStepSetSkipped")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "team_step.set_skipped" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      if (!(yield* UserOnlyRequestAnswerAllowed)) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          reason: TEAM_STEP_SKIP_ONLY_USER_ERROR,
+        });
+      }
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (thread.deletedAt !== null || thread.archivedAt !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} is ${thread.deletedAt !== null ? "deleted" : "archived"}.`,
+        });
+      }
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, thread);
+      // Undoing is never refused for the team: a stored skip must always have a way out.
+      const refusal = command.skipped ? teamStepSkipRefusal(team, command.step) : undefined;
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          reason: refusal,
+        });
+      }
+      const stored = thread.teamSkips ?? [];
+      if (!command.skipped && !stored.some((skip) => skip.step === command.step)) return;
+      const history = yield* projectionStore
+        .getTeamHistory(command.threadId)
+        .pipe(mapDispatchError(command));
+      const piece =
+        team === undefined
+          ? undefined
+          : currentTeamPiece(
+              {
+                team,
+                thread,
+                tasks: yield* projectionStore
+                  .getTeamTasks(command.threadId)
+                  .pipe(mapDispatchError(command)),
+              },
+              history,
+            );
+      // Skips of earlier pieces stay: they are part of where one piece ended.
+      const skippedSince = (time: number | null | undefined) =>
+        stored.filter(
+          (skip) => skip.step === command.step && Date.parse(skip.skippedAt) > (time ?? -Infinity),
+        );
+      const upcoming = skippedSince(piece?.finishedAt ?? piece?.skipAfter);
+      const current =
+        command.skipped || upcoming.length > 0 ? upcoming : skippedSince(piece?.skipAfter);
+      const now = yield* DateTime.now;
+      let teamSkips = stored.filter((skip) => !current.includes(skip));
+      if (command.skipped) {
+        const inForce = current.some(
+          (skip) =>
+            skip.teamId === thread.agentTeamId &&
+            !history.runs.some((run) => run.id === skip.afterRunId && run.status === "rolled_back"),
+        );
+        if (inForce) return;
+        teamSkips = [
+          ...teamSkips,
+          {
+            step: command.step,
+            teamId: thread.agentTeamId ?? "",
+            afterRunId: latestActiveOrCompletedRunId(
+              (yield* projectionStore
+                .getThreadRecords(command.threadId, ["runs"])
+                .pipe(mapDispatchError(command))).runs,
+            ),
+            skippedAt: DateTime.formatIso(now),
+          },
+        ];
+      } else if (teamSkips.length === stored.length) {
+        return;
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, teamSkips, updatedAt: now },
+      });
+    },
+  );
+
   const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
@@ -10956,21 +11063,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           teamBrief = parentProjection.thread.teamBrief;
         }
-        const { subagents } = yield* projectionStore
-          .getThreadRecords(command.parentThreadId, ["subagents"], { omitSettledSubagents: true })
+        const tasks = yield* projectionStore
+          .getTeamTasks(command.parentThreadId)
           .pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
             ),
           );
+        const flowRefusal = yield* loadTeamDelegationRefusal(
+          {
+            team,
+            thread: parentProjection.thread,
+            tasks,
+            role: command.role,
+            writable: command.access !== "read-only",
+          },
+          projectionStore.getTeamHistory(command.parentThreadId),
+        ).pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+          ),
+        );
+        if (flowRefusal !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: flowRefusal,
+          });
+        }
         // A follow-up is a second row for the same child, and a deleted child never settles its row.
-        const runningChildren = new Map<ThreadId, OrchestrationV2Subagent>();
-        let writer: OrchestrationV2Subagent | undefined;
-        for (const subagent of subagents) {
+        const runningChildren = new Set<ThreadId>();
+        let writer: { readonly id: NodeId; readonly title: string } | undefined;
+        for (const subagent of tasks) {
           const { childThreadId } = subagent;
           if (
-            subagent.origin !== "app_owned" ||
             childThreadId === null ||
             runningChildren.has(childThreadId) ||
             !isOrchestrationV2WorkActive(subagent.status)
@@ -10985,8 +11112,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
             );
           if (child === null || child.deletedAt !== null) continue;
-          runningChildren.set(childThreadId, subagent);
-          if (child.access !== "read-only") writer ??= { ...subagent, title: child.title };
+          runningChildren.add(childThreadId);
+          if (child.access !== "read-only") writer ??= { id: subagent.id, title: child.title };
         }
         if (runningChildren.size >= team.maxParallel) {
           return yield* new OrchestratorTeamDelegationRefusedError({
@@ -11000,6 +11127,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandId: command.commandId,
             threadId: command.parentThreadId,
             reason: `Only one child that can write may run at a time for this team (currently running: "${writer.title}", task ${writer.id}). Wait for it to finish or cancel it before starting another.`,
+          });
+        }
+        if (command.role === "review" && writer !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: teamReviewWaitsRefusal(writer),
           });
         }
       }
@@ -11332,6 +11466,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const owner = followUpOwnerRun(parent.runs);
     if (owner === null || owner.rootNodeId === null) return;
+    // The lead's own message to a finished writer is another round of work. The user's never is.
+    if (
+      command.createdBy !== "user" &&
+      command.notification === undefined &&
+      command.senderThreadId === parentThreadId &&
+      child.access !== "read-only"
+    ) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, parent.thread);
+      const refusal =
+        team === undefined
+          ? undefined
+          : yield* loadTeamDelegationRefusal(
+              {
+                team,
+                thread: parent.thread,
+                tasks: yield* projectionStore
+                  .getTeamTasks(parentThreadId)
+                  .pipe(mapDispatchError(command)),
+                role: original.role,
+                writable: true,
+              },
+              projectionStore.getTeamHistory(parentThreadId),
+            ).pipe(mapDispatchError(command));
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: parentThreadId,
+          reason: refusal,
+        });
+      }
+    }
     const ownerRecords = yield* projectionStore
       .getRunProviderRecords(parentThreadId, owner.id, owner.rootNodeId)
       .pipe(mapDispatchError(command));
@@ -11340,7 +11506,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const task: OrchestrationV2Subagent = {
       ...original,
-      createdBy: command.createdBy,
+      // Neither the lead nor the user asked for work that goes on by itself.
+      createdBy:
+        command.notification !== undefined || command.usageLimitContinuationOfRunId !== undefined
+          ? "system"
+          : command.createdBy,
       driver: adapter.driver,
       id: taskId,
       runId: owner.id,
@@ -11490,6 +11660,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is stopping.`,
       });
     }
+    // A follow-up is already running there, so refusing to record it would only hide it.
+    const settings = followsUp ? undefined : yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const team =
+      settings === undefined ? undefined : threadAgentTeam(settings, parentProjection.thread);
+    if (team !== undefined) {
+      const refusal = yield* loadTeamDelegationRefusal(
+        {
+          team,
+          thread: parentProjection.thread,
+          tasks: yield* projectionStore
+            .getTeamTasks(command.parentThreadId)
+            .pipe(mapDispatchError(command)),
+          role: command.role,
+          writable: true,
+        },
+        projectionStore.getTeamHistory(command.parentThreadId),
+      ).pipe(mapDispatchError(command));
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.parentThreadId,
+          reason: refusal,
+        });
+      }
+    }
     const now = yield* DateTime.now;
     const taskNodeId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
@@ -11549,6 +11744,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
+        ...(command.role === undefined ? {} : { role: command.role }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -12749,6 +12945,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
+        ...(answers !== undefined && (yield* UserOnlyRequestAnswerAllowed)
+          ? { answeredByUser: true }
+          : {}),
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
@@ -12911,6 +13110,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
+          // Only the user's own answer counts as the user stepping in on a team's work.
+          creationSource: (yield* UserOnlyRequestAnswerAllowed) ? "server" : "mcp",
           events,
           effects,
         });
@@ -17226,7 +17427,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
-        yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
+        yield* recordSubagentFollowup(dispatched, events).pipe(
+          // A team's round limit refuses the send itself, and a retry may pass later.
+          Effect.mapError((cause) =>
+            cause._tag === "OrchestratorTeamDelegationRefusedError"
+              ? cause
+              : new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause,
+                }),
+          ),
+        );
         break;
       }
       case "notification.delivery.accept":
@@ -17395,6 +17607,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "team_brief.answer":
         yield* dispatchTeamBriefAnswer(command, events, effects);
+        break;
+      case "team_step.set_skipped":
+        yield* dispatchTeamStepSetSkipped(command, events);
         break;
       case "checkpoint.rollback":
         yield* dispatchCheckpointRollback(command, events, effects);
@@ -17588,6 +17803,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.guest-share.close" ||
           // An unchanged team brief emits no event and leaves the current revision intact.
           command.type === "team_brief.set" ||
+          // Skipping twice, or undoing no skip, changes nothing.
+          command.type === "team_step.set_skipped" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

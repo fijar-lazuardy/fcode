@@ -3851,6 +3851,29 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect("reads a team's tasks and history through thread indexes", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:team-reads");
+      const { statements, tracer } = traceSqlStatements();
+      yield* store.getTeamTasks(threadId).pipe(Effect.withTracer(tracer));
+      yield* store.getTeamHistory(threadId).pipe(Effect.withTracer(tracer));
+      for (const table of ["subagents", "runs", "messages", "runtime_requests"]) {
+        const query = statements.find((statement) =>
+          statement.includes(`FROM orchestration_v2_projection_${table}`),
+        );
+        assert.isDefined(query, table);
+        // Turn items and whole payloads stay in the database.
+        assert.notMatch(query!, /SELECT payload_json|turn_items/);
+        const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
+          .map((row) => row.detail)
+          .join("\n");
+        assert.match(plan, /SEARCH \S+ USING (COVERING )?INDEX \S+ \(thread_id=\?/, table);
+      }
+    }),
+  );
+
   // regression: #21969 keep corrupt plan JSON in the typed read error
   it.effect("returns a typed read error for malformed stored plan JSON", () =>
     Effect.gen(function* () {

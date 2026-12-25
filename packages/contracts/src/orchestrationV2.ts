@@ -3,6 +3,7 @@ import {
   AgentTeamBriefContent,
   AgentTeamId,
   AgentTeamReviewVerdict,
+  AgentTeamStepSkip,
 } from "./agentTeam.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
@@ -524,6 +525,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
   /** The brief recorded for the thread's team. Null or absent is none. */
   teamBrief: Schema.optional(Schema.NullOr(AgentTeamBrief)),
+  /** Fixed-flow steps the user skipped, including those of earlier pieces of work. */
+  teamSkips: Schema.optional(Schema.NullOr(Schema.Array(AgentTeamStepSkip))),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -1473,6 +1476,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /** The user's own connection gave `answers`, not an agent. */
+  answeredByUser: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -3901,6 +3906,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     feedback: Schema.optional(Schema.String),
     brief: Schema.optional(AgentTeamBriefContent),
   }),
+  Schema.Struct({
+    type: Schema.Literal("team_step.set_skipped"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    step: TrimmedNonEmptyString,
+    skipped: Schema.Boolean,
+  }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),
@@ -3995,6 +4007,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
+    /** An open string: a follow-up copies the finished task's role. */
+    role: Schema.optional(Schema.String),
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
     remoteChild: OrchestrationV2RemoteTaskChild,
@@ -4168,6 +4182,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   answerTeamBrief: "orchestration.answerTeamBrief",
+  setTeamStepSkipped: "orchestration.setTeamStepSkipped",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -4587,6 +4602,29 @@ export class OrchestrationV2AnswerTeamBriefError extends Schema.TaggedError<Orch
   },
 ) {}
 
+export const OrchestrationV2SetTeamStepSkippedInput = Schema.Struct({
+  threadId: ThreadId,
+  step: TrimmedNonEmptyString,
+  skipped: Schema.Boolean,
+});
+export type OrchestrationV2SetTeamStepSkippedInput =
+  typeof OrchestrationV2SetTeamStepSkippedInput.Type;
+
+export const OrchestrationV2SetTeamStepSkippedResult = Schema.Struct({
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2SetTeamStepSkippedResult =
+  typeof OrchestrationV2SetTeamStepSkippedResult.Type;
+
+export class OrchestrationV2SetTeamStepSkippedError extends Schema.TaggedError<OrchestrationV2SetTeamStepSkippedError>()(
+  "OrchestrationV2SetTeamStepSkippedError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -4900,6 +4938,10 @@ export const OrchestrationV2RpcSchemas = {
   answerTeamBrief: {
     input: OrchestrationV2AnswerTeamBriefInput,
     output: OrchestrationV2AnswerTeamBriefResult,
+  },
+  setTeamStepSkipped: {
+    input: OrchestrationV2SetTeamStepSkippedInput,
+    output: OrchestrationV2SetTeamStepSkippedResult,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,
