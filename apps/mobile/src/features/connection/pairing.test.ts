@@ -41,13 +41,34 @@ describe("extractPairingUrlFromQrPayload", () => {
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
+        "fcode://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
   });
 });
 
 describe("parsePairingUrl", () => {
+  it("unwraps a pasted app link, including an older t3code one", () => {
+    for (const scheme of ["fcode", "t3code"]) {
+      expect(
+        parsePairingUrl(
+          `${scheme}://pair?pairingUrl=http%3A%2F%2F100.64.0.1%3A3780%2Fpair%23token%3Dabc`,
+        ),
+      ).toEqual({ host: "http://100.64.0.1:3780", code: "abc" });
+    }
+  });
+
+  it("shows the address the request goes to, not a name placed before it", () => {
+    expect(parsePairingUrl("http://trusted.example@evil.example:3780/pair#token=abc").host).toBe(
+      "http://evil.example:3780",
+    );
+    expect(
+      parsePairingUrl(
+        "https://app.example/pair?host=https%3A%2F%2Ftrusted.example%40evil.example#token=abc",
+      ).host,
+    ).toBe("https://evil.example");
+  });
+
   it("reads hosted pairing links into backend host fields", () => {
     expect(
       parsePairingUrl(

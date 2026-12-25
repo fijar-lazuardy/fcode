@@ -1,10 +1,8 @@
-import { readHostedPairingRequest } from "@t3tools/shared/remote";
+import { readHostedPairingRequest, readPairingAppLink } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
-
-const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
 function isIpLiteral(host: string): boolean {
   try {
@@ -19,6 +17,11 @@ function isIpLiteral(host: string): boolean {
   } catch {
     return false;
   }
+}
+
+// `http://trusted.host@other.host` would show a name the request never goes to.
+function withoutUserInfo(host: string): string {
+  return host.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/?#]*@/i, "$1");
 }
 
 export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayloadEmptyError>()(
@@ -48,7 +51,7 @@ export function buildPairingUrl(host: string, code: string): string {
 }
 
 export function parsePairingUrl(url: string): { host: string; code: string } {
-  const trimmed = url.trim();
+  const trimmed = readPairingAppLink(url.trim()) ?? url.trim();
   if (!trimmed) return { host: "", code: "" };
 
   try {
@@ -56,7 +59,7 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
     const hostedPairingRequest = readHostedPairingRequest(parsed);
     if (hostedPairingRequest) {
       return {
-        host: hostedPairingRequest.host.replace(/\/$/, ""),
+        host: withoutUserInfo(hostedPairingRequest.host.replace(/\/$/, "")),
         code: hostedPairingRequest.token,
       };
     }
@@ -66,6 +69,8 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
     const queryToken = parsed.searchParams.get("token");
     const code = hashToken || queryToken || "";
 
+    parsed.username = "";
+    parsed.password = "";
     parsed.hash = "";
     parsed.search = "";
     parsed.pathname = "/";
@@ -81,15 +86,5 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol === "t3code:") {
-      const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
-      if (pairingUrl.length > 0) {
-        return pairingUrl;
-      }
-    }
-  } catch {}
-
-  return trimmed;
+  return readPairingAppLink(trimmed) ?? trimmed;
 }

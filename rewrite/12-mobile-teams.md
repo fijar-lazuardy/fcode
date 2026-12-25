@@ -27,7 +27,7 @@ stage ends in a commit with its checks passing.
 | 1     | Untangle pairing from T3 Connect                                                                | done  |
 | 2     | Remove sign-in, T3 Connect and push                                                             | done  |
 | 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                        | done  |
-| 4     | fcode names, app ids and links                                                                  |       |
+| 4     | fcode names, app ids and links                                                                  | done  |
 | 5     | Icons                                                                                           |       |
 | 6     | Teams groundwork                                                                                |       |
 | 7     | Team picker                                                                                     |       |
@@ -35,6 +35,19 @@ stage ends in a commit with its checks passing.
 | 9     | Steps, verdicts and child rows                                                                  |       |
 | 10    | Teams settings                                                                                  |       |
 | 11    | Notifications from the own server (Android background service, no push service; off by default) |       |
+
+## Names still spelled t3
+
+The app is `dev.fcode.mobile` with `fcode` schemes. These keep the old spelling on purpose:
+
+| Name                                                                                                                    | Why                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `/.well-known/t3/environment`, `urn:t3:*`, `x-t3-*`, `t3_session`, `t3-*` JWT types                                     | Server protocol. Renaming breaks paired devices and the desktop         |
+| `t3-thread://` and similar links, the `t3-code` MCP server name, `t3.json`                                              | Written into threads and projects that already exist                    |
+| `t3-theme`, `t3-color-scheme` and other names inside rendered HTML frames                                               | Contract between server HTML and every client                           |
+| `t3code` app links (`t3code://pair`, thread and prompt links)                                                           | Read only, for links printed or copied before the rename. Never emitted |
+| Storage keys and cache folders                                                                                          | Renaming loses saved data                                               |
+| `T3CODE_*` variables, `@t3tools/*` packages, `t3-*` native module names and their `T3…` classes, `com.t3tools.*` groups | Build names that no user sees                                           |
 
 ## Notes for the teams stages
 

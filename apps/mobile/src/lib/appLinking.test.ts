@@ -4,13 +4,38 @@ import type { NavigationState } from "@react-navigation/native";
 import {
   findLinkedRoute,
   findStackRoute,
+  pairingFormPath,
   restoreDraftLinkState,
   shouldHandleAppLink,
   updateLinkedRoute,
 } from "./appLinking";
 
+describe("pairingFormPath", () => {
+  it("turns a pair link into the pairing form, keeping only the pairing URL", () => {
+    const pairingUrl = "http://100.64.0.1:3780/pair#token=abc";
+    const link = `pair?pairingUrl=${encodeURIComponent(pairingUrl)}&autoConnect=1&routeFor=env`;
+    for (const path of [link, `/${link}`]) {
+      const result = pairingFormPath(path);
+      expect(result.split("?")[0]).toBe("connections/new");
+      expect([...new URLSearchParams(result.split("?")[1])]).toEqual([["pairingUrl", pairingUrl]]);
+    }
+  });
+
+  it("opens an empty form for a pair link without a pairing URL", () => {
+    for (const path of ["pair", "/pair/", "pair?pairingUrl=", "pair?other=1", "pair?%E0%A4%A"]) {
+      expect(pairingFormPath(path)).toBe("connections/new");
+    }
+  });
+
+  it("leaves other paths alone", () => {
+    for (const path of ["pairs", "pair/other?pairingUrl=x", "threads/env/pair"]) {
+      expect(pairingFormPath(path)).toBe(path);
+    }
+  });
+});
+
 describe("shouldHandleAppLink", () => {
-  it.each(["t3code://", "t3code:///", "t3code-dev://", "t3code-preview://"])(
+  it.each(["fcode://", "fcode:///", "fcode-dev://", "fcode-preview://"])(
     "ignores scheme-only URL %s",
     (url) => {
       expect(shouldHandleAppLink(url)).toBe(false);
@@ -18,15 +43,15 @@ describe("shouldHandleAppLink", () => {
   );
 
   it.each([
-    "t3code://threads/env-1/thread-1",
-    "t3code://pair?pairingUrl=x",
-    "t3code-dev://settings/usage?tab=limits",
-    "https://app.t3.codes/threads/env/thread?prompt=Fix%20expo-development-client%20and%20t3code://expo-sharing",
+    "fcode://threads/env-1/thread-1",
+    "fcode://pair?pairingUrl=x",
+    "fcode-dev://settings/usage?tab=limits",
+    "https://app.t3.codes/threads/env/thread?prompt=Fix%20expo-development-client%20and%20fcode://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(true);
   });
 
-  it.each(["t3code://expo-development-client/?url=x", "t3code://expo-sharing/anything"])(
+  it.each(["fcode://expo-development-client/?url=x", "fcode://expo-sharing/anything"])(
     "ignores lifecycle URL %s",
     (url) => {
       expect(shouldHandleAppLink(url)).toBe(false);

@@ -30,7 +30,7 @@ export function OutdatedServerUpdateSection({
   }, [describe, environmentId]);
 
   return (
-    <SettingsSection title="T3 Code">
+    <SettingsSection title="fcode">
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           {version ? gt("Version {version}", { version }) : gt("Update required")}

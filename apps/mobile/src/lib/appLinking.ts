@@ -12,8 +12,19 @@ export function shouldHandleAppLink(url: string): boolean {
   return (
     !route.includes("expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^t3code(-dev|-preview)?:\/*$/.test(url)
+    !/^fcode(-dev|-preview)?:\/*$/.test(url)
   );
+}
+
+/**
+ * A `fcode://pair?pairingUrl=…` link opens the pairing form. Only the pairing URL is carried over,
+ * so such a link can fill the form but never pass it another option.
+ */
+export function pairingFormPath(path: string): string {
+  const match = /^\/*pair\/?(?:\?([^#]*))?$/.exec(path);
+  if (!match) return path;
+  const pairingUrl = new URLSearchParams(match[1]).get("pairingUrl");
+  return pairingUrl ? `connections/new?${new URLSearchParams({ pairingUrl })}` : "connections/new";
 }
 
 /** Keep the published draft URLs while using the root thread screen. */

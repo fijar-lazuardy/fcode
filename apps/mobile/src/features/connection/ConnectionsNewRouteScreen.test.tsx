@@ -149,3 +149,39 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     act(() => root.unmount());
   }
 });
+
+it("fills the form from a pairing link in production and connects only on tap", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.connectPress.mockReset();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const value = (label: string) =>
+    container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.value;
+
+  act(() =>
+    root.render(
+      <ConnectionsNewRouteScreen
+        route={{
+          params: { pairingUrl: "http://100.64.0.1:3780/pair#token=abc", autoConnect: "1" },
+        }}
+      />,
+    ),
+  );
+  expect(value("Address")).toBe("http://100.64.0.1:3780");
+  expect(value("Code")).toBe("abc");
+  expect(harness.connectPress).not.toHaveBeenCalled();
+
+  // A second link replaces what the open form held.
+  act(() =>
+    root.render(
+      <ConnectionsNewRouteScreen
+        route={{ params: { pairingUrl: "http://100.64.0.2:3780/pair#token=def" } }}
+      />,
+    ),
+  );
+  expect(value("Address")).toBe("http://100.64.0.2:3780");
+  expect(value("Code")).toBe("def");
+  expect(harness.connectPress).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});

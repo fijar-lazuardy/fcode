@@ -117,9 +117,10 @@ in the receiving app. Connection settings are under **Settings → Environments*
 on web and desktop and **Settings → Environments** on mobile. A loopback address
 such as `127.0.0.1` reaches only the device opening the link.
 
-On a computer with the desktop app, you can open the printed `t3code://pair`
+On a computer with the desktop app, you can open the printed `fcode://pair`
 app link instead. The desktop app asks you to confirm the server address, then
-adds it.
+adds it. Opening the same link on a phone fills in **Add environment**; check the
+address, then tap to connect.
 
 If your HTTPS endpoint uses a certificate from your own certificate authority,
 install that CA on Android as a **CA certificate** in its security settings; the
