@@ -4227,12 +4227,14 @@ describe("OrchestratorMcpService provider resolution", () => {
 
       const [request] = dispatched as ReadonlyArray<{
         readonly task: string;
+        readonly title?: string;
         readonly access?: string;
         readonly modelSelection: { readonly instanceId: string; readonly model: string };
       }>;
       assert.equal(request?.modelSelection.instanceId, testCase.model.instanceId);
       assert.equal(request?.modelSelection.model, testCase.model.model);
       assert.equal(request?.access, testCase.access);
+      assert.equal(request?.title, "Do it.");
       if (testCase.prompt !== undefined) {
         assert.equal(request?.task, testCase.prompt.join("\n\n"));
       }

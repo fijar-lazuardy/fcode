@@ -137,6 +137,7 @@ import {
   resolveRuntimeMode,
   runtimeModeRank,
   taskPrompt,
+  taskTitle,
 } from "./delegatedTaskModes.ts";
 import { assignDelegatedTask, teamRoleAccess, threadAgentTeam } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
@@ -3072,7 +3073,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input, assignment),
-              ...(input.title === undefined ? {} : { title: input.title }),
+              title: input.title ?? taskTitle(input.task),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,

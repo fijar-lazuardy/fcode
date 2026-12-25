@@ -7,6 +7,7 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { subagentThreadTitle } from "@t3tools/provider-core/server/subagentProjection";
 import * as Effect from "effect/Effect";
 
 import type { TeamAssignment } from "./delegatedTaskTeam.ts";
@@ -88,6 +89,14 @@ export function resolveInteractionMode(
       )
     : Effect.succeed(resolved);
 }
+
+/** Names a task by its own first line, not by the role text `taskPrompt` puts before it. */
+export const taskTitle = (task: string): string =>
+  subagentThreadTitle({
+    parentTitle: "Delegated task",
+    prompt: task.trim().split("\n", 1)[0] ?? "",
+    ordinal: 1,
+  });
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(
