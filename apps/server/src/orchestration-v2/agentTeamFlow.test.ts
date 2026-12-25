@@ -9,7 +9,9 @@ import {
   type TeamFlowRequest,
   type TeamFlowTask,
   loadTeamDelegationRefusal,
+  loadTeamProgress,
   teamDelegationRefusal,
+  teamProgress,
   teamStepSkipRefusal,
 } from "./agentTeamFlow.ts";
 
@@ -44,6 +46,7 @@ const task = (role: string, at: number, extra: Partial<TeamFlowTask> = {}): Team
   role,
   access: role === "implementation" || role === "general" ? "write" : "read-only",
   remote: false,
+  briefed: true,
   createdBy: "agent",
   status: "completed",
   startedAt: at,
@@ -406,4 +409,185 @@ describe("agentTeamFlow order", () => {
     assert.include(teamStepSkipRefusal(fixed, "advisor"), 'no "advisor" step');
     assert.isUndefined(teamStepSkipRefusal(fixed, "plan"));
   });
+});
+
+describe("teamProgress", () => {
+  const skipAt = (step: string, at: number, extra = {}) => ({
+    step,
+    teamId: teamId as string,
+    afterRunId: run,
+    skippedAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+    ...extra,
+  });
+  const all = [task("research", 1), task("plan", 3), fix(5), task("review", 7)];
+  const progress = (
+    input: {
+      readonly team?: AgentTeam;
+      readonly tasks?: ReadonlyArray<TeamFlowTask>;
+      readonly skips?: ReadonlyArray<ReturnType<typeof skipAt>>;
+      readonly archived?: boolean;
+      readonly deletedChildren?: ReadonlySet<ThreadId>;
+    },
+    rows: TeamFlowHistory = history(),
+  ) =>
+    teamProgress(
+      {
+        team: input.team ?? fixed,
+        thread: { ...thread, teamSkips: input.skips ?? [] },
+        tasks: input.tasks ?? [],
+        archived: input.archived ?? false,
+        deletedChildren: input.deletedChildren ?? new Set(),
+      },
+      rows,
+    );
+  /** `state`, followed by `+skip` or `+undo` for what is offered. */
+  const steps = (...args: Parameters<typeof progress>) =>
+    progress(...args).steps.map(
+      (row) => `${row.step}:${row.state}${row.canSkip ? "+skip" : ""}${row.canUndo ? "+undo" : ""}`,
+    );
+  const running = { status: "running", completedAt: null } as const;
+
+  it("says which steps are done, running, skipped and still to do", () => {
+    assert.deepEqual(
+      steps({
+        tasks: [task("research", 1), task("plan", 3, running)],
+        skips: [skipAt("review", 4)],
+      }),
+      ["research:done", "plan:running+skip", "implementation:todo+skip", "review:skipped+undo"],
+    );
+    // Skipped while its task runs.
+    assert.equal(
+      steps({ tasks: [task("research", 1, running)], skips: [skipAt("research", 2)] })[0],
+      "research:skipped+undo",
+    );
+  });
+
+  it("lists only the steps the team has a role for", () => {
+    const { plan: _plan, ...roles } = fixed.roles;
+    assert.deepEqual(
+      progress({ team: { ...fixed, roles } }).steps.map((row) => row.step),
+      ["research", "implementation", "review"],
+    );
+  });
+
+  it("is not under review while a finished reviewer answers a question", () => {
+    const asked = task("review", 30, { ...running, reviewOutcome: undefined });
+    assert.equal(steps({ tasks: [asked] })[3], "review:running+skip");
+    assert.equal(steps({ tasks: [{ ...asked, briefed: false }] })[3], "review:todo+skip");
+  });
+
+  it("is not running for a deleted child or a task of an earlier piece", () => {
+    const stuck = task("research", 1, running);
+    assert.equal(
+      steps({ tasks: [stuck], deletedChildren: new Set([stuck.childThreadId!]) })[0],
+      "research:todo+skip",
+    );
+    assert.equal(
+      steps({ tasks: [...all, task("research", 2, running)] }, history([userMessage(20)]))[0],
+      "research:todo+skip",
+    );
+  });
+
+  it("offers no skip on a finished piece, and undo only for what was skipped in it", () => {
+    assert.deepEqual(steps({ tasks: all }), [
+      "research:done",
+      "plan:done",
+      "implementation:done",
+      "review:done",
+    ]);
+    // Skipping the last step ends the piece, and can still be taken back.
+    assert.deepEqual(steps({ tasks: all.slice(0, 3), skips: [skipAt("review", 7)] }), [
+      "research:done",
+      "plan:done",
+      "implementation:done",
+      "review:skipped+undo",
+    ]);
+    // The next message starts over.
+    assert.deepEqual(steps({ tasks: all }, history([userMessage(20)])), [
+      "research:todo+skip",
+      "plan:todo+skip",
+      "implementation:todo+skip",
+      "review:todo+skip",
+    ]);
+  });
+
+  it("shows a skip waiting for the next piece, so it can be taken back", () => {
+    assert.deepEqual(steps({ tasks: all, skips: [skipAt("plan", 20)] }), [
+      "research:done",
+      "plan:skipped+undo",
+      "implementation:done",
+      "review:done",
+    ]);
+    assert.equal(
+      steps({ tasks: all, skips: [skipAt("plan", 20)] }, history([userMessage(30)]))[1],
+      "plan:skipped+undo",
+    );
+  });
+
+  it("drops a skip whose run was rewound", () => {
+    const gone = RunId.make("run:2");
+    assert.equal(
+      steps(
+        { skips: [skipAt("research", 1, { afterRunId: gone })] },
+        history([], [{ id: gone, status: "rolled_back", startedAt: 0 }]),
+      )[0],
+      "research:todo+skip",
+    );
+  });
+
+  it("offers nothing on an archived thread", () => {
+    assert.deepEqual(steps({ skips: [skipAt("research", 1)], archived: true }).slice(0, 2), [
+      "research:skipped",
+      "plan:todo",
+    ]);
+  });
+
+  it("counts fix rounds from a failed or unverified review until the user writes", () => {
+    const team = rounds(2);
+    assert.deepEqual(progress({ team, tasks: [task("review", 1)] }), { steps: [], rounds: null });
+    for (const outcome of ["fail", "not_verified"]) {
+      assert.deepEqual(progress({ team, tasks: [failed(10, outcome)] }).rounds, {
+        used: 0,
+        limit: 2,
+        waiting: false,
+      });
+    }
+    assert.deepEqual(progress({ team, tasks: [failed(10), fix(20)] }).rounds, {
+      used: 1,
+      limit: 2,
+      waiting: false,
+    });
+    const spent = [failed(10), fix(20), fix(30)];
+    assert.deepEqual(progress({ team, tasks: spent }).rounds, {
+      used: 2,
+      limit: 2,
+      waiting: true,
+    });
+    assert.isNull(progress({ team, tasks: spent }, history([userMessage(40)])).rounds);
+    assert.deepEqual(progress({ team: rounds(0), tasks: [failed(10)] }).rounds, {
+      used: 0,
+      limit: 0,
+      waiting: true,
+    });
+    assert.isNull(progress({ team: rounds(0) }).rounds);
+    assert.isTrue(
+      progress({ team: { ...fixed, maxReviewRounds: 0 }, tasks: [failed(10)] }).rounds?.waiting,
+    );
+  });
+
+  it.effect("reads no history for an Auto team without a failed review", () =>
+    Effect.gen(function* () {
+      const result = yield* loadTeamProgress(
+        {
+          team: auto,
+          thread,
+          tasks: all,
+          archived: false,
+          deletedChildren: new Set<ThreadId>(),
+        },
+        Effect.die("read the history"),
+      );
+      assert.deepEqual(result, { steps: [], rounds: null });
+    }),
+  );
 });

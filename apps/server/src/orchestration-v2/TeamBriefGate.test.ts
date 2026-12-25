@@ -2855,4 +2855,118 @@ it.layer(makeLayer(flowTeams))("TeamFlow", (it) => {
       yield* request(after, "plan-2", "plan");
     }),
   );
+
+  const progressOf = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      return yield* orchestrator.getTeamProgress(threadId);
+    });
+  /** `state`, followed by `+skip` or `+undo` for what is offered. */
+  const stepsOf = (threadId: ThreadId) =>
+    Effect.map(progressOf(threadId), ({ steps }) =>
+      steps.map((row) => `${row.state}${row.canSkip ? "+skip" : ""}${row.canUndo ? "+undo" : ""}`),
+    );
+
+  it.effect("reports a Fixed team's steps through its work, a skip and an undo", () =>
+    Effect.gen(function* () {
+      const lead = yield* startTeam("progress", fixedId);
+      assert.deepEqual(yield* stepsOf(lead.threadId), [
+        "todo+skip",
+        "todo+skip",
+        "todo+skip",
+        "todo+skip",
+      ]);
+      const research = yield* start(lead, "research", "research");
+      assert.equal((yield* stepsOf(lead.threadId))[0], "running+skip");
+      yield* end(lead, research.id);
+      yield* skip(lead.threadId, "plan", "plan");
+      yield* tick;
+      assert.deepEqual(yield* stepsOf(lead.threadId), [
+        "done",
+        "skipped+undo",
+        "todo+skip",
+        "todo+skip",
+      ]);
+      yield* skip(lead.threadId, "undo", "plan", false);
+      assert.equal((yield* stepsOf(lead.threadId))[1], "todo+skip");
+      yield* work(lead, "plan", "plan");
+      yield* work(lead, "build", "implementation");
+      yield* skip(lead.threadId, "review", "review");
+      yield* tick;
+      // The piece is over: the last skip can still be taken back.
+      assert.deepEqual(yield* stepsOf(lead.threadId), ["done", "done", "done", "skipped+undo"]);
+      yield* skip(lead.threadId, "undo-review", "review", false);
+      assert.deepEqual(yield* stepsOf(lead.threadId), ["done", "done", "done", "todo+skip"]);
+
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const review = yield* start(lead, "review", "review");
+      assert.equal((yield* stepsOf(lead.threadId))[3], "running+skip");
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:flow-progress-review"),
+        threadId: review.childThreadId!,
+      });
+      assert.equal((yield* stepsOf(lead.threadId))[3], "todo+skip");
+      const archived = yield* startTeam("progress-archived", fixedId);
+      yield* finishRun(archived.threadId, archived.runId, "completed");
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive:flow-progress"),
+        threadId: archived.threadId,
+      });
+      assert.equal((yield* stepsOf(archived.threadId))[3], "todo");
+    }),
+  );
+
+  it.effect("reports the fix rounds as delegating enforces them", () =>
+    Effect.gen(function* () {
+      let lead = yield* startTeam("progress-rounds", limitId);
+      assert.deepEqual(yield* progressOf(lead.threadId), { steps: [], rounds: null });
+      yield* work(lead, "review", "review", "fail");
+      assert.deepEqual((yield* progressOf(lead.threadId)).rounds, {
+        used: 0,
+        limit: 1,
+        waiting: false,
+      });
+      yield* work(lead, "fix-1", "implementation");
+      assert.deepEqual((yield* progressOf(lead.threadId)).rounds, {
+        used: 1,
+        limit: 1,
+        waiting: true,
+      });
+      yield* refusedWith(request(lead, "fix-2", "implementation"), "at most 1");
+      lead = yield* nextTurn(lead, "Go on");
+      assert.isNull((yield* progressOf(lead.threadId)).rounds);
+      yield* request(lead, "fix-2", "implementation");
+    }),
+  );
+
+  it.effect("reports nothing without a team, and refuses a thread that is gone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const nothing = { steps: [], rounds: null };
+      const plain = ThreadId.make("thread:flow-progress-plain");
+      yield* startParentWithActiveRun(plain);
+      assert.deepEqual(yield* progressOf(plain), nothing);
+
+      const goneId = AgentTeamId.make("team-gone");
+      const gone: AgentTeam = { ...limitTeam, flow: "fixed" };
+      yield* settings.updateSettings({ agentTeams: { [goneId]: gone } });
+      const lead = yield* startTeam("progress-gone", goneId);
+      assert.equal((yield* progressOf(lead.threadId)).steps.length, 4);
+      yield* settings.updateSettings({ agentTeams: { [goneId]: null } });
+      assert.deepEqual(yield* progressOf(lead.threadId), nothing);
+
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:flow-progress"),
+        threadId: plain,
+      });
+      for (const threadId of [plain, ThreadId.make("thread:flow-progress-unknown")]) {
+        const error = yield* progressOf(threadId).pipe(Effect.flip);
+        assert.equal(error._tag, "OrchestratorProjectionError");
+      }
+    }),
+  );
 });

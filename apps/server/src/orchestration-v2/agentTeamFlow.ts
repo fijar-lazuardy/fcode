@@ -3,15 +3,18 @@
  * tasks after a failed review, and reviews waiting for writers. They take stored rows only, so a
  * restart changes nothing, and answer with the text of a refusal or undefined.
  */
-import type {
-  AgentTeam,
-  AgentTeamStepSkip,
-  NodeId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  RunId,
-  ThreadId,
+import {
+  type AgentTeam,
+  type AgentTeamStepSkip,
+  type NodeId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TeamProgress,
+  type OrchestrationV2TeamStepState,
+  type RunId,
+  type ThreadId,
+  isOrchestrationV2WorkActive,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
@@ -27,6 +30,8 @@ export interface TeamFlowTask {
   /** What it was delegated with. Missing on older rows and remote tasks. */
   readonly access: string | undefined;
   readonly remote: boolean;
+  /** It was given the brief. A follow-up to its child was not. */
+  readonly briefed: boolean;
   readonly createdBy: string;
   readonly status: OrchestrationV2Subagent["status"];
   readonly startedAt: number | null;
@@ -146,6 +151,8 @@ export interface TeamPiece {
   readonly done: ReadonlySet<string>;
   /** The done steps the user skipped and nobody did. */
   readonly skipped: ReadonlySet<string>;
+  /** Tasks started before this belong to an earlier piece. */
+  readonly startedAt: number;
   /** The user's skips after this count for the piece. */
   readonly skipAfter: number;
   /** When its last step was done or skipped. A later skip is for the next piece. */
@@ -192,14 +199,16 @@ export function currentTeamPiece(
       end = Math.max(end, Math.min(...taskTimes, ...skipTimes));
     }
     if (steps.length === 0 || done.size < steps.length) {
-      return { done, skipped, skipAfter, finishedAt: null };
+      return { done, skipped, startedAt: start, skipAfter, finishedAt: null };
     }
     // Skipping every step is for the message that follows, not the end of a piece.
     const asked = worked ? end : firstMessageAfter(end);
-    if (asked === Infinity) return { done, skipped, skipAfter, finishedAt: null };
+    if (asked === Infinity) {
+      return { done, skipped, startedAt: start, skipAfter, finishedAt: null };
+    }
     const finishedAt = Math.max(start, end, asked);
     const next = firstMessageAfter(finishedAt);
-    if (next === Infinity) return { done, skipped, skipAfter, finishedAt };
+    if (next === Infinity) return { done, skipped, startedAt: start, skipAfter, finishedAt };
     start = next;
     skipAfter = finishedAt;
   }
@@ -228,9 +237,12 @@ function orderRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string 
 /**
  * After a failed review, the writing tasks the lead may still start before the user steps in. A
  * passed review, a message from the user or their decision on the plan starts the count over.
+ * Undefined while no failed review counts.
  */
-function teamRoundRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string | undefined {
-  if (!input.writable) return undefined;
+function teamRounds(
+  input: Pick<TeamFlowRequest, "team" | "thread" | "tasks">,
+  history: TeamFlowHistory,
+): { readonly used: number; readonly limit: number; readonly waiting: boolean } | undefined {
   const rolledBack = rolledBackRunIds(history);
   const tasks = inHistory(input.tasks, rolledBack);
   const decision = input.thread.teamBrief?.decision;
@@ -262,7 +274,14 @@ function teamRoundRefusal(input: TeamFlowRequest, history: TeamFlowHistory): str
     (task) => canWrite(task) && task.createdBy === "agent" && (task.startedAt ?? 0) >= from,
   ).length;
   const limit = input.team.maxReviewRounds;
-  if (started < limit) return undefined;
+  return { used: started, limit, waiting: started >= limit };
+}
+
+function teamRoundRefusal(input: TeamFlowRequest, history: TeamFlowHistory): string | undefined {
+  if (!input.writable) return undefined;
+  const rounds = teamRounds(input, history);
+  if (!rounds?.waiting) return undefined;
+  const { used: started, limit } = rounds;
   return `A review failed, and this team allows ${limit === 0 ? "no" : `at most ${limit}`} further ${limit === 1 ? "task" : "tasks"} that can change files before the user steps in (${started} started). Do not start another. Tell the user what the review found and ask how to go on; their reply lets you hand out work again. Read-only roles can still run.`;
 }
 
@@ -298,3 +317,95 @@ export function teamStepSkipRefusal(team: AgentTeam | undefined, step: string): 
     ? undefined
     : `This team has no "${step}" step. Its steps are: ${steps.join(", ") || "none"}.`;
 }
+
+/**
+ * What the user setting a step's skip changes: the stored skips that stay, and whether one is added.
+ * Undefined when nothing changes. `piece` is undefined once the thread has no team.
+ */
+export function teamStepSkipChange(
+  input: {
+    readonly thread: TeamFlowThread;
+    readonly piece: TeamPiece | undefined;
+    readonly step: string;
+    readonly skipped: boolean;
+  },
+  history: TeamFlowHistory,
+): { readonly kept: ReadonlyArray<AgentTeamStepSkip>; readonly add: boolean } | undefined {
+  const { thread, piece, step, skipped } = input;
+  const stored = thread.teamSkips ?? [];
+  // Skips of earlier pieces stay: they are part of where one piece ended.
+  const skippedSince = (time: number | null | undefined) =>
+    stored.filter((skip) => skip.step === step && skipTime(skip) > (time ?? -Infinity));
+  const upcoming = skippedSince(piece?.finishedAt ?? piece?.skipAfter);
+  const current = skipped || upcoming.length > 0 ? upcoming : skippedSince(piece?.skipAfter);
+  const kept = stored.filter((skip) => !current.includes(skip));
+  if (!skipped) return kept.length === stored.length ? undefined : { kept, add: false };
+  const rolledBack = rolledBackRunIds(history);
+  const inForce = current.some(
+    (skip) =>
+      skip.teamId === thread.agentTeamId &&
+      (skip.afterRunId === null || !rolledBack.has(skip.afterRunId)),
+  );
+  return inForce ? undefined : { kept, add: true };
+}
+
+interface TeamProgressRequest extends Pick<TeamFlowRequest, "team" | "thread" | "tasks"> {
+  /** An archived thread takes no skips. */
+  readonly archived: boolean;
+  /** Deleted children: their tasks never settle. */
+  readonly deletedChildren: ReadonlySet<ThreadId>;
+}
+
+/** Where a team's work stands, for a client to show. */
+export function teamProgress(
+  input: TeamProgressRequest,
+  history: TeamFlowHistory,
+): OrchestrationV2TeamProgress {
+  const rounds = teamRounds(input, history) ?? null;
+  if (input.team.flow !== "fixed") return { steps: [], rounds };
+  const piece = currentTeamPiece(input, history);
+  const tasks = inHistory(input.tasks, rolledBackRunIds(history));
+  const steps = teamSteps(input.team).map((step) => {
+    const changes = (skipped: boolean) =>
+      !input.archived &&
+      teamStepSkipChange({ thread: input.thread, piece, step, skipped }, history) !== undefined;
+    // A finished piece shows as it ended, except for a skip already waiting for the next one.
+    const skippedNext =
+      piece.finishedAt !== null &&
+      teamStepSkipChange({ thread: input.thread, piece, step, skipped: true }, history) ===
+        undefined;
+    const state: OrchestrationV2TeamStepState =
+      skippedNext || piece.skipped.has(step)
+        ? "skipped"
+        : piece.done.has(step)
+          ? "done"
+          : tasks.some(
+                (task) =>
+                  task.role === step &&
+                  // A follow-up to a reviewer is a conversation, and no review.
+                  (step !== "review" || task.briefed || task.access === undefined) &&
+                  isOrchestrationV2WorkActive(task.status) &&
+                  (task.startedAt ?? 0) >= piece.startedAt &&
+                  !(task.childThreadId !== null && input.deletedChildren.has(task.childThreadId)),
+              )
+            ? "running"
+            : "todo";
+    return {
+      step,
+      state,
+      // Not offered on a finished piece: the step would look done and the skip be for later.
+      canSkip: (state === "todo" || state === "running") && changes(true),
+      canUndo: state === "skipped" && changes(false),
+    };
+  });
+  return { steps, rounds };
+}
+
+/** `teamProgress`, reading the history only when there is something to show. */
+export const loadTeamProgress = <E, R>(
+  input: TeamProgressRequest,
+  history: Effect.Effect<TeamFlowHistory, E, R>,
+): Effect.Effect<OrchestrationV2TeamProgress, E, R> =>
+  input.team.flow !== "fixed" && !input.tasks.some(isFailedReview)
+    ? Effect.succeed({ steps: [], rounds: null })
+    : Effect.map(history, (rows) => teamProgress(input, rows));

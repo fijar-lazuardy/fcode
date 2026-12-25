@@ -2244,6 +2244,12 @@ const WsOrchestrationV2SetTeamStepSkippedRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2GetTeamProgressRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTeamProgress, {
+  payload: OrchestrationV2RpcSchemas.getTeamProgress.input,
+  success: OrchestrationV2RpcSchemas.getTeamProgress.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
   {
@@ -2736,6 +2742,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2AnswerTeamBriefRpc,
   WsOrchestrationV2SetTeamStepSkippedRpc,
+  WsOrchestrationV2GetTeamProgressRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

@@ -24,7 +24,8 @@ and read its section under Chunks.
 | 6a-1  | Server: review verdicts                                             | done  |
 | 6a-2  | Server: round limit, Fixed order, skip, reviews wait for writers    | done  |
 | 6a-3  | Lead instructions and evals for these rules                         | done  |
-| 6b    | Desktop: step list, role and model on child rows                    | next  |
+| 6b-1  | Server: `getTeamProgress`, the steps and rounds for clients         | done  |
+| 6b-2  | Desktop: steps, skip, verdicts, role and model, flow and rounds     | next  |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
 
 The aim is a self-hosted alternative to Ampcode that uses your own subscriptions.
@@ -188,8 +189,9 @@ user's reply, pass, and a skipped step.
 - **A skip** belongs to the piece it was made in, or to the next one if that piece had ended. The server
   refuses a skipped step, which is how the lead learns of the skip.
 
-For 6b: the stored skips include those of earlier pieces, so a client cannot tell which hold. The server
-should send the step list with its state.
+- **Clients ask `orchestration.getTeamProgress`** for the steps and rounds. The stored skips include those of
+  earlier pieces, so a client cannot tell which hold, and the rules should not exist once per client. The
+  answer also changes with the team's settings.
 
 ## Flow
 

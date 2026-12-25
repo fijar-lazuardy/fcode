@@ -20,6 +20,7 @@ const RPC_AGGREGATES = {
   [ORCHESTRATION_V2_WS_METHODS.answerTeamBrief]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: "orchestration",
+  [ORCHESTRATION_V2_WS_METHODS.getTeamProgress]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.searchThreads]: "orchestration",

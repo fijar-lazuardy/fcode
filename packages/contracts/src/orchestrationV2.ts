@@ -4183,6 +4183,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   forceStopThread: "orchestration.forceStopThread",
   answerTeamBrief: "orchestration.answerTeamBrief",
   setTeamStepSkipped: "orchestration.setTeamStepSkipped",
+  getTeamProgress: "orchestration.getTeamProgress",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -4625,6 +4626,35 @@ export class OrchestrationV2SetTeamStepSkippedError extends Schema.TaggedError<O
   },
 ) {}
 
+export const OrchestrationV2GetTeamProgressInput = Schema.Struct({ threadId: ThreadId });
+export type OrchestrationV2GetTeamProgressInput = typeof OrchestrationV2GetTeamProgressInput.Type;
+
+/** todo, running, done or skipped. Open, so a later state does not break an older client. */
+export const OrchestrationV2TeamStepState = Schema.String;
+export type OrchestrationV2TeamStepState = typeof OrchestrationV2TeamStepState.Type;
+
+export const OrchestrationV2TeamProgress = Schema.Struct({
+  /** A Fixed team's steps in order; empty otherwise. */
+  steps: Schema.Array(
+    Schema.Struct({
+      step: Schema.String,
+      state: OrchestrationV2TeamStepState,
+      canSkip: Schema.Boolean,
+      canUndo: Schema.Boolean,
+    }),
+  ),
+  /** The fixes since a failed or unverified review; null while none counts. */
+  rounds: Schema.NullOr(
+    Schema.Struct({
+      used: NonNegativeInt,
+      limit: NonNegativeInt,
+      /** The lead may start no more writing tasks until the user steps in. */
+      waiting: Schema.Boolean,
+    }),
+  ),
+});
+export type OrchestrationV2TeamProgress = typeof OrchestrationV2TeamProgress.Type;
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -4942,6 +4972,10 @@ export const OrchestrationV2RpcSchemas = {
   setTeamStepSkipped: {
     input: OrchestrationV2SetTeamStepSkippedInput,
     output: OrchestrationV2SetTeamStepSkippedResult,
+  },
+  getTeamProgress: {
+    input: OrchestrationV2GetTeamProgressInput,
+    output: OrchestrationV2TeamProgress,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,

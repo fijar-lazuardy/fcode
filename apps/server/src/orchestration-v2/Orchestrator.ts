@@ -61,6 +61,7 @@ import {
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
+  type OrchestrationV2TeamProgress,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2StoredEvent,
@@ -191,6 +192,7 @@ import {
   applyToProjection,
   emptyProjection,
   threadShellFromProjection,
+  ProjectionStoreThreadNotFoundError,
   ProjectionStoreV2,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
@@ -270,7 +272,9 @@ import {
   currentTeamPiece,
   TEAM_STEP_SKIP_ONLY_USER_ERROR,
   loadTeamDelegationRefusal,
+  loadTeamProgress,
   teamReviewWaitsRefusal,
+  teamStepSkipChange,
   teamStepSkipRefusal,
 } from "./agentTeamFlow.ts";
 import { UserOnlyRequestAnswerAllowed } from "./UserOnlyRequestAnswer.ts";
@@ -536,6 +540,10 @@ export interface OrchestratorV2Shape {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
   }) => Effect.Effect<OrchestrationV2TurnItem | null, OrchestratorV2Error>;
+  /** Where the work of the team a thread leads stands. Reads only. */
+  readonly getTeamProgress: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2TeamProgress, OrchestratorV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
@@ -10911,23 +10919,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               },
               history,
             );
-      // Skips of earlier pieces stay: they are part of where one piece ended.
-      const skippedSince = (time: number | null | undefined) =>
-        stored.filter(
-          (skip) => skip.step === command.step && Date.parse(skip.skippedAt) > (time ?? -Infinity),
-        );
-      const upcoming = skippedSince(piece?.finishedAt ?? piece?.skipAfter);
-      const current =
-        command.skipped || upcoming.length > 0 ? upcoming : skippedSince(piece?.skipAfter);
+      const change = teamStepSkipChange(
+        { thread, piece, step: command.step, skipped: command.skipped },
+        history,
+      );
+      if (change === undefined) return;
       const now = yield* DateTime.now;
-      let teamSkips = stored.filter((skip) => !current.includes(skip));
-      if (command.skipped) {
-        const inForce = current.some(
-          (skip) =>
-            skip.teamId === thread.agentTeamId &&
-            !history.runs.some((run) => run.id === skip.afterRunId && run.status === "rolled_back"),
-        );
-        if (inForce) return;
+      let teamSkips = change.kept;
+      if (change.add) {
         teamSkips = [
           ...teamSkips,
           {
@@ -10941,8 +10940,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             skippedAt: DateTime.formatIso(now),
           },
         ];
-      } else if (teamSkips.length === stored.length) {
-        return;
       }
       yield* emit(
         events,
@@ -18711,6 +18708,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .getTranscriptByteFloor(threadId, limit)
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
+    ),
+    getTeamProgress: Effect.fn("OrchestratorV2.getTeamProgress")(
+      function* (threadId) {
+        const thread = yield* projectionStore.getThread(threadId);
+        if (thread.deletedAt !== null) {
+          return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+        }
+        const team =
+          thread.agentTeamId == null
+            ? undefined
+            : threadAgentTeam(yield* serverSettings.getSettings.pipe(Effect.orDie), thread);
+        if (team === undefined) return { steps: [], rounds: null };
+        const tasks = yield* projectionStore.getTeamTasks(threadId);
+        const deletedChildren = new Set<ThreadId>();
+        for (const task of team.flow === "fixed" ? tasks : []) {
+          if (task.childThreadId === null || !isOrchestrationV2WorkActive(task.status)) continue;
+          const child = yield* projectionStore.findThread(task.childThreadId);
+          if (child === null || child.deletedAt !== null) deletedChildren.add(task.childThreadId);
+        }
+        return yield* loadTeamProgress(
+          { team, thread, tasks, archived: thread.archivedAt !== null, deletedChildren },
+          projectionStore.getTeamHistory(threadId),
+        );
+      },
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+        ),
     ),
     getTurnItem: Effect.fn("OrchestratorV2.getTurnItem")(function (input) {
       return projectionStore

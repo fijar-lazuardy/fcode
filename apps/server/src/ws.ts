@@ -2080,6 +2080,17 @@ export const layerWsRpc = (
               ),
             ),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.getTeamProgress]: (input) =>
+          threadManagement.getTeamProgress(input.threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetThreadProjectionError({
+                  threadId: input.threadId,
+                  message: "Failed to load team progress",
+                  cause,
+                }),
+            ),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>

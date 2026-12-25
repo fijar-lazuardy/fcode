@@ -6850,12 +6850,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         readonly created_by: string;
         readonly review_outcome: string | null;
         readonly remote: number;
+        readonly briefed: number;
       }>`SELECT subagent_id, run_id, child_thread_id, status, started_at, completed_at,
           json_extract(payload_json, '$.role') AS role,
           json_extract(payload_json, '$.access') AS access,
           json_extract(payload_json, '$.createdBy') AS created_by,
           json_extract(payload_json, '$.reviewVerdict.outcome') AS review_outcome,
-          json_type(payload_json, '$.remoteChild') IS NOT NULL AS remote
+          json_type(payload_json, '$.remoteChild') IS NOT NULL AS remote,
+          json_type(payload_json, '$.briefRevisionId') IS NOT NULL AS briefed
         FROM orchestration_v2_projection_subagents
         WHERE thread_id = ${threadId} AND origin = 'app_owned'
         ORDER BY started_at, subagent_id`.pipe(
@@ -6872,6 +6874,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             createdBy: row.created_by,
             reviewOutcome: row.review_outcome ?? undefined,
             remote: row.remote === 1,
+            briefed: row.briefed === 1,
           })),
         ),
         Effect.mapError(controlReadError(threadId)),
