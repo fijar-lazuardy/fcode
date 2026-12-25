@@ -148,9 +148,12 @@ func TestPDFPreviewNavigatesZoomsAndFallsBack(t *testing.T) {
 	h.click("Reset zoom")
 	h.shows("100%")
 
+	w, ht := h.width, h.height
 	h.resize(480, 360)
 	h.settle()
 	h.snapshot("preview-pdf-narrow")
+	h.resize(w, ht)
+	h.settle()
 
 	h.click("Back to tree")
 	if gp.fileView.Preview != nil {
