@@ -1956,6 +1956,9 @@ export function threadShellFromProjection(
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     ...(projection.thread.access === undefined ? {} : { access: projection.thread.access }),
+    ...(projection.thread.agentTeamId == null
+      ? {}
+      : { agentTeamId: projection.thread.agentTeamId }),
     branch: projection.thread.branch,
     worktreePath: projection.thread.worktreePath,
     pullRequests: threadPullRequestsOf(projection.thread),
@@ -2278,6 +2281,9 @@ function shellFromState(input: {
     runtimeMode: input.state.thread.runtimeMode,
     interactionMode: input.state.thread.interactionMode,
     ...(input.state.thread.access === undefined ? {} : { access: input.state.thread.access }),
+    ...(input.state.thread.agentTeamId == null
+      ? {}
+      : { agentTeamId: input.state.thread.agentTeamId }),
     branch: input.state.thread.branch,
     worktreePath: input.state.thread.worktreePath,
     pullRequests: threadPullRequestsOf(input.state.thread),

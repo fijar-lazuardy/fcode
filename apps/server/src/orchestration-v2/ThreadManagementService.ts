@@ -48,6 +48,7 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -844,10 +845,32 @@ const make = Effect.gen(function* () {
     }
   };
 
+  /** Threads that do one step of someone else's work, or continue imported work, lead no team. */
+  const withDefaultAgentTeam = (command: OrchestrationV2ServerCommand) =>
+    command.type !== "thread.create" ||
+    command.agentTeamId !== undefined ||
+    command.workflowRun !== undefined ||
+    command.delegatedFrom !== undefined ||
+    command.importedNativeThread !== undefined
+      ? Effect.succeed(command)
+      : serverSettings.getSettings.pipe(
+          Effect.map((settings) => ({
+            ...command,
+            agentTeamId: resolveProjectSettings(settings, command.projectId).settings
+              .defaultAgentTeamId,
+          })),
+          Effect.catch((error) =>
+            Effect.logWarning("Starting a thread without its default agent team.", error).pipe(
+              Effect.as(command),
+            ),
+          ),
+        );
+
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     ensureCommandTranscripts(command).pipe(
       Effect.andThen(assertDispatchTargetEnabled(command)),
-      Effect.andThen(orchestrator.dispatch(command)),
+      Effect.andThen(withDefaultAgentTeam(command)),
+      Effect.flatMap(orchestrator.dispatch),
     );
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (

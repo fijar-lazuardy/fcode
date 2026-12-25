@@ -13,8 +13,8 @@ and read its section under Chunks.
 | 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             | done  |
 | 1c    | Live proof: a real child on each enabled provider tries to write      | part  |
 | 2a    | Team contracts, settings and project default                          | done  |
-| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | next  |
-| 3a    | Desktop: Teams page and editor                                        |       |
+| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | done  |
+| 3a    | Desktop: Teams page and editor                                        | next  |
 | 3b    | Desktop: project default and composer picker                          |       |
 | 4a    | Eval cases, failing first                                             |       |
 | 4b    | Lead instructions for every enabled provider                          |       |
@@ -36,7 +36,9 @@ use the shell, and call `delegate_task`.
 - **Codex: not run end to end.** The CLI is not logged in on this machine. Its own sandbox, run
   with `codex sandbox`, refused a shell write in `read-only` and allowed it in `workspace-write`.
 - **Antigravity: not run.** The account was out of quota. Only the policy is unit-tested.
-- **OpenCode: not run.** Disabled here. Rules are unit-tested for both versions.
+- **OpenCode: not run.** Rules are unit-tested for both versions. An external OpenCode server runs its
+  tools on its own machine, silently in that machine's copy if the path exists there, and gets none of
+  our tools, so it cannot lead. Use a local OpenCode on the machine that runs the server.
 
 To finish: start a server with its own `--base-dir`, `fcode thread start --wait` on the provider, set
 `$.access` to `read-only` in that server's `orchestration_v2_projection_threads.payload_json`, then
@@ -80,9 +82,10 @@ only `implementation` writes.
 
 - Settings: `agentTeams` (global list) and `defaultAgentTeamId` (global, overridable per project,
   `null` for none). To vary a team for one project, duplicate it and select the copy there.
-- A thread stores its team id. The composer can change it; a change applies to later delegations.
+- A thread stores its team id. New threads take the project's default when they are created; threads
+  from before that, workflow steps and children have none. A change applies to later delegations.
 - `delegate_task` with a `role` and no `target` uses the team's model. An explicit `target` wins, so
-  "use Sonnet for this one" still works. No team means today's behavior.
+  "use Sonnet for this one" still works. Access follows the role even then. No team means today's behavior.
 - If a role's provider is disabled or signed out, the call fails with that reason. No silent switch.
 
 ## Goal and approval

@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type AgentTeam,
+  AgentTeamId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -4112,6 +4114,129 @@ describe("OrchestratorMcpService provider resolution", () => {
           }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
         }
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "the role's model, read-only",
+      input: { role: "review" },
+      model: { instanceId: "codex-alt", model: "codex-alt-model" },
+      access: "read-only",
+      prompt: [
+        "Act as the review sub-agent for this task.",
+        "You have read-only access: change nothing, and give your findings as your answer.",
+        "Be strict.",
+        "Do it.",
+      ],
+    },
+    {
+      name: "a named model, still read-only",
+      input: { role: "review", target: { providerInstanceId: "codex" } },
+      model: { instanceId: "codex", model: "gpt-5.4" },
+      access: "read-only",
+    },
+    {
+      name: "the lead's own model for a role left out, able to write",
+      input: { role: "implementation" },
+      model: { instanceId: "codex", model: "gpt-5.4" },
+      access: undefined,
+    },
+    {
+      name: "today's behavior outside the team's roles",
+      input: { role: "test" },
+      model: { instanceId: "codex", model: "gpt-5.4" },
+      access: undefined,
+      prompt: ["Act as the test sub-agent for this task.", "Do it."],
+    },
+    {
+      name: "today's behavior when the thread's team was deleted",
+      input: { role: "review" },
+      teams: {},
+      model: { instanceId: "codex", model: "gpt-5.4" },
+      access: undefined,
+    },
+  ])("a team's thread delegates with $name", (testCase) =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const altInstanceId = ProviderInstanceId.make("codex-alt");
+      const teamId = AgentTeamId.make("mixed");
+      const lead = { instanceId: codexInstanceId, model: "gpt-5.4" };
+      const team: AgentTeam = {
+        name: "Mixed",
+        lead,
+        roles: {
+          review: {
+            modelSelection: { instanceId: altInstanceId, model: "codex-alt-model" },
+            instructions: "Be strict.",
+          },
+        },
+        flow: "auto",
+        steps: [],
+        planApproval: false,
+        maxParallel: 4,
+        maxReviewRounds: 2,
+      };
+      const projection = parentProjection([], lead);
+      const parent = {
+        ...projection,
+        thread: { ...projection.thread, agentTeamId: teamId },
+      };
+      const dispatched: Array<unknown> = [];
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          assertProviderInstanceEnabled: () => Effect.void,
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          getThreadRecords: () => Effect.succeed(parent),
+          // The request is what this test reads; no child is projected after it.
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+        ServerSettings.layerTest({ agentTeams: testCase.teams ?? { [teamId]: team } }),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver,
+            model: "gpt-5.4",
+            enabled: true,
+          }),
+          providerSnapshot({
+            instanceId: altInstanceId,
+            driver,
+            model: "codex-alt-model",
+            enabled: true,
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId, altInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* service
+          .delegateTask(scope, { task: "Do it.", ...testCase.input } as never)
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+
+      const [request] = dispatched as ReadonlyArray<{
+        readonly task: string;
+        readonly access?: string;
+        readonly modelSelection: { readonly instanceId: string; readonly model: string };
+      }>;
+      assert.equal(request?.modelSelection.instanceId, testCase.model.instanceId);
+      assert.equal(request?.modelSelection.model, testCase.model.model);
+      assert.equal(request?.access, testCase.access);
+      if (testCase.prompt !== undefined) {
+        assert.equal(request?.task, testCase.prompt.join("\n\n"));
+      }
+    }),
   );
 
   describe("scheduled tasks at modes above the caller's", () => {

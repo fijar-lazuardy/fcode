@@ -1,4 +1,5 @@
 import {
+  AgentTeamRole,
   CommandId,
   type RunId,
   idleCompactionOf,
@@ -137,6 +138,7 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
+import { assignDelegatedTask, teamRoleAccess, threadAgentTeam } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -2834,6 +2836,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
       const inherited = parent?.thread.modelSelection;
+      const team = parent === undefined ? undefined : threadAgentTeam(settings, parent.thread);
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
         parentThreadId: parent?.thread.id ?? null,
@@ -2849,6 +2852,27 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(team === undefined
+          ? {}
+          : {
+              team: {
+                name: team.name,
+                flow: team.flow,
+                roles: AgentTeamRole.literals.flatMap((role) => {
+                  const member = team.roles[role];
+                  return member === undefined
+                    ? []
+                    : [
+                        {
+                          role,
+                          providerInstanceId: member.modelSelection.instanceId,
+                          model: member.modelSelection.model,
+                          access: teamRoleAccess(role) ?? ("write" as const),
+                        },
+                      ];
+                }),
+              },
+            }),
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const enabledForCaller =
@@ -2958,9 +2982,13 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const assignment = assignDelegatedTask(threadAgentTeam(settings, parent.thread), input);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: assignment.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3043,11 +3071,12 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task: taskPrompt(input, assignment),
               ...(input.title === undefined ? {} : { title: input.title }),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
+              ...(assignment.access === undefined ? {} : { access: assignment.access }),
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`

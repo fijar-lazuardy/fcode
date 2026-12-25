@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { AgentTeam, AgentTeamRole } from "./agentTeam.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -140,6 +141,7 @@ export type OrchestratorMcpInteractionMode = typeof OrchestratorMcpInteractionMo
 export const OrchestratorMcpTaskRole = Schema.Literals([
   "implementation",
   "research",
+  "plan",
   "review",
   "design",
   "test",
@@ -707,6 +709,21 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  /** The calling thread's team: what `delegate_task` uses for each `role`. */
+  team: Schema.optional(
+    Schema.Struct({
+      name: Schema.String,
+      flow: AgentTeam.fields.flow,
+      roles: Schema.Array(
+        Schema.Struct({
+          role: AgentTeamRole,
+          providerInstanceId: ProviderInstanceId,
+          model: Schema.String,
+          access: Schema.Literals(["read-only", "write"]),
+        }),
+      ),
+    }),
+  ),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  AgentTeamId,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -102,7 +103,8 @@ const layerReceiptsTest = CommandReceiptStore.layer.pipe(
 );
 
 const layerDispatchChokepointTest =
-  (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) => (dispatched: Array<string>) =>
+  (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) =>
+  (dispatched: Array<string>, commands: Array<unknown> = []) =>
     ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
@@ -122,6 +124,7 @@ const layerDispatchChokepointTest =
           dispatch: (command) =>
             Effect.sync(() => {
               dispatched.push(command.type);
+              commands.push(command);
               return { sequence: 1, storedEvents: [] } as never;
             }),
         }),
@@ -171,6 +174,57 @@ it.effect(
     }).pipe(Effect.provide(layerTest));
   },
 );
+
+it.effect("starts a thread with its project's default team unless the command settles it", () => {
+  const [usual, picked] = [AgentTeamId.make("usual"), AgentTeamId.make("picked")];
+  const optedOut = ProjectId.make("project:thread-management:no-team");
+  const commands: Array<unknown> = [];
+  const layerTest = layerDispatchChokepointTest(
+    ServerSettings.layerTest({
+      defaultAgentTeamId: usual,
+      projectSettingsOverrides: { [optedOut]: { defaultAgentTeamId: null } },
+    }),
+  )([], commands);
+  const create = (
+    overrides: Partial<Extract<OrchestrationV2Command, { readonly type: "thread.create" }>>,
+  ): OrchestrationV2Command => ({
+    type: "thread.create",
+    createdBy: "user",
+    creationSource: "web",
+    commandId: CommandId.make("command:thread-management:team"),
+    threadId: ThreadId.make("thread:thread-management:team"),
+    projectId: ProjectId.make("project:thread-management:team"),
+    title: "Team",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex_work"), model: "test" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    ...overrides,
+  });
+
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const workflowRun = {
+      environmentId: EnvironmentId.make("environment:here"),
+      runId: "run-1",
+      workflow: "fix",
+      step: "write",
+    };
+    for (const command of [
+      create({}),
+      create({ projectId: optedOut }),
+      create({ agentTeamId: picked }),
+      create({ agentTeamId: null }),
+      create({ workflowRun }),
+    ]) {
+      yield* threads.dispatch(command);
+    }
+    expect(
+      commands.map((command) => (command as { readonly agentTeamId?: unknown }).agentTeamId),
+    ).toEqual([usual, null, picked, null, undefined]);
+  }).pipe(Effect.provide(layerTest));
+});
 
 it.effect(
   "a replay of an already-accepted command id dispatches despite the instance now being disabled",

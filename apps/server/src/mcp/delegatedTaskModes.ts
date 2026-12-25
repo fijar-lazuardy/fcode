@@ -9,6 +9,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import type { TeamAssignment } from "./delegatedTaskTeam.ts";
+
 /** How much a runtime mode allows, narrowest first. */
 export function runtimeModeRank(mode: RuntimeMode): number {
   switch (mode) {
@@ -88,8 +90,20 @@ export function resolveInteractionMode(
 }
 
 /** The task as its child receives it, with the role the caller asked for. */
-export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  return input.role === undefined || input.role === "general"
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+export function taskPrompt(
+  input: OrchestratorMcpDelegateTaskInput,
+  assignment?: Pick<TeamAssignment, "access" | "instructions">,
+): string {
+  return [
+    input.role === undefined || input.role === "general"
+      ? undefined
+      : `Act as the ${input.role} sub-agent for this task.`,
+    assignment?.access === "read-only"
+      ? "You have read-only access: change nothing, and give your findings as your answer."
+      : undefined,
+    assignment?.instructions,
+    input.task,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }

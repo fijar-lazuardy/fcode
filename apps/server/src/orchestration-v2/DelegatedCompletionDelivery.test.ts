@@ -7,6 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  AgentTeamId,
   CheckpointId,
   CommandId,
   EventId,
@@ -385,6 +386,12 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           (run) => run.userMessageId === delivery.messageId,
         )!;
         yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("stop-wake-team"),
+          threadId,
+          agentTeamId: AgentTeamId.make("mixed"),
+        });
+        yield* orchestrator.dispatch({
           type: "delegated_task.request",
           createdBy: "agent",
           creationSource: "mcp",
@@ -403,6 +410,9 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           (task) => task.runId === wake.id,
         )!;
         const readOnlyChildId = delegated.childThreadId!;
+        // Its parent leads a team; a worker never does.
+        assert.equal((yield* orchestrator.getThreadShell(threadId))?.agentTeamId, "mixed");
+        assert.isUndefined((yield* orchestrator.getThreadShell(readOnlyChildId))?.agentTeamId);
         assert.equal((yield* orchestrator.getThreadShell(readOnlyChildId))?.access, "read-only");
         assert.equal(
           (yield* orchestrator.getThreadProjection(readOnlyChildId)).thread.access,
