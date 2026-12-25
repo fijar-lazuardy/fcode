@@ -204,6 +204,20 @@ func titledCard(p pendingRequest, heading string, gap float32, children func()) 
 	})
 }
 
+// cardScroll holds the text of a card, however long. The card's buttons go
+// below it, so they stay in reach. rest is about what the rest of the card, the
+// header and the message box take of the window.
+func (a *App) cardScroll(e *Env, rest, gap float32, children func()) {
+	size := ui.Current().Size()
+	list := live(a, func() float32 { return a.childListHeight(e) })
+	ui.ScrollView().Style(style.MaxHeight(func() float32 {
+		h := size.Get().Height
+		return max(80, min(h*0.6, h-rest-list()))
+	})).Children(func() {
+		ui.Column().Style(style.Gap(gap)).Children(children)
+	})
+}
+
 func (a *App) dismissButton(e *Env, p pendingRequest, busy func() bool) {
 	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
 		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id})
@@ -218,9 +232,11 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 		a.questionDrafts[p.id] = draft
 	}
 	requestCard(p, 12, func() {
-		for _, q := range p.questions {
-			a.questionCard(p.id, q, draft[q.ID])
-		}
+		a.cardScroll(e, 320, 12, func() {
+			for _, q := range p.questions {
+				a.questionCard(p.id, q, draft[q.ID])
+			}
+		})
 		a.uploadRow(questionKey(p.id, ""))
 		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {

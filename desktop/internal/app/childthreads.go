@@ -330,6 +330,8 @@ func childSummary(rows []childRow) string {
 	return strings.Join(parts, " · ")
 }
 
+const childListMax float32 = 150
+
 // childList names the threads the page's thread handed work to. It is open
 // while one is live, and a line of text once all are over.
 func (a *App) childList(e *Env) {
@@ -345,12 +347,7 @@ func (a *App) childList(e *Env) {
 		return childIdle
 	}
 	active := func() bool { return lead() <= childWorking }
-	open := live(a, func() bool {
-		if open, chosen := a.childrenOpen[key]; chosen {
-			return open
-		}
-		return active()
-	})
+	open := live(a, func() bool { return a.childListOpen(key, rows.Get()) })
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
 			if active() || open() {
@@ -369,7 +366,7 @@ func (a *App) childList(e *Env) {
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
 			ui.Show(open, func() {
-				ui.ScrollView().Style(s.MaxHeight(150)).Children(func() {
+				ui.ScrollView().Style(s.MaxHeight(childListMax)).Children(func() {
 					ui.Column().Style(s.Padding(0, 4, 4, 4)).Children(func() {
 						ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
 					})
@@ -377,6 +374,28 @@ func (a *App) childList(e *Env) {
 			})
 		})
 	})
+}
+
+func (a *App) childListOpen(key string, rows []childRow) bool {
+	if open, chosen := a.childrenOpen[key]; chosen {
+		return open
+	}
+	return len(rows) > 0 && rows[0].state <= childWorking
+}
+
+// childListHeight is about what childList takes of the page. Called with e locked.
+func (a *App) childListHeight(e *Env) float32 {
+	if a.page != pageThread {
+		return 0
+	}
+	rows := a.childRows(e)
+	switch {
+	case len(rows) == 0:
+		return 0
+	case a.childListOpen(e.ID()+"/"+a.threadID, rows):
+		return 45 + min(childListMax, float32(len(rows))*28)
+	}
+	return 45
 }
 
 func childDot[C s.Color | func() s.Color](color C) {

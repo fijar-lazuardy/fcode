@@ -178,15 +178,7 @@ const (
 func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy func() bool) {
 	key := e.ID() + "/" + p.threadID
 	draft := func() *briefDraft { return a.briefDrafts[key] }
-	size := ui.Current().Size()
-	// The buttons stay below the text, so they are in reach however long it is.
-	scroll := func(children func()) {
-		// The rest of the card, the header and the message box take about 440.
-		height := func() float32 { h := size.Get().Height; return max(80, min(h/2, h-440)) }
-		ui.ScrollView().Style(s.MaxHeight(height)).Children(func() {
-			ui.Column().Style(s.Gap(10)).Children(children)
-		})
-	}
+	scroll := func(children func()) { a.cardScroll(e, 440, 10, children) }
 	outdated := live(a, func() bool { d := draft(); return d != nil && d.revision != brief.RevisionID })
 	ui.Show(func() bool { return outdated() && !busy() }, func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
