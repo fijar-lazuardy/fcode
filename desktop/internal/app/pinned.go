@@ -76,6 +76,15 @@ func keylessOrder(x, y pinnedThread) int {
 
 // pin pins a thread at the top of the section, as every client does.
 func (a *App) pin(e *Env, threadID string) {
+	var extra map[string]any
+	if key := state.PinKeyBetween("", a.firstPin()); key != "" {
+		extra = map[string]any{"orderKey": key}
+	}
+	a.threadAction(e, "thread.pin", threadID, extra)
+}
+
+// firstPin is the order key at the top of the section, "" for none.
+func (a *App) firstPin() string {
 	first := ""
 	for _, e := range a.envs {
 		e.lock()
@@ -86,11 +95,7 @@ func (a *App) pin(e *Env, threadID string) {
 		}
 		e.unlock()
 	}
-	var extra map[string]any
-	if key := state.PinKeyBetween("", first); key != "" {
-		extra = map[string]any{"orderKey": key}
-	}
-	a.threadAction(e, "thread.pin", threadID, extra)
+	return first
 }
 
 type pinWrite struct {
@@ -141,10 +146,10 @@ func (a *App) movePinned(e *Env, threadID string, by int) {
 	}
 }
 
-// pinnedFrom names where a row of the Pinned section is from, and is "" for
-// other rows. Called with e locked.
+// pinnedFrom names where a row of the Pinned section or a filtered list is from,
+// and is "" for other rows. Called with e locked.
 func (a *App) pinnedFrom(e *Env, th state.ThreadSummary) string {
-	if sidebarHeading(th) != pinnedHeading || th.IsArchived() {
+	if a.filter == nil && sidebarHeading(th) != pinnedHeading || th.IsArchived() {
 		return ""
 	}
 	for _, p := range e.shell.Projects {

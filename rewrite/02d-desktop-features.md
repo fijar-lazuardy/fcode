@@ -58,7 +58,8 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 - [x] **M** Pinned threads section (all projects and servers, order changed from the menu; no dragging)
 - [x] **M** Project favicons / icons (sidebar only; an icon picked by name shows as a folder in its color, and a changed favicon shows after a restart)
 - [x] **M** Back/forward history (no reopening of a closed view, as nothing is closed)
-- [ ] **M** Saved views
+- [ ] **M** Saved views (built-in sidebar filters for needs you, running, unread, and has a pull request, plus next-waiting jump, land across projects and servers; custom saved views, combined filters, archived threads in filters, and saving the active filter across restarts do not)
+- [x] **M** Multi-select bulk thread actions (Cmd/Ctrl+click, Shift+click, keyboard selection, bulk lifecycle actions across servers, partial-failure re-selection, and batch undo; snooze presets come from the first selected thread's server, and dragging selected rows does not land)
 - [x] **M** Search across project contents (in the Files view, from a thread only; result lines have no syntax colors)
 - [x] **M** Thread status indicators (running, needs input, unread) — see [06](06-sidebar-thread-list.md)
 

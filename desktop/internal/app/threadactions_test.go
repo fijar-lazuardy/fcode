@@ -226,7 +226,7 @@ func TestSidebarErrorClearsOnTheNextAction(t *testing.T) {
 // The button that deletes for good must not look like any other main button.
 func TestTheDeleteButtonIsRed(t *testing.T) {
 	h := openThread(t, threadSnap{})
-	h.a.confirmDelete = itemID("thread", envID, "t1")
+	h.a.confirmDelete = []string{itemID("thread", envID, "t1")}
 	h.a.deleting.Set(true)
 	h.settle()
 	h.tt.Advance(time.Second)

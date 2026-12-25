@@ -9,13 +9,13 @@ import (
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
-// snoozeForm is the dialog that snoozes a thread until a time of choice.
+// snoozeForm is the dialog that snoozes threads until a time of choice.
 type snoozeForm struct {
-	open   *ui.Signal[bool]
-	target string // sidebar item id of the thread
-	date   *ui.Signal[time.Time]
-	clock  *ui.Signal[time.Time]
-	err    string
+	open    *ui.Signal[bool]
+	targets []string // sidebar item ids of the threads
+	date    *ui.Signal[time.Time]
+	clock   *ui.Signal[time.Time]
+	err     string
 }
 
 func newSnoozeForm() snoozeForm {
@@ -26,38 +26,49 @@ func (a *App) snooze(e *Env, threadID string, until time.Time) {
 	a.threadAction(e, "thread.snooze", threadID, map[string]any{"snoozedUntil": isoTime(until)})
 }
 
-// snoozeAs snoozes for a choice shown earlier. A duration counts from now, and
-// a time of a day stays the one shown, if it has not passed.
 func (a *App) snoozeAs(e *Env, threadID string, choice state.SnoozeChoice) {
+	if until, ok := a.snoozeUntil(choice); ok {
+		a.snooze(e, threadID, until)
+	}
+}
+
+// snoozeUntil is when a choice shown earlier ends. A duration counts from now,
+// and a time of a day stays the one shown, if it has not passed.
+func (a *App) snoozeUntil(choice state.SnoozeChoice) (until time.Time, ok bool) {
 	now := time.Now()
 	if choice.Preset.Kind == "after" {
 		choice, _ = choice.Preset.At(now)
 	}
 	if !choice.Until.After(now) {
 		a.sidebarErr = "That snooze time has passed. Choose another time."
-		return
+		return until, false
 	}
-	a.snooze(e, threadID, choice.Until)
+	return choice.Until, true
 }
 
 // snoozeMenu fills the Snooze submenu of a thread.
 func (a *App) snoozeMenu(m *ui.Menu, e *Env, threadID string) {
+	a.snoozeTimes(m, e, func(c state.SnoozeChoice) { a.snoozeAs(e, threadID, c) },
+		func() { a.openSnooze(itemID("thread", e.ID(), threadID)) })
+}
+
+func (a *App) snoozeTimes(m *ui.Menu, e *Env, choose func(state.SnoozeChoice), other func()) {
 	e.lock()
 	choices := e.config.SnoozeChoices(time.Now())
 	e.unlock()
 	for _, c := range choices {
-		m.Item(c.Label + ", " + c.When).OnClick(a.do(func() { a.snoozeAs(e, threadID, c) }))
+		m.Item(c.Label + ", " + c.When).OnClick(a.do(func() { choose(c) }))
 	}
 	if len(choices) > 0 {
 		m.Separator()
 	}
-	m.Item("Pick a Time…").OnClick(a.do(func() { a.openSnooze(e, threadID) }))
+	m.Item("Pick a Time…").OnClick(a.do(other))
 }
 
-func (a *App) openSnooze(e *Env, threadID string) {
+func (a *App) openSnooze(ids ...string) {
 	f := &a.snoozing
 	at := time.Now().Add(time.Hour).Truncate(time.Minute)
-	f.target, f.err = itemID("thread", e.ID(), threadID), ""
+	f.targets, f.err = ids, ""
 	f.date.Set(at)
 	f.clock.Set(at)
 	f.open.Set(true)
@@ -73,7 +84,9 @@ func (a *App) submitSnooze() {
 		return
 	}
 	f.open.Set(false)
-	if e, th := a.threadAt(f.target); e != nil {
+	if len(f.targets) > 1 {
+		a.snoozeAll(f.targets, until)
+	} else if e, th := a.threadAt(f.targets[0]); e != nil {
 		a.snooze(e, th.ID, until)
 	}
 }

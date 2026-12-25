@@ -172,6 +172,12 @@ Projects are sorted by name. **Sort Projects By** in a project's menu, also in C
 
 A project shows the icon picked for it on another client, or the favicon the server finds in its folder.
 
+## Filter and act on several threads
+
+The sidebar can narrow all projects and servers to threads that need you, are running, are unread, or have a pull request (also from Cmd/Ctrl+K). A thread you open stays visible even after reading it clears the filter, and archived threads stay excluded. Cmd/Ctrl+Shift+J jumps to the next thread that needs you.
+
+Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from Cmd/Ctrl+K and use Shift+arrows or Space—to pin, mark read or unread, settle, reopen, snooze, unsnooze, archive, unarchive, or delete several threads together across projects and servers. Most bulk actions offer a single **Undo** for the batch; if some threads fail, they stay selected with the reason. Escape clears the selection.
+
 ## Project settings
 
 Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.

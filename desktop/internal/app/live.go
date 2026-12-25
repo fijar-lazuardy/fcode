@@ -81,6 +81,8 @@ func (a *App) reconcile() {
 	a.syncDevServers()
 	a.syncFind()
 	a.syncChildren()
+	a.syncFilter()
+	a.syncPicks()
 	a.reconcileComposer()
 	a.openRestored()
 	a.syncHistory()
@@ -114,4 +116,5 @@ type viewRefs struct {
 	find     *ui.TextInputElement
 
 	fileSearch *ui.TextInputElement
+	threads    map[string]ui.Element // rows of the sidebar, by item id
 }

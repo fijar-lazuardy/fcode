@@ -114,7 +114,7 @@ func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
 	}))
 	m.Separator()
 	m.Item("Delete…").Danger().OnClick(a.do(func() {
-		a.confirmDelete = itemID("thread", e.ID(), th.ID)
+		a.confirmDelete = []string{itemID("thread", e.ID(), th.ID)}
 		a.deleting.Set(true)
 	}))
 }
@@ -132,17 +132,21 @@ func (a *App) threadAction(e *Env, typ, threadID string, extra map[string]any) {
 		if err == nil && known {
 			a.offerUndo(e, typ, before, wasOpen)
 		}
-		if err == nil && typ == "thread.delete" {
-			a.forgetDrafts(func(key string) bool { return key == e.ID()+"/"+threadID })
-		}
 		switch {
 		case err != nil:
 			a.sidebarErr = friendly(err)
-		case typ == "thread.delete" && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID:
-			e.closeThread(threadID)
-			a.page, a.threadID, a.selected = pageNone, "", ""
+		case typ == "thread.delete":
+			a.threadDeleted(e, threadID)
 		}
 	})
+}
+
+func (a *App) threadDeleted(e *Env, threadID string) {
+	a.forgetDrafts(func(key string) bool { return key == e.ID()+"/"+threadID })
+	if a.page == pageThread && a.envID == e.ID() && a.threadID == threadID {
+		e.closeThread(threadID)
+		a.page, a.threadID, a.selected = pageNone, "", ""
+	}
 }
 
 // renameRow replaces a thread's row while the user edits its title.
@@ -188,25 +192,37 @@ func (a *App) threadAt(id string) (*Env, state.ThreadSummary) {
 	return nil, state.ThreadSummary{}
 }
 
-// deleteDialog asks before a thread is deleted, since the server cannot undo it.
+// deleteDialog asks before threads are deleted, since the server cannot undo it.
 func (a *App) deleteDialog() {
-	target := func() (*Env, state.ThreadSummary) { return a.threadAt(a.confirmDelete) }
 	ui.Dialog(a.deleting, func(panel ui.Element) {
 		panel.Style(s.BorderWidth(0))
 		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {
-			ui.Text("Delete thread?").Style(s.FontSize(15), s.FontWeight(600))
 			ui.Text(live(a, func() string {
-				title := "this thread"
-				if _, th := target(); th.Title != "" {
-					title = "“" + th.Title + "”"
+				if n := len(a.confirmDelete); n > 1 {
+					return "Delete " + count(n, "thread") + "?"
 				}
-				return "Delete " + title + "? This can't be undone."
-			})).Style(s.TextColor(s.Palette.TextMuted))
+				return "Delete thread?"
+			})).Style(s.FontSize(15), s.FontWeight(600))
+			ui.Text(func() string {
+				a.rev.Get()
+				var titles []string
+				for _, id := range a.confirmDelete {
+					if _, th := a.threadAt(id); th.Title != "" {
+						titles = append(titles, th.Title)
+					}
+				}
+				if len(titles) == 0 {
+					titles = []string{"this thread"}
+				}
+				return "Delete " + titleList(titles) + "? This can't be undone."
+			}).Style(s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
 				dangerButton("Delete").OnClick(a.do(func() {
 					a.deleting.Set(false)
-					if e, th := target(); e != nil {
+					if len(a.confirmDelete) > 1 {
+						a.runLot(lotActions[len(lotActions)-1], a.confirmDelete)
+					} else if e, th := a.threadAt(a.confirmDelete[0]); e != nil {
 						a.threadAction(e, "thread.delete", th.ID, nil)
 					}
 				}))

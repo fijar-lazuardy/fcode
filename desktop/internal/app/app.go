@@ -146,11 +146,16 @@ type App struct {
 	rightPanelOpen  map[string]bool                          // changes panel open per thread (gitPanelKey)
 	rightPanelW     *ui.Signal[float32]                      // changes panel width the user chose
 	rename          threadEdit                               // sidebar title being edited
-	confirmDelete   string                                   // sidebar item id of the thread the delete dialog asks about
+	confirmDelete   []string                                 // sidebar item ids of the threads the delete dialog asks about
 	deleting        *ui.Signal[bool]                         // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
-	groupCollapse   map[string]bool // sidebar groups and long lists the user opened or closed, by key
+	picks           threadPicks
+	lots            int               // how many times an undo was offered for several threads
+	lotUndos        map[string]string // the toast that offers it, by undoToastID of each thread
+	filter          *threadFilter     // nil shows every thread
+	filterKept      string            // sidebar item id of the open thread while it stays in the filtered list
+	groupCollapse   map[string]bool   // sidebar groups and long lists the user opened or closed, by key
 	sidebarErr      string
 	sides           sideChats
 	commands        *command.State
@@ -257,6 +262,7 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
+		lotUndos:        map[string]string{},
 		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
 		project:         newProjectForm(),

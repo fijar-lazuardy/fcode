@@ -16,10 +16,15 @@ import (
 
 func (a *App) sidebar() {
 	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
+	a.refs.threads = map[string]ui.Element{}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
 		ui.Column().Style(style.Padding(10, 8, 0, 8)).Children(func() {
-			ghostRow(iconSearch, "Search", never).Tooltip(live(a, func() string { return a.withKeys("Search threads, projects and commands", CmdPalette) })).
-				OnClick(a.do(func() { a.run(CmdPalette) }))
+			ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+				ghostRow(iconSearch, "Search", never).Tooltip(live(a, func() string { return a.withKeys("Search threads, projects and commands", CmdPalette) })).
+					Style(style.Grow(1)).OnClick(a.do(func() { a.run(CmdPalette) }))
+				a.filterButton()
+			})
+			a.filterBar()
 		})
 		// Only the rows in view are made: each asks its state at every change.
 		rows := ui.NewMemoFunc(live(a, a.sidebarRows), sameSlice)
@@ -39,9 +44,10 @@ func (a *App) sidebar() {
 		ui.Show(live(a, func() bool { return a.sidebarErr != "" }), func() {
 			ui.Text(live(a, func() string { return a.sidebarErr })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Padding(6, 16))
 		})
+		a.pickBar()
 		ui.Column().Style(style.Gap(2), style.Padding(8), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ghostRow(iconFolderAdd, "Add project", on(pageAddProject)).OnClick(a.do(a.openAddProject))
-			ui.Show(live(a, a.hasArchived), func() {
+			ui.Show(live(a, func() bool { return a.filter == nil && a.hasArchived() }), func() {
 				shown := live(a, func() bool { return a.showArchived })
 				ghostRow(iconArchive, func() string {
 					if shown() {
@@ -122,7 +128,7 @@ type sideRow struct {
 	env  *Env
 	id   string // project or thread id
 
-	group, label     string // of a groupRow, as defaultCollapsed; group also of a moreRow
+	group, label     string // of a groupRow, as defaultCollapsed; group also of a moreRow, label of a noMatchRow
 	defaultCollapsed bool
 }
 
@@ -135,6 +141,7 @@ const (
 	groupRow
 	moreRow // shows or hides the rest of a long list
 	threadItem
+	noMatchRow // no thread has what the filter asks for
 )
 
 // sidebarRows lists the sidebar top to bottom: the pinned threads of every
@@ -143,6 +150,9 @@ const (
 // long list only the start shows at first.
 // Called with every env locked.
 func (a *App) sidebarRows() []sideRow {
+	if a.filter != nil {
+		return a.filteredRows()
+	}
 	return a.sidebarData().rows
 }
 
@@ -163,6 +173,7 @@ type sidebarCache struct {
 	showArch    bool
 	openRow     string
 	renameID    string
+	picks       []string
 	sort        string
 	collapsed   []string
 	order       []string
@@ -197,7 +208,7 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 		c.sort != a.prefs.Sidebar.Sort || c.groupRev != a.groupCollapseRev {
 		return false
 	}
-	if !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) {
+	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) {
 		return false
 	}
 	for i, e := range a.envs {
@@ -353,6 +364,7 @@ func (a *App) buildSidebar(now time.Time) {
 		showArch:    a.showArchived,
 		openRow:     a.openRow,
 		renameID:    a.rename.id,
+		picks:       slices.Clone(a.picks.ids),
 		sort:        a.prefs.Sidebar.Sort,
 		collapsed:   slices.Clone(a.prefs.Sidebar.Collapsed),
 		order:       slices.Clone(a.prefs.Sidebar.Order),
@@ -374,6 +386,8 @@ func (a *App) sideRow(r sideRow) {
 	case emptyRow:
 		ui.Text(live(a, func() string { return connectionWord(r.env.conn) })).
 			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 10, 4, 32))
+	case noMatchRow:
+		ui.Text(r.label).Style(style.TextColor(style.Palette.TextMuted), style.Padding(6, 10))
 	case groupRow:
 		a.threadGroup(r)
 	case moreRow:
@@ -470,7 +484,8 @@ type threadShown struct {
 	unread       bool
 	snoozed      bool   // until a time that passes by itself
 	driver, name string // of the provider; empty while unknown
-	from         string // the project of a row in the Pinned section
+	from         string // the project of a row in the Pinned section or a filtered list
+	picked       bool
 }
 
 func (a *App) threadRow(e *Env, threadID string) {
@@ -482,13 +497,16 @@ func (a *App) threadRow(e *Env, threadID string) {
 		out.unread = out.IsUnread() && a.selected != id
 		out.snoozed = out.IsSnoozed(time.Now())
 		out.from = a.pinnedFrom(e, out.ThreadSummary)
+		out.picked = a.isPicked(id)
 		if prov, ok := e.config.Provider(out.ProviderInstanceID); ok {
 			out.driver, out.name = prov.Driver, prov.Name()
 		}
 		return out
 	}), sameThreadShown)
+	rows := a.refs.threads
+	picked := live(a, func() bool { return a.isPicked(id) })
 	ui.Show(live(a, func() bool { return a.rename.id == id }), a.renameRow, func() {
-		ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
+		row := ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
 			// The border is always there, so that picking a row does not move the others.
 			Style(style.Padding(5, 9), style.BorderWidth(1), style.Radius(themeRadius), style.Gap(8), style.Align(style.Start), style.Justify(style.Start),
 				lit(selected, pal.sidebarPick, pal.sidebarHover),
@@ -498,10 +516,30 @@ func (a *App) threadRow(e *Env, threadID string) {
 					}
 					return style.Of(style.BorderColor(style.Palette.Border),
 						style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.06)}))
+				}),
+				style.Dynamic(func() style.Attr {
+					if !picked() {
+						return style.Attr{}
+					}
+					return style.Of(style.Background(style.Palette.Accent.Alpha(0.16)), style.Hover(style.Background(style.Palette.Accent.Alpha(0.24))))
 				})).
+			AccessSelected(picked).
 			Children(func() { ui.Dynamic(func() { a.threadRowContent(th.Get()) }) }).
-			ContextMenu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) }).
-			OnClick(a.do(func() { a.choose(id) }))
+			ContextMenu(func(m *ui.Menu) {
+				if a.isPicked(id) {
+					a.pickMenu(m)
+					return
+				}
+				a.threadMenu(m, e, threadID)
+			}).
+			OnKey(func(k ui.KeyEvent) bool { return a.threadKey(id, k) }).
+			OnClick(a.do(func() { a.clickThread(id) }))
+		rows[id] = row
+		ui.OnCleanup(func() {
+			if rows[id] == row {
+				delete(rows, id)
+			}
+		})
 	})
 }
 
@@ -523,7 +561,7 @@ func ptrEqual(a, b *string) bool {
 }
 
 func sameThreadShown(x, y threadShown) bool {
-	if x.unread != y.unread || x.snoozed != y.snoozed || x.driver != y.driver || x.name != y.name || x.from != y.from {
+	if x.unread != y.unread || x.snoozed != y.snoozed || x.driver != y.driver || x.name != y.name || x.from != y.from || x.picked != y.picked {
 		return false
 	}
 	if x.ID != y.ID || x.ProjectID != y.ProjectID || x.Title != y.Title || x.Status != y.Status ||
@@ -553,7 +591,9 @@ func threadTitle(th state.ThreadSummary) string {
 func (a *App) threadRowContent(th threadShown) {
 	// Provider glyph as a leading avatar, like the agent badge in T3.
 	ui.Row().Style(style.Width(18), style.Justify(style.Center)).Children(func() {
-		if th.name != "" {
+		if th.picked {
+			ui.Icon(iconCheck).Style(style.FontSize(14), style.TextColor(style.Palette.Accent))
+		} else if th.name != "" {
 			providerIcon(th.driver, th.name, 14)
 		} else {
 			ui.Icon(iconMessageCircle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
@@ -595,7 +635,7 @@ func threadStatusMark(th threadShown) {
 }
 
 // threadMeta is what stands below a thread's title: the branch, its pull
-// request, and when the thread last changed. A pinned row says its project first.
+// request, and when the thread last changed. A row outside its project says that first.
 func (a *App) threadMeta(th threadShown) {
 	branch := ""
 	if th.Branch != nil {

@@ -30,6 +30,8 @@ const (
 	CmdZoomIn
 	CmdZoomOut
 	CmdZoomReset
+	CmdNextWaiting
+	CmdSelectThreads
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -86,6 +88,10 @@ func (a *App) run(cmd Command) {
 		a.stepThread(1)
 	case CmdPrevThread:
 		a.stepThread(-1)
+	case CmdNextWaiting:
+		a.openWaiting()
+	case CmdSelectThreads:
+		a.selectThreads()
 	case CmdStash:
 		a.stashHere()
 	case CmdBack:

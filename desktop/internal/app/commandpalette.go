@@ -196,7 +196,11 @@ func (a *App) paletteCommands() []paletteEntry {
 		return item
 	}
 
+	a.palettePicks(add)
 	cmd(CmdNewThread, "New thread", "create chat")
+	if ids := a.waiting(); len(dropKeys(ids, []string{a.openRow})) > 0 {
+		cmd(CmdNextWaiting, "Next thread that needs you", "attention waiting approval question")
+	}
 	if a.page == pageThread {
 		if e := a.env(a.envID); e != nil {
 			if th, ok := e.summary(a.threadID); ok {
@@ -243,6 +247,10 @@ func (a *App) paletteCommands() []paletteEntry {
 			detail = "In use"
 		}
 		add("sort|"+by.id, "Sort projects: "+strings.ToLower(by.label), detail, "sidebar order", func() { a.sortProjects(by.id) })
+	}
+	a.paletteFilters(add)
+	if a.page != pageSettings {
+		cmd(CmdSelectThreads, "Select threads", "several multiple bulk sidebar")
 	}
 	if a.hasArchived() {
 		title := "Show archived threads"
@@ -300,5 +308,5 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	for _, c := range e.config.SnoozeChoices(time.Now()) {
 		add("snooze|"+c.Preset.Kind+c.Preset.Day+c.Preset.Time+strconv.Itoa(c.Preset.Minutes), "Snooze: "+c.Label, c.When, "later hide", func() { a.snoozeAs(e, th.ID, c) })
 	}
-	add("snooze", "Snooze: pick a time…", "", "later hide until", func() { a.openSnooze(e, th.ID) })
+	add("snooze", "Snooze: pick a time…", "", "later hide until", func() { a.openSnooze(itemID("thread", e.ID(), th.ID)) })
 }
