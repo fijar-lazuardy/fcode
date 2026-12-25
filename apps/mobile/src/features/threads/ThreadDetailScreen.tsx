@@ -1771,12 +1771,13 @@ function ThreadDetailBody(
                         connected={props.connectionStateLabel === "connected"}
                       />
                     )}
-                    {!teamInfoCovered &&
-                    !isProviderSubagent &&
+                    {!isProviderSubagent &&
                     props.selectedThread.lineage.relationshipToParent === "subagent" &&
                     props.selectedThread.lineage.parentThreadId !== null &&
                     supportsAgentTeams(props.serverConfig) ? (
                       <TeamChildNote
+                        key={selectedThreadKey}
+                        covered={teamInfoCovered}
                         environmentId={props.environmentId}
                         parentThreadId={props.selectedThread.lineage.parentThreadId}
                         threadId={props.selectedThread.id}

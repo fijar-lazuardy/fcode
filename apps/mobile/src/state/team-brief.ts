@@ -104,6 +104,19 @@ export function currentTeamBriefDraft(
 }
 
 /**
+ * The draft left once the user turns to the newer plan. Feedback is about what to change, so it
+ * still applies; an edited copy of the old plan does not.
+ */
+export function seeNewTeamPlan(
+  draft: TeamBriefDraft,
+  brief: AgentTeamBrief,
+): TeamBriefDraft | null {
+  return draft.editing
+    ? null
+    : { ...newTeamBriefDraft(brief, draft.requestId, false), feedback: draft.feedback };
+}
+
+/**
  * The brief to show in place of a pending question, or null to show the question. An answer on
  * its way keeps the card, though the brief no longer waits on the request.
  */

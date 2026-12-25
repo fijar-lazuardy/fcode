@@ -1,6 +1,7 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
+import { anyServerSupportsTeams } from "../../lib/agentTeams";
 import { useNavigation } from "@react-navigation/native";
 import {
   claimThreadOpen,
@@ -335,13 +336,6 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsEnvironments"),
       },
       {
-        key: "teams",
-        kind: "action",
-        title: gt("Teams", { $context: "agent teams" }),
-        searchTerms: ["agent teams", "lead", "roles"],
-        run: () => openSettings(navigation, "SettingsTeams"),
-      },
-      {
         key: "scheduledTasks",
         kind: "action",
         title: gt("Scheduled tasks"),
@@ -363,6 +357,15 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsArchive"),
       },
     ];
+    if (anyServerSupportsTeams(serverConfigs)) {
+      actions.push({
+        key: "teams",
+        kind: "action",
+        title: gt("Teams", { $context: "agent teams" }),
+        searchTerms: ["agent teams", "lead", "roles"],
+        run: () => openSettings(navigation, "SettingsTeams"),
+      });
+    }
     if (canTriage) {
       const triageEnvironmentLabel = savedConnectionsById[triageEnvironmentId]?.environmentLabel;
       actions.push({
@@ -516,6 +519,7 @@ export function CommandPalette(props: {
     threads,
     delegatedUnderParent,
     triageEnvironmentId,
+    serverConfigs,
     gt,
   ]);
   const rankedMessageKeys = useMemo(() => {

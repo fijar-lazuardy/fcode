@@ -26,6 +26,7 @@ import {
   clearTeamBriefError,
   currentTeamBriefDraft,
   newTeamBriefDraft,
+  seeNewTeamPlan,
   sendTeamBriefAnswer,
   setTeamBriefDraft,
   teamBriefAnswerInput,
@@ -171,18 +172,27 @@ export function TeamBriefCard(props: TeamBriefCardProps) {
 
   const actions = (
     <View className="gap-2">
-      {outdated ? (
+      {outdated && draft ? (
         <View className="gap-2">
           <Text accessibilityRole="alert" className="text-sm text-warning-foreground">
             <T>The lead changed the plan while you were writing.</T>
           </Text>
           <View className="flex-row flex-wrap gap-2">
-            <Button size="compact" label={gt("See the new plan")} onPress={dropDraft} />
             <Button
               size="compact"
-              label={gt("Keep my version")}
-              onPress={() => patchDraft((latest) => ({ ...latest, base: brief }))}
+              label={gt("See the new plan")}
+              onPress={() => {
+                setTeamBriefDraft(threadKey, seeNewTeamPlan(draft, brief));
+                clearTeamBriefError(threadKey);
+              }}
             />
+            {draft.editing ? (
+              <Button
+                size="compact"
+                label={gt("Keep my version")}
+                onPress={() => patchDraft((latest) => ({ ...latest, base: brief }))}
+              />
+            ) : null}
           </View>
         </View>
       ) : null}

@@ -77,19 +77,38 @@ export type RemotePairingTargetError = typeof RemotePairingTargetError.Type;
 const hasSupportedRemoteBackendProtocol = (url: URL): boolean =>
   SUPPORTED_REMOTE_BACKEND_PROTOCOLS.has(url.protocol);
 
+// The URL parser drops these, so they must not hide a scheme or slashes from the tests below.
+const IGNORED_BY_URL = /[\t\n\r]|^[\u0000- ]+|[\u0000- ]+$/g;
+
+/** A typed or linked server address with the scheme a URL parser needs; "" when it is empty. */
+export function withRemoteScheme(
+  address: string,
+  defaultScheme: (bareAddress: string) => "http" | "https",
+): string {
+  const bare = address.replace(IGNORED_BY_URL, "").replace(/^[/\\]+/, "");
+  if (!bare) return "";
+  return /^(?:(?:https?|wss?):|[a-z][a-z\d+.-]*:\/\/)/i.test(bare)
+    ? bare
+    : `${defaultScheme(bare)}://${bare}`;
+}
+
+const stripToOrigin = (url: URL): void => {
+  url.username = "";
+  url.password = "";
+  url.pathname = "/";
+  url.search = "";
+  url.hash = "";
+};
+
 const normalizeRemoteBaseUrl = (
   rawValue: string,
   source: RemoteBackendUrlInvalidError["source"],
 ): URL => {
-  const trimmed = rawValue.trim();
-  if (!trimmed) {
+  const normalizedInput = withRemoteScheme(rawValue, () => "https");
+  if (!normalizedInput) {
     throw new RemoteBackendUrlMissingError();
   }
 
-  const withoutLeadingSlashes = trimmed.replace(/^\/+/, "");
-  const normalizedInput = /^[a-zA-Z][a-zA-Z\d+-]*:\/\//.test(withoutLeadingSlashes)
-    ? withoutLeadingSlashes
-    : `https://${withoutLeadingSlashes}`;
   let url: URL;
   try {
     url = new URL(normalizedInput);
@@ -102,9 +121,7 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
-  url.search = "";
-  url.hash = "";
+  stripToOrigin(url);
   return url;
 };
 
@@ -115,9 +132,7 @@ const toHttpBaseUrl = (url: URL): string => {
   } else if (next.protocol === "wss:") {
     next.protocol = "https:";
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  stripToOrigin(next);
   return next.toString();
 };
 
@@ -128,9 +143,7 @@ const toWsBaseUrl = (url: URL): string => {
   } else if (next.protocol === "https:") {
     next.protocol = "wss:";
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  stripToOrigin(next);
   return next.toString();
 };
 

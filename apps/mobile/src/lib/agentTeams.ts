@@ -25,6 +25,10 @@ export interface AgentTeamPicker {
   readonly disabled: boolean;
 }
 
+/** Whether to offer Teams at all. Reads last known configs, so going offline changes nothing. */
+export const anyServerSupportsTeams = (configs: ReadonlyMap<unknown, ServerConfig>): boolean =>
+  [...configs.values()].some(supportsAgentTeams);
+
 export function agentTeamPicker(input: {
   readonly config: ServerConfig | null | undefined;
   /** Null for a task that has no thread yet. */

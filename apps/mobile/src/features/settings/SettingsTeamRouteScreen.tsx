@@ -455,7 +455,7 @@ function TeamTextField(props: {
         onEndEditing={() => void commit()}
         className={
           props.multiline
-            ? "min-h-20 rounded-xl px-0 py-1 text-base text-foreground"
+            ? "min-h-24 rounded-xl px-3 py-2 text-base text-foreground"
             : "min-h-8 text-base text-foreground"
         }
       />

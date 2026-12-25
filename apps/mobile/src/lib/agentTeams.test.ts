@@ -9,7 +9,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { agentTeamPicker, newTaskAgentTeam, queuedAgentTeamId } from "./agentTeams";
+import {
+  agentTeamPicker,
+  anyServerSupportsTeams,
+  newTaskAgentTeam,
+  queuedAgentTeamId,
+} from "./agentTeams";
 
 const teamId = AgentTeamId.make("mixed");
 const projectId = ProjectId.make("project");
@@ -74,5 +79,23 @@ describe("new task team", () => {
     expect(queuedAgentTeamId(config(true), AgentTeamId.make("gone"))).toBeNull();
     expect(queuedAgentTeamId(config(true), undefined)).toBeUndefined();
     expect(queuedAgentTeamId(config(false), teamId)).toBeUndefined();
+  });
+});
+
+describe("anyServerSupportsTeams", () => {
+  const config = (agentTeams: boolean) =>
+    ({ environment: { capabilities: { agentTeams } } }) as never;
+
+  it("offers Teams once any paired server has them", () => {
+    expect(anyServerSupportsTeams(new Map())).toBe(false);
+    expect(anyServerSupportsTeams(new Map([["a", config(false)]]))).toBe(false);
+    expect(
+      anyServerSupportsTeams(
+        new Map([
+          ["a", config(false)],
+          ["b", config(true)],
+        ]),
+      ),
+    ).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import {
   type EnvironmentId,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
@@ -16,11 +17,11 @@ import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { readEnvironmentScope } from "./session";
 
-/** The server's answer to a save, held until its config stream brings the change. */
-const savedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make<{ readonly over: ServerSettings; readonly saved: ServerSettings } | null>(null).pipe(
+/** The settings to build on while the config stream has not shown all our saves; else null. */
+const unshownAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make<ServerSettings | null>(null).pipe(
     Atom.keepAlive,
-    Atom.withLabel(`mobile:agent-teams:saved:${environmentId}`),
+    Atom.withLabel(`mobile:agent-teams:unshown:${environmentId}`),
   ),
 );
 const pendingAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -30,18 +31,78 @@ const pendingAtom = Atom.family((environmentId: EnvironmentId) =>
 const configSettings = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
 
-function latest(
-  settings: ServerSettings,
-  held: { readonly over: ServerSettings; readonly saved: ServerSettings } | null,
-): ServerSettings {
-  return held?.over === settings ? held.saved : settings;
+interface Tracked {
+  /** What the config stream showed last. */
+  streamed: ServerSettings;
+  /** The server's answers to our saves that the stream has not brought yet, oldest first. */
+  unshown: ServerSettings[];
+  newest: ServerSettings;
+  /** What the stream showed since the save on its way was sent. */
+  during: ServerSettings[];
 }
+
+const tracked = new Map<EnvironmentId, Tracked>();
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+
+/** `ours` with whatever `theirs` changed since `base`. */
+function rebase(base: unknown, theirs: unknown, ours: unknown): unknown {
+  if (Equal.equals(base, theirs)) return ours;
+  if (!isRecord(base) || !isRecord(theirs) || !isRecord(ours)) return theirs;
+  return Object.fromEntries(
+    Object.keys({ ...ours, ...theirs })
+      .map((key) => [key, rebase(base[key], theirs[key], ours[key])] as const)
+      .filter(([, value]) => value !== undefined),
+  );
+}
+
+function publish(environmentId: EnvironmentId, state: Tracked) {
+  appAtomRegistry.set(unshownAtom(environmentId), state.unshown.length > 0 ? state.newest : null);
+}
+
+/** Follows one server's stream from its first save on, so no step of it is missed. */
+function track(environmentId: EnvironmentId, streamed: ServerSettings): Tracked {
+  const existing = tracked.get(environmentId);
+  if (existing) return existing;
+  const state: Tracked = { streamed, unshown: [], newest: streamed, during: [] };
+  tracked.set(environmentId, state);
+  appAtomRegistry.subscribe(environmentServerConfigsAtom, () => {
+    const next = configSettings(environmentId);
+    if (!next || Equal.equals(next, state.streamed)) return;
+    const echoed = state.unshown.findIndex((answer) => Equal.equals(answer, next));
+    if (echoed >= 0) {
+      state.unshown = state.unshown.slice(echoed + 1);
+      state.newest = state.unshown.at(-1) ?? next;
+    } else {
+      state.newest =
+        state.unshown.length > 0
+          ? (rebase(state.streamed, next, state.newest) as ServerSettings)
+          : next;
+    }
+    state.streamed = next;
+    state.during.push(next);
+    publish(environmentId, state);
+  });
+  appAtomRegistry.subscribe(environmentPresentations.presentationsAtom, () => {
+    if (isConnected(environmentId)) return;
+    // A new connection starts from the server's own state, and no missed echo will follow.
+    state.unshown = [];
+    state.newest = state.streamed;
+    publish(environmentId, state);
+  });
+  return state;
+}
+
+const isConnected = (environmentId: EnvironmentId) =>
+  appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.connection
+    .phase === "connected";
 
 /** A server's settings as last saved from here or streamed, and whether a save is on its way. */
 export function useTeamSettings(environmentId: EnvironmentId, streamed: ServerSettings) {
-  const held = useAtomValue(savedAtom(environmentId));
+  const unshown = useAtomValue(unshownAtom(environmentId));
   const pending = useAtomValue(pendingAtom(environmentId)) > 0;
-  return { settings: latest(streamed, held), pending };
+  return { settings: unshown ?? streamed, pending };
 }
 
 export type TeamWrite =
@@ -67,10 +128,7 @@ export function writeTeamSettings(
     );
   const run = async (): Promise<TeamWrite> => {
     const streamed = configSettings(environmentId);
-    const connected =
-      appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.connection
-        .phase === "connected";
-    if (!streamed || !connected) {
+    if (!streamed || !isConnected(environmentId)) {
       return {
         status: "refused",
         error: m(msg("This server is offline. Reconnect to change its teams.")),
@@ -82,8 +140,10 @@ export function writeTeamSettings(
         error: m(msg("This session can view this server's teams but can't change them.")),
       };
     }
-    const patch = change(latest(streamed, appAtomRegistry.get(savedAtom(environmentId))));
+    const state = track(environmentId, streamed);
+    const patch = change(state.newest);
     if (patch === null) return { status: "gone" };
+    state.during = [];
     const result = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.updateSettings,
@@ -96,8 +156,14 @@ export function writeTeamSettings(
         error: errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
       };
     }
-    if (configSettings(environmentId) === streamed) {
-      appAtomRegistry.set(savedAtom(environmentId), { over: streamed, saved: result.value });
+    const answer = result.value;
+    const shown =
+      state.during.some((settings) => Equal.equals(settings, answer)) ||
+      (state.unshown.length === 0 && Equal.equals(state.streamed, answer));
+    if (!shown) {
+      state.unshown.push(answer);
+      state.newest = answer;
+      publish(environmentId, state);
     }
     return { status: "saved" };
   };

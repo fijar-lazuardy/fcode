@@ -9,6 +9,7 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    prefill: null as { environmentId: string; label: string; host: string } | null,
   },
 }));
 
@@ -32,7 +33,12 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ canGoBack: () => true, goBack: vi.fn(), dispatch: vi.fn() }),
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: () => harness.prefill,
+  useAtomSet: () => (value: null) => {
+    harness.prefill = value;
+  },
+}));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
@@ -183,5 +189,23 @@ it("fills the form from a pairing link in production and connects only on tap", 
   expect(value("Address")).toBe("http://100.64.0.2:3780");
   expect(value("Code")).toBe("def");
   expect(harness.connectPress).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+it("uses a linked machine's prefill once, and keeps it on the form that read it", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.prefill = { environmentId: "box", label: "Box", host: "100.64.0.3:3780" };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = () =>
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: { linked: "box" } }} />));
+  const address = () =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!.value;
+
+  render();
+  expect(harness.prefill).toBeNull();
+  render();
+  expect(address()).toBe("http://100.64.0.3:3780");
   act(() => root.unmount());
 });

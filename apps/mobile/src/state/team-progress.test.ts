@@ -6,15 +6,21 @@ import type {
 } from "@t3tools/contracts";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const harness = vi.hoisted(() => ({ thread: null as unknown, config: null as unknown }));
+const harness = vi.hoisted(() => ({
+  thread: null as unknown,
+  config: null as unknown,
+  state: null as unknown,
+}));
 
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("./server", () => ({ serverEnvironment: { configValueAtom: () => harness.config } }));
 vi.mock("./shell", () => ({ environmentShell: {} }));
 vi.mock("./threads", () => ({
+  environmentThreads: { stateAtom: () => harness.state },
   environmentThreadDetails: { quietThreadAtom: () => harness.thread },
 }));
 vi.mock("@t3tools/client-runtime/state/orchestration", () => ({
@@ -26,6 +32,7 @@ import { appAtomRegistry } from "./atom-registry";
 import { deriveTeamChildren } from "./team-children";
 import {
   isTeamStepChanging,
+  loadedTeamChild,
   sendTeamStepSkip,
   teamChildrenAtom,
   teamStepChangesAtom,
@@ -80,6 +87,33 @@ describe("team children", () => {
     expect(appAtomRegistry.get(children).size).toBe(0);
     appAtomRegistry.set(capability, config(true));
     expect(appAtomRegistry.get(children).size).toBe(1);
+    release();
+  });
+});
+
+describe("a worker's role from its parent", () => {
+  const parent = { environmentId, threadId };
+  const loaded = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+    AsyncResult.success({
+      data: Option.some({ thread: { agentTeamId: "m" }, subagents }),
+    });
+
+  it("never loads a parent that is not loaded", () => {
+    let reads = 0;
+    harness.state = Atom.make(() => {
+      reads += 1;
+      return loaded([task("one")]);
+    });
+    expect(loadedTeamChild(parent, childId)).toBeUndefined();
+    expect(reads).toBe(0);
+  });
+
+  it("reads a loaded parent", () => {
+    const state = Atom.make(loaded([task("one")]));
+    harness.state = state;
+    const release = appAtomRegistry.mount(state);
+    expect(loadedTeamChild(parent, childId)?.role).toBe("review");
+    expect(loadedTeamChild(parent, "other" as ThreadId)).toBeNull();
     release();
   });
 });

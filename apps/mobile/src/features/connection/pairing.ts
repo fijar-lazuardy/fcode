@@ -1,4 +1,9 @@
-import { readHostedPairingRequest, readPairingAppLink } from "@t3tools/shared/remote";
+import {
+  readHostedPairingRequest,
+  readPairingAppLink,
+  withRemoteScheme,
+} from "@t3tools/shared/remote";
+import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
@@ -19,10 +24,17 @@ function isIpLiteral(host: string): boolean {
   }
 }
 
-// `http://trusted.host@other.host` would show a name the request never goes to.
-function withoutUserInfo(host: string): string {
-  return host.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/?#]*@/i, "$1");
+/**
+ * The URL a request would go to for a typed or linked address, or null when there is none. A bare
+ * IP defaults to http and a bare name to https.
+ */
+function readServerUrl(address: string): URL | null {
+  const url = parseUrl(withRemoteScheme(address, (bare) => (isIpLiteral(bare) ? "http" : "https")));
+  return url && /^(?:https?|wss?):$/.test(url.protocol) ? url : null;
 }
+
+// Scheme and host only: user info, path, query and hash never reach the address box or the request.
+const originOf = (url: URL) => `${url.protocol}//${url.host}`;
 
 export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayloadEmptyError>()(
   "PairingQrPayloadEmptyError",
@@ -37,47 +49,31 @@ export function buildPairingUrl(host: string, code: string): string {
   const h = host.trim();
   const c = code.trim();
   if (!h) return "";
-  if (!c) return h;
 
-  try {
-    const url = new URL(h.includes("://") ? h : `${isIpLiteral(h) ? "http" : "https"}://${h}`);
-    // The code goes to the address shown, so a query cannot name another destination.
-    url.search = "";
-    url.hash = new URLSearchParams([["token", c]]).toString();
-    return url.toString();
-  } catch {
-    return `${h}#token=${c}`;
-  }
+  const url = readServerUrl(h);
+  // Unreadable addresses pass through for the connection to refuse.
+  if (!url) return c ? `${h}#token=${c}` : h;
+  return c ? `${originOf(url)}/#${new URLSearchParams([["token", c]])}` : originOf(url);
 }
 
 export function parsePairingUrl(url: string): { host: string; code: string } {
   const trimmed = readPairingAppLink(url.trim()) ?? url.trim();
   if (!trimmed) return { host: "", code: "" };
 
-  try {
-    const parsed = new URL(trimmed);
-    const hostedPairingRequest = readHostedPairingRequest(parsed);
-    if (hostedPairingRequest) {
-      return {
-        host: withoutUserInfo(hostedPairingRequest.host.replace(/\/$/, "")),
-        code: hostedPairingRequest.token,
-      };
-    }
+  const parsed = readServerUrl(trimmed);
+  if (!parsed) return { host: trimmed, code: "" };
 
-    const hashParams = new URLSearchParams(parsed.hash.slice(1));
-    const hashToken = hashParams.get("token");
-    const queryToken = parsed.searchParams.get("token");
-    const code = hashToken || queryToken || "";
-
-    parsed.username = "";
-    parsed.password = "";
-    parsed.hash = "";
-    parsed.search = "";
-    parsed.pathname = "/";
-    return { host: parsed.toString().replace(/\/$/, ""), code };
-  } catch {
-    return { host: trimmed, code: "" };
+  const hosted = readHostedPairingRequest(parsed);
+  if (hosted) {
+    const server = readServerUrl(hosted.host);
+    return { host: server ? originOf(server) : hosted.host, code: hosted.token };
   }
+
+  const hashToken = new URLSearchParams(parsed.hash.slice(1)).get("token");
+  return {
+    host: originOf(parsed),
+    code: hashToken || parsed.searchParams.get("token") || "",
+  };
 }
 
 export function extractPairingUrlFromQrPayload(payload: string): string {

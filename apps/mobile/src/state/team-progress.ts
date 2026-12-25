@@ -13,7 +13,8 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -21,7 +22,7 @@ import { appAtomRegistry } from "./atom-registry";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { deriveTeamChildren } from "./team-children";
-import { environmentThreadDetails } from "./threads";
+import { environmentThreadDetails, environmentThreads } from "./threads";
 
 export const teamProgressAtom = createTeamProgressAtoms(connectionAtomRuntime, {
   thread: (environmentId, threadId) =>
@@ -60,6 +61,23 @@ const teamChildrenFamily = Atom.family((key: string) => {
 /** The team tasks among a thread's children, from what the open thread already holds. */
 export const teamChildrenAtom = (ref: ScopedThreadRef) =>
   teamChildrenFamily(JSON.stringify([ref.environmentId, ref.threadId]));
+
+/**
+ * A thread's task in its parent's team, only if the parent is already loaded: a worker's screen
+ * must not open a live subscription to it. Undefined when unknown, null when it is no worker.
+ */
+export function loadedTeamChild(
+  parent: ScopedThreadRef,
+  childThreadId: ThreadId,
+): TeamChildTask | null | undefined {
+  const atom = environmentThreads.stateAtom(parent.environmentId, parent.threadId);
+  if (!appAtomRegistry.getNodes().has(atom)) return undefined;
+  const state = Option.getOrUndefined(AsyncResult.value(appAtomRegistry.get(atom)));
+  const projection = state && Option.getOrUndefined(state.data);
+  if (!projection) return undefined;
+  const children = deriveTeamChildren(projection.subagents, projection.thread.agentTeamId != null);
+  return children.get(childThreadId) ?? null;
+}
 
 export interface TeamStepChange {
   readonly skipped: boolean;

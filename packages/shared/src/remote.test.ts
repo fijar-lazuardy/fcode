@@ -112,6 +112,22 @@ describe("remote", () => {
     });
   });
 
+  it("drops user info from the backend urls", () => {
+    for (const input of [
+      { pairingUrl: "https://user:secret@remote.example.com/pair#token=t" },
+      {
+        pairingUrl: "https://pair.example.com/pair?host=%2F%2Ftrusted%40remote.example.com#token=t",
+      },
+      { host: "https://user@remote.example.com", pairingCode: "t" },
+    ]) {
+      expect(resolveRemotePairingTarget(input)).toEqual({
+        credential: "t",
+        httpBaseUrl: "https://remote.example.com/",
+        wsBaseUrl: "wss://remote.example.com/",
+      });
+    }
+  });
+
   it("rejects unsupported direct pairing URL protocols", () => {
     let pairingUrlError: unknown;
     try {

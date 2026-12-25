@@ -11,8 +11,8 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -44,14 +44,25 @@ export function ConnectionsNewRouteScreen({
   route,
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
+  return <PairingScreen key={params.linked ?? ""} params={params} />;
+}
+
+function PairingScreen({ params }: { readonly params: ConnectionsNewRouteParams }) {
   // A link only fills the form: the host is shown and nothing is sent until the user taps connect.
   const routePairingUrl = params.pairingUrl?.trim() ?? "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
-  const linked = known !== null && known.environmentId === params.linked ? known : null;
+  const setPrefill = useAtomSet(linkedEnvironmentPrefillAtom);
+  const [linked] = useState(() =>
+    known !== null && known.environmentId === params.linked ? known : null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the prefill is for one opening of the form, so the form that took it clears the shared slot
+  useEffect(() => {
+    if (linked) setPrefill(null);
+  }, [linked, setPrefill]);
   // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
-      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      key={routePairingUrl}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -74,7 +85,9 @@ function PairingForm({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
-  const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
+  const [hostInput, setHostInput] = useState(() =>
+    linked?.host ? parsePairingUrl(linked.host).host : initialPairing.host,
+  );
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -112,6 +125,9 @@ function PairingForm({
     }
     clearError();
   };
+
+  // Typing is left alone; once the box is done with, it shows where the request will go.
+  const showContactedHost = () => setHostInput(parsePairingUrl(hostInput).host);
 
   const handleCodeChange = (value: string) => {
     setCodeInput(value);
@@ -169,6 +185,7 @@ function PairingForm({
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
+    showContactedHost();
     onChangeConnectionPairingUrl(pairingUrl);
     const outcome = await onConnectPress(pairingUrl, routeFor);
     setIsSubmitting(false);
@@ -249,6 +266,7 @@ function PairingForm({
                 placeholder="192.168.1.100:3780"
                 value={hostInput}
                 onChangeText={handleHostChange}
+                onBlur={showContactedHost}
               />
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow

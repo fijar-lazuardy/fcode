@@ -10,6 +10,7 @@ import {
   currentTeamBriefDraft,
   isLongTeamPlan,
   newTeamBriefDraft,
+  seeNewTeamPlan,
   sendTeamBriefAnswer,
   setTeamBriefDraft,
   teamBriefAnswerInput,
@@ -78,6 +79,23 @@ describe("drafts and newer plans", () => {
     expect(currentTeamBriefDraft(edited, revised, requestId)).toBe(edited);
     const feedback = { ...newTeamBriefDraft(brief, requestId, false), feedback: "No" };
     expect(currentTeamBriefDraft(feedback, revised, requestId)).toBe(feedback);
+  });
+});
+
+describe("seeing the newer plan", () => {
+  it("keeps written feedback, ready to send against the new revision", () => {
+    const draft = { ...newTeamBriefDraft(brief, requestId, false), feedback: "Smaller" };
+    const seen = seeNewTeamPlan(draft, revised);
+    expect(seen).toMatchObject({ base: revised, feedback: "Smaller", editing: false });
+    expect(teamBriefAnswerInput(threadId, revised, "request_changes", seen)).toMatchObject({
+      revisionId: "rev-2",
+      feedback: "Smaller",
+    });
+  });
+
+  it("drops an edited version of the old plan", () => {
+    const draft = edit(newTeamBriefDraft(brief, requestId, true), "Mine");
+    expect(seeNewTeamPlan(draft, revised)).toBeNull();
   });
 });
 

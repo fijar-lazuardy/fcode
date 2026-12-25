@@ -91,6 +91,10 @@ func (a *App) pairView() {
 			Style(s.TextColor(s.Palette.TextMuted))
 		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(submit).
 			Label("Pairing link").Disabled(busy).Ref(&link)
+		// A link can carry a name the request never goes to.
+		ui.Show(func() bool { return linkServer(f.link.Get()) != "" }, func() {
+			ui.Text(func() string { return "Connects to " + linkServer(f.link.Get()) })
+		})
 		ui.Text("Or enter the server's address and the code.").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.TextInput(f.host).Placeholder("100.64.0.1:3773").Label("Server address").Disabled(busy).Style(s.Grow(1))
@@ -112,6 +116,14 @@ func (a *App) pairView() {
 		})
 		hold = keepFocus(busy, link, code, pair)
 	})
+}
+
+func linkServer(link string) string {
+	target, err := auth.ParseLink(link)
+	if err != nil {
+		return ""
+	}
+	return target.HTTPBase
 }
 
 func (a *App) startPairing() {
