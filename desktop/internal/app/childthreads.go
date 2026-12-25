@@ -354,7 +354,7 @@ func (a *App) childList(e *Env) {
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
 			if active() || open() {
-				return s.Of(s.Background(pal.card), s.BorderColor(s.Palette.Border))
+				return s.Of(s.Background(pal.card()), s.BorderColor(s.Palette.Border))
 			}
 			return s.BorderColor(s.Transparent)
 		})).Children(func() {

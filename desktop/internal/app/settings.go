@@ -24,6 +24,7 @@ const prefsVersion = 1
 type prefs struct {
 	Version int    `json:"version"`
 	Theme   string `json:"theme"`
+	Palette string `json:"palette,omitempty"`
 
 	// Muted lists the events that do not notify, rather than those that do,
 	// so that a file without it keeps them all on.
@@ -57,6 +58,7 @@ func loadPrefs(path string) prefs {
 	if !slices.Contains(themes, p.Theme) {
 		p.Theme = "system"
 	}
+	p.Palette = normalizePaletteID(p.Palette)
 	if !slices.Contains(clocks, p.Clock) {
 		p.Clock = ""
 	}
@@ -149,6 +151,15 @@ func (a *App) setTheme(theme string) {
 		a.opts.SetTheme(theme)
 	}
 	a.savePrefs("The theme")
+}
+
+func (a *App) setPalette(id string) {
+	id = normalizePaletteID(id)
+	a.prefs.Palette = id
+	a.palette.Set(id)
+	activePalette.Set(id)
+	a.rethemeDiagrams(paletteByID(id))
+	a.savePrefs("The color palette")
 }
 
 // savePrefs writes the settings after what was changed. It does so on the main
@@ -256,17 +267,78 @@ func (a *App) settingsColumn(children func()) {
 
 func (a *App) appearanceSettings() {
 	theme := ui.NewSignal(slices.Index(themes, a.prefs.Theme))
-	card().Style(style.Padding(12, 16)).Children(func() {
-		ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
-				ui.Text("Theme")
-				ui.Text("Follow the system, or always use one.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			})
+	ui.Watch(live(a, func() int { return slices.Index(themes, a.prefs.Theme) }), func(now, _ int) {
+		if now >= 0 {
+			theme.Set(now)
+		}
+	})
+	card().Children(func() {
+		prefRow("Theme", func() string { return "Follow the system, or always use one." }, func() {
 			segmented(theme, "System", "Light", "Dark").Label("Theme").
 				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
 		})
+		divided(func() {
+			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					ui.Text("Color palette")
+					ui.Text("Colors and contrast for this window.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+					for _, p := range colorPalettes {
+						a.paletteOption(p)
+					}
+				})
+			})
+		})
 	})
 	a.displaySettings()
+}
+
+func (a *App) paletteOption(p colorPalette) {
+	selected := live(a, func() bool { return a.prefs.Palette == p.id })
+	ui.ButtonBase().Label(p.label).AccessSelected(selected).
+		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.BorderWidth(1),
+			style.Dynamic(func() style.Attr {
+				if selected() {
+					return style.Of(style.Background(style.Palette.Accent.Alpha(0.12)), style.BorderColor(style.Palette.Accent))
+				}
+				return style.Of(style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover)))
+			})).
+		Children(func() {
+			paletteSwatch(p)
+			ui.Text(p.label).Style(style.FontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
+				if selected() {
+					return style.FontWeight(600)
+				}
+				return style.Attr{}
+			}))
+			ui.Show(selected, func() {
+				ui.Icon(iconCheck).Style(style.FontSize(13), style.TextColor(style.Palette.Accent))
+			})
+		}).
+		OnClick(a.do(func() { a.setPalette(p.id) }))
+}
+
+// paletteSwatch previews a palette's sidebar, canvas, border, text and accent
+// colors in the current light or dark appearance.
+func paletteSwatch(p colorPalette) {
+	ld := func(pick func(colorScheme) style.Color) style.Color {
+		return style.LightDark(pick(p.light), pick(p.dark))
+	}
+	ui.Row().Style(style.Width(30), style.Height(20), style.Radius(5), style.Overflow(style.Clip),
+		style.BorderWidth(1), style.BorderColor(ld(func(s colorScheme) style.Color { return s.border }))).
+		Children(func() {
+			ui.Box().Style(style.Width(9), style.Height(style.Fill),
+				style.Background(ld(func(s colorScheme) style.Color { return s.sidebar })))
+			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Padding(4), style.Gap(3), style.Justify(style.Center),
+				style.Background(ld(func(s colorScheme) style.Color { return s.background }))).
+				Children(func() {
+					ui.Box().Style(style.Width(11), style.Height(3), style.Radius(2),
+						style.Background(ld(func(s colorScheme) style.Color { return s.accent })))
+					ui.Box().Style(style.Width(8), style.Height(2), style.Radius(1),
+						style.Background(ld(func(s colorScheme) style.Color { return s.text })))
+				})
+		})
 }
 
 func (a *App) serverSettings() {

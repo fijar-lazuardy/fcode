@@ -74,7 +74,7 @@ func (a *App) composer(e *Env) {
 			if a.filesOver.Get() {
 				return style.Palette.Accent
 			}
-			return pal.input
+			return pal.input()
 		})).Children(func() {
 			a.draftQuotes(key)
 			a.attachmentChips(key)

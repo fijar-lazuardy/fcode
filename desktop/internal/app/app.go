@@ -167,6 +167,7 @@ type App struct {
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs
+	palette         *ui.Signal[string]
 	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
 	projectIcons    map[string]*projectPicture // by projectPictureKey
 	badge           int
@@ -275,6 +276,8 @@ func New(opts Options) *App {
 		usage:           newUsagePage(),
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
+	a.palette = ui.NewSignal(a.prefs.Palette)
+	activePalette.Set(a.prefs.Palette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
@@ -362,7 +365,8 @@ func (a *App) View() {
 	a.refs.window = c
 	ui.Effect(func() {
 		p := c.Preferences() // the desktop's text scale
-		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p)), fcodeTheme(ui.DarkTheme().WithPreferences(p)))
+		pal := paletteByID(a.palette.Get())
+		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p), pal), fcodeTheme(ui.DarkTheme().WithPreferences(p), pal))
 	})
 	a.display(c)
 	var tick func()

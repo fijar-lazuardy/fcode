@@ -11,7 +11,7 @@ import (
 // maxMermaidFileBytes matches the renderer's own 50,000-character limit.
 const maxMermaidFileBytes = 50_000
 
-func mermaidFilePreview(engine *mermaidEngine, contents string, truncated bool) *filePreview {
+func mermaidFilePreview(engine *mermaidEngine, contents string, truncated bool, p colorPalette) *filePreview {
 	if truncated || len(contents) > maxMermaidFileBytes {
 		return &filePreview{note: "Too long to preview, so this is its source."}
 	}
@@ -19,16 +19,16 @@ func mermaidFilePreview(engine *mermaidEngine, contents string, truncated bool) 
 	if src == "" {
 		return nil
 	}
-	text, err := engine.render(src)
+	raw, err := engine.render(src)
 	if err != nil {
 		return &filePreview{note: "Could not draw the diagram: " + err.Error()}
 	}
-	text = themedDiagram(text)
+	text := themedDiagramFor(raw, p)
 	svg, err := ui.ParseSVG([]byte(text))
 	if err != nil {
 		return &filePreview{note: "Could not draw the diagram: " + err.Error()}
 	}
-	return &filePreview{kind: showsMermaid, diagram: diagram{svg: svg, text: text}, info: "Mermaid diagram"}
+	return &filePreview{kind: showsMermaid, diagram: diagram{svg: svg, raw: raw, text: text}, info: "Mermaid diagram"}
 }
 
 func (a *App) mermaidPreviewBody(gp *gitPanel, path string, p *filePreview) {

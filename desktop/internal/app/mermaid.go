@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,7 +20,8 @@ const (
 // diagram is a Mermaid block drawn, or why it was not.
 type diagram struct {
 	svg  *ui.SVG // nil until drawn
-	text string  // the SVG's
+	raw  string  // SVG before palette styling
+	text string  // the styled SVG
 	err  error
 }
 
@@ -46,15 +46,44 @@ func (a *App) loadDiagram(source string) {
 	}
 	d := &diagram{}
 	ds.drawn[source], ds.order = d, append(ds.order, source)
+	p := paletteByID(a.prefs.Palette)
 	later(a, func(context.Context) (diagram, error) {
-		text, err := ds.engine.render(source)
+		raw, err := ds.engine.render(source)
 		if err != nil {
 			return diagram{}, err
 		}
-		text = themedDiagram(text)
+		text := themedDiagramFor(raw, p)
 		svg, err := ui.ParseSVG([]byte(text))
-		return diagram{svg: svg, text: text}, err
-	}, func(got diagram, err error) { *d = got; d.err = err })
+		return diagram{svg: svg, raw: raw, text: text}, err
+	}, func(got diagram, err error) {
+		if err == nil && a.prefs.Palette != p.id {
+			got.text = themedDiagramFor(got.raw, paletteByID(a.prefs.Palette))
+			got.svg, err = ui.ParseSVG([]byte(got.text))
+		}
+		*d = got
+		d.err = err
+	})
+}
+
+func (a *App) rethemeDiagrams(p colorPalette) {
+	for _, d := range a.diagrams.drawn {
+		if d.raw == "" {
+			continue
+		}
+		text := themedDiagramFor(d.raw, p)
+		if svg, err := ui.ParseSVG([]byte(text)); err == nil {
+			d.svg, d.text = svg, text
+		}
+	}
+	for _, gp := range a.gitPanels {
+		if gp.fileView.Preview == nil || gp.fileView.Preview.kind != showsMermaid || gp.fileView.Preview.diagram.raw == "" {
+			continue
+		}
+		text := themedDiagramFor(gp.fileView.Preview.diagram.raw, p)
+		if svg, err := ui.ParseSVG([]byte(text)); err == nil {
+			gp.fileView.Preview.diagram.svg, gp.fileView.Preview.diagram.text = svg, text
+		}
+	}
 }
 
 // mermaidBlock shows a Mermaid code block as its diagram, and as code while it
@@ -149,11 +178,11 @@ func diagramPicture(svg *ui.SVG) imageState {
 	return imageState{src: ui.NewBitmap(svg.Image(max(int(pw), 1), max(int(ph), 1), nil)), w: w, h: h}
 }
 
-// diagramStyle gives a diagram the app's colors, light and dark.
-var diagramStyle = sync.OnceValue(func() string {
-	vars := func(t *ui.Theme) string {
+// diagramStyle gives a diagram the palette's colors, light and dark.
+func diagramStyle(p colorPalette) string {
+	vars := func(t *ui.Theme, card s.Color) string {
 		var b strings.Builder
-		bg := t.Resolve(pal.card)
+		bg := t.Resolve(card)
 		for _, v := range []struct {
 			name  string
 			color s.Color
@@ -169,9 +198,9 @@ var diagramStyle = sync.OnceValue(func() string {
 	}
 	// The renderer sizes boxes for the widths of Helvetica's letters, which
 	// Arial shares.
-	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(fcodeTheme(ui.LightTheme())) +
-		"}@media (prefers-color-scheme:dark){:root{" + vars(fcodeTheme(ui.DarkTheme())) + "}}</style>"
-})
+	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(fcodeTheme(ui.LightTheme(), p), p.light.card) +
+		"}@media (prefers-color-scheme:dark){:root{" + vars(fcodeTheme(ui.DarkTheme(), p), p.dark.card) + "}}</style>"
+}
 
 var (
 	svgRoot    = regexp.MustCompile(`^<svg\b[^>]*\sviewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"[^>]*>`)
@@ -179,6 +208,10 @@ var (
 )
 
 func themedDiagram(svg string) string {
+	return themedDiagramFor(svg, paletteByID(activePalette.Peek()))
+}
+
+func themedDiagramFor(svg string, p colorPalette) string {
 	root := svgRoot.FindStringSubmatch(svg)
 	if root == nil {
 		return svg
@@ -191,7 +224,7 @@ func themedDiagram(svg string) string {
 	body = filledNode.ReplaceAllStringFunc(body, func(m string) string {
 		return m + ` fill="` + textOn(filledNode.FindStringSubmatch(m)[2]) + `"`
 	})
-	return root[0] + diagramStyle() +
+	return root[0] + diagramStyle(p) +
 		fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="var(--pele-bg)"/>`, root[1], root[2], root[3], root[4]) + body
 }
 

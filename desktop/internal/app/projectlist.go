@@ -178,7 +178,7 @@ func (a *App) showMore(key string) {
 		return "Show less"
 	})
 	ui.ButtonBase().Label(label).
-		Style(style.Padding(4, 10, 4, 36), style.Radius(6), style.Justify(style.Start), style.Hover(style.Background(pal.sidebarHover))).
+		Style(style.Padding(4, 10, 4, 36), style.Radius(6), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
 		Children(func() { ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)) }).
 		OnClick(a.do(func() { a.toggleGroup(key, true) }))
 }

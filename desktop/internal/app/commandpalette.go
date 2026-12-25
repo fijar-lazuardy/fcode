@@ -240,6 +240,13 @@ func (a *App) paletteCommands() []paletteEntry {
 		}
 		add("theme|"+t, "Theme: "+strings.ToUpper(t[:1])+t[1:], detail, "appearance mode", func() { a.setTheme(t) })
 	}
+	for _, p := range colorPalettes {
+		detail := ""
+		if p.id == a.prefs.Palette {
+			detail = "In use"
+		}
+		add("palette|"+p.id, "Palette: "+p.label, detail, "color palette theme appearance contrast", func() { a.setPalette(p.id) })
+	}
 	a.paletteZoom(cmd)
 	for _, by := range projectSorts {
 		detail := ""
