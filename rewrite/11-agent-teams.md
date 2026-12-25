@@ -20,8 +20,8 @@ and read its section under Chunks.
 | 4b    | Lead instructions for every enabled provider                        | done  |
 | 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | done  |
 | 5a-2  | Server: approval question, the answer RPC, rewinds and forks        | done  |
-| 5b    | Desktop: brief card                                                 | next  |
-| 6a    | Server: review verdicts, round limit, Fixed order                   |       |
+| 5b    | Desktop: brief card                                                 | done  |
+| 6a    | Server: review verdicts, round limit, Fixed order                   | next  |
 | 6b    | Desktop: step list, role and model on child rows                    |       |
 | M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
 

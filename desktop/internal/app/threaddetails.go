@@ -224,6 +224,8 @@ func (a *App) detailsContent(e *Env) {
 		})
 	})
 
+	a.teamPlanDetails(e)
+
 	// Where it runs.
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		detailHeading("Workspace")

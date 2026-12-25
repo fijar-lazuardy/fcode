@@ -188,6 +188,7 @@ func (a *App) restoreDrafts() {
 // forgetDrafts drops the drafts whose key matches, as their thread or server
 // is gone for good.
 func (a *App) forgetDrafts(gone func(key string) bool) {
+	maps.DeleteFunc(a.briefDrafts, func(key string, _ *briefDraft) bool { return gone(key) })
 	for key, draft := range a.drafts {
 		if gone(key) {
 			draft.Set("")

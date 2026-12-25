@@ -23,6 +23,9 @@ type AgentTeam struct {
 	Name  string                `json:"name"`
 	Lead  ModelSelection        `json:"lead"`
 	Roles map[string]TeamMember `json:"roles"`
+
+	PlanApproval bool `json:"planApproval"`
+	MaxParallel  int  `json:"maxParallel"` // workers at once
 }
 
 const (
@@ -52,7 +55,7 @@ func (c *Config) AgentTeams() []AgentTeam {
 
 func (c *Config) AgentTeam(id string) (AgentTeam, bool) {
 	raw, ok := c.agentTeams[id]
-	t := AgentTeam{ID: id}
+	t := AgentTeam{ID: id, PlanApproval: true, MaxParallel: 4} // the server's defaults
 	return t, ok && json.Unmarshal(raw, &t) == nil
 }
 

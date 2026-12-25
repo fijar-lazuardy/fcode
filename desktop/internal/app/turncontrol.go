@@ -140,6 +140,11 @@ func (a *App) requestCards(e *Env) {
 func (a *App) answerCard(e *Env, p pendingRequest) {
 	busy := live(a, func() bool { return a.responding[p.id] })
 	switch {
+	case p.kind == "user_input" && len(p.questions) == 1 && p.questions[0].ID == teamPlanQuestion:
+		// The brief may arrive after the request, or not at all from an older server.
+		ui.Show(live(a, func() bool { return a.asksForPlan(e, p) }),
+			func() { a.teamPlanCard(e, p, busy) }, func() { a.userInputCard(e, p, busy) })
+		return
 	case p.kind == "user_input" && len(p.questions) > 0:
 		a.userInputCard(e, p, busy)
 		return
@@ -183,13 +188,17 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 }
 
 func requestCard(p pendingRequest, gap float32, children func()) {
+	titledCard(p, approvalHeadings[p.kind], gap, children)
+}
+
+func titledCard(p pendingRequest, heading string, gap float32, children func()) {
 	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
 		if p.from != "" {
 			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
-			ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
+			ui.Text(heading).Style(style.FontWeight(600))
 		})
 		children()
 	})

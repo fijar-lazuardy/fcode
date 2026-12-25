@@ -217,6 +217,7 @@ type ThreadInfo struct {
 	RuntimeMode     string          `json:"runtimeMode"`
 	InteractionMode string          `json:"interactionMode"`
 	AgentTeamID     string          `json:"agentTeamId"` // "" for none
+	TeamBrief       *TeamBrief      `json:"teamBrief"`   // nil without one, or from an older server
 
 	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
 }

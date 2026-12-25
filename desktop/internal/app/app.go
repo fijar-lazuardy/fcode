@@ -129,6 +129,8 @@ type App struct {
 	teams           map[string]string                        // team picked for a new thread, per draft key; "" is none
 	teamMenu        *ui.Signal[bool]
 	planOpen        map[string]bool             // long plans shown whole, by env/item id
+	briefDrafts     map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
+	planAnswers     map[string]bool             // runtime request ids answered from a plan's card
 	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
 	bannerOpen      string                      // the banner message shown whole
 	implementing    map[string]bool             // plan ids sent to be implemented
@@ -252,6 +254,8 @@ func New(opts Options) *App {
 		modes:           map[string]state.Modes{},
 		modeChanges:     map[string]*modeChange{},
 		planOpen:        map[string]bool{},
+		briefDrafts:     map[string]*briefDraft{},
+		planAnswers:     map[string]bool{},
 		noticesSeen:     map[string]string{},
 		childrenOpen:    map[string]bool{},
 		sides:           sideChats{fresh: map[string]bool{}},

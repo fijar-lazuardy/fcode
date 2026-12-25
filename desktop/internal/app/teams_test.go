@@ -162,3 +162,28 @@ func TestTeamsNeedAServerThatKnowsThem(t *testing.T) {
 		t.Fatal("teams before the settings")
 	}
 }
+
+func TestTeamPlanApprovalAndWorkers(t *testing.T) {
+	h := openTeams(t, teamsNow)
+	h.replySettings(teamsNow)
+	h.click(mixedRow)
+	if !h.checked("Ask me before changing files") {
+		t.Fatal("a team asks unless it says otherwise")
+	}
+	h.shows("The lead shows you its plan first. Research and review can start before that.", "Only one of them may change files at a time.")
+	h.click("Ask me before changing files")
+	want := []any{team(func(m jsonMap) { m["planApproval"] = false })}
+	h.wantPatches(want...)
+
+	h.click("Workers at once: 4")
+	h.click("2")
+	want = append(want, team(func(m jsonMap) { m["maxParallel"] = 2.0 }))
+	h.wantPatches(want...)
+
+	h = openTeams(t, strings.Replace(teamsNow, `"flow":"fixed"`, `"flow":"fixed","planApproval":false,"maxParallel":12`, 1))
+	h.click(mixedRow)
+	h.wantControl("Workers at once: 12")
+	if h.checked("Ask me before changing files") {
+		t.Fatal("the switch is on")
+	}
+}

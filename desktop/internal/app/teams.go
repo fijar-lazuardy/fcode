@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -236,6 +237,8 @@ func (a *App) teamEditor(e *Env, id string) {
 				func() { a.teamInstructions(e, id, role, member) })
 		})
 	}
+	divided(func() { a.teamPlanApproval(e, id) })
+	divided(func() { a.teamMaxParallel(e, id) })
 	divided(func() {
 		r := setting{e: e, key: defaultTeamKey, title: "Use for new threads", detail: plain("In every project without a choice of its own. Threads you already have stay as they are.")}
 		a.settingSwitch(r, func(c *state.Config) bool { return c.DefaultTeam == id }, func(on bool) map[string]any {
@@ -246,6 +249,40 @@ func (a *App) teamEditor(e *Env, id string) {
 		})
 	})
 	divided(func() { a.teamActions(e, id) })
+}
+
+// teamValue is a setting of one value of a team, sent as the whole team.
+func (a *App) teamValue(e *Env, id, part, title, detail string) setting {
+	r := a.teamSetting(e, id, part, title)
+	r.detail = plain(detail)
+	r.send = func(patch map[string]any, done func(error)) {
+		e.lock()
+		change := e.config.AgentTeamPatch(id, func(team map[string]any) { team[part] = patch[r.key] })
+		e.unlock()
+		if change == nil {
+			done(errTeamGone)
+			return
+		}
+		a.changeSettings(e, r.key, change, done)
+	}
+	return r
+}
+
+func (a *App) teamPlanApproval(e *Env, id string) {
+	r := a.teamValue(e, id, "planApproval", "Ask me before changing files",
+		"The lead shows you its plan first. Research and review can start before that.")
+	a.settingSwitch(r, func(c *state.Config) bool { t, _ := c.AgentTeam(id); return t.PlanApproval },
+		func(on bool) map[string]any { return map[string]any{r.key: on} })
+}
+
+func (a *App) teamMaxParallel(e *Env, id string) {
+	r := a.teamValue(e, id, "maxParallel", "Workers at once", "Only one of them may change files at a time.")
+	var options []settingOption
+	for n := 1; n <= 8; n++ {
+		options = append(options, settingOption{value: strconv.Itoa(n), label: strconv.Itoa(n)})
+	}
+	a.settingChoice(r, options, func(c *state.Config) string { t, _ := c.AgentTeam(id); return strconv.Itoa(t.MaxParallel) },
+		func(v string) map[string]any { n, _ := strconv.Atoi(v); return map[string]any{r.key: n} })
 }
 
 func (a *App) teamActions(e *Env, id string) {
