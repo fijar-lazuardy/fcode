@@ -991,12 +991,22 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const teamContext =
+      input.runtimePolicy.agentTeam === undefined
+        ? undefined
+        : {
+            t3_code_agent_team: {
+              kind: "application" as const,
+              value: input.runtimePolicy.agentTeam,
+            },
+          };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      teamContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...teamContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

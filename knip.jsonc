@@ -22,6 +22,8 @@
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
       "entry": ["workflow-authoring/fixtures/*.ts"],
+      // An app that agents work on; nothing here imports it.
+      "ignore": ["agent-teams/app/**"],
     },
     "scripts": {
       // Knip loads its preprocessor through a CLI option; native verification and

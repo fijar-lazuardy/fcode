@@ -18,6 +18,8 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { threadAgentTeam } from "../mcp/delegatedTaskTeam.ts";
+import { agentTeamInstructions } from "./agentTeamInstructions.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -152,7 +154,7 @@ export const layerFromProjectStore: Layer.Layer<
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy, getSettings } = yield* ServerSettings.ServerSettingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
@@ -200,6 +202,18 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        const team =
+          input.thread.agentTeamId == null
+            ? undefined
+            : yield* getSettings.pipe(
+                Effect.map((settings) => threadAgentTeam(settings, input.thread)),
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not read the thread's agent team.", cause).pipe(
+                    Effect.as(undefined),
+                  ),
+                ),
+              );
+        const agentTeam = team === undefined ? "" : agentTeamInstructions(team);
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           ...(input.thread.access === "read-only"
             ? READ_ONLY_POLICY
@@ -209,6 +223,7 @@ export const layerFromProjectStore: Layer.Layer<
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(agentTeam === "" ? {} : { agentTeam }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });
       }),

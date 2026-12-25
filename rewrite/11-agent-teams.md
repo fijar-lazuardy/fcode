@@ -16,9 +16,9 @@ and read its section under Chunks.
 | 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | done  |
 | 3a    | Desktop: Teams page and editor                                        | done  |
 | 3b    | Desktop: project default and composer picker                          | done  |
-| 4a    | Eval cases, failing first                                             | next  |
-| 4b    | Lead instructions for every enabled provider                          |       |
-| 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands |       |
+| 4a    | Eval cases, failing first                                             | done  |
+| 4b    | Lead instructions for every enabled provider                          | done  |
+| 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands | next  |
 | 5b    | Desktop: brief card                                                   |       |
 | 6a    | Server: review verdicts, round limit, Fixed order                     |       |
 | 6b    | Desktop: step list, role and model on child rows                      |       |
@@ -49,6 +49,18 @@ To finish: start a server with its own `--base-dir`, `fcode thread start --wait`
 `fcode thread send --wait` the attempts. After 2b a team role does this without touching the database.
 
 A read-only Claude has no shell, so it cannot run `git diff`. Give a reviewer the diff in its task (6a).
+
+### 4 results (2026-12-25)
+
+`evals/agent-teams` runs a real server and real providers on subscriptions, with OpenCode's free model
+by default. On the final wording, leads on Opus, Haiku and OpenCode did small changes themselves and
+handed out a feature; all three asked the advisor about a permanent choice, OpenCode's not every time,
+and none about a constant's name. A lead whose implementation role was switched off said so and asked.
+One run went through to review, which found a real bug.
+
+- OpenCode is now proven as a lead and as a worker, but not its read-only limits.
+- In one of eight OpenCode runs the lead had no `delegate_task` tool, and said so. Not explained yet.
+- Codex as a lead is only unit-tested. Pi gets no team instructions: it does not use the shared text.
 
 ## Decided
 
