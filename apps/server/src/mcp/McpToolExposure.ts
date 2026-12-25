@@ -3,9 +3,10 @@ import * as Effect from "effect/Effect";
 
 export const TOOL_SEARCH = "tool_search";
 
-/** What a deferring client lists before it searches. Pi's extension declares the same three. */
+/** What a deferring client lists before it searches. Pi's extension declares the same ones. */
 const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "orchestrator_capabilities",
+  "team_brief",
   "delegate_task",
   "task_status",
   TOOL_SEARCH,

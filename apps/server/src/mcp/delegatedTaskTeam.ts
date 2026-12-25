@@ -1,26 +1,13 @@
 import {
   type AgentTeam,
-  AgentTeamRole,
-  type OrchestrationV2AppThread,
+  type AgentTeamRole,
   type OrchestrationV2ThreadAccess,
   type OrchestratorMcpDelegateTaskInput,
-  type OrchestratorMcpTaskRole,
-  type ServerSettings,
 } from "@t3tools/contracts";
 
+import { isAgentTeamRole } from "../orchestration-v2/agentTeamBrief.ts";
+
 type DelegateTarget = Exclude<OrchestratorMcpDelegateTaskInput["target"], string | undefined>;
-
-/** The thread's team, or undefined when it has none or its team was deleted since. */
-export const threadAgentTeam = (
-  settings: Pick<ServerSettings, "agentTeams">,
-  thread: Pick<OrchestrationV2AppThread, "agentTeamId">,
-): AgentTeam | undefined =>
-  thread.agentTeamId != null && Object.hasOwn(settings.agentTeams, thread.agentTeamId)
-    ? settings.agentTeams[thread.agentTeamId]
-    : undefined;
-
-const isTeamRole = (role: OrchestratorMcpTaskRole | undefined): role is AgentTeamRole =>
-  AgentTeamRole.literals.some((teamRole) => teamRole === role);
 
 export const teamRoleAccess = (role: AgentTeamRole): OrchestrationV2ThreadAccess | undefined =>
   role === "implementation" ? undefined : "read-only";
@@ -42,7 +29,7 @@ export function assignDelegatedTask(
   },
 ): TeamAssignment {
   const { role, target } = input;
-  if (team === undefined || !isTeamRole(role)) {
+  if (team === undefined || !isAgentTeamRole(role)) {
     return { target, access: undefined, instructions: undefined };
   }
   const member = team.roles[role];

@@ -101,7 +101,7 @@ function readOutcome(home: string, changedFiles: number): Outcome {
         .map((item) => item["text"])
         .join("\n\n"),
       delegated: ours.map((item) => ({
-        role: /^Act as the (\w+) sub-agent/.exec(item["prompt"] ?? "")?.[1] ?? "none",
+        role: /Act as the (\w+) sub-agent/.exec(item["prompt"] ?? "")?.[1] ?? "none",
         model:
           threads.find((thread) => thread["id"] === item["childThreadId"])?.["modelSelection"]
             .model ?? "unknown",
@@ -109,7 +109,9 @@ function readOutcome(home: string, changedFiles: number): Outcome {
       nativeSubagents: items.filter(
         (item) => item["type"] === "subagent" && item["origin"] !== "app_owned",
       ).length,
-      leadEdits: ours.some((item) => /^Act as the implementation/.test(item["prompt"] ?? ""))
+      leadEdits: ours.some((item) =>
+        /Act as the implementation sub-agent/.test(item["prompt"] ?? ""),
+      )
         ? 0
         : changedFiles,
     };

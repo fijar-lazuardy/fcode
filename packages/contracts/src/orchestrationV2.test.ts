@@ -3,8 +3,10 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
+  AgentTeamBriefContent,
   EnvironmentId,
   NodeId,
+  OrchestratorMcpTeamBriefInput,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
@@ -13,13 +15,16 @@ import {
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  OrchestrationV2AppThreadJson,
   OrchestrationV2CheckpointFileSummary,
+  OrchestrationV2Command,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
   OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellJson,
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadHistoryPage,
@@ -32,6 +37,8 @@ const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 
 const decodeOrchestrationV2TurnItemJson = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
 const encodeOrchestrationV2TurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
+const decodeOrchestrationV2AppThreadJson = Schema.decodeSync(OrchestrationV2AppThreadJson);
+const decodeOrchestrationV2Command = Schema.decodeUnknownSync(OrchestrationV2Command);
 const decodeOrchestrationV2Subagent = Schema.decodeUnknownSync(OrchestrationV2Subagent);
 const decodeCheckpointFileSummary = Schema.decodeSync(OrchestrationV2CheckpointFileSummary);
 const encodeOrchestrationV2SubagentJson = Schema.encodeSync(OrchestrationV2SubagentJson);
@@ -743,5 +750,109 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "agent", creationSource: "server" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+});
+
+describe("teamBrief contracts", () => {
+  it("stores teamBrief loosely on the app thread JSON schema and omits it from the shell", () => {
+    const teamBrief = {
+      revisionId: "rev-1",
+      recordedInRunId: "run-1",
+      goal: "g".repeat(2_000),
+      doneWhen: ["d".repeat(1_000)],
+      limits: "l".repeat(3_000),
+      plan: "p".repeat(10_000),
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      pendingApprovalRequestId: "req-1",
+      decision: {
+        revisionId: "rev-1",
+        status: "future_unknown_status",
+        feedback: "ok",
+        decidedAt: "2026-12-25T00:01:00.000Z",
+        teamId: "team-1",
+        afterRunId: null,
+      },
+    };
+    const decoded = decodeOrchestrationV2AppThreadJson({
+      createdBy: "user",
+      creationSource: "web",
+      id: "thread-1",
+      projectId: "project-1",
+      title: "Team thread",
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      agentTeamId: "team-1",
+      teamBrief,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread-1" },
+      forkedFrom: null,
+      createdAt: "2026-12-25T00:00:00.000Z",
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      archivedAt: null,
+      deletedAt: null,
+    });
+    expect(decoded.teamBrief).toEqual(teamBrief);
+    expect("teamBrief" in OrchestrationV2ThreadShell.fields).toBe(false);
+  });
+
+  it("round-trips role and briefRevisionId on OrchestrationV2SubagentJson", () => {
+    const subagent = decodeOrchestrationV2Subagent({
+      id: "node-1",
+      threadId: "thread-1",
+      runId: "run-1",
+      parentNodeId: "root-1",
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "codex",
+      providerInstanceId: "codex",
+      providerThreadId: null,
+      childThreadId: "child-1",
+      nativeTaskRef: null,
+      prompt: "Do work",
+      title: "Work",
+      role: "research",
+      briefRevisionId: "rev-1",
+      model: "gpt-5",
+      status: "running",
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    });
+    const encoded = encodeOrchestrationV2SubagentJson(subagent);
+    expect(encoded.role).toBe("research");
+    expect(encoded.briefRevisionId).toBe("rev-1");
+  });
+
+  it("checks size limits on brief input and excludes team_brief.set from client commands", () => {
+    const decodeInput = Schema.decodeUnknownSync(OrchestratorMcpTeamBriefInput);
+    const decodeContent = Schema.decodeUnknownSync(AgentTeamBriefContent);
+    expect(decodeInput({ goal: "Ship it", doneWhen: ["tests pass"] }).goal).toBe("Ship it");
+    expect(decodeContent({ goal: "Ship it", doneWhen: ["tests pass"] }).doneWhen).toEqual([
+      "tests pass",
+    ]);
+    expect(() => decodeInput({ goal: "g".repeat(1_001), doneWhen: ["ok"] })).toThrow();
+    expect(() => decodeInput({ goal: "ok", doneWhen: [] })).toThrow();
+    expect(() => decodeInput({ goal: "ok", doneWhen: Array(21).fill("x") })).toThrow();
+    expect(() => decodeInput({ goal: "ok", doneWhen: ["d".repeat(501)] })).toThrow();
+    expect(() =>
+      decodeInput({ goal: "ok", doneWhen: ["ok"], limits: "l".repeat(2_001) }),
+    ).toThrow();
+    expect(() => decodeInput({ goal: "ok", doneWhen: ["ok"], plan: "p".repeat(8_001) })).toThrow();
+
+    expect(() =>
+      decodeOrchestrationV2Command({
+        type: "team_brief.set",
+        commandId: "cmd-1",
+        threadId: "thread-1",
+        recordedInRunId: null,
+        goal: "Ship it",
+        doneWhen: ["tests pass"],
+      }),
+    ).toThrow();
   });
 });

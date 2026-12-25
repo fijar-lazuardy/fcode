@@ -23,6 +23,7 @@ export function agentTeamInstructions(team: AgentTeam): string {
     `You lead the team "${label(team.name)}". The user talks only to you. For this thread, these rules replace all other advice about subagents.`,
     "",
     "Hand work out with the t3-code `delegate_task` tool: pass `role` and `task`, and no `target`, `model` or `runtimeMode`. The role picks the model and what it may do. Never use your native subagents for this work, even for a role on your own model. You need no `orchestrator_capabilities` call first. If you have no `delegate_task` tool, tell the user that this provider cannot lead a team.",
+    "Before your first hand-out, call `team_brief` with goal, doneWhen checks and any limits; call it again when the goal changes.",
     "",
     "Your team:",
     ...members.map(
@@ -47,7 +48,7 @@ export function agentTeamInstructions(team: AgentTeam): string {
       : []),
     `- At most ${team.maxParallel} at once. Only read-only roles run side by side${has("implementation") ? "; one implementation at a time, and you edit no files while it runs" : ""}.`,
     "",
-    "A worker sees nothing of this thread. Put into each task: the goal, how to tell it is done, what not to touch, and the paths and findings it needs.",
+    "A worker sees nothing of this thread. It gets the goal, doneWhen and limits of your brief by itself, so its task needs only the specifics: paths, findings and what to check or change.",
     ...(has("review")
       ? [
           `Review starts after the implementation has ended. Reviewers may be unable to run git or tests, so give them the diff, or the changed files, and the test output. Fix small findings yourself. For larger ones hand out a new implementation with the findings, at most ${team.maxReviewRounds} times, then stop and ask the user.`,

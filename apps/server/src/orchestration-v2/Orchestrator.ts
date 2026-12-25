@@ -23,6 +23,7 @@ import {
   legacyThreadPullRequestKey,
 } from "../sourceControl/threadPullRequests.ts";
 import {
+  type AgentTeamBrief,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ChatAttachment,
   CommandId,
@@ -227,7 +228,17 @@ import {
 } from "./ThreadForkService.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  TEAM_BRIEF_NO_TEAM_MESSAGE,
+  formatTeamBriefForTask,
+  hasUsableTeamBrief,
+  isAgentTeamRole,
+  normalizeTeamBriefContent,
+  teamBriefContentEqual,
+  threadAgentTeam,
+} from "./agentTeamBrief.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -361,6 +372,19 @@ export class OrchestratorRuntimeModeAboveCeilingError extends Schema.TaggedError
   }
 }
 
+export class OrchestratorTeamDelegationRefusedError extends Schema.TaggedError<OrchestratorTeamDelegationRefusedError>()(
+  "OrchestratorTeamDelegationRefusedError",
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export class OrchestratorCommandPreviouslyRejectedError extends Schema.TaggedError<OrchestratorCommandPreviouslyRejectedError>()(
   "OrchestratorCommandPreviouslyRejectedError",
   {
@@ -401,6 +425,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorTeamDelegationRefusedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -691,6 +716,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "subagent.stop":
     case "run.interrupt":
     case "run.output.submit":
+    case "team_brief.set":
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
@@ -10061,6 +10087,59 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  const dispatchTeamBriefSet = Effect.fn("orchestrationV2.dispatch.teamBriefSet")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "team_brief.set" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, [])
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    const thread = projection.thread;
+    if (thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (threadAgentTeam(settings, thread) === undefined) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: TEAM_BRIEF_NO_TEAM_MESSAGE,
+      });
+    }
+    const next = normalizeTeamBriefContent(command);
+    if (teamBriefContentEqual(thread.teamBrief, next)) {
+      return;
+    }
+    const now = yield* DateTime.now;
+    const teamBrief: AgentTeamBrief = {
+      revisionId: yield* randomUuidV4,
+      recordedInRunId: command.recordedInRunId,
+      goal: next.goal,
+      doneWhen: [...next.doneWhen],
+      ...(next.limits === undefined ? {} : { limits: next.limits }),
+      ...(next.plan === undefined ? {} : { plan: next.plan }),
+      updatedAt: DateTime.formatIso(now),
+    };
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, teamBrief, updatedAt: now },
+    });
+  });
+
   const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
@@ -10108,6 +10187,74 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
         });
       }
+
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, parentProjection.thread);
+      let teamBrief: AgentTeamBrief | undefined;
+      if (team !== undefined) {
+        const teamRole = isAgentTeamRole(command.role);
+        if (teamRole) {
+          if (!hasUsableTeamBrief(parentProjection.thread.teamBrief)) {
+            return yield* new OrchestratorTeamDelegationRefusedError({
+              commandId: command.commandId,
+              threadId: command.parentThreadId,
+              reason: `Record the team brief before delegating to the "${command.role}" role. Call team_brief with a goal and at least one doneWhen check first.`,
+            });
+          }
+          teamBrief = parentProjection.thread.teamBrief;
+        }
+        const { subagents } = yield* projectionStore
+          .getThreadRecords(command.parentThreadId, ["subagents"], { omitSettledSubagents: true })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+            ),
+          );
+        // A follow-up is a second row for the same child, and a deleted child never settles its row.
+        const runningChildren = new Map<ThreadId, OrchestrationV2Subagent>();
+        let writer: OrchestrationV2Subagent | undefined;
+        for (const subagent of subagents) {
+          const { childThreadId } = subagent;
+          if (
+            subagent.origin !== "app_owned" ||
+            childThreadId === null ||
+            runningChildren.has(childThreadId) ||
+            !isOrchestrationV2WorkActive(subagent.status)
+          ) {
+            continue;
+          }
+          const child = yield* projectionStore
+            .findThread(childThreadId)
+            .pipe(
+              Effect.mapError(
+                (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+              ),
+            );
+          if (child === null || child.deletedAt !== null) continue;
+          runningChildren.set(childThreadId, subagent);
+          if (child.access !== "read-only") writer ??= { ...subagent, title: child.title };
+        }
+        if (runningChildren.size >= team.maxParallel) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: `This team allows at most ${team.maxParallel} running children at once (${runningChildren.size} currently running). Wait for a child to finish or cancel one before delegating another.`,
+          });
+        }
+        if (command.access !== "read-only" && writer !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: `Only one child that can write may run at a time for this team (currently running: "${writer.title}", task ${writer.id}). Wait for it to finish or cancel it before starting another.`,
+          });
+        }
+      }
+
+      const taskText =
+        teamBrief === undefined
+          ? command.task
+          : `${formatTeamBriefForTask(teamBrief)}\n\n${command.task}`;
 
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -10169,8 +10316,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId,
         nativeTaskRef: null,
-        prompt: command.task,
+        prompt: taskText,
         title: command.title ?? null,
+        ...(command.role === undefined ? {} : { role: command.role }),
+        ...(teamBrief === undefined ? {} : { briefRevisionId: teamBrief.revisionId }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -10219,7 +10368,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,
         childThreadId,
-        prompt: command.task,
+        prompt: taskText,
         result: null,
       };
       const emitEvent = emit(events, command);
@@ -10271,7 +10420,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: childThreadId,
         senderThreadId: command.parentThreadId,
         messageId: childMessageId,
-        text: command.task,
+        text: taskText,
         attachments: [],
         modelSelection: command.modelSelection,
         dispatchMode:
@@ -16413,6 +16562,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
         break;
+      case "team_brief.set":
+        yield* dispatchTeamBriefSet(command, events);
+        break;
       case "checkpoint.rollback":
         yield* dispatchCheckpointRollback(command, events, effects);
         break;
@@ -16603,6 +16755,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "subagent.stop" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
+          // An unchanged team brief emits no event and leaves the current revision intact.
+          command.type === "team_brief.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -16616,7 +16770,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes the user can change; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorTeamDelegationRefusedError"
           ) {
             return yield* cause;
           }

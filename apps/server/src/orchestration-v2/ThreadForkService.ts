@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 
 export interface ThreadForkPlanV2 {
   readonly targetThread: OrchestrationV2AppThread;
@@ -104,10 +105,27 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       const {
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
+        teamBrief: sourceTeamBrief,
+        agentTeamId,
         ...inherited
       } = input.sourceProjection.thread;
+      const forkedTeamBrief =
+        sourceTeamBrief == null || input.sideChat
+          ? undefined
+          : {
+              revisionId: yield* randomUuidV4,
+              recordedInRunId: null,
+              goal: sourceTeamBrief.goal,
+              doneWhen: [...sourceTeamBrief.doneWhen],
+              ...(sourceTeamBrief.limits === undefined ? {} : { limits: sourceTeamBrief.limits }),
+              ...(sourceTeamBrief.plan === undefined ? {} : { plan: sourceTeamBrief.plan }),
+              updatedAt: DateTime.formatIso(input.createdAt),
+            };
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        // A side chat is for questions beside the work; its source goes on leading the team.
+        ...(agentTeamId === undefined || input.sideChat ? {} : { agentTeamId }),
+        ...(forkedTeamBrief === undefined ? {} : { teamBrief: forkedTeamBrief }),
         // PR context follows the conversation; watching remains the source thread's responsibility.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
           ({ watch: _watch, ...link }) => link,

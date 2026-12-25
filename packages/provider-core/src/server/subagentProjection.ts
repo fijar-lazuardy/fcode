@@ -77,6 +77,7 @@ export function makeSubagentChildThread(input: {
     historyOrigin: undefined,
     // A worker does its task; only the thread the user talks to leads the team.
     agentTeamId: undefined,
+    teamBrief: undefined,
     providerInstanceId: input.providerInstanceId,
     modelSelection: input.modelSelection,
     activeProviderThreadId: input.activeProviderThreadId,

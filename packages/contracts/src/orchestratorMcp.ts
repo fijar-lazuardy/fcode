@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { AgentTeam, AgentTeamRole } from "./agentTeam.ts";
+import { AgentTeam, AgentTeamBriefContent, AgentTeamRole } from "./agentTeam.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -41,6 +41,7 @@ import {
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
+  OrchestrationV2TaskRole,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
@@ -138,17 +139,8 @@ export const OrchestratorMcpInteractionMode = Schema.Union([
 ]);
 export type OrchestratorMcpInteractionMode = typeof OrchestratorMcpInteractionMode.Type;
 
-export const OrchestratorMcpTaskRole = Schema.Literals([
-  "implementation",
-  "research",
-  "plan",
-  "review",
-  "advisor",
-  "design",
-  "test",
-  "general",
-]);
-export type OrchestratorMcpTaskRole = typeof OrchestratorMcpTaskRole.Type;
+export const OrchestratorMcpTaskRole = OrchestrationV2TaskRole;
+export type OrchestratorMcpTaskRole = OrchestrationV2TaskRole;
 
 export const OrchestratorMcpDelegatedTaskStatus = Schema.Literals([
   "queued",
@@ -170,6 +162,19 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 ]);
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
+
+export const OrchestratorMcpTeamBriefInput = Schema.Struct({
+  ...AgentTeamBriefContent.fields,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpTeamBriefInput = typeof OrchestratorMcpTeamBriefInput.Type;
+
+export const OrchestratorMcpTeamBriefResult = Schema.Struct({
+  revisionId: Schema.String,
+  changed: Schema.Boolean,
+  message: Schema.String,
+});
+export type OrchestratorMcpTeamBriefResult = typeof OrchestratorMcpTeamBriefResult.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,

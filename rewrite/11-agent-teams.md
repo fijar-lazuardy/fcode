@@ -18,8 +18,8 @@ and read its section under Chunks.
 | 3b    | Desktop: project default and composer picker                        | done  |
 | 4a    | Eval cases, failing first                                           | done  |
 | 4b    | Lead instructions for every enabled provider                        | done  |
-| 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | next  |
-| 5a-2  | Server: approval question, the answer RPC, rewinds and forks        |       |
+| 5a-1  | Server: `team_brief`, the goal gate, caps, brief in every task      | done  |
+| 5a-2  | Server: approval question, the answer RPC, rewinds and forks        | next  |
 | 5b    | Desktop: brief card                                                 |       |
 | 6a    | Server: review verdicts, round limit, Fixed order                   |       |
 | 6b    | Desktop: step list, role and model on child rows                    |       |
@@ -157,10 +157,9 @@ Planned by the planner, checked by the advisor. Waiting for approval; nothing is
   decision. Each task records the revision it was given.
 - A team that was deleted holds nothing back: only the user can delete one.
 - `team_brief` is offered to every top-level thread while the server has teams. Hiding it by thread would
-  lock out a thread that joins a team later, because providers keep the tool list of a session.
-- Two provider events write back a whole thread without its lock (`ProviderEventIngestor`,
-  `app_thread.created` and `thread_model_selection.updated`). They could bring back an old brief with its
-  old approval, so they take the lock.
+  lock out a thread that joins a team later, because providers keep the tool list of a session. Workflow
+  steps and tasks from another machine see it too; it refuses them. A side chat keeps neither the team nor
+  the brief.
 
 Left out on purpose: a running writer is not stopped when the brief changes, the lead is told. A message
 to a finished writer is not gated yet. An agent with a shell and your credentials can act as a client.

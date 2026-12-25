@@ -25,6 +25,8 @@ import {
   type OrchestratorMcpCreatedThread,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpTeamBriefInput,
+  type OrchestratorMcpTeamBriefResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
@@ -140,7 +142,8 @@ import {
   taskPrompt,
   taskTitle,
 } from "./delegatedTaskModes.ts";
-import { assignDelegatedTask, teamRoleAccess, threadAgentTeam } from "./delegatedTaskTeam.ts";
+import { threadAgentTeam } from "../orchestration-v2/agentTeamBrief.ts";
+import { assignDelegatedTask, teamRoleAccess } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -186,6 +189,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
+  readonly teamBrief: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpTeamBriefInput,
+  ) => Effect.Effect<OrchestratorMcpTeamBriefResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
@@ -2938,6 +2945,61 @@ const make = Effect.gen(function* () {
         },
       };
     }),
+    teamBrief: Effect.fn("OrchestratorMcpService.teamBrief")(function* (callerScope, input) {
+      const { scope, parent } = yield* loadThreadCaller(callerScope, "team_brief");
+      const parentRun =
+        ThreadManagementService.latestActiveRun(parent) ??
+        (yield* backgroundSubagentRun(scope, parent.thread.id));
+      const key = yield* requestKey(input.clientRequestId);
+      const commandId = stableCommandId({
+        scope,
+        requestKey: key,
+        operation: "team-brief",
+      });
+      const result = yield* threadManagement
+        .dispatch({
+          type: "team_brief.set",
+          commandId,
+          threadId: scope.thread.threadId,
+          recordedInRunId: parentRun?.id ?? null,
+          goal: input.goal,
+          doneWhen: input.doneWhen,
+          ...(input.limits === undefined ? {} : { limits: input.limits }),
+          ...(input.plan === undefined ? {} : { plan: input.plan }),
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "OrchestratorTeamDelegationRefusedError"
+              ? failure("invalid_request", error.message)
+              : error._tag === "ThreadManagementProviderInstanceDisabledError"
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to record team brief: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+          ),
+        );
+      const briefEvent = result.storedEvents.find(
+        (stored) =>
+          stored.event.type === "thread.metadata-updated" && stored.event.payload.teamBrief != null,
+      );
+      if (
+        briefEvent?.event.type === "thread.metadata-updated" &&
+        briefEvent.event.payload.teamBrief != null
+      ) {
+        return {
+          revisionId: briefEvent.event.payload.teamBrief.revisionId,
+          changed: true,
+          message: "Team brief recorded. Team roles can now run.",
+        };
+      }
+      const current = yield* loadThreadRecords(scope.thread.threadId, []);
+      return {
+        revisionId: current.thread.teamBrief?.revisionId ?? "",
+        changed: false,
+        message: "Team brief unchanged. Team roles can now run.",
+      };
+    }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const environmentId =
         input.target === undefined
@@ -3077,6 +3139,7 @@ const make = Effect.gen(function* () {
               parentNodeId,
               task: taskPrompt(input, { ...assignment, driver: target.driver }),
               title: input.title ?? taskTitle(input.task),
+              ...(input.role === undefined ? {} : { role: input.role }),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
@@ -3091,10 +3154,12 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
+                  : error._tag === "OrchestratorTeamDelegationRefusedError"
+                    ? failure("invalid_request", error.message)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
               ),
             );
           const taskEvent = result.storedEvents.find(

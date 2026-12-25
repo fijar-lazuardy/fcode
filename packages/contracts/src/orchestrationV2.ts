@@ -1,4 +1,4 @@
-import { AgentTeamId } from "./agentTeam.ts";
+import { AgentTeamBrief, AgentTeamBriefContent, AgentTeamId } from "./agentTeam.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -517,6 +517,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   access: Schema.optional(OrchestrationV2ThreadAccess),
   /** The team the thread leads. Null or absent is none, as is an id no team has. */
   agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
+  /** The brief recorded for the thread's team. Null or absent is none. */
+  teamBrief: Schema.optional(Schema.NullOr(AgentTeamBrief)),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -1041,6 +1043,18 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
+export const OrchestrationV2TaskRole = Schema.Literals([
+  "implementation",
+  "research",
+  "plan",
+  "review",
+  "advisor",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestrationV2TaskRole = typeof OrchestrationV2TaskRole.Type;
+
 export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
@@ -1056,6 +1070,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
+  role: Schema.optional(Schema.String),
+  briefRevisionId: Schema.optional(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
@@ -3801,6 +3817,7 @@ export const OrchestrationV2Command = Schema.Union([
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
+    role: Schema.optional(OrchestrationV2TaskRole),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
@@ -3858,6 +3875,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     value: Schema.Json,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("team_brief.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    recordedInRunId: Schema.NullOr(RunId),
+    ...AgentTeamBriefContent.fields,
   }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({

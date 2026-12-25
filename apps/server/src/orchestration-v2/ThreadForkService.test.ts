@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AgentTeamId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -12,6 +13,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
@@ -367,5 +369,59 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
+  }),
+);
+
+it.effect("copies teamBrief content with a new revisionId and clears approval fields on fork", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const sourceProjection = makeSourceProjection(sourceRun);
+    const originalBrief = {
+      revisionId: "rev-source",
+      recordedInRunId: sourceRunId,
+      goal: "Ship feature",
+      doneWhen: ["tests pass"],
+      limits: "Do not touch mobile",
+      plan: "1. Build\n2. Verify",
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      pendingApprovalRequestId: RuntimeRequestId.make("req-1"),
+      decision: {
+        revisionId: "rev-source",
+        status: "approved",
+        feedback: "looks good",
+        decidedAt: "2026-12-25T00:01:00.000Z",
+        teamId: "team-1",
+        afterRunId: sourceRunId,
+      },
+    };
+    const plan = yield* planFork(sourceRun, {
+      ...sourceProjection,
+      thread: { ...sourceProjection.thread, teamBrief: originalBrief },
+    }).pipe(Effect.provide(ThreadForkService.layer));
+    const forkedBrief = plan.targetThread.teamBrief;
+    assert.isDefined(forkedBrief);
+    assert.notEqual(forkedBrief?.revisionId, originalBrief.revisionId);
+    assert.equal(forkedBrief?.recordedInRunId, null);
+    assert.equal(forkedBrief?.goal, originalBrief.goal);
+    assert.deepEqual(forkedBrief?.doneWhen, originalBrief.doneWhen);
+    assert.equal(forkedBrief?.limits, originalBrief.limits);
+    assert.equal(forkedBrief?.plan, originalBrief.plan);
+    assert.isUndefined(forkedBrief?.pendingApprovalRequestId);
+    assert.isUndefined(forkedBrief?.decision);
+
+    const sideChat = yield* planFork(
+      sourceRun,
+      {
+        ...sourceProjection,
+        thread: {
+          ...sourceProjection.thread,
+          agentTeamId: AgentTeamId.make("team-1"),
+          teamBrief: originalBrief,
+        },
+      },
+      { sideChat: true },
+    ).pipe(Effect.provide(ThreadForkService.layer));
+    assert.notProperty(sideChat.targetThread, "agentTeamId");
+    assert.notProperty(sideChat.targetThread, "teamBrief");
   }),
 );

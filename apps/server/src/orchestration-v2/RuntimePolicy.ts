@@ -18,7 +18,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
-import { threadAgentTeam } from "../mcp/delegatedTaskTeam.ts";
+import { threadAgentTeam } from "./agentTeamBrief.ts";
 import { agentTeamInstructions } from "./agentTeamInstructions.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 

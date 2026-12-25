@@ -3,7 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, RunId, RuntimeRequestId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const AgentTeamId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
@@ -73,3 +73,39 @@ export const StoredAgentTeams = Schema.Record(Schema.String, Schema.Unknown).pip
     }),
   ),
 );
+
+/** Stored loosely so a future revision format never drops the brief on the next thread write. */
+export const AgentTeamBriefDecision = Schema.Struct({
+  revisionId: Schema.String,
+  status: Schema.String,
+  feedback: Schema.optional(Schema.String),
+  decidedAt: IsoDateTime,
+  teamId: Schema.String,
+  afterRunId: Schema.NullOr(RunId),
+});
+export type AgentTeamBriefDecision = typeof AgentTeamBriefDecision.Type;
+
+export const AgentTeamBrief = Schema.Struct({
+  revisionId: Schema.String,
+  recordedInRunId: Schema.NullOr(RunId),
+  goal: Schema.String,
+  doneWhen: Schema.Array(Schema.String),
+  limits: Schema.optional(Schema.String),
+  plan: Schema.optional(Schema.String),
+  updatedAt: IsoDateTime,
+  pendingApprovalRequestId: Schema.optional(RuntimeRequestId),
+  decision: Schema.optional(AgentTeamBriefDecision),
+});
+export type AgentTeamBrief = typeof AgentTeamBrief.Type;
+
+/** Size limits apply only when writing a brief through the tool or internal command. */
+export const AgentTeamBriefContent = Schema.Struct({
+  goal: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  doneWhen: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(500))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(20),
+  ),
+  limits: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
+  plan: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
+});
+export type AgentTeamBriefContent = typeof AgentTeamBriefContent.Type;

@@ -77,6 +77,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -4241,15 +4242,115 @@ describe("OrchestratorMcpService provider resolution", () => {
         readonly task: string;
         readonly title?: string;
         readonly access?: string;
+        readonly role?: string;
         readonly modelSelection: { readonly instanceId: string; readonly model: string };
       }>;
       assert.equal(request?.modelSelection.instanceId, testCase.model.instanceId);
       assert.equal(request?.modelSelection.model, testCase.model.model);
       assert.equal(request?.access, testCase.access);
       assert.equal(request?.title, "Do it.");
+      assert.equal(request?.role, testCase.input.role);
       if (testCase.prompt !== undefined) {
         assert.equal(request?.task, testCase.prompt.join("\n\n"));
       }
+    }),
+  );
+
+  it.effect("teamBrief reports changes and maps team refusals to invalid_request verbatim", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const lead = { instanceId: codexInstanceId, model: "gpt-5.4" };
+      const teamId = AgentTeamId.make("mixed");
+      const parent = {
+        ...parentProjection([], lead),
+        thread: { ...parentProjection([], lead).thread, agentTeamId: teamId },
+      };
+      const brief = {
+        revisionId: "rev-1",
+        recordedInRunId: parentRunId,
+        goal: "Ship it",
+        doneWhen: ["Tests pass"],
+        updatedAt: "2026-12-25T00:00:00.000Z",
+      };
+      const refuseMsg =
+        'Record the team brief before delegating to the "review" role. Call team_brief with a goal and at least one doneWhen check first.';
+      let calls = 0;
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          assertProviderInstanceEnabled: () => Effect.void,
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          getThreadRecords: () =>
+            Effect.succeed({ ...parent, thread: { ...parent.thread, teamBrief: brief } }),
+          dispatch: (command) => {
+            if (command.type === "delegated_task.request") {
+              return Effect.fail(
+                new Orchestrator.OrchestratorTeamDelegationRefusedError({
+                  commandId: command.commandId,
+                  threadId: command.parentThreadId,
+                  reason: refuseMsg,
+                }),
+              );
+            }
+            calls += 1;
+            if (calls === 1) {
+              return Effect.succeed({
+                sequence: 1,
+                storedEvents: [
+                  {
+                    sequence: 1,
+                    event: {
+                      type: "thread.metadata-updated",
+                      payload: { ...parent.thread, teamBrief: brief },
+                    },
+                  },
+                ],
+              } as never);
+            }
+            return Effect.succeed({ sequence: 2, storedEvents: [] } as never);
+          },
+        }),
+        ServerSettings.layerTest({}),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver,
+            model: "gpt-5.4",
+            enabled: true,
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const first = yield* service.teamBrief(scope, {
+          goal: "Ship it",
+          doneWhen: ["Tests pass"],
+        });
+        assert.equal(first.changed, true);
+        assert.equal(first.revisionId, "rev-1");
+        assert.include(first.message, "Team roles can now run");
+
+        const second = yield* service.teamBrief(scope, {
+          goal: "Ship it",
+          doneWhen: ["Tests pass"],
+        });
+        assert.equal(second.changed, false);
+        assert.equal(second.revisionId, "rev-1");
+        assert.include(second.message, "Team roles can now run");
+
+        const refused = yield* service
+          .delegateTask(scope, { task: "Review it", role: "review" })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "invalid_request");
+        assert.equal(refused.message, refuseMsg);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );
 
@@ -6128,6 +6229,36 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.deepEqual(yield* interruptMessages(threadId), [stop.message]);
         assert.deepEqual(yield* interruptMessages(childThreadId), [stop.message]);
       }).pipe(Effect.provide(layerTest));
+    }),
+  );
+
+  it.effect("hides team_brief without teams, from subagents, and from outside clients", () =>
+    Effect.gen(function* () {
+      const check = (scope: McpInvocationScope | undefined) =>
+        Effect.sync(() => McpInvocationContext.hiddenWithoutAgentTeams()).pipe(
+          scope === undefined
+            ? Effect.provide(Layer.empty)
+            : Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        );
+      const thread = {
+        threadId: ThreadId.make("t1"),
+        providerSessionId: "s1",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      };
+      const base = {
+        environmentId: EnvironmentId.make("env-test"),
+        capabilities: new Set(["orchestration"] as const),
+        issuedAt: 0,
+        requestNamespace: "ns",
+        client: undefined,
+      };
+      assert.isFalse(yield* check(undefined));
+      assert.isFalse(yield* check({ ...base, thread: undefined, agentTeams: true }));
+      assert.isFalse(yield* check({ ...base, thread, agentTeams: false }));
+      assert.isFalse(
+        yield* check({ ...base, thread: { ...thread, subagent: true }, agentTeams: true }),
+      );
+      assert.isTrue(yield* check({ ...base, thread, agentTeams: true }));
     }),
   );
 });
