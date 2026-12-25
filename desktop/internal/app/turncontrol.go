@@ -210,9 +210,19 @@ func titledCard(p pendingRequest, heading string, gap float32, children func()) 
 func (a *App) cardScroll(e *Env, rest, gap float32, children func()) {
 	size := ui.Current().Size()
 	list := live(a, func() float32 { return a.childListHeight(e) })
+	room := live(a, func() float32 { return a.roomAboveCards(e, size.Get().Height) })
+	steps := a.refs.steps
 	ui.ScrollView().Style(style.MaxHeight(func() float32 {
 		h := size.Get().Height
-		return max(80, min(h*0.6, h-rest-list()))
+		var line float32
+		if steps != nil {
+			line = steps.Get().Height
+		}
+		taken := rest
+		if room() < anyRoom { // a narrow window wraps the card and the message box
+			taken = max(rest, 360)
+		}
+		return max(80, min(h*0.6, h-taken-min(room(), list()+line)))
 	})).Children(func() {
 		ui.Column().Style(style.Gap(gap)).Children(children)
 	})

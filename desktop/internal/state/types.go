@@ -218,6 +218,8 @@ type ThreadInfo struct {
 	InteractionMode string          `json:"interactionMode"`
 	AgentTeamID     string          `json:"agentTeamId"` // "" for none
 	TeamBrief       *TeamBrief      `json:"teamBrief"`   // nil without one, or from an older server
+	TeamSkips       json.RawMessage `json:"teamSkips"`   // steps the user skipped
+	ArchivedAt      *string         `json:"archivedAt"`
 
 	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
 }

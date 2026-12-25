@@ -24,6 +24,7 @@ type TeamBriefDecision struct {
 	Status     string  `json:"status"` // anything unknown is not approved
 	TeamID     string  `json:"teamId"`
 	AfterRunID *string `json:"afterRunId"`
+	DecidedAt  string  `json:"decidedAt"`
 }
 
 // PlanStatus is where the approval of a team's plan stands.

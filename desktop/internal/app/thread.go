@@ -165,7 +165,7 @@ func (a *App) threadView(e *Env) {
 				})
 				ui.Column().Style(pad).Children(func() {
 					centered(func() {
-						a.childList(e)
+						a.aboveCards(e)
 						a.requestCards(e)
 						a.childRequestCards(e)
 						a.queueView(e)

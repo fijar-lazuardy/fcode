@@ -89,6 +89,7 @@ func (a *App) reconcile() {
 	a.syncUpkeep()
 	a.syncWorkOutput()
 	a.syncBriefDraft()
+	a.syncTeamProgress()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.
@@ -113,6 +114,7 @@ func (a *App) syncWindow() {
 type viewRefs struct {
 	window   *ui.Context
 	composer ui.Element
+	steps    ui.Reader[ui.Size] // of the team's steps, above the cards
 	timeline *ui.ListElement[string, string]
 	message  *ui.TextAreaElement // composer, for its caret
 	find     *ui.TextInputElement

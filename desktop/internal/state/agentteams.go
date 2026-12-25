@@ -24,8 +24,10 @@ type AgentTeam struct {
 	Lead  ModelSelection        `json:"lead"`
 	Roles map[string]TeamMember `json:"roles"`
 
-	PlanApproval bool `json:"planApproval"`
-	MaxParallel  int  `json:"maxParallel"` // workers at once
+	PlanApproval    bool   `json:"planApproval"`
+	MaxParallel     int    `json:"maxParallel"`     // workers at once
+	Flow            string `json:"flow"`            // auto or fixed
+	MaxReviewRounds int    `json:"maxReviewRounds"` // fixes after a failed review
 }
 
 const (
@@ -55,9 +57,12 @@ func (c *Config) AgentTeams() []AgentTeam {
 
 func (c *Config) AgentTeam(id string) (AgentTeam, bool) {
 	raw, ok := c.agentTeams[id]
-	t := AgentTeam{ID: id, PlanApproval: true, MaxParallel: 4} // the server's defaults
+	t := AgentTeam{ID: id, PlanApproval: true, MaxParallel: 4, Flow: "auto", MaxReviewRounds: 2} // the server's defaults
 	return t, ok && json.Unmarshal(raw, &t) == nil
 }
+
+// AgentTeamRaw is a team as the server sent it, nil for none.
+func (c *Config) AgentTeamRaw(id string) json.RawMessage { return c.agentTeams[id] }
 
 // AgentTeamPatch changes one team. The server replaces a team whole, so what
 // this client does not know is sent along. It is nil for a team that is gone.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -186,4 +187,41 @@ func TestTeamPlanApprovalAndWorkers(t *testing.T) {
 	if h.checked("Ask me before changing files") {
 		t.Fatal("the switch is on")
 	}
+}
+
+func TestTeamFlowAndFixRounds(t *testing.T) {
+	h := openTeams(t, teamsNow)
+	h.replySettings(teamsNow)
+	h.click(mixedRow)
+	h.wantControl("Flow: Fixed")
+	h.wantControl("Fix rounds after a failed review: 2") // the server's default
+	h.click("Flow: Fixed")
+	h.shows("The lead chooses the steps", "It follows them in order")
+	h.snapshot("teams-flow")
+	h.click("Auto")
+	want := []any{team(func(m jsonMap) { m["flow"] = "auto" })}
+	h.wantPatches(want...)
+
+	h.click("Fix rounds after a failed review: 2")
+	h.click("0")
+	want = append(want, team(func(m jsonMap) { m["maxReviewRounds"] = 0.0 }))
+	h.wantPatches(want...)
+
+	// Neither flow nor rounds as stored before they were shown, and the order
+	// of the team's steps is its own.
+	old := strings.Replace(teamsNow, `"flow":"fixed"`, `"steps":["review","research"]`, 1)
+	h = openTeams(t, old)
+	h.replySettings(old)
+	h.click(mixedRow)
+	h.wantControl("Flow: Auto")
+	h.click("Flow: Auto")
+	h.click("Fixed")
+	sent := h.patches()[0].(map[string]any)["agentTeams"].(map[string]any)["m"].(map[string]any)
+	if got := fmt.Sprint(sent["steps"]); got != "[review research]" || sent["flow"] != "fixed" {
+		t.Fatalf("sent %v", sent)
+	}
+
+	h = openTeams(t, strings.Replace(teamsNow, `"flow":"fixed"`, `"flow":"fixed","maxReviewRounds":9`, 1))
+	h.click(mixedRow)
+	h.wantControl("Fix rounds after a failed review: 9")
 }

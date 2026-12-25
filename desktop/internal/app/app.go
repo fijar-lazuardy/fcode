@@ -130,6 +130,9 @@ type App struct {
 	teamMenu        *ui.Signal[bool]
 	planOpen        map[string]bool             // long plans shown whole, by env/item id
 	briefDrafts     map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
+	teamWatches     map[string]*teamWatch       // where a team's work stands, by env/thread id
+	teamWatched     string                      // the env/thread id that was last open
+	verdictsOpen    map[string]*ui.Signal[bool] // a review's checks shown, by env/child id
 	planAnswers     map[string]bool             // runtime request ids answered from a plan's card
 	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
 	bannerOpen      string                      // the banner message shown whole
@@ -255,6 +258,8 @@ func New(opts Options) *App {
 		modeChanges:     map[string]*modeChange{},
 		planOpen:        map[string]bool{},
 		briefDrafts:     map[string]*briefDraft{},
+		teamWatches:     map[string]*teamWatch{},
+		verdictsOpen:    map[string]*ui.Signal[bool]{},
 		planAnswers:     map[string]bool{},
 		noticesSeen:     map[string]string{},
 		childrenOpen:    map[string]bool{},

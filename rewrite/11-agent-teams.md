@@ -25,8 +25,8 @@ and read its section under Chunks.
 | 6a-2  | Server: round limit, Fixed order, skip, reviews wait for writers    | done  |
 | 6a-3  | Lead instructions and evals for these rules                         | done  |
 | 6b-1  | Server: `getTeamProgress`, the steps and rounds for clients         | done  |
-| 6b-2  | Desktop: steps, skip, verdicts, role and model, flow and rounds     | next  |
-| M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 |       |
+| 6b-2  | Desktop: steps, skip, verdicts, role and model, flow and rounds     | done  |
+| M0–M6 | Phone: see [12-mobile-teams.md](12-mobile-teams.md)                 | next  |
 
 The aim is a self-hosted alternative to Ampcode that uses your own subscriptions.
 

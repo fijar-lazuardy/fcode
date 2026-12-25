@@ -237,8 +237,10 @@ func (a *App) teamEditor(e *Env, id string) {
 				func() { a.teamInstructions(e, id, role, member) })
 		})
 	}
+	divided(func() { a.teamFlow(e, id) })
 	divided(func() { a.teamPlanApproval(e, id) })
 	divided(func() { a.teamMaxParallel(e, id) })
+	divided(func() { a.teamReviewRounds(e, id) })
 	divided(func() {
 		r := setting{e: e, key: defaultTeamKey, title: "Use for new threads", detail: plain("In every project without a choice of its own. Threads you already have stay as they are.")}
 		a.settingSwitch(r, func(c *state.Config) bool { return c.DefaultTeam == id }, func(on bool) map[string]any {
@@ -282,6 +284,26 @@ func (a *App) teamMaxParallel(e *Env, id string) {
 		options = append(options, settingOption{value: strconv.Itoa(n), label: strconv.Itoa(n)})
 	}
 	a.settingChoice(r, options, func(c *state.Config) string { t, _ := c.AgentTeam(id); return strconv.Itoa(t.MaxParallel) },
+		func(v string) map[string]any { n, _ := strconv.Atoi(v); return map[string]any{r.key: n} })
+}
+
+func (a *App) teamFlow(e *Env, id string) {
+	r := a.teamValue(e, id, "flow", "Flow", "How the lead goes through research, planning, implementation and review.")
+	options := []settingOption{
+		{value: "auto", label: "Auto", detail: "The lead chooses the steps"},
+		{value: "fixed", label: "Fixed", detail: "It follows them in order"},
+	}
+	a.settingChoice(r, options, func(c *state.Config) string { t, _ := c.AgentTeam(id); return t.Flow },
+		func(v string) map[string]any { return map[string]any{r.key: v} })
+}
+
+func (a *App) teamReviewRounds(e *Env, id string) {
+	r := a.teamValue(e, id, "maxReviewRounds", "Fix rounds after a failed review", "How often the lead may try to fix things before it has to ask you.")
+	var options []settingOption
+	for n := 0; n <= 5; n++ {
+		options = append(options, settingOption{value: strconv.Itoa(n), label: strconv.Itoa(n)})
+	}
+	a.settingChoice(r, options, func(c *state.Config) string { t, _ := c.AgentTeam(id); return strconv.Itoa(t.MaxReviewRounds) },
 		func(v string) map[string]any { n, _ := strconv.Atoi(v); return map[string]any{r.key: n} })
 }
 

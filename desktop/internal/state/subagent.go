@@ -19,6 +19,12 @@ type Subagent struct {
 		NativeID *string `json:"nativeId"`
 	} `json:"nativeTaskRef"`
 	Workflow json.RawMessage `json:"workflow"`
+
+	// What a team's task carries.
+	Role           string          `json:"role"`
+	ModelSelection *ModelSelection `json:"modelSelection"`
+	ReviewVerdict  *ReviewVerdict  `json:"reviewVerdict"`
+	CompletedAt    *string         `json:"completedAt"`
 }
 
 // Active reports a subagent that has not yet settled.

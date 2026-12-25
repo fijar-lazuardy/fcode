@@ -92,6 +92,8 @@ A team is a lead, which you talk to, and the models it hands work to: research, 
 
 Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
 
+A team whose **Flow** is **Fixed** follows its steps in order, and the thread shows where it stands above the message box: click a step that is not done to skip it, and again to take that back. **Fix rounds after a failed review** says how often the lead may try to fix things before it waits for your reply. Each subagent in the list shows its role and model, and a finished review its verdict: click it for the reviewer's answer to each check.
+
 Before its team changes files, the lead shows you its plan: **Approve plan**, **Request changes**, or **Edit** it and approve your own version. **Thread details** shows the goal and where the approval stands. To let a team start without asking, turn off **Ask me before changing files** under **Settings → Teams**.
 
 ## Subagent threads
