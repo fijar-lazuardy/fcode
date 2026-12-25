@@ -457,6 +457,36 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
+describe("ServerSettings agent teams", () => {
+  const lead = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
+
+  it("fills a team's defaults and drops only the team it cannot read", () => {
+    const settings = decodeServerSettings({
+      agentTeams: { good: { name: "Good", lead, roles: {} }, bad: { name: "Bad" } },
+      defaultAgentTeamId: "good",
+      defaultAutoPull: true,
+    });
+
+    expect(settings.agentTeams).toEqual({
+      good: {
+        name: "Good",
+        lead,
+        roles: {},
+        flow: "auto",
+        steps: ["research", "plan", "implementation", "review"],
+        planApproval: true,
+        maxParallel: 4,
+        maxReviewRounds: 2,
+      },
+    });
+    expect(settings.defaultAutoPull).toBe(true);
+  });
+
+  it("refuses a client's unreadable team instead of dropping it", () => {
+    expect(() => decodeServerSettingsPatch({ agentTeams: { bad: { name: "Bad" } } })).toThrow();
+  });
+});
+
 describe("ServerSettings project overrides across versions", () => {
   it("sends back an override key from a newer server when an older client edits the entry", () => {
     const projectId = ProjectId.make("project-a");

@@ -1,0 +1,71 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
+
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
+
+export const AgentTeamId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("AgentTeamId"),
+);
+export type AgentTeamId = typeof AgentTeamId.Type;
+
+/** The roles a lead hands work to, in the order a Fixed team runs them by default. */
+export const AgentTeamRole = Schema.Literals(["research", "plan", "implementation", "review"]);
+export type AgentTeamRole = typeof AgentTeamRole.Type;
+
+const AgentTeamMember = Schema.Struct({
+  modelSelection: ModelSelection,
+  /** Added to every task this role is given. */
+  instructions: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_000))),
+});
+export type AgentTeamMember = typeof AgentTeamMember.Type;
+
+export const AgentTeam = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  lead: ModelSelection,
+  /** A role left out is work the lead does itself. */
+  roles: Schema.Struct({
+    research: Schema.optionalKey(AgentTeamMember),
+    plan: Schema.optionalKey(AgentTeamMember),
+    implementation: Schema.optionalKey(AgentTeamMember),
+    review: Schema.optionalKey(AgentTeamMember),
+  } satisfies Record<AgentTeamRole, unknown>),
+  /** Auto lets the lead choose the steps; Fixed holds it to `steps`. */
+  flow: Schema.Literals(["auto", "fixed"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
+  steps: Schema.Array(AgentTeamRole)
+    .check(Schema.isUnique())
+    .pipe(Schema.withDecodingDefault(Effect.succeed([...AgentTeamRole.literals]))),
+  planApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  maxParallel: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(4)),
+  ),
+  maxReviewRounds: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(2)),
+  ),
+});
+export type AgentTeam = typeof AgentTeam.Type;
+
+const decodeEntry = Schema.decodeUnknownOption(Schema.Tuple([AgentTeamId, AgentTeam]));
+const encodeTeam = Schema.encodeSync(AgentTeam);
+
+/** Stored teams. One this build cannot read drops alone, so it cannot reset the other settings. */
+export const StoredAgentTeams = Schema.Record(Schema.String, Schema.Unknown).pipe(
+  Schema.decodeTo(
+    Schema.Record(AgentTeamId, Schema.toType(AgentTeam)),
+    SchemaTransformation.transform<
+      Readonly<Record<string, AgentTeam>>,
+      Readonly<Record<string, unknown>>
+    >({
+      decode: (entries) =>
+        Object.fromEntries(
+          Object.entries(entries).flatMap((entry) => Option.toArray(decodeEntry(entry))),
+        ),
+      encode: (teams) =>
+        Object.fromEntries(Object.entries(teams).map(([id, team]) => [id, encodeTeam(team)])),
+    }),
+  ),
+);

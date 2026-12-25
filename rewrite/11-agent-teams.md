@@ -12,8 +12,8 @@ and read its section under Chunks.
 | 1a    | `access` on threads and delegated tasks; `RuntimePolicy` applies it   | done  |
 | 1b    | Adapters enforce it: Claude, Codex, Antigravity, OpenCode             | done  |
 | 1c    | Live proof: a real child on each enabled provider tries to write      | part  |
-| 2a    | Team contracts, settings and project default                          | next  |
-| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          |       |
+| 2a    | Team contracts, settings and project default                          | done  |
+| 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | next  |
 | 3a    | Desktop: Teams page and editor                                        |       |
 | 3b    | Desktop: project default and composer picker                          |       |
 | 4a    | Eval cases, failing first                                             |       |
@@ -67,7 +67,8 @@ A read-only Claude has no shell, so it cannot run `git diff`. Give a reviewer th
 ## Model
 
 A team has a name, a lead model, `flow` (`auto` or `fixed`), `planApproval`, limits, and roles. A role
-has a provider instance, model, options, access and optional instructions.
+has a provider instance, model, options and optional instructions. Its access follows from the role:
+only `implementation` writes.
 
 | Role             | Example                    | Access    | Returns                               |
 | ---------------- | -------------------------- | --------- | ------------------------------------- |
