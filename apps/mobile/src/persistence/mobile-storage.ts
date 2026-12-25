@@ -9,7 +9,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 
 const AGENT_AWARENESS_DEVICE_ID_KEY = "t3code.agent-awareness.device-id";
-const ANALYTICS_DEVICE_ID_KEY = "t3code.analytics.device-id";
 const RECENT_THREAD_SHORTCUTS_KEY = "t3code.recent-thread-shortcuts";
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -56,11 +55,6 @@ export class MobileStorage extends Context.Service<
   MobileStorage,
   {
     readonly loadOrCreateAgentAwarenessDeviceId: Effect.Effect<
-      string,
-      MobileSecureStorage.MobileSecureStorageError | MobileDeviceIdGenerationError
-    >;
-    /** Random and used only by analytics, so its hash links to no other identifier. */
-    readonly loadOrCreateAnalyticsDeviceId: Effect.Effect<
       string,
       MobileSecureStorage.MobileSecureStorageError | MobileDeviceIdGenerationError
     >;
@@ -148,7 +142,6 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
 
   return MobileStorage.of({
     loadOrCreateAgentAwarenessDeviceId,
-    loadOrCreateAnalyticsDeviceId: loadOrCreateRandomId(ANALYTICS_DEVICE_ID_KEY),
     loadAgentAwarenessDeviceId,
     loadRecentThreadShortcuts,
     saveRecentThreadShortcuts: Effect.fn("MobileStorage.saveRecentThreadShortcuts")((threads) =>

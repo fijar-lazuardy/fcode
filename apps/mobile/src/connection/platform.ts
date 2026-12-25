@@ -14,7 +14,6 @@ import { AppState } from "react-native";
 
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
-import * as MobileStorage from "../persistence/mobile-storage";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import * as ConnectionStorage from "./storage";
@@ -135,58 +134,52 @@ const layerWakeups = Wakeups.layer({
   ),
 });
 
-const layerCapabilities = Layer.effectContext(
-  Effect.gen(function* () {
-    const storage = yield* MobileStorage.MobileStorage;
-    return Context.make(
-      ClientCapabilities.PrimaryEnvironmentAuth,
-      ClientCapabilities.PrimaryEnvironmentAuth.of({
-        bearerToken: Effect.succeedNone,
+const layerCapabilities = Layer.succeedContext(
+  Context.make(
+    ClientCapabilities.PrimaryEnvironmentAuth,
+    ClientCapabilities.PrimaryEnvironmentAuth.of({
+      bearerToken: Effect.succeedNone,
+    }),
+  ).pipe(
+    Context.add(
+      ClientCapabilities.ClientPresentation,
+      ClientCapabilities.ClientPresentation.of({
+        metadata: authClientMetadata(Constants.expoConfig?.version),
       }),
-    ).pipe(
-      Context.add(ClientCapabilities.AnalyticsDevice, {
-        id: storage.loadOrCreateAnalyticsDeviceId.pipe(Effect.option),
+    ),
+    Context.add(
+      ClientCapabilities.SshEnvironmentGateway,
+      ClientCapabilities.SshEnvironmentGateway.of({
+        provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
+          Effect.fail(
+            new ConnectionBlockedError({
+              reason: "unsupported",
+              detail: m(
+                msg("{feature} environments are only available in the desktop app.", {
+                  feature: "SSH",
+                }),
+              ),
+            }),
+          ),
+        ),
+        prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
+          Effect.fail(
+            new ConnectionBlockedError({
+              reason: "unsupported",
+              detail: m(
+                msg("{feature} environments are only available in the desktop app.", {
+                  feature: "SSH",
+                }),
+              ),
+            }),
+          ),
+        ),
+        disconnect: Effect.fn("ClientCapabilities.SshEnvironmentGateway.disconnect")(
+          () => Effect.void,
+        ),
       }),
-      Context.add(
-        ClientCapabilities.ClientPresentation,
-        ClientCapabilities.ClientPresentation.of({
-          metadata: authClientMetadata(Constants.expoConfig?.version),
-        }),
-      ),
-      Context.add(
-        ClientCapabilities.SshEnvironmentGateway,
-        ClientCapabilities.SshEnvironmentGateway.of({
-          provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                detail: m(
-                  msg("{feature} environments are only available in the desktop app.", {
-                    feature: "SSH",
-                  }),
-                ),
-              }),
-            ),
-          ),
-          prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                detail: m(
-                  msg("{feature} environments are only available in the desktop app.", {
-                    feature: "SSH",
-                  }),
-                ),
-              }),
-            ),
-          ),
-          disconnect: Effect.fn("ClientCapabilities.SshEnvironmentGateway.disconnect")(
-            () => Effect.void,
-          ),
-        }),
-      ),
-    );
-  }),
+    ),
+  ),
 );
 
 const layerPlatformConnectionSource = Layer.succeed(
@@ -197,14 +190,13 @@ const layerPlatformConnectionSource = Layer.succeed(
 );
 
 const layerProvidedConnectionStorage = ConnectionStorage.layer.pipe(Layer.provide(Runtime.layer));
-const layerProvidedCapabilities = layerCapabilities.pipe(Layer.provide(Runtime.layer));
 
 type ConnectionPlatformLayerSource =
   | typeof layerProvidedConnectionStorage
   | typeof Runtime.layer
   | typeof layerConnectivity
   | typeof layerWakeups
-  | typeof layerProvidedCapabilities
+  | typeof layerCapabilities
   | typeof layerPlatformConnectionSource
   | typeof EnvironmentOwnedDataCleanup.layer;
 
@@ -217,7 +209,7 @@ export const layer: Layer.Layer<
   Runtime.layer,
   layerConnectivity,
   layerWakeups,
-  layerProvidedCapabilities,
+  layerCapabilities,
   layerPlatformConnectionSource,
   EnvironmentOwnedDataCleanup.layer,
 );

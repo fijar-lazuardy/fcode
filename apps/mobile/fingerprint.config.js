@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Include the major version, which Expo ignores, to prevent OTAs reaching older store binaries.
+// Include the major version, which Expo ignores, so a new one never reuses an older native client.
 const appConfig = fs.readFileSync(path.join(__dirname, "app.config.ts"), "utf8");
 const version =
   process.env.T3CODE_MOBILE_VERSION ??
