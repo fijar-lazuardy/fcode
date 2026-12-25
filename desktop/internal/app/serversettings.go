@@ -338,6 +338,8 @@ func (a *App) threadSettings() {
 				a.settingText(how, "Keep titles to a few words. Lead with the main subject.", 2, func(c *state.Config) string { return c.ThreadSettings.TitleInstructions })
 			})
 		})
+
+		a.serverScriptsSection(e)
 	})
 }
 

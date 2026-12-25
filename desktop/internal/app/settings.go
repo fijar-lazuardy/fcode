@@ -91,9 +91,10 @@ type settingsForm struct {
 	taskBusy      map[string]bool             // scheduled task keys with a command on its way
 	menus         map[string]*ui.Signal[bool] // open menus of the New threads page, by environment id and setting
 	modelQuery    *ui.Signal[string]
-	failed        map[string]string        // why a server setting was not saved, by settingID
-	drafts        map[string]*settingDraft // text of server settings being written, by settingID
-	snooze        *snoozePresetForm        // the preset being edited or added
+	failed        map[string]string             // why a server setting was not saved, by settingID
+	drafts        map[string]*settingDraft      // text of server settings being written, by settingID
+	snooze        *snoozePresetForm             // the preset being edited or added
+	serverScripts map[string]*serverScriptState // default script editor state, by environment id
 	providers     providersForm
 	err           string
 }
@@ -103,7 +104,7 @@ func (a *App) openSettings() {
 		return
 	}
 	a.leavePage()
-	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal(""), failed: map[string]string{}, drafts: map[string]*settingDraft{}}
+	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal(""), failed: map[string]string{}, drafts: map[string]*settingDraft{}, serverScripts: map[string]*serverScriptState{}}
 	a.page, a.selected = pageSettings, ""
 	for _, e := range a.envs {
 		e.watchAccess()

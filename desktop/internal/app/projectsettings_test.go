@@ -39,6 +39,7 @@ func projectHarness(t *testing.T, settings, more string) *harness {
 		all["projectSettingsFolded"], all["projectSettingsOverrides"] = true, projects
 		return all, nil
 	}
+	h.resize(1100, 1400)
 	h.menu("App", "Project Settings…")
 	return h
 }
@@ -264,7 +265,7 @@ func TestProjectSettingsFitASmallWindow(t *testing.T) {
 	h.resize(480, 360)
 	h.snapshot("project-settings-small")
 	h.withinWindow(480)
-	h.resize(480, 1000)
+	h.resize(480, 1600)
 	h.click("Edit Dev")
 	h.snapshot("project-settings-small-edit")
 	h.withinWindow(480)

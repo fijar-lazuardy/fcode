@@ -184,9 +184,9 @@ Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from
 
 ## Project settings
 
-Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, and remove it from the server.
+Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permissions, and worktree cleanup rules (or follow the server again), and remove it from the server.
 
-A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's icon and preview page, set from another client, are kept but not shown here. Its shortcut works here too, in the threads of its project, unless you gave those keys to something else.
+A script has an icon, an optional preview URL (and auto-open option saved for desktop clients with an embedded preview), and a server-synced keyboard shortcut. Shortcuts with a condition that does not match this client are listed as inactive and left alone unless you remove them. A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. **Import from t3.json** copies scripts from the repository's `t3.json` into the project without overwriting scripts of the same name or existing setup hooks. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
 Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
 
@@ -244,7 +244,7 @@ The **Files** tab of the changes panel previews images, Markdown, CSV and TSV ta
 
 ## Settings of a server
 
-**Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
+**Settings → Threads** and **Settings → Worktrees** change how each server treats its threads: the snooze choices, when threads settle by themselves, which model names threads and what it should keep to, default project scripts shared by projects without their own, how new branches are named, and when worktrees are deleted. They are saved on the server at once, so your other devices follow them too. If someone manages the server for you, the app says which settings they fixed.
 
 Deleting worktrees is off until you turn a rule on. The server then clears them away within the hour, and right after a change here. Commits and branches stay, but files that Git ignores, such as `.env`, are gone for good unless you choose to keep worktrees with **any file not in Git**. A project with rules of its own keeps using those.
 

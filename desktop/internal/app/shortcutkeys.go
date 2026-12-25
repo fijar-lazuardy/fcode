@@ -277,19 +277,11 @@ func (a *App) scriptKeys(e *Env) map[string]ui.KeyShortcut {
 	}
 	out, taken := map[string]ui.KeyShortcut{}, map[ui.KeyShortcut]bool{}
 	for _, r := range slices.Backward(e.config.ScriptKeys) { // the last rule wins
-		if !mine[r.Script] || !out[r.Script].IsZero() {
+		if r.Off || !mine[r.Script] || !out[r.Script].IsZero() {
 			continue
 		}
-		k, err := parseKeys(r.Key)
-		for _, m := range []struct {
-			on  bool
-			mod ui.Modifiers
-		}{{r.Mod, ui.Cmd}, {r.Meta, ui.Super}, {r.Ctrl, ui.Ctrl}, {r.Shift, ui.Shift}, {r.Alt, ui.Alt}} {
-			if m.on {
-				k.Mods |= m.mod
-			}
-		}
-		if err == nil && !taken[k] && whyNot(k) == "" && a.keyOwner(k, -1) == "" {
+		k, ok := shortcutFromScriptKey(r)
+		if ok && !taken[k] && whyNot(k) == "" && a.keyOwner(k, -1) == "" {
 			out[r.Script], taken[k] = k, true
 		}
 	}
