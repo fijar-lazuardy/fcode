@@ -365,3 +365,185 @@ func TestJumpToLatestLeavesTheTimelineAboveTheChildThreads(t *testing.T) {
 	}
 	h.click("Jump to latest")
 }
+
+func TestAppOwnedSubagentStopDispatchesParentAndChildStop(t *testing.T) {
+	child := childOf("t1", "c1", "Write tests", "running", nil)
+	child.ActiveRunID = ptr("cr1")
+	h := withChildren(t, child)
+	h.thread("t1", threadSnap{
+		runs: running,
+		extra: map[string]any{
+			"subagents": []any{map[string]any{
+				"id": "s1", "threadId": "t1", "runId": "r1", "origin": "app_owned",
+				"driver": "codex", "status": "running", "childThreadId": "c1",
+			}},
+		},
+	})
+	h.click("Stop Write tests")
+	var dispatches []map[string]any
+	for _, s := range h.b.sent {
+		if s.tag == "dispatch" && s.payload["type"] != "thread.visit" {
+			dispatches = append(dispatches, s.payload)
+		}
+	}
+	if len(dispatches) != 2 {
+		t.Fatalf("dispatches = %v, want subagent.stop then run.interrupt", dispatches)
+	}
+	if dispatches[0]["type"] != "subagent.stop" || dispatches[0]["threadId"] != "t1" || dispatches[0]["runId"] != "r1" || dispatches[0]["subagentId"] != "s1" {
+		t.Fatalf("first dispatch = %v", dispatches[0])
+	}
+	if dispatches[1]["type"] != "run.interrupt" || dispatches[1]["threadId"] != "c1" || dispatches[1]["runId"] != "cr1" || dispatches[1]["holdQueue"] != true {
+		t.Fatalf("second dispatch = %v", dispatches[1])
+	}
+}
+
+func TestAppOwnedSubagentStopFallsBackToThreadStop(t *testing.T) {
+	child := childOf("t1", "c1", "Write tests", "running", nil)
+	h := withChildren(t, child)
+	h.config(json.RawMessage(strings.Replace(twoModels, `"settings":{}`, `"settings":{},"environment":{"capabilities":{"threadStop":true}}`, 1)))
+	h.click("Stop Write tests")
+	cmd := h.b.last("dispatch")
+	if cmd["type"] != "thread.stop" || cmd["threadId"] != "c1" || cmd["commandId"] == "" {
+		t.Fatalf("dispatch = %v, want thread.stop on c1", cmd)
+	}
+}
+
+func TestAppOwnedSubagentStopIgnoresParentErrorAndReportsChildError(t *testing.T) {
+	child := childOf("t1", "c1", "Write tests", "running", nil)
+	child.ActiveRunID = ptr("cr1")
+	h := withChildren(t, child)
+	h.thread("t1", threadSnap{
+		runs: running,
+		extra: map[string]any{
+			"subagents": []any{map[string]any{
+				"id": "s1", "threadId": "t1", "runId": "r1", "origin": "app_owned",
+				"driver": "codex", "status": "running", "childThreadId": "c1",
+			}},
+		},
+	})
+	h.b.reply["dispatch"] = func(p map[string]any) (any, error) {
+		if p["type"] == "subagent.stop" {
+			return nil, &rpc.FailError{Message: "old server"}
+		}
+		return map[string]any{}, nil
+	}
+	h.click("Stop Write tests")
+	if h.a.sendErr != "" || len(h.a.stopping) != 0 {
+		t.Fatalf("sendErr=%q stopping=%v, want cleared after best-effort parent stop", h.a.sendErr, h.a.stopping)
+	}
+	cmd := h.b.last("dispatch")
+	if cmd["type"] != "run.interrupt" || cmd["threadId"] != "c1" || cmd["runId"] != "cr1" {
+		t.Fatalf("child stop = %v", cmd)
+	}
+
+	h.b.reply["dispatch"] = func(p map[string]any) (any, error) {
+		if p["type"] == "run.interrupt" {
+			return nil, &rpc.FailError{Message: "run gone"}
+		}
+		return map[string]any{}, nil
+	}
+	h.click("Stop Write tests")
+	if !h.tt.HasText("Not stopped: run gone") || len(h.a.stopping) != 0 {
+		t.Fatalf("sendErr=%q stopping=%v texts=%q", h.a.sendErr, h.a.stopping, h.tt.Texts())
+	}
+}
+
+func TestClaudeNativeSubagentStopInBarAndHeader(t *testing.T) {
+	native := childOf("t1", "c1", "Explore", "idle", nil)
+	native.CreationSource = "provider"
+	h := withChildren(t, native)
+	h.thread("t1", threadSnap{
+		runs: running,
+		items: []any{map[string]any{
+			"id": "i1", "type": "subagent", "title": "Explore", "status": "running", "childThreadId": "c1", "prompt": "Look around",
+		}},
+		extra: map[string]any{
+			"subagents": []any{map[string]any{
+				"id": "s1", "threadId": "t1", "runId": "r1", "origin": "provider_native",
+				"driver": "claudeAgent", "status": "running", "childThreadId": "c1",
+				"nativeTaskRef": map[string]any{"strength": "strong", "nativeId": "nat-1"},
+			}},
+		},
+	})
+	h.click("Stop Explore")
+	cmd := h.b.last("dispatch")
+	if cmd["type"] != "subagent.stop" || cmd["threadId"] != "t1" || cmd["runId"] != "r1" || cmd["subagentId"] != "s1" {
+		t.Fatalf("bar stop = %v", cmd)
+	}
+	if len(h.a.stopping) != 0 {
+		t.Fatalf("stopping not cleared after response: %v", h.a.stopping)
+	}
+
+	h.click("Open subagent")
+	h.childStream("c1", threadSnap{})
+	h.click("Stop Explore")
+	cmd = h.b.last("dispatch")
+	if cmd["type"] != "subagent.stop" || cmd["threadId"] != "t1" || cmd["runId"] != "r1" || cmd["subagentId"] != "s1" {
+		t.Fatalf("header stop = %v", cmd)
+	}
+}
+
+func TestUnstoppableNativeSubagentsHideStop(t *testing.T) {
+	cases := map[string]map[string]any{
+		"weak nativeTaskRef": {
+			"id": "s1", "threadId": "t1", "runId": "r1", "origin": "provider_native",
+			"driver": "claudeAgent", "status": "running", "childThreadId": "c1",
+			"nativeTaskRef": map[string]any{"strength": "weak", "nativeId": "nat-1"},
+		},
+		"non-claude driver": {
+			"id": "s1", "threadId": "t1", "runId": "r1", "origin": "provider_native",
+			"driver": "codex", "status": "running", "childThreadId": "c1",
+			"nativeTaskRef": map[string]any{"strength": "strong", "nativeId": "nat-1"},
+		},
+		"settled subagent": {
+			"id": "s1", "threadId": "t1", "runId": "r1", "origin": "provider_native",
+			"driver": "claudeAgent", "status": "completed", "childThreadId": "c1",
+			"nativeTaskRef": map[string]any{"strength": "strong", "nativeId": "nat-1"},
+		},
+	}
+	for name, sub := range cases {
+		native := childOf("t1", "c1", "Explore", "idle", nil)
+		native.CreationSource = "provider"
+		h := withChildren(t, native)
+		h.thread("t1", threadSnap{
+			runs: running,
+			items: []any{map[string]any{
+				"id": "i1", "type": "subagent", "title": "Explore", "status": "running", "childThreadId": "c1",
+			}},
+			extra: map[string]any{"subagents": []any{sub}},
+		})
+		if _, ok := h.tt.AccessNamed("Stop Explore"); ok {
+			t.Errorf("%s: Stop button shown in child bar", name)
+		}
+		h.click("Open subagent")
+		h.childStream("c1", threadSnap{})
+		if _, ok := h.tt.AccessNamed("Stop Explore"); ok {
+			t.Errorf("%s: Stop button shown in child header", name)
+		}
+	}
+}
+
+func TestWorkflowClaudeSubagentCallsStopWorkflow(t *testing.T) {
+	native := childOf("t1", "c1", "Deploy", "idle", nil)
+	native.CreationSource = "provider"
+	h := withChildren(t, native)
+	h.thread("t1", threadSnap{
+		runs: running,
+		items: []any{map[string]any{
+			"id": "i1", "type": "subagent", "title": "Deploy", "status": "running", "childThreadId": "c1",
+		}},
+		extra: map[string]any{
+			"subagents": []any{map[string]any{
+				"id": "wf1", "threadId": "t1", "runId": "r1", "origin": "provider_native",
+				"driver": "claudeAgent", "status": "running", "childThreadId": "c1",
+				"nativeTaskRef": map[string]any{"strength": "weak", "nativeId": "nat-wf"},
+				"workflow":      map[string]any{"name": "deploy"},
+			}},
+		},
+	})
+	h.click("Stop Deploy")
+	call := h.b.last("orchestration.stopWorkflow")
+	if call == nil || call["threadId"] != "t1" || call["subagentId"] != "wf1" {
+		t.Fatalf("stopWorkflow call = %v", call)
+	}
+}

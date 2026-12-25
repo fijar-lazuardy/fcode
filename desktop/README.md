@@ -68,7 +68,7 @@ The window reopens at the size it had when you closed it, maximized or in full s
 
 Cmd/Ctrl and plus, minus or 0 make everything in the window larger, smaller, or its normal size, from 75% to 200%. A window too small for the zoom you chose shows as much of it as leaves room to work, and the rest once you make the window larger.
 
-**Settings → Appearance** has the zoom too, and lets you choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
+**Settings → Appearance** has the zoom too, and lets you choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
 
 ## Command palette
 
@@ -88,7 +88,7 @@ At most 500 lines are listed, and the panel says when there are more. A single f
 
 ## Subagent threads
 
-When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
+When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. Running app-owned subagents, side chats, and stoppable Claude native subagents (including workflow runs) show **Stop** both in that list and in the child thread's header. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
 
 ## Side chats
 
@@ -184,7 +184,7 @@ Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from
 
 ## Project settings
 
-Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permissions, and worktree cleanup rules (or follow the server again), and remove it from the server.
+Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permissions, worktree cleanup rules, and which provider instances are on or off for it (or follow the server again), and remove it from the server.
 
 A script has an icon, an optional preview URL (and auto-open option saved for desktop clients with an embedded preview), and a server-synced keyboard shortcut. Shortcuts with a condition that does not match this client are listed as inactive and left alone unless you remove them. A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. **Import from t3.json** copies scripts from the repository's `t3.json` into the project without overwriting scripts of the same name or existing setup hooks. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
@@ -262,11 +262,11 @@ Deleting worktrees is off until you turn a rule on. The server then clears them 
 
 ## Providers
 
-**Settings → Providers** lists the agents each server can run, with their version and whether they are signed in. Open one to see what is wrong with it, rename it, set the path of its program or its home folder, and choose which of its models the pickers show and in what order. Turning a provider off, removing it, or changing its program or folder stops the threads working with it; the app says so first.
+**Settings → Providers** lists the agents each server can run, with their version and whether they are signed in. Open one to see what is wrong with it, rename it, set the path of its program, home folder, or driver options (such as launch arguments, Codex shadow home, Claude compaction, Antigravity sign-in method and API key, OpenCode server URL and password, or ACP agent ID and auth method), manage its environment variables and API keys, add or remove custom models, and choose which models the pickers show and in what order. Turning a provider off, removing it, or changing its program or folder stops the threads working with it; the app says so first.
 
-Some providers, such as Cursor, can be signed in from here: open the page on this computer, and if its last step does not load, paste that page's address back. For the others, copy the command shown and run it on the server, then **Check again**.
+Use **Browse ACP registry** next to **Add provider** to search the ACP registry, prepare an agent on the server, and add it as a provider. Some providers, such as Cursor, can be signed in from here: open the page on this computer, and if its last step does not load, paste that page's address back. For the others, copy the command shown and run it on the server, then **Check again**.
 
-For a second account of Codex or Claude, add another provider and give it a home folder of its own before you sign in. Keys saved for a provider stay on the server and are never shown.
+For a second account of Codex or Claude, add another provider and give it a home folder of its own before you sign in. Secret environment variables and keys saved for a provider stay on the server and are never shown.
 
 ## Notifications
 

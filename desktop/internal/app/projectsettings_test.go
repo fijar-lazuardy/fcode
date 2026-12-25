@@ -274,3 +274,77 @@ func TestProjectSettingsFitASmallWindow(t *testing.T) {
 	h.snapshot("project-settings-small-remove")
 	h.withinWindow(480)
 }
+
+func (h *harness) clickSegment(group, label string) {
+	h.t.Helper()
+	gb := h.control(group).Bounds
+	for _, info := range h.tt.AccessAll() {
+		if info.Name != label {
+			continue
+		}
+		b := info.Bounds
+		if b.X >= gb.X && b.Y >= gb.Y && b.X+b.W <= gb.X+gb.W+1 && b.Y+b.H <= gb.Y+gb.H+1 {
+			h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+			h.settle()
+			return
+		}
+	}
+	h.t.Fatalf("no segment %q in %q", label, group)
+}
+
+func TestProjectProviderOverrides(t *testing.T) {
+	const settings = `"projectSettingsFolded":true,"projectSettingsOverrides":{"p1":{"unknownKey":"keep","providerInstances":{"other":{"enabled":false}}}}`
+	h := fullProjectHarness(t, settings, "", "")
+	h.shows("Providers", "Following server · on")
+
+	// Override Claude off for this project while preserving unknown sibling keys and other instances.
+	h.clickSegment("Project provider: Claude", "Off")
+	patch := asMap(h.b.last("server.updateSettings")["patch"])
+	p1 := asMap(asMap(patch["projectSettingsOverrides"])["p1"])
+	if p1["unknownKey"] != "keep" {
+		t.Fatalf("lost sibling key: %v", patch)
+	}
+	want := map[string]any{
+		"claude": map[string]any{"enabled": false},
+		"other":  map[string]any{"enabled": false},
+	}
+	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
+		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
+	}
+	h.shows("Off for this project")
+
+	// Override Claude on for this project.
+	h.clickSegment("Project provider: Claude", "On")
+	patch = asMap(h.b.last("server.updateSettings")["patch"])
+	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
+	want["claude"] = map[string]any{"enabled": true}
+	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
+		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
+	}
+	h.shows("On for this project")
+
+	// Reset Claude to Follow server; other stays.
+	h.clickSegment("Project provider: Claude", "Follow server")
+	patch = asMap(h.b.last("server.updateSettings")["patch"])
+	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
+	want = map[string]any{"other": map[string]any{"enabled": false}}
+	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
+		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
+	}
+	h.shows("Following server · on")
+
+	// When the last provider override is cleared, providerInstances is omitted entirely.
+	var c state.Config
+	_ = c.Apply(json.RawMessage(`{"type":"snapshot","config":{"providers":[],"settings":{"projectSettingsOverrides":{"p1":{"unknownKey":"keep","providerInstances":{"claude":{"enabled":false}}}}}}}`))
+	reset := c.ProjectProviderPatch("p1", "claude", nil)
+	rp1 := asMap(asMap(reset["projectSettingsOverrides"])["p1"])
+	if _, present := rp1["providerInstances"]; present || rp1["unknownKey"] != "keep" {
+		t.Fatalf("clearing last provider override should omit providerInstances: %v", reset)
+	}
+
+	// Managed policy locking providerInstances disables the segmented control.
+	hl := fullProjectHarness(t, settings, "", `,"managedPolicy":{"organization":"Acme","lockedSettings":["providerInstances"]}`)
+	if !hl.control("Project provider: Claude").Disabled {
+		t.Fatal("locked providerInstances control should be disabled")
+	}
+}

@@ -17,12 +17,14 @@ import (
 // its size there. The viewer fetches it whole and lets go of it after.
 const shownPixels = 720
 
-// imageRef names a picture on a server: one sent with a message, or a file of a
-// thread.
+// imageRef names a picture on a server: one sent with a message, a file of a
+// thread, or an image block inside a tool result.
 type imageRef struct {
 	env, thread    string
 	id, name, mime string  // an attachment
 	path           string  // a file, absolute or from the thread's folder
+	toolItem       string  // a dynamic_tool item id
+	toolIndex      int     // image index inside that tool output
 	diagram        diagram // which is on no server
 	dark           bool    // the diagram's colors
 }
@@ -32,15 +34,26 @@ func attachmentRef(e *Env, at chatAttachment) imageRef {
 }
 
 func (r imageRef) key() string {
+	if r.toolItem != "" {
+		return fmt.Sprintf("%s/%s/tool/%s/%d", r.env, r.thread, r.toolItem, r.toolIndex)
+	}
 	if r.path != "" {
 		return r.env + "/" + r.thread + "/" + r.path
 	}
 	return r.env + "/" + r.id
 }
 
-func (r imageRef) title() string { return firstNonEmpty(r.name, path.Base(r.path)) }
+func (r imageRef) title() string {
+	if r.toolItem != "" && r.name == "" {
+		return fmt.Sprintf("Tool image %d", r.toolIndex+1)
+	}
+	return firstNonEmpty(r.name, path.Base(r.path))
+}
 
 func (r imageRef) resource() map[string]any {
+	if r.toolItem != "" {
+		return map[string]any{"_tag": "tool-output-image", "threadId": r.thread, "itemId": r.toolItem, "index": r.toolIndex}
+	}
 	if r.path != "" {
 		return map[string]any{"_tag": "media-file", "threadId": r.thread, "path": r.path}
 	}

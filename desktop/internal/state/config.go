@@ -121,6 +121,7 @@ type Config struct {
 	Favorites           []ModelFavorite
 	ServerVersion       string
 	SideChats           bool // the server can start side chats
+	ThreadStop          bool // the server accepts thread.stop without a run id
 	SettingsSeq         int  // counts the settings received; 0 before the first
 	ThreadSettings      ThreadSettings
 	ScriptKeys          []ScriptKey
@@ -243,7 +244,8 @@ type configEvent struct {
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
 			Capabilities  struct {
-				SideChats bool `json:"sideChats"`
+				SideChats  bool `json:"sideChats"`
+				ThreadStop bool `json:"threadStop"`
 			} `json:"capabilities"`
 		} `json:"environment"`
 	} `json:"config"`
@@ -272,6 +274,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.ScratchRoot = ev.Config.ScratchRoot
 		c.ServerVersion = ev.Config.Environment.ServerVersion
 		c.SideChats = ev.Config.Environment.Capabilities.SideChats
+		c.ThreadStop = ev.Config.Environment.Capabilities.ThreadStop
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
 		for _, raw := range ev.Payload.Providers {

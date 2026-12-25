@@ -35,6 +35,7 @@ type projectSettings struct {
 	nameErr      string
 	defaultsErr  string
 	cleanupErr   string
+	providersErr string
 	scriptErr    string
 	scriptNote   string
 	removeErr    string

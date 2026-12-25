@@ -17,12 +17,19 @@ const providersPage = "Providers"
 
 // providersForm is what is open on the Providers page.
 type providersForm struct {
-	open    string // the provider whose details show, as providerKey
-	models  bool   // its models show too
-	query   *ui.Signal[string]
-	confirm string // what of the open one, or of the switch pressed, waits for a second click, as confirmKey
-	add     *providerForm
-	signIn  *providerSignIn
+	open        string // the provider whose details show, as providerKey
+	models      bool   // its models show too
+	query       *ui.Signal[string]
+	confirm     string // what of the open one, or of the switch pressed, waits for a second click, as confirmKey
+	add         *providerForm
+	signIn      *providerSignIn
+	envForm     *envVarForm
+	modelForm   *customModelForm
+	acpBrowser  *acpRegistryBrowser
+	acpPrepBusy bool
+	acpPrepMsg  string
+	acpPrepErr  string
+	secretDraft map[string]*ui.Signal[string]
 }
 
 type providerForm struct {
@@ -253,13 +260,30 @@ func (a *App) providerSettings() {
 			})
 		})
 		a.settingNotes(add)
+		acpBrowser := live(a, func() *acpRegistryBrowser {
+			if b := a.settings.providers.acpBrowser; b != nil && b.e == e {
+				return b
+			}
+			return nil
+		})
+		allowsACP := live(a, func() bool { return e.config.Policy.AllowsDriver("acpRegistry") })
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button("Add provider").Label("Add provider to " + e.Label()).
 				Disabled(func() bool { return off() || form() != nil }).
 				OnClick(a.do(func() { a.openProviderForm(e) }))
+			ui.Show(allowsACP, func() {
+				ui.Button("Browse ACP registry").Label("Browse ACP registry on " + e.Label()).
+					Disabled(func() bool { return off() || acpBrowser() != nil }).
+					OnClick(a.do(func() { a.openAcpBrowser(e) }))
+			})
 			ui.Button("Check again").Label("Check the providers of " + e.Label() + " again").Disabled(checking).
 				OnClick(a.do(func() { a.refreshProviders(e) }))
 			ui.Show(checking, func() { ui.Spinner() })
+		})
+		ui.DynamicOn(acpBrowser, func(b *acpRegistryBrowser) {
+			if b != nil {
+				a.acpRegistryBrowserView(b, off)
+			}
 		})
 	})
 }
@@ -336,6 +360,8 @@ func (a *App) providerAdd(f *providerForm, off func() bool) {
 func (a *App) openProvider(key string) {
 	p := &a.settings.providers
 	p.open, p.models, p.confirm, p.query = key, false, "", ui.NewSignal("")
+	p.envForm, p.modelForm = nil, nil
+	p.acpPrepBusy, p.acpPrepMsg, p.acpPrepErr = false, "", ""
 }
 
 func (a *App) providerRow(e *Env, id string) {
@@ -523,14 +549,10 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		config("binaryPath", "Program", "Its path on the server. Empty for the usual one.", d.command)
 		config("homePath", "Home folder", "Where it keeps its settings and account on the server. Empty for the usual one.", d.home)
 	})
+	a.providerDriverOptions(e, id, driver, stops)
 	ui.Column().Style(s.Gap(10), s.Padding(4, 16)).Children(func() {
-		note(live(a, func() string {
-			if names := get().Environment; len(names) > 0 {
-				return "Runs with these variables, whose values stay on the server: " + strings.Join(names, ", ") + "."
-			}
-			return ""
-		}), muted)
-		a.providerModels(e, id)
+		a.providerEnvVars(e, id, driver)
+		a.providerModels(e, id, driver)
 		a.providerRemove(e, id, key)
 	})
 }
@@ -590,12 +612,25 @@ type providerModel struct {
 	custom, first, last bool
 }
 
-func (a *App) providerModels(e *Env, id string) {
+func (a *App) providerModels(e *Env, id, driver string) {
 	r := setting{e: e, key: "providerModels/" + id, within: "providerModelPreferences." + id, title: "Models"}
 	off := a.settingOff(r)
+	cmOff := a.settingOff(a.customModelSetting(e, id, driver))
 	all := live(a, func() []state.Model { return e.config.ModelsInOrder(e.config.Instance(id).Status) })
+	pending := live(a, func() []state.CustomModel {
+		inst := e.config.Instance(id)
+		var out []state.CustomModel
+		for _, cm := range inst.CustomModels {
+			if !slices.ContainsFunc(inst.Status.Models, func(m state.Model) bool { return m.Slug == cm.Slug }) {
+				out = append(out, cm)
+			}
+		}
+		return out
+	})
 	summary := live(a, func() string {
 		models := e.config.Instance(id).Status.Models
+		extra := len(pending())
+		total := len(models) + extra
 		hidden := 0
 		for _, m := range models {
 			if e.config.ModelHidden(id, m) {
@@ -603,68 +638,79 @@ func (a *App) providerModels(e *Env, id string) {
 			}
 		}
 		if hidden == 0 {
-			return fmt.Sprintf("Models · %d", len(models))
+			return fmt.Sprintf("Models · %d", total)
 		}
-		return fmt.Sprintf("Models · %d of %d shown", len(models)-hidden, len(models))
+		return fmt.Sprintf("Models · %d of %d shown", total-hidden, total)
 	})
 	open := live(a, func() bool { return a.settings.providers.models })
-	ui.Show(live(a, func() bool { return len(e.config.Instance(id).Status.Models) > 0 }), func() {
-		ui.ButtonBase().Label(summary).Expanded(open).
-			Style(s.Padding(6, 8), s.Margin(0, -8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() {
-				ui.Text(summary).Style(s.Grow(1))
-				ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
-			}).
-			OnClick(a.do(func() { a.settings.providers.models = !a.settings.providers.models }))
-		a.settingNotes(r)
-		ui.Show(open, func() {
-			query := a.settings.providers.query
-			search := func() string { return strings.ToLower(strings.TrimSpace(query.Get())) }
-			matches := func() []providerModel {
-				var out []providerModel
-				models, find := all(), search()
-				for i, m := range models {
-					if name := firstNonEmpty(m.Name, m.Slug); strings.Contains(strings.ToLower(name+" "+m.Slug), find) {
-						out = append(out, providerModel{m.Slug, name, m.IsCustom, i == 0, i == len(models)-1})
-					}
+	ui.ButtonBase().Label(summary).Expanded(open).
+		Style(s.Padding(6, 8), s.Margin(0, -8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() {
+			ui.Text(summary).Style(s.Grow(1))
+			ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
+		}).
+		OnClick(a.do(func() { a.settings.providers.models = !a.settings.providers.models }))
+	a.settingNotes(r)
+	ui.Show(open, func() {
+		query := a.settings.providers.query
+		search := func() string { return strings.ToLower(strings.TrimSpace(query.Get())) }
+		matches := func() []providerModel {
+			var out []providerModel
+			inst := e.config.Instance(id)
+			models, find := all(), search()
+			for i, m := range models {
+				if name := firstNonEmpty(m.Name, m.Slug); strings.Contains(strings.ToLower(name+" "+m.Slug), find) {
+					out = append(out, providerModel{m.Slug, name, m.IsCustom || inst.HasCustomModel(m.Slug), i == 0, i == len(models)-1})
 				}
-				return out
 			}
-			ui.Text("Hidden models are left out of the model pickers on all your devices. The order is the one they show in.").
-				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Show(func() bool { return len(all()) > 8 }, func() {
-				ui.TextInput(query).Placeholder("Search models").Label("Search models")
-			})
-			ui.Column().Children(func() {
-				ui.For(func() []providerModel { m := matches(); return m[:min(len(m), mostModels)] },
-					func(m providerModel) string { return m.slug },
-					func(m providerModel) {
-						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
-							ui.Text(m.name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
-							ui.Show(func() bool { return search() == "" }, func() {
-								move := func(icon *ui.SVG, label string, end bool, by int) {
-									iconButton(icon, label).Disabled(func() bool { return off() || end }).OnClick(a.do(func() { a.moveModel(r, id, m.slug, by) }))
-								}
-								move(iconChevronUp, "Move "+m.name+" up", m.first, -1)
-								move(iconChevron, "Move "+m.name+" down", m.last, 1)
-							})
-							if m.custom {
-								ui.Text("Custom").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-								return
+			return out
+		}
+		ui.Text("Hidden models are left out of the model pickers on all your devices. The order is the one they show in.").
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Show(func() bool { return len(all()) > 8 }, func() {
+			ui.TextInput(query).Placeholder("Search models").Label("Search models")
+		})
+		ui.Column().Children(func() {
+			ui.For(func() []providerModel { m := matches(); return m[:min(len(m), mostModels)] },
+				func(m providerModel) string { return m.slug },
+				func(m providerModel) {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
+						ui.Text(m.name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+						ui.Show(func() bool { return search() == "" }, func() {
+							move := func(icon *ui.SVG, label string, end bool, by int) {
+								iconButton(icon, label).Disabled(func() bool { return off() || end }).OnClick(a.do(func() { a.moveModel(r, id, m.slug, by) }))
 							}
-							shown := live(a, func() bool { return !e.config.ModelHidden(id, state.Model{Slug: m.slug}) })
-							a.followSwitch(shown, func() string { return "Show " + m.name }, off, func(on bool, back func()) {
-								change := map[string]any{"provider": id, "model": m.slug, "hidden": !on}
-								a.saveSetting(r, map[string]any{"setModelsHidden": []any{change}}, func(error) { back() })
-							})
+							move(iconChevronUp, "Move "+m.name+" up", m.first, -1)
+							move(iconChevron, "Move "+m.name+" down", m.last, 1)
+						})
+						if m.custom {
+							ui.Text("Custom").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							iconButton(iconX, "Remove "+m.name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, m.slug) }))
+							return
+						}
+						shown := live(a, func() bool { return !e.config.ModelHidden(id, state.Model{Slug: m.slug}) })
+						a.followSwitch(shown, func() string { return "Show " + m.name }, off, func(on bool, back func()) {
+							change := map[string]any{"provider": id, "model": m.slug, "hidden": !on}
+							a.saveSetting(r, map[string]any{"setModelsHidden": []any{change}}, func(error) { back() })
 						})
 					})
-			})
-			more := func() int { return len(matches()) - mostModels }
-			ui.Show(func() bool { return more() > 0 }, func() {
-				ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			ui.For(pending, func(cm state.CustomModel) string { return cm.Slug }, func(cm state.CustomModel) {
+				name := firstNonEmpty(cm.Name, cm.Slug)
+				ui.Show(func() bool { return strings.Contains(strings.ToLower(name+" "+cm.Slug), search()) }, func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
+						ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+						ui.Text("Custom").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						iconButton(iconX, "Remove "+name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, cm.Slug) }))
+					})
+				})
 			})
 		})
+		more := func() int { return len(matches()) - mostModels }
+		ui.Show(func() bool { return more() > 0 }, func() {
+			ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		})
+		a.providerCustomModelEditor(e, id, driver)
 	})
 }
 

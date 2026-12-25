@@ -283,3 +283,214 @@ func TestProvidersFitASmallWindow(t *testing.T) {
 	h.snapshot("small-providers")
 	h.withinWindow(480)
 }
+
+func TestProviderEnvironmentVariablesPreserveSecrets(t *testing.T) {
+	const cfg = `{"type":"snapshot","config":{"providers":[
+		{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]}
+	],"settings":{"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OPENAI_API_KEY","value":"","sensitive":true,"valueRedacted":true},
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}}
+	]}}}}}`
+	h := openProviders(t, cfg)
+	h.openProvider("Codex")
+	h.shows("OPENAI_API_KEY", "OP_TOKEN", "Secret · saved on server")
+	if h.tt.HasText("••••••") {
+		t.Fatal("a secret's mark shows")
+	}
+
+	// Reject invalid and duplicate names before hitting the server.
+	h.click("Add variable")
+	h.writeIn("Variable name", "1BAD")
+	h.click("Save variable")
+	h.shows("Use letters, numbers, and underscores")
+	if h.b.last("server.updateSettings") != nil {
+		t.Fatal("invalid variable name was sent")
+	}
+	h.a.settings.providers.envForm.name.Set("OPENAI_API_KEY")
+	h.click("Save variable")
+	h.shows("OPENAI_API_KEY is already set.")
+
+	// Add a plain variable while keeping both redacted/reference secrets intact.
+	h.a.settings.providers.envForm.name.Set("LOG_LEVEL")
+	h.click("Store as secret")
+	h.writeIn("Variable value", "debug")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OPENAI_API_KEY","value":"","sensitive":true,"valueRedacted":true},
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+	h.click("Save variable")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OPENAI_API_KEY","value":"","sensitive":true,"valueRedacted":true},
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+	h.shows("LOG_LEVEL", "debug")
+
+	// Replace the redacted secret with a new value; OP_TOKEN stays verbatim.
+	h.click("Replace OPENAI_API_KEY")
+	h.writeIn("Variable value", "sk-new")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OPENAI_API_KEY","value":"","sensitive":true,"valueRedacted":true},
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+	h.click("Save variable")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OPENAI_API_KEY","value":"sk-new","sensitive":true},
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+
+	// Remove variables; removing the last omits "environment" entirely.
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
+		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+	h.click("Remove OPENAI_API_KEY")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
+		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
+	]}}`)
+	h.click("Remove OP_TOKEN")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true}}`)
+	h.click("Remove LOG_LEVEL")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true}}`)
+}
+
+func TestProviderCustomModelsAddAndRemove(t *testing.T) {
+	const cfg = `{"type":"snapshot","config":{"providers":[
+		{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]}
+	],"settings":{"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"cap-model","name":"Cap Model","capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","options":[]}]}}]}}}}}}`
+	h := openProviders(t, cfg)
+	h.openProvider("Codex")
+	h.click("Models · 1")
+	h.shows("Cap Model")
+
+	// Add a bare slug; existing object entry with capabilities stays untouched.
+	h.click("Add custom model")
+	h.writeIn("Custom model ID", "bare-slug")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"cap-model","name":"Cap Model","capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","options":[]}]}},"bare-slug"]}}}`)
+	h.click("Add model")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"cap-model","name":"Cap Model","capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","options":[]}]}},"bare-slug"]}}}`)
+	h.shows("bare-slug")
+
+	// Add a named entry.
+	h.click("Add custom model")
+	h.writeIn("Custom model ID", "named-id")
+	h.writeIn("Custom model name", "Named Model")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"cap-model","name":"Cap Model","capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","options":[]}]}},"bare-slug",{"slug":"named-id","name":"Named Model"}]}}}`)
+	h.click("Add model")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"cap-model","name":"Cap Model","capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","options":[]}]}},"bare-slug",{"slug":"named-id","name":"Named Model"}]}}}`)
+	h.shows("Named Model")
+
+	// Remove all three; removing the last omits customModels and config.
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"customModels":["bare-slug",{"slug":"named-id","name":"Named Model"}]}}}`)
+	h.click("Remove Cap Model")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"customModels":[{"slug":"named-id","name":"Named Model"}]}}}`)
+	h.click("Remove bare-slug")
+	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true}}`)
+	h.click("Remove Named Model")
+	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true}}`)
+}
+
+func TestProviderDriverSpecificOptions(t *testing.T) {
+	const cfg = `{"type":"snapshot","config":{"providers":[
+		{"instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]},
+		{"instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]},
+		{"instanceId":"opencode","driver":"opencode","displayName":"OpenCode","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]}
+	],"settings":{"providerInstances":{
+		"claudeAgent":{"driver":"claudeAgent","enabled":true},
+		"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••"}},
+		"opencode":{"driver":"opencode","enabled":true}
+	}}}}`
+	h := openProviders(t, cfg)
+
+	// Claude idleCompaction and launchArgs.
+	h.openProvider("Claude")
+	h.click("Compact idle threads: Use default")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"idleCompaction":"onReturn"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("When you return")
+	h.wantInstance(`{"operation":"upsert","instanceId":"claudeAgent","instance":{"driver":"claudeAgent","enabled":true,"config":{"idleCompaction":"onReturn"}}}`)
+	h.writeIn("Launch arguments", "--chrome")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"idleCompaction":"onReturn","launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("Save: Launch arguments")
+	h.wantInstance(`{"operation":"upsert","instanceId":"claudeAgent","instance":{"driver":"claudeAgent","enabled":true,"config":{"idleCompaction":"onReturn","launchArgs":"--chrome"}}}`)
+	h.click("Compact idle threads: When you return")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("Use default")
+	h.wantInstance(`{"operation":"upsert","instanceId":"claudeAgent","instance":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}}}`)
+
+	// Antigravity authMethod and secret apiKey.
+	h.openProvider("Antigravity")
+	h.shows("Saved on server")
+	if h.tt.HasText("••••••") {
+		t.Fatal("antigravity secret placeholder shown")
+	}
+	h.click("Sign-in method: Google account")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••","authMethod":"gemini-api-key"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("Gemini API key")
+	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••","authMethod":"gemini-api-key"}}}`)
+	h.writeIn("API key", "AIza-secret")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"apiKey":"••••••","authMethod":"gemini-api-key"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("Save: API key")
+	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"apiKey":"AIza-secret","authMethod":"gemini-api-key"}}}`)
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"authMethod":"gemini-api-key"}},"opencode":{"driver":"opencode","enabled":true}}`)
+	h.click("Clear API key")
+	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"authMethod":"gemini-api-key"}}}`)
+
+	// OpenCode serverUrl.
+	h.openProvider("OpenCode")
+	h.writeIn("Server URL", "http://127.0.0.1:4096")
+	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"authMethod":"gemini-api-key"}},"opencode":{"driver":"opencode","enabled":true,"config":{"serverUrl":"http://127.0.0.1:4096"}}}`)
+	h.click("Save: Server URL")
+	h.wantInstance(`{"operation":"upsert","instanceId":"opencode","instance":{"driver":"opencode","enabled":true,"config":{"serverUrl":"http://127.0.0.1:4096"}}}`)
+}
+
+func TestAcpRegistryBrowsePrepareAndCreate(t *testing.T) {
+	h := openProviders(t, providersNow)
+	var searchParams, prepareParams jsonMap
+	h.b.reply["server.searchAcpRegistry"] = func(p jsonMap) (any, error) {
+		searchParams = p
+		return map[string]any{
+			"agents": []map[string]any{{
+				"id":           "devin",
+				"name":         "Devin",
+				"version":      "1.2.0",
+				"description":  "Autonomous software engineer",
+				"distribution": "npx",
+			}},
+		}, nil
+	}
+	h.b.reply["server.prepareAcpRegistryAgent"] = func(p jsonMap) (any, error) {
+		prepareParams = p
+		return map[string]any{
+			"agentId":      "devin",
+			"version":      "1.2.0",
+			"distribution": "npx",
+			"prepared":     true,
+		}, nil
+	}
+
+	h.click("Browse ACP registry on box")
+	if !reflect.DeepEqual(searchParams, jsonMap{"query": "", "limit": float64(40)}) {
+		t.Fatalf("search sent %v", searchParams)
+	}
+	h.shows("Devin", "devin · v1.2.0 · npx", "Autonomous software engineer")
+
+	h.writeIn("Search ACP registry", "dev")
+	h.click("Search")
+	if !reflect.DeepEqual(searchParams, jsonMap{"query": "dev", "limit": float64(40)}) {
+		t.Fatalf("re-search sent %v", searchParams)
+	}
+
+	h.replySettings(strings.Replace(providerSettingsNow, `"cursor":{`, `"acpRegistry_devin":{"driver":"acpRegistry","enabled":true,"displayName":"Devin","config":{"source":"registry","agentId":"devin"}},"cursor":{`, 1))
+	h.click("Add ACP agent Devin")
+	if !reflect.DeepEqual(prepareParams, jsonMap{"agentId": "devin"}) {
+		t.Fatalf("prepare sent %v", prepareParams)
+	}
+	h.wantInstance(`{"operation":"create","instanceId":"acpRegistry_devin","instance":{"driver":"acpRegistry","enabled":true,"displayName":"Devin","config":{"source":"registry","agentId":"devin"}}}`)
+	h.shows("Registry agent ID", "Prepare agent")
+	if h.tt.HasText("Autonomous software engineer") {
+		t.Fatal("ACP browser stayed open after installing")
+	}
+}

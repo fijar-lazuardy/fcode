@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -9,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -38,10 +41,199 @@ var childStates = []struct {
 	childIdle:     {"idle", s.Palette.TextMuted},
 }
 
+// childStop describes how to stop a child thread from its row or header.
+// All fields are comparable so childRow can be compared with == and slices.Equal.
+type childStop struct {
+	kind        string // "", "workflow", "native", or "app_owned"
+	parentID    string
+	parentRunID string
+	subagentID  string
+	childID     string
+	childRunID  string
+	threadStop  bool
+}
+
+func (c childStop) ok() bool { return c.kind != "" }
+
+func (c childStop) key() string {
+	if c.subagentID != "" {
+		return "subagent:" + c.kind + ":" + c.parentID + ":" + c.subagentID
+	}
+	return "child:" + c.childID + ":" + c.childRunID
+}
+
 // childRow is a line of the list of child threads.
 type childRow struct {
 	id, title string
 	state     childState
+	stop      childStop
+}
+
+func cachedThread(e *Env, id string) *state.Thread {
+	if id == "" {
+		return nil
+	}
+	if entry := e.threads[id]; entry != nil && entry.data.HasSnapshot {
+		return entry.data
+	}
+	return nil
+}
+
+func findNativeStop(parent *state.Thread, childID string) state.SubagentStop {
+	if parent == nil {
+		return state.SubagentStop{}
+	}
+	for i := len(parent.Subagents) - 1; i >= 0; i-- {
+		sub := parent.Subagents[i]
+		if sub.ChildThreadID == nil || *sub.ChildThreadID != childID {
+			continue
+		}
+		if stop := sub.StopTarget(); stop.Kind == "native" || stop.Kind == "workflow" {
+			return stop
+		}
+	}
+	return state.SubagentStop{}
+}
+
+func findAppOwnedSubagent(parent *state.Thread, childID, parentID string) (subagentID, runID, threadID string, active bool) {
+	if parent == nil {
+		return "", "", "", false
+	}
+	for i := len(parent.Subagents) - 1; i >= 0; i-- {
+		sub := parent.Subagents[i]
+		if sub.Origin != "app_owned" || sub.ChildThreadID == nil || *sub.ChildThreadID != childID || !sub.Active() {
+			continue
+		}
+		stop := sub.StopTarget()
+		tid := stop.ThreadID
+		if tid == "" {
+			tid = parentID
+		}
+		return stop.SubagentID, stop.RunID, tid, true
+	}
+	for i := len(parent.TurnItems) - 1; i >= 0; i-- {
+		it := parent.TurnItems[i]
+		if it.Type != "subagent" || it.ChildThreadID != childID || rawString(it.Raw, "origin") != "app_owned" {
+			continue
+		}
+		if it.Status != "pending" && it.Status != "running" && it.Status != "waiting" {
+			continue
+		}
+		rid := ""
+		if it.RunID != nil {
+			rid = *it.RunID
+		}
+		tid := it.ThreadID
+		if tid == "" {
+			tid = parentID
+		}
+		return rawString(it.Raw, "subagentId"), rid, tid, true
+	}
+	return "", "", "", false
+}
+
+// childStopFor resolves the stop action for child thread t under parentID. Called with e locked.
+func childStopFor(e *Env, parentID string, t state.ThreadSummary) childStop {
+	parent := cachedThread(e, parentID)
+	if t.IsNativeSubagent() {
+		stop := findNativeStop(parent, t.ID)
+		if !stop.OK() {
+			return childStop{}
+		}
+		return childStop{
+			kind:        stop.Kind,
+			parentID:    stop.ThreadID,
+			parentRunID: stop.RunID,
+			subagentID:  stop.SubagentID,
+			childID:     t.ID,
+		}
+	}
+	subagentID, parentRunID, resolvedParentID, subActive := findAppOwnedSubagent(parent, t.ID, parentID)
+	if !t.HasLiveRun() && !subActive {
+		return childStop{}
+	}
+	childRunID := ""
+	if t.ActiveRunID != nil {
+		childRunID = *t.ActiveRunID
+	}
+	hasParentSubStop := subagentID != "" && parentRunID != ""
+	if childRunID == "" && !e.config.ThreadStop && !hasParentSubStop {
+		return childStop{}
+	}
+	return childStop{
+		kind:        "app_owned",
+		parentID:    resolvedParentID,
+		parentRunID: parentRunID,
+		subagentID:  subagentID,
+		childID:     t.ID,
+		childRunID:  childRunID,
+		threadStop:  e.config.ThreadStop,
+	}
+}
+
+func (a *App) stopChild(e *Env, target childStop) {
+	if !target.ok() {
+		return
+	}
+	key := target.key()
+	if a.stopping[key] {
+		return
+	}
+	a.stopping[key] = true
+	a.sendErr = ""
+	later(a, func(ctx context.Context) (json.RawMessage, error) {
+		switch target.kind {
+		case "workflow":
+			return e.backend.Call(ctx, "orchestration.stopWorkflow", map[string]any{
+				"threadId":   target.parentID,
+				"subagentId": target.subagentID,
+			})
+		case "native":
+			return e.backend.Dispatch(ctx, map[string]any{
+				"type":       "subagent.stop",
+				"commandId":  session.NewID(),
+				"threadId":   target.parentID,
+				"runId":      target.parentRunID,
+				"subagentId": target.subagentID,
+			})
+		case "app_owned":
+			hasChildStop := target.childRunID != "" || target.threadStop
+			if target.subagentID != "" && target.parentRunID != "" {
+				res, err := e.backend.Dispatch(ctx, map[string]any{
+					"type":       "subagent.stop",
+					"commandId":  session.NewID(),
+					"threadId":   target.parentID,
+					"runId":      target.parentRunID,
+					"subagentId": target.subagentID,
+				})
+				if !hasChildStop {
+					return res, err
+				}
+			}
+			if target.childRunID != "" {
+				return e.backend.Dispatch(ctx, map[string]any{
+					"type":      "run.interrupt",
+					"commandId": session.NewID(),
+					"threadId":  target.childID,
+					"runId":     target.childRunID,
+					"holdQueue": true,
+				})
+			}
+			if target.threadStop {
+				return e.backend.Dispatch(ctx, map[string]any{
+					"type":      "thread.stop",
+					"commandId": session.NewID(),
+					"threadId":  target.childID,
+				})
+			}
+		}
+		return nil, nil
+	}, func(_ json.RawMessage, err error) {
+		delete(a.stopping, key)
+		if err != nil {
+			a.sendErr = "Not stopped: " + friendly(err)
+		}
+	})
 }
 
 // childRows lists the direct children of the page's thread, those that need
@@ -67,7 +259,7 @@ func (a *App) childRows(e *Env) []childRow {
 	}
 	rows := make([]childRow, len(children))
 	for i, t := range children {
-		rows[i] = childRow{t.ID, childTitle(t), stateOfChild(t, reported[t.ID])}
+		rows[i] = childRow{t.ID, childTitle(t), stateOfChild(t, reported[t.ID]), childStopFor(e, a.threadID, t)}
 	}
 	slices.SortStableFunc(rows, func(x, y childRow) int { return int(min(x.state, childFailed) - min(y.state, childFailed)) })
 	return rows
@@ -193,14 +385,67 @@ func childDot[C s.Color | func() s.Color](color C) {
 
 func (a *App) childRow(e *Env, r childRow) {
 	look := childStates[r.state]
-	ui.ButtonBase().Label(r.title+", "+look.word).
-		Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.ButtonBase().Label(r.title+", "+look.word).
+			Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			Children(func() {
+				childDot(look.color)
+				ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				ui.Text(look.word).Style(s.FontSize(12), s.NoWrap(true), s.TextColor(look.color))
+			}).
+			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
+		if r.stop.ok() {
+			a.childStopButton(e, r.title, r.stop, false, nil)
+		}
+	})
+}
+
+func (a *App) childStopButton(e *Env, title string, stop childStop, header bool, narrow func() bool) {
+	busy := live(a, func() bool { return a.stopping[stop.key()] })
+	attrs := []s.Attr{s.Radius(6), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Disabled(s.Opacity(0.5))}
+	if header {
+		attrs = append(attrs, s.Padding(5, 8), s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed)))
+	} else {
+		attrs = append(attrs, s.Padding(3, 8), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	}
+	ui.ButtonBase().Label("Stop " + title).Disabled(busy).
+		Style(attrs...).
 		Children(func() {
-			childDot(look.color)
-			ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Text(look.word).Style(s.FontSize(12), s.NoWrap(true), s.TextColor(look.color))
+			if header && narrow != nil {
+				ui.Show(narrow, func() {}, func() {
+					ui.Icon(iconStop).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
+			}
+			ui.Text("Stop").Style(s.FontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted))
 		}).
-		OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
+		OnClick(a.do(func() { a.stopChild(e, stop) }))
+}
+
+// childHeaderStop shows Stop in an unlisted child thread's header when stoppable.
+func (a *App) childHeaderStop(e *Env, narrow func() bool) {
+	if a.page != pageThread {
+		return
+	}
+	type target struct {
+		title string
+		stop  childStop
+	}
+	ui.DynamicOn(live(a, func() target {
+		t, ok := e.summary(a.threadID)
+		if !ok || t.IsListed() {
+			return target{}
+		}
+		stop := childStopFor(e, t.Lineage.ParentThreadID, t)
+		if !stop.ok() {
+			return target{}
+		}
+		return target{title: childTitle(t), stop: stop}
+	}), func(tg target) {
+		if !tg.stop.ok() {
+			return
+		}
+		a.childStopButton(e, tg.title, tg.stop, true, narrow)
+	})
 }
 
 // subagentItem is the timeline row of a subagent, with a way into its thread.

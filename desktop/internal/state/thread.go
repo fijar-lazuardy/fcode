@@ -27,6 +27,7 @@ type Thread struct {
 	AgentReqKnown   bool
 	AgentReqCount   int
 	Plans           []Plan // kind proposed_plan only
+	Subagents       []Subagent
 
 	// What the queue above the composer needs; see queue.go.
 	Messages         []UserMessage // role user only
@@ -66,6 +67,7 @@ type projection struct {
 	TurnItems       []TurnItem       `json:"turnItems"`
 	Visible         []Row            `json:"visibleTurnItems"`
 	Plans           []Plan           `json:"plans"`
+	Subagents       []Subagent       `json:"subagents"`
 
 	Messages         []UserMessage     `json:"messages"`
 	ProviderSessions []ProviderSession `json:"providerSessions"`
@@ -107,6 +109,7 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 			}
 		}
 		t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
+		t.Subagents = p.Subagents
 		t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
 		t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
 		t.HasSnapshot = true
@@ -183,6 +186,13 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 		if p.Kind == "proposed_plan" {
 			t.Plans = upsert(t.Plans, p, func(o Plan) bool { return o.ID == p.ID })
 		}
+
+	case "subagent.created", "subagent.updated":
+		var sub Subagent
+		if err := json.Unmarshal(payload, &sub); err != nil {
+			return err
+		}
+		t.Subagents = upsert(t.Subagents, sub, func(s Subagent) bool { return s.ID == sub.ID })
 
 	case "turn-item.updated":
 		var item TurnItem

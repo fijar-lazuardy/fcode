@@ -67,6 +67,88 @@ func (a *App) projectOverridesSection(e *Env, id string, off func() bool) {
 	sectionLabel("Worktree cleanup").Style(s.Margin(12, 0, 0, 0))
 	card().Children(func() { a.projectCleanupRows(e, id, off) })
 	failure(&pg.cleanupErr)
+
+	ids := live(a, func() []string { return e.config.InstanceIDs() })
+	ui.Show(func() bool { return len(ids()) > 0 }, func() {
+		sectionLabel("Providers").Style(s.Margin(12, 0, 0, 0))
+		card().Children(func() {
+			ui.For(ids, func(instanceID string) string { return instanceID }, func(instanceID string) {
+				first := func() bool { all := ids(); return len(all) > 0 && all[0] == instanceID }
+				ui.Column().Style(s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
+					if first() {
+						return s.Attr{}
+					}
+					return s.BorderWidth(1, 0, 0, 0)
+				})).Children(func() { a.projectProviderRow(e, id, instanceID, off) })
+			})
+		})
+		failure(&pg.providersErr)
+	})
+}
+
+func (a *App) projectProviderRow(e *Env, projectID, instanceID string, off func() bool) {
+	pg := a.projectPage
+	locked := live(a, func() bool { return e.config.Policy.Locks("providerInstances") })
+	disabled := func() bool { return off() || locked() }
+	get := func() state.Instance { return e.config.Instance(instanceID) }
+	driver := ui.Untrack(live(a, func() string { return get().Driver }))
+	name := live(a, func() string { return instanceName(get()) })
+	overrideIdx := live(a, func() int {
+		switch on := e.config.ProjectProviderOverride(projectID, instanceID); {
+		case on == nil:
+			return 0
+		case *on:
+			return 1
+		default:
+			return 2
+		}
+	})
+	idx := ui.NewSignal(0)
+	ui.Watch(overrideIdx, func(now, _ int) { idx.Set(now) })
+	detail := live(a, func() string {
+		if on := e.config.ProjectProviderOverride(projectID, instanceID); on != nil {
+			if *on {
+				return "On for this project"
+			}
+			return "Off for this project"
+		}
+		if get().Enabled {
+			return "Following server · on"
+		}
+		return "Following server · off"
+	})
+	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				providerIcon(driver, driverName(driver), 16)
+				ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			})
+			ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			a.projectLockNote(e, "providerInstances")
+		})
+		segmented(idx, "Follow server", "On", "Off").Label(func() string { return "Project provider: " + name() }).Disabled(disabled).OnChange(a.do(func() {
+			wantIdx := idx.Peek()
+			if wantIdx == ui.Untrack(overrideIdx) {
+				return
+			}
+			var want *bool
+			if wantIdx == 1 {
+				on := true
+				want = &on
+			} else if wantIdx == 2 {
+				offVal := false
+				want = &offVal
+			}
+			e.lock()
+			patch := e.config.ProjectProviderPatch(projectID, instanceID, want)
+			e.unlock()
+			a.updateProjectSetting(e, projectID, patch, &pg.providersErr, func(err error) {
+				if err != nil {
+					idx.Set(ui.Untrack(overrideIdx))
+				}
+			})
+		}))
+	})
 }
 
 func (a *App) projectLockNote(e *Env, key string) {
