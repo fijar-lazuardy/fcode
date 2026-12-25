@@ -130,6 +130,7 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 			} else {
 				a.openWork[key] = &openWork{}
 			}
+			a.openWorkRev++
 			a.refs.timeline.HoldPlace()
 		}))
 }

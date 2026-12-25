@@ -211,20 +211,42 @@ func (a *App) timeline(e *Env) {
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.
+		var cached struct {
+			valid   bool
+			th      *state.Thread
+			visRev  uint64
+			fold    bool
+			openRev uint64
+			envID   string
+			tid     string
+			rows    []timelineRow
+			ids     []string
+		}
 		rows := ui.NewMemoFunc(live(a, func() []timelineRow {
 			th := a.loaded(e)
 			if th == nil {
+				cached.valid, cached.rows, cached.ids = false, nil, nil
 				return nil
 			}
-			return a.timelineRows(th)
-		}), slices.Equal)
-		ids := ui.NewMemoFunc(func() []string {
-			ids := make([]string, len(rows.Get()))
-			for i, r := range rows.Get() {
-				ids[i] = r.id
+			if cached.valid && cached.th == th && cached.visRev == th.VisibleRev &&
+				cached.fold == a.prefs.FoldWork && cached.openRev == a.openWorkRev &&
+				cached.envID == a.envID && cached.tid == a.threadID {
+				return cached.rows
 			}
-			return ids
-		}, slices.Equal)
+			out := a.timelineRows(th)
+			idList := make([]string, len(out))
+			for i, r := range out {
+				idList[i] = r.id
+			}
+			cached.valid, cached.th, cached.visRev = true, th, th.VisibleRev
+			cached.fold, cached.openRev, cached.envID, cached.tid = a.prefs.FoldWork, a.openWorkRev, a.envID, a.threadID
+			cached.rows, cached.ids = out, idList
+			return out
+		}), sameSlice)
+		ids := ui.NewMemoFunc(func() []string {
+			_ = rows.Get()
+			return cached.ids
+		}, sameSlice)
 		news := a.newsRow(e, rows)
 		wentToNews, newsInView := ui.NewSignal(false), ui.NewSignal(false)
 		var line *ui.Element // while its row is made

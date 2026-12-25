@@ -165,21 +165,7 @@ func (a *App) staysShown(e *Env, th state.ThreadSummary) bool {
 // hiddenStatus says on a collapsed project what its hidden threads would. It
 // is the zero value when that is nothing. Called with every env locked.
 func (a *App) hiddenStatus(e *Env, projectID string) threadShown {
-	var out threadShown
-	if !a.projectIsCollapsed(projectKey(e, projectID)) {
-		return out
-	}
-	for _, t := range e.shell.Threads {
-		if t.ProjectID != projectID || t.IsArchived() || !t.IsListed() || sidebarHeading(t) == pinnedHeading || a.staysShown(e, t) {
-			continue
-		}
-		out.ChildNeedsUser = out.ChildNeedsUser || t.NeedsUser()
-		out.unread = out.unread || t.IsUnread()
-		if t.ActiveRunID != nil {
-			out.ActiveRunID = t.ActiveRunID
-		}
-	}
-	return out
+	return a.sidebarData().hidden[projectKey(e, projectID)]
 }
 
 // showMore is the row under the first threads of a list that shows or hides

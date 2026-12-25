@@ -116,9 +116,7 @@ func (a *App) currentModes(e *Env, th *state.Thread) (modes state.Modes, p state
 		return modes, p, false
 	}
 	// The server's model, not one just picked: its provider enforces the mode.
-	var model state.ModelSelection
-	_ = json.Unmarshal(th.Info.ModelSelection, &model)
-	p, _ = e.config.Provider(model.InstanceID)
+	p, _ = e.config.Provider(th.Info.ParsedModel.InstanceID)
 	return state.Modes{RuntimeMode: p.EffectiveRuntimeMode(th.Info.RuntimeMode), InteractionMode: th.Info.InteractionMode}, p, true
 }
 

@@ -22,6 +22,19 @@ type notice struct {
 	threadID, title, body string
 }
 
+func shellDeltaNotices(d state.ShellDelta, shell *state.Shell) []notice {
+	if d.Full {
+		return shellNotices(d.PrevAll, shell)
+	}
+	if !d.HasNext {
+		return nil
+	}
+	if n, ok := threadNotice(d.Prev, d.Next, d.HadPrev, shell); ok {
+		return []notice{n}
+	}
+	return nil
+}
+
 // shellNotices compares the thread list before and after a shell update:
 // a new request for the user, or a turn that ended on its own. Child threads
 // report to their parent, so only their requests count, under the listed
@@ -34,34 +47,40 @@ func shellNotices(before []state.ThreadSummary, shell *state.Shell) []notice {
 	var out []notice
 	for _, t := range shell.Threads {
 		p, ok := prev[t.ID]
-		if !t.IsListed() {
-			if t.AsksUser() && !(p.AsksUser() && p.PendingRuntimeRequest.ID == t.PendingRuntimeRequest.ID) {
-				out = append(out, childNotice(t, shell.ListedAncestor(t)))
-			}
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if r := t.PendingRuntimeRequest; r != nil && (p.PendingRuntimeRequest == nil || p.PendingRuntimeRequest.ID != r.ID) {
-			kind, body := noticeApproval, "Needs your approval"
-			if r.Kind == "user_input" {
-				kind, body = noticeQuestion, "The agent asked a question"
-			}
-			out = append(out, notice{kind, t.ID, t.Title, body})
-			continue
-		}
-		if p.ActiveRunID != nil && t.ActiveRunID == nil {
-			switch t.Status {
-			case "interrupted", "cancelled", "rolled_back": // the user ended it
-			case "failed":
-				out = append(out, notice{noticeFailed, t.ID, t.Title, "Turn failed"})
-			default:
-				out = append(out, notice{noticeFinished, t.ID, t.Title, "Turn finished"})
-			}
+		if n, emit := threadNotice(p, t, ok, shell); emit {
+			out = append(out, n)
 		}
 	}
 	return out
+}
+
+func threadNotice(p, t state.ThreadSummary, hadPrev bool, shell *state.Shell) (notice, bool) {
+	if !t.IsListed() {
+		if t.AsksUser() && !(p.AsksUser() && p.PendingRuntimeRequest.ID == t.PendingRuntimeRequest.ID) {
+			return childNotice(t, shell.ListedAncestor(t)), true
+		}
+		return notice{}, false
+	}
+	if !hadPrev {
+		return notice{}, false
+	}
+	if r := t.PendingRuntimeRequest; r != nil && (p.PendingRuntimeRequest == nil || p.PendingRuntimeRequest.ID != r.ID) {
+		kind, body := noticeApproval, "Needs your approval"
+		if r.Kind == "user_input" {
+			kind, body = noticeQuestion, "The agent asked a question"
+		}
+		return notice{kind, t.ID, t.Title, body}, true
+	}
+	if p.ActiveRunID != nil && t.ActiveRunID == nil {
+		switch t.Status {
+		case "interrupted", "cancelled", "rolled_back": // the user ended it
+		case "failed":
+			return notice{noticeFailed, t.ID, t.Title, "Turn failed"}, true
+		default:
+			return notice{noticeFinished, t.ID, t.Title, "Turn finished"}, true
+		}
+	}
+	return notice{}, false
 }
 
 // childNotice opens root, whose page shows the child's request to answer.
@@ -90,13 +109,7 @@ func (a *App) shellChanged(envID string, notes []notice) {
 	// An open thread the server dropped, as one archived elsewhere, closes.
 	if e := a.env(envID); e != nil && a.page == pageThread && a.envID == envID {
 		e.lock()
-		still := false
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				still = true
-				break
-			}
-		}
+		_, still := e.summary(a.threadID)
 		e.unlock()
 		if !still {
 			a.leavePage()

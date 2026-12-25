@@ -213,10 +213,23 @@ type ThreadInfo struct {
 	ProjectID       string          `json:"projectId"`
 	Title           string          `json:"title"`
 	ModelSelection  json.RawMessage `json:"modelSelection"`
+	ParsedModel     ModelSelection  `json:"-"` // decoded once here
 	RuntimeMode     string          `json:"runtimeMode"`
 	InteractionMode string          `json:"interactionMode"`
 
 	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
+}
+
+func (i *ThreadInfo) UnmarshalJSON(b []byte) error {
+	type plain ThreadInfo
+	if err := json.Unmarshal(b, (*plain)(i)); err != nil {
+		return err
+	}
+	i.ParsedModel = ModelSelection{}
+	if len(i.ModelSelection) > 0 && json.Unmarshal(i.ModelSelection, &i.ParsedModel) != nil {
+		i.ParsedModel = ModelSelection{}
+	}
+	return nil
 }
 
 type Run struct {

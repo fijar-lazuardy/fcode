@@ -178,6 +178,11 @@ type App struct {
 	settings    settingsForm
 	usage       usagePage
 	toast       string // message waiting for c.Toast in View
+
+	openWorkRev      uint64
+	groupCollapseRev uint64
+	sidebarCache     sidebarCache
+	paletteCache     paletteCache
 }
 
 func New(opts Options) *App {

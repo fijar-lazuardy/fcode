@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
@@ -104,14 +103,12 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), o
 		func(v json.RawMessage) error {
 			e.mu.Lock()
 			// The first snapshot, and the one after a reset, only say how things are.
-			had := e.shell.HasSnapshot
-			before := slices.Clone(e.shell.Threads)
 			err := e.shell.Apply(v)
 			var notes []notice
 			if err != nil {
 				e.shell.Reset()
-			} else if had {
-				notes = shellNotices(before, &e.shell)
+			} else {
+				notes = shellDeltaNotices(e.shell.LastDelta, &e.shell)
 			}
 			pending := pendingCount(&e.shell)
 			e.pending = pending
@@ -153,12 +150,7 @@ func (e *Env) Label() string {
 
 // summary is the shell's entry of a thread. Called with e locked.
 func (e *Env) summary(threadID string) (state.ThreadSummary, bool) {
-	for i := range e.shell.Threads {
-		if e.shell.Threads[i].ID == threadID {
-			return e.shell.Threads[i], true
-		}
-	}
-	return state.ThreadSummary{}, false
+	return e.shell.Thread(threadID)
 }
 
 func (e *Env) stop() {
