@@ -20,7 +20,7 @@ vi.mock("@clerk/expo/token-cache", () => ({
   tokenCache: {},
 }));
 
-vi.mock("../../lib/runtime", () => ({
+vi.mock("./cloudRuntime", () => ({
   runtime: {
     runPromiseExit: vi.fn(),
   },

@@ -16,7 +16,8 @@ consume the runtime. Keeping retry and session ownership here prevents competing
 - The [registry](../../packages/client-runtime/src/connection/registry.ts) scopes connections by
   environment. An involuntary disconnect keeps the registration and cached projections; explicit
   removal closes the scope and clears credentials, caches, and drafts. Cloud-account changes apply
-  only to relay registrations and must never discard directly paired environments.
+  only to relay registrations and must never discard directly paired environments. The runtime no
+  longer connects through the relay; a saved relay registration is inert.
 
 ## HTTP authorization vs. socket lifetime
 

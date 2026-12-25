@@ -1,4 +1,4 @@
-// RFC 9449 DPoP proofs for relay requests. Platforms supply the key: web keeps a
+// RFC 9449 DPoP proofs. Platforms supply the key: web keeps a
 // non-extractable WebCrypto key, mobile signs with the platform's P-256 through a native module.
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
@@ -14,11 +14,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
-import {
-  ManagedRelayDpopKeyLoadError,
-  ManagedRelayDpopProofCreationError,
-  ManagedRelayDpopSigner,
-} from "./managedRelay.ts";
+import { DpopKeyLoadError, DpopProofCreationError, DpopSigner } from "./dpopSigner.ts";
 
 export class DpopProofError extends Schema.TaggedError<DpopProofError>()("DpopProofError", {
   message: Schema.String,
@@ -66,13 +62,13 @@ export const createProof = Effect.fn("DpopProof.createProof")(function* (input: 
   return `${header}.${payload}.${Base64Url.encode(signature)}`;
 });
 
-/** A relay DPoP signer that loads its key once and keeps it; a failed load is retried. */
+/** A DPoP signer that loads its key once and keeps it; a failed load is retried. */
 export const layerSigner = <E, R>(options: {
-  readonly keyStore: ManagedRelayDpopKeyLoadError["keyStore"];
+  readonly keyStore: DpopKeyLoadError["keyStore"];
   readonly loadOrCreateKey: Effect.Effect<DpopProofKey, E, R>;
 }) =>
   Layer.effect(
-    ManagedRelayDpopSigner,
+    DpopSigner,
     Effect.gen(function* () {
       const random = yield* SecureRandom.SecureRandom;
       const digest = yield* Digest.Digest;
@@ -92,17 +88,15 @@ export const layerSigner = <E, R>(options: {
         },
       );
       const loadKey = Cache.get(keyCache, undefined);
-      return ManagedRelayDpopSigner.of({
+      return DpopSigner.of({
         thumbprint: loadKey.pipe(
           Effect.map((loaded) => loaded.thumbprint),
-          Effect.mapError(
-            (cause) => new ManagedRelayDpopKeyLoadError({ keyStore: options.keyStore, cause }),
-          ),
-          Effect.withSpan("managedRelayDpopSigner.loadThumbprint"),
+          Effect.mapError((cause) => new DpopKeyLoadError({ keyStore: options.keyStore, cause })),
+          Effect.withSpan("dpopSigner.loadThumbprint"),
         ),
-        createProof: Effect.fn("managedRelayDpopSigner.createProof")(function* (input) {
+        createProof: Effect.fn("dpopSigner.createProof")(function* (input) {
           const creationError = (cause: unknown) =>
-            new ManagedRelayDpopProofCreationError({ method: input.method, url: input.url, cause });
+            new DpopProofCreationError({ method: input.method, url: input.url, cause });
           const loaded = yield* loadKey.pipe(Effect.mapError(creationError));
           return yield* createProof({ ...input, key: loaded.key }).pipe(
             Effect.provideService(SecureRandom.SecureRandom, random),

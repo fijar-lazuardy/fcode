@@ -12,6 +12,7 @@ import {
   PrimaryConnectionTarget,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
+import { DpopSigner } from "@t3tools/client-runtime/authorization";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { layerRemoteHttpClient, type RpcSession } from "@t3tools/client-runtime/rpc";
 import { HttpClient } from "effect/http";
@@ -75,8 +76,8 @@ const createProofMock = vi.fn(
     Effect.succeed(`dpop:${input.method}:${input.url}`),
 );
 const layerTestDpopSigner = Layer.succeed(
-  ManagedRelay.ManagedRelayDpopSigner,
-  ManagedRelay.ManagedRelayDpopSigner.of({
+  DpopSigner.DpopSigner,
+  DpopSigner.DpopSigner.of({
     thumbprint: Effect.succeed("client-proof-key-thumbprint"),
     createProof: (input) => createProofMock(input),
   }),
@@ -112,7 +113,7 @@ const withCloudServices = <A, E>(
     E,
     | HttpClient.HttpClient
     | ManagedRelay.ManagedRelayClient
-    | ManagedRelay.ManagedRelayDpopSigner
+    | DpopSigner.DpopSigner
     | MobileStorage.MobileStorage
   >,
 ) => effect.pipe(Effect.provide(layerCloudClient()));

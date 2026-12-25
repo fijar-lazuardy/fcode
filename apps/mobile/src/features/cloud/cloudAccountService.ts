@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
 
-import { runtime } from "../../lib/runtime";
+import { runtime } from "./cloudRuntime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   getComposerCloudAccountId,

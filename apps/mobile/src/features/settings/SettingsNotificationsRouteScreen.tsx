@@ -34,6 +34,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
   openAndroidLiveUpdateSettings,
@@ -59,7 +60,7 @@ import {
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
-import { runtime } from "../../lib/runtime";
+import { runtime } from "../cloud/cloudRuntime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -75,7 +76,14 @@ const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRunt
 
 const linkLiveActivityEnvironment = createEnvironmentCommand(connectionAtomRuntime, {
   label: "linkLiveActivityEnvironment",
-  execute: linkEnvironmentToCloudWithPreference,
+  execute: (input: Parameters<typeof linkEnvironmentToCloudWithPreference>[0]) =>
+    linkEnvironmentToCloudWithPreference(input).pipe(
+      // The connection runtime has no relay client, so take the sign-in runtime's.
+      Effect.provideServiceEffect(
+        ManagedRelay.ManagedRelayClient,
+        Effect.promise(() => runtime.runPromise(ManagedRelay.ManagedRelayClient)),
+      ),
+    ),
 });
 
 const isLiveActivityEnvironmentUpdateError = Schema.is(LiveActivityEnvironmentUpdateError);

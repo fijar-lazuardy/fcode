@@ -13,10 +13,10 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import * as Runtime from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
+import * as CloudRuntime from "./cloudRuntime";
 
-const managedRelayAtomRuntime = Atom.runtime(Runtime.layer);
+const managedRelayAtomRuntime = Atom.runtime(CloudRuntime.layer);
 
 const managedRelayQueryManager = createManagedRelayQueryManager(managedRelayAtomRuntime);
 

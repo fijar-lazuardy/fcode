@@ -17,7 +17,8 @@ import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
-import * as Dpop from "../cloud/dpop";
+import * as Dpop from "../../connection/dpop";
+import * as DpopSigner from "../../connection/dpopSigner";
 import * as ManagedRelayLayer from "../cloud/managedRelayLayer";
 import {
   clearAgentAwarenessRegistrationRecord,
@@ -152,7 +153,7 @@ vi.mock("expo-crypto", () => ({
 }));
 
 vi.mock("expo", async () => {
-  const { createNodeDpopKeysModule } = await import("../cloud/dpop.testing");
+  const { createNodeDpopKeysModule } = await import("../../connection/dpop.testing");
   const dpopKeys = createNodeDpopKeysModule();
   return { requireNativeModule: () => dpopKeys };
 });
@@ -189,7 +190,7 @@ vi.mock("react-native", () => ({
   },
 }));
 
-vi.mock("../../lib/runtime", () => ({
+vi.mock("../cloud/cloudRuntime", () => ({
   runtime: {
     runPromiseExit: (operation: unknown) =>
       new Promise((resolve) => {
@@ -272,7 +273,9 @@ const layerPersistenceTest = Layer.merge(
 );
 
 const layerRelayTest = ManagedRelayLayer.layer("https://relay.example.test").pipe(
-  Layer.provide(Layer.mergeAll(FetchHttpClient.layer, Dpop.layer)),
+  Layer.provide(
+    Layer.mergeAll(FetchHttpClient.layer, DpopSigner.layer.pipe(Layer.provide(Dpop.layer))),
+  ),
   Layer.merge(layerPersistenceTest),
 );
 
@@ -775,7 +778,12 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
         Effect.provide(
           ManagedRelayLayer.layer("https://permission-relay.example.test").pipe(
-            Layer.provide(Layer.mergeAll(FetchHttpClient.layer, Dpop.layer)),
+            Layer.provide(
+              Layer.mergeAll(
+                FetchHttpClient.layer,
+                DpopSigner.layer.pipe(Layer.provide(Dpop.layer)),
+              ),
+            ),
             Layer.merge(layerPersistenceTest),
           ),
         ),

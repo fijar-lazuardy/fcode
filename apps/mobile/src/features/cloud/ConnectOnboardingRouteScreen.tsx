@@ -5,17 +5,11 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 
 import { useAuth } from "@clerk/expo";
 import { useNavigation } from "@react-navigation/native";
-import { useState } from "react";
 import { View } from "react-native";
-import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { reportAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useRemoteConnections } from "../../state/use-remote-environment-registry";
-import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
-import { splitEnvironmentSections } from "../connection/environmentSections";
-import { useConnectionController } from "../connection/useConnectionController";
 import {
   ConnectionTracesSwitch,
   connectionTracesAvailable,
@@ -34,20 +28,6 @@ function ConfiguredConnectOnboardingRouteScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
-  const { connectedEnvironments, onSetEnvironmentEnabled, onRemoveEnvironmentPress } =
-    useRemoteConnections();
-  const { refreshRelayEnvironments } = useConnectionController();
-  const { connectedCloudEnvironments } = splitEnvironmentSections({
-    connectedEnvironments,
-    cloudEnvironments: null,
-  });
-
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    void refreshRelayEnvironments().finally(() => setIsRefreshing(false));
-  };
-
   const handleClose = () => {
     navigation.goBack();
   };
@@ -65,15 +45,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <AppBar
-        title={gt("Set up {product}", { product: "T3 Connect" })}
-        onClose={handleClose}
-        refresh={{
-          accessibilityLabel: gt("Refresh environments"),
-          disabled: isRefreshing,
-          onPress: handleRefresh,
-        }}
-      />
+      <AppBar title={gt("Set up {product}", { product: "T3 Connect" })} onClose={handleClose} />
       <ScrollView
         nestedScrollEnabled
         alwaysBounceVertical
@@ -86,16 +58,8 @@ function ConfiguredConnectOnboardingRouteScreen() {
           paddingTop: 16,
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />}
       >
-        {isSignedIn ? (
-          <CloudEnvironmentRows
-            connectedCloudEnvironments={connectedCloudEnvironments}
-            onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-            onRemoveEnvironment={onRemoveEnvironmentPress}
-            showHeader={false}
-          />
-        ) : (
+        {isSignedIn ? null : (
           <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
             <Text className="text-sm leading-normal text-foreground-muted">
               {gt("Sign in to your T3 account to set up {product}.", { product: "T3 Connect" })}
