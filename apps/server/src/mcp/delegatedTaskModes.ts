@@ -4,6 +4,7 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
+  type ProviderDriverKind,
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
@@ -101,7 +102,9 @@ export const taskTitle = (task: string): string =>
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
-  assignment?: Pick<TeamAssignment, "access" | "instructions">,
+  assignment?: Pick<TeamAssignment, "access" | "instructions"> & {
+    readonly driver: ProviderDriverKind;
+  },
 ): string {
   return [
     input.role === undefined || input.role === "general"
@@ -109,6 +112,11 @@ export function taskPrompt(
       : `Act as the ${input.role} sub-agent for this task.`,
     assignment?.access === "read-only"
       ? "You have read-only access: change nothing, and give your findings as your answer."
+      : undefined,
+    // Codex reads through its shell, in a sandbox. Elsewhere commands are refused, and Gemini then
+    // ends its turn without an answer.
+    assignment?.access === "read-only" && assignment.driver !== "codex"
+      ? "Use your tools for reading and searching files. Shell commands are refused, so do not try them. If you need the output of one, say which."
       : undefined,
     assignment?.instructions,
     input.task,

@@ -86,6 +86,12 @@ Press Cmd/Ctrl+Shift+F in a thread, or type above the file tree in the **Files**
 
 At most 500 lines are listed, and the panel says when there are more. A single file lists its first 100.
 
+## Agent teams
+
+A team is a lead, which you talk to, and the models it hands work to: research, planning, implementation, review, and an advisor for hard decisions. Each can be any model of any provider your server has signed in, so Claude can lead while Gemini writes the code. Only implementation can change files.
+
+Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
+
 ## Subagent threads
 
 When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. Running app-owned subagents, side chats, and stoppable Claude native subagents (including workflow runs) show **Stop** both in that list and in the child thread's header. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.

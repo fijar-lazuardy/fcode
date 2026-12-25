@@ -28,6 +28,7 @@ type projectSettings struct {
 	modelOpen    *ui.Signal[bool]
 	modelQuery   *ui.Signal[string]
 	modeOpen     *ui.Signal[bool]
+	teamOpen     *ui.Signal[bool]
 	cleanupMenus map[string]*ui.Signal[bool]
 	busy         bool        // a change is on its way; one at a time, as each builds on the last
 	form         *scriptForm // the script being edited or added
@@ -76,7 +77,7 @@ func (a *App) openProjectSettings(e *Env, id string) {
 	} else {
 		a.projectPage = &projectSettings{
 			env: e.ID(), id: id, title: ui.NewSignal(p.Title),
-			modelOpen: ui.NewSignal(false), modelQuery: ui.NewSignal(""), modeOpen: ui.NewSignal(false),
+			modelOpen: ui.NewSignal(false), modelQuery: ui.NewSignal(""), modeOpen: ui.NewSignal(false), teamOpen: ui.NewSignal(false),
 			cleanupMenus: map[string]*ui.Signal[bool]{},
 		}
 	}

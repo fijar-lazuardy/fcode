@@ -216,6 +216,7 @@ type ThreadInfo struct {
 	ParsedModel     ModelSelection  `json:"-"` // decoded once here
 	RuntimeMode     string          `json:"runtimeMode"`
 	InteractionMode string          `json:"interactionMode"`
+	AgentTeamID     string          `json:"agentTeamId"` // "" for none
 
 	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
 }

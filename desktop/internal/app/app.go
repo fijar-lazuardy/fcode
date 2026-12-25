@@ -126,30 +126,32 @@ type App struct {
 	modes           map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
 	modeChanges     map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
 	permissions     *ui.Signal[bool]                         // the permissions menu is open
-	planOpen        map[string]bool                          // long plans shown whole, by env/item id
-	noticesSeen     map[string]string                        // the notice dismissed of each kind, by pageNotice.kind
-	bannerOpen      string                                   // the banner message shown whole
-	implementing    map[string]bool                          // plan ids sent to be implemented
-	modelCommands   map[string]string                        // command id of the last model pick, per draft key
-	modelSeqs       map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
-	workspaces      map[string]*workspaceChoice              // where a new thread runs, per draft key
-	attachments     map[string][]attachment                  // files per draft key
-	uploads         map[string]uploading                     // files on their way, by draft key
-	images          map[string]*imageState                   // decoded chat images, by env/attachment id
-	openWork        map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
-	places          map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
-	filesOver       *ui.Signal[bool]                         // files are dragged over the window
-	showPreview     bool                                     // render the draft as Markdown below the composer
-	gitPanels       map[string]*gitPanel                     // git operations state per thread workspace
-	prPanels        map[string]*prPanel                      // pull request browser state per project
-	issuePanels     map[string]*issuePanel                   // issue browser state per project
-	draftIssues     map[string][]*issueDetail                // issues a new thread is to be linked to, per draft key; not saved
-	issueTrackerUI  map[string]*itSettings                   // issue-tracker connect/bind state per env
-	rightPanelOpen  map[string]bool                          // changes panel open per thread (gitPanelKey)
-	rightPanelW     *ui.Signal[float32]                      // changes panel width the user chose
-	rename          threadEdit                               // sidebar title being edited
-	confirmDelete   []string                                 // sidebar item ids of the threads the delete dialog asks about
-	deleting        *ui.Signal[bool]                         // the delete dialog is open
+	teams           map[string]string                        // team picked for a new thread, per draft key; "" is none
+	teamMenu        *ui.Signal[bool]
+	planOpen        map[string]bool             // long plans shown whole, by env/item id
+	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
+	bannerOpen      string                      // the banner message shown whole
+	implementing    map[string]bool             // plan ids sent to be implemented
+	modelCommands   map[string]string           // command id of the last model pick, per draft key
+	modelSeqs       map[string]int              // the thread's stream has that pick from here on; 0 until the server answers
+	workspaces      map[string]*workspaceChoice // where a new thread runs, per draft key
+	attachments     map[string][]attachment     // files per draft key
+	uploads         map[string]uploading        // files on their way, by draft key
+	images          map[string]*imageState      // decoded chat images, by env/attachment id
+	openWork        map[string]*openWork        // timeline work rows the user opened, by env/thread/item id
+	places          map[string]*timelinePlace   // where each timeline was scrolled to, by env/thread id
+	filesOver       *ui.Signal[bool]            // files are dragged over the window
+	showPreview     bool                        // render the draft as Markdown below the composer
+	gitPanels       map[string]*gitPanel        // git operations state per thread workspace
+	prPanels        map[string]*prPanel         // pull request browser state per project
+	issuePanels     map[string]*issuePanel      // issue browser state per project
+	draftIssues     map[string][]*issueDetail   // issues a new thread is to be linked to, per draft key; not saved
+	issueTrackerUI  map[string]*itSettings      // issue-tracker connect/bind state per env
+	rightPanelOpen  map[string]bool             // changes panel open per thread (gitPanelKey)
+	rightPanelW     *ui.Signal[float32]         // changes panel width the user chose
+	rename          threadEdit                  // sidebar title being edited
+	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
+	deleting        *ui.Signal[bool]            // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
 	picks           threadPicks
@@ -223,6 +225,8 @@ func New(opts Options) *App {
 		find:            findState{query: ui.NewSignal("")},
 		drafts:          map[string]*ui.Signal[string]{},
 		permissions:     ui.NewSignal(false),
+		teams:           map[string]string{},
+		teamMenu:        ui.NewSignal(false),
 		commands:        newCommandPalette(),
 		picker:          pickerState{open: ui.NewSignal(false), query: ui.NewSignal("")},
 		mention:         mentionState{open: ui.NewSignal(false)},

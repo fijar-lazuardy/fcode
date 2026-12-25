@@ -4125,6 +4125,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       prompt: [
         "Act as the review sub-agent for this task.",
         "You have read-only access: change nothing, and give your findings as your answer.",
+        "Use your tools for reading and searching files. Shell commands are refused, so do not try them. If you need the output of one, say which.",
         "Be strict.",
         "Do it.",
       ],
@@ -4134,6 +4135,11 @@ describe("OrchestratorMcpService provider resolution", () => {
       input: { role: "advisor" },
       model: { instanceId: "codex", model: "gpt-5.4" },
       access: "read-only",
+      prompt: [
+        "Act as the advisor sub-agent for this task.",
+        "You have read-only access: change nothing, and give your findings as your answer.",
+        "Do it.",
+      ],
     },
     {
       name: "a named model, still read-only",
@@ -4213,7 +4219,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           }),
           providerSnapshot({
             instanceId: altInstanceId,
-            driver,
+            driver: ProviderDriverKind.make("opencode"),
             model: "codex-alt-model",
             enabled: true,
           }),

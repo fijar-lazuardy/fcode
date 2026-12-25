@@ -120,3 +120,15 @@ func object(raw json.RawMessage) map[string]any {
 	_ = d.Decode(&m)
 	return m
 }
+
+// ProjectTeam is the id of the team new threads of a project lead, its own or
+// the server's. It is "" for none, and may name a team that is gone.
+func (c *Config) ProjectTeam(projectID string) string {
+	raw, own := c.projectEntries[projectID][defaultTeamKey]
+	if !own {
+		return c.DefaultTeam
+	}
+	var id string
+	_ = json.Unmarshal(raw, &id)
+	return id
+}

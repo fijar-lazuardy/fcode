@@ -264,6 +264,9 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
 				server, ok = e.config.NewThreadModel(p)
+				if team, leads := a.currentTeam(e, nil); leads {
+					server, ok = team.Lead, true
+				}
 			}
 		}
 	}

@@ -460,3 +460,27 @@ func TestProjectSettingsErrorShowsOnOfflineSaveFailure(t *testing.T) {
 		t.Fatal("failed override showed as applied")
 	}
 }
+
+func TestProjectChoosesItsTeam(t *testing.T) {
+	h := fullProjectHarness(t, `"projectSettingsFolded":true,"projectSettingsOverrides":{"p1":{"unknownKey":"keep"}},`+strings.Replace(teamsNow, "null", `"m"`, 1), "", "")
+	h.wantControl("Default team: Mixed")
+	if _, ok := h.tt.AccessNamed("Follow server: Team"); ok {
+		t.Fatal("reset button shown while already following server")
+	}
+	h.click("Default team: Mixed")
+	h.click("No team")
+	patch := asMap(h.b.last("server.updateSettings")["patch"])
+	p1 := asMap(asMap(patch["projectSettingsOverrides"])["p1"])
+	if value, own := p1["defaultAgentTeamId"]; !own || value != nil || p1["unknownKey"] != "keep" {
+		t.Fatalf("opting out must be stored as null beside the rest, got %v", p1)
+	}
+	h.wantControl("Default team: No team")
+	h.snapshot("project-team")
+
+	h.click("Follow server: Team")
+	patch = asMap(h.b.last("server.updateSettings")["patch"])
+	if _, own := asMap(asMap(patch["projectSettingsOverrides"])["p1"])["defaultAgentTeamId"]; own {
+		t.Fatalf("still its own: %v", patch)
+	}
+	h.wantControl("Default team: Mixed")
+}

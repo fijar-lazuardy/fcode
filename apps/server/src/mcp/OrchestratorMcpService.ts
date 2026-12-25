@@ -1,4 +1,5 @@
 import {
+  type ProviderDriverKind,
   AgentTeamRole,
   CommandId,
   type RunId,
@@ -172,6 +173,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly driver: ProviderDriverKind;
 }
 
 type TerminalTaskStatus = Extract<
@@ -1837,6 +1839,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      driver: provider.driver,
     };
   });
 
@@ -3072,7 +3075,7 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input, assignment),
+              task: taskPrompt(input, { ...assignment, driver: target.driver }),
               title: input.title ?? taskTitle(input.task),
               modelSelection: target.modelSelection,
               runtimeMode,

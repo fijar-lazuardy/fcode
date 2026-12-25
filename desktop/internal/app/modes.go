@@ -44,7 +44,7 @@ type modeChange struct {
 }
 
 // changeMode sends one mode command; the controls stay off until it is through.
-func (a *App) changeMode(e *Env, threadID, typ, field, value, failed string) {
+func (a *App) changeMode(e *Env, threadID, typ, field string, value any, failed string) {
 	key := e.ID() + "/" + threadID
 	ch := &modeChange{}
 	a.modeChanges[key] = ch
@@ -60,7 +60,7 @@ func (a *App) changeMode(e *Env, threadID, typ, field, value, failed string) {
 			} else {
 				a.toast = failed + friendly(err)
 			}
-			err = errors.New("the thread's mode did not change. " + friendly(err))
+			err = errors.New("the thread's settings did not change. " + friendly(err))
 		} else {
 			var res struct {
 				Sequence int `json:"sequence"`

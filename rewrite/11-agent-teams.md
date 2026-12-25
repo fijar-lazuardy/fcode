@@ -15,8 +15,8 @@ and read its section under Chunks.
 | 2a    | Team contracts, settings and project default                          | done  |
 | 2b    | Thread team id; role lookup in `delegate_task`; capabilities          | done  |
 | 3a    | Desktop: Teams page and editor                                        | done  |
-| 3b    | Desktop: project default and composer picker                          | next  |
-| 4a    | Eval cases, failing first                                             |       |
+| 3b    | Desktop: project default and composer picker                          | done  |
+| 4a    | Eval cases, failing first                                             | next  |
 | 4b    | Lead instructions for every enabled provider                          |       |
 | 5a    | Server: `team_brief`, the gate, caps, approve, edit and skip commands |       |
 | 5b    | Desktop: brief card                                                   |       |
@@ -37,7 +37,9 @@ use the shell, and call `delegate_task`.
 - **Claude: proven.** The read worked. Edit and shell tools were gone, and `delegate_task` was denied.
 - **Codex: not run end to end.** The CLI is not logged in on this machine. Its own sandbox, run
   with `codex sandbox`, refused a shell write in `read-only` and allowed it in `workspace-write`.
-- **Antigravity: not run.** The account was out of quota. Only the policy is unit-tested.
+- **Antigravity: proven**, through real team roles. Hydrogen wrote its file as implementer. As a
+  read-only planner, Neon could read; its edit and its shell command were refused. It then ended its
+  turn with no answer, so read-only workers are now told that shell commands are refused.
 - **OpenCode: not run.** Rules are unit-tested for both versions. An external OpenCode server runs its
   tools on its own machine, silently in that machine's copy if the path exists there, and gets none of
   our tools, so it cannot lead. Use a local OpenCode on the machine that runs the server.
@@ -167,8 +169,9 @@ output, and the lead can rerun them.
 - A role row warns when its provider is disabled or signed out, its model is gone, or read-only is not
   enforced there. A role can be left empty; the lead then does that work itself.
 - **Project settings**: use the global default, another team, or none.
-- **Composer**: a team picker beside the model picker. Picking a team sets the thread's model to the
-  team's lead; changing the model afterwards changes only this thread's lead.
+- **Composer**: a team picker beside the permissions. A new thread starts on its team's lead, unless
+  you pick another model. Choosing a team in an existing thread moves it to that team's lead. Worker
+  threads have no picker.
 - **Thread**: the brief card, the steps in Fixed flow, and role and model on each child row.
 
 ## Chunks

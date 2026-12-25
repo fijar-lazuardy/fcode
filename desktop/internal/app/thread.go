@@ -562,6 +562,8 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 	}
 	model, ok := a.currentModel(e, nil)
 	modes, _, _ := a.currentModes(e, nil)
+	team, leads := a.currentTeam(e, nil)
+	knowsTeams := e.config.HasAgentTeams()
 	e.unlock()
 	strategy, err := a.workspaceStrategy(a.draftKey(e))
 	switch {
@@ -581,6 +583,13 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		"title": titleFrom(named), "generateTitle": true, "modelSelection": model,
 		"runtimeMode": modes.RuntimeMode, "interactionMode": modes.InteractionMode,
 		"workspaceStrategy": strategy,
+	}
+	if knowsTeams {
+		// The team shown, also when it is the default: that could change on the way.
+		payload["agentTeamId"] = nil
+		if leads {
+			payload["agentTeamId"] = team.ID
+		}
 	}
 	envID, projectID := e.ID(), project.ID
 	draftKey := a.draftKey(e)
@@ -607,6 +616,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		if err == nil {
 			delete(a.models, envID+"/new/"+projectID)
 			delete(a.modes, envID+"/new/"+projectID)
+			delete(a.teams, envID+"/new/"+projectID)
 			a.linkIssues(e, threadID, text, issues)
 		} else {
 			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
