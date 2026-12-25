@@ -29,7 +29,7 @@ stage ends in a commit with its checks passing.
 | 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                        | done  |
 | 4     | fcode names, app ids and links                                                                  | done  |
 | 5     | Icons                                                                                           | done  |
-| 6     | Teams groundwork                                                                                |       |
+| 6     | Teams groundwork                                                                                | done  |
 | 7     | Team picker                                                                                     |       |
 | 8     | Brief card                                                                                      |       |
 | 9     | Steps, verdicts and child rows                                                                  |       |

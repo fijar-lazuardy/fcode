@@ -21,6 +21,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
+  keepUnknownOverrideKeys,
 } from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
@@ -1229,16 +1230,6 @@ export const ProjectSettingsOverrides = Schema.Struct({
   ),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
-
-// Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
-export const keepUnknownOverrideKeys = <Entry extends Schema.Struct<Schema.Struct.Fields>>(
-  entry: Entry,
-): Schema.Codec<
-  Entry["Type"],
-  Entry["Encoded"],
-  Entry["DecodingServices"],
-  Entry["EncodingServices"]
-> => Schema.StructWithRest(entry, [Schema.Record(Schema.String, Schema.Unknown)]);
 
 /** True if null stores an override; otherwise null removes it. */
 export function isNullableProjectSettingsOverride(key: ProjectScopedServerSettingKey): boolean {

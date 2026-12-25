@@ -1,4 +1,5 @@
 import {
+  AgentTeamId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -50,6 +51,7 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   startThreadTurn,
+  updateThreadMetadata,
 } from "./commands.ts";
 
 const layerTestRandom = Layer.succeed(
@@ -258,6 +260,75 @@ describe("V2 environment commands", () => {
           threadId: v2ThreadId,
           scopeId,
           checkpointId,
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each([{ agentTeamId: AgentTeamId.make("team") }, { agentTeamId: null }, {}])(
+    "sends a team id that is set, null or absent as it is: %j",
+    (team) =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const launches: OrchestrationV2ThreadLaunchInput[] = [];
+        const supervisor = yield* makeSupervisor({ commands, projects: [], launches });
+
+        yield* updateThreadMetadata({
+          commandId: CommandId.make("team"),
+          threadId: v2ThreadId,
+          title: "Team",
+          ...team,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        yield* startThreadTurn({
+          commandId: CommandId.make("launch-team"),
+          threadId: v2ThreadId,
+          message: {
+            messageId: MessageId.make("message-team"),
+            role: "user",
+            text: "Start",
+            attachments: [],
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          bootstrap: {
+            createThread: {
+              projectId: ProjectId.make("project-1"),
+              title: "Thread",
+              modelSelection: v2Projection.thread.modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              createdAt: "2026-06-20T00:00:00.000Z",
+              ...team,
+            },
+          },
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+        for (const sent of [commands[0]!, launches[0]!]) {
+          expect("agentTeamId" in sent).toBe("agentTeamId" in team);
+          expect("agentTeamId" in sent ? sent.agentTeamId : undefined).toBe(team.agentTeamId);
+        }
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("dispatches a change of nothing but the team", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+
+      yield* updateThreadMetadata({
+        commandId: CommandId.make("leave-team"),
+        threadId: v2ThreadId,
+        agentTeamId: null,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toEqual([
+        {
+          type: "thread.metadata.update",
+          commandId: "leave-team",
+          threadId: v2ThreadId,
+          agentTeamId: null,
         },
       ]);
     }).pipe(Effect.provide(layerTestRandom)),

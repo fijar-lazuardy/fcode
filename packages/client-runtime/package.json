@@ -459,6 +459,10 @@
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"
     },
+    "./state/agent-teams": {
+      "types": "./src/state/agentTeams.ts",
+      "default": "./src/state/agentTeams.ts"
+    },
     "./state/thread-undo": {
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"

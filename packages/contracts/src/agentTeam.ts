@@ -3,7 +3,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { IsoDateTime, RunId, RuntimeRequestId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  keepUnknownOverrideKeys,
+  RunId,
+  RuntimeRequestId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const AgentTeamId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
@@ -18,39 +24,48 @@ const AgentTeamStep = Schema.Literals(["research", "plan", "implementation", "re
 export const AgentTeamRole = Schema.Literals([...AgentTeamStep.literals, "advisor"]);
 export type AgentTeamRole = typeof AgentTeamRole.Type;
 
-const AgentTeamMember = Schema.Struct({
-  modelSelection: ModelSelection,
-  /** Added to every task this role is given. */
-  instructions: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_000))),
-});
+// Teams are replaced whole, so an older client must send back what a newer server added.
+const AgentTeamMember = keepUnknownOverrideKeys(
+  Schema.Struct({
+    modelSelection: ModelSelection,
+    /** Added to every task this role is given. */
+    instructions: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_000))),
+  }),
+);
 export type AgentTeamMember = typeof AgentTeamMember.Type;
 
-export const AgentTeam = Schema.Struct({
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
-  lead: ModelSelection,
-  /** A role left out is work the lead does itself. */
-  roles: Schema.Struct({
-    research: Schema.optionalKey(AgentTeamMember),
-    plan: Schema.optionalKey(AgentTeamMember),
-    implementation: Schema.optionalKey(AgentTeamMember),
-    review: Schema.optionalKey(AgentTeamMember),
-    advisor: Schema.optionalKey(AgentTeamMember),
-  } satisfies Record<AgentTeamRole, unknown>),
-  /** Auto lets the lead choose the steps; Fixed holds it to `steps`. */
-  flow: Schema.Literals(["auto", "fixed"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
-  ),
-  steps: Schema.Array(AgentTeamStep)
-    .check(Schema.isUnique())
-    .pipe(Schema.withDecodingDefault(Effect.succeed([...AgentTeamStep.literals]))),
-  planApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  maxParallel: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
-    Schema.withDecodingDefault(Effect.succeed(4)),
-  ),
-  maxReviewRounds: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).pipe(
-    Schema.withDecodingDefault(Effect.succeed(2)),
-  ),
-});
+/** Auto lets the lead choose the steps; Fixed holds it to `steps`. */
+export const AgentTeamFlow = Schema.Literals(["auto", "fixed"]).pipe(
+  Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+);
+
+export const AgentTeam = keepUnknownOverrideKeys(
+  Schema.Struct({
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+    lead: ModelSelection,
+    /** A role left out is work the lead does itself. */
+    roles: keepUnknownOverrideKeys(
+      Schema.Struct({
+        research: Schema.optionalKey(AgentTeamMember),
+        plan: Schema.optionalKey(AgentTeamMember),
+        implementation: Schema.optionalKey(AgentTeamMember),
+        review: Schema.optionalKey(AgentTeamMember),
+        advisor: Schema.optionalKey(AgentTeamMember),
+      } satisfies Record<AgentTeamRole, unknown>),
+    ),
+    flow: AgentTeamFlow,
+    steps: Schema.Array(AgentTeamStep)
+      .check(Schema.isUnique())
+      .pipe(Schema.withDecodingDefault(Effect.succeed([...AgentTeamStep.literals]))),
+    planApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+    maxParallel: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
+      Schema.withDecodingDefault(Effect.succeed(4)),
+    ),
+    maxReviewRounds: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).pipe(
+      Schema.withDecodingDefault(Effect.succeed(2)),
+    ),
+  }),
+);
 export type AgentTeam = typeof AgentTeam.Type;
 
 const decodeEntry = Schema.decodeUnknownOption(Schema.Tuple([AgentTeamId, AgentTeam]));

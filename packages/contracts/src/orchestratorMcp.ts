@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
-  AgentTeam,
+  AgentTeamFlow,
   AgentTeamBriefContent,
   AgentTeamReviewVerdict,
   AgentTeamRole,
@@ -725,7 +725,7 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   team: Schema.optional(
     Schema.Struct({
       name: Schema.String,
-      flow: AgentTeam.fields.flow,
+      flow: AgentTeamFlow,
       roles: Schema.Array(
         Schema.Struct({
           role: AgentTeamRole,
