@@ -139,6 +139,9 @@ func segmented(selected *ui.Signal[int], labels ...string) *ui.ChoiceElement {
 		}
 		return style.Background(style.Palette.SurfaceHover)
 	}))
+	for i := range labels {
+		s.Choice(i).Style(style.Padding(4, 8))
+	}
 	return s
 }
 
