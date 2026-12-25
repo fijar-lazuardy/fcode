@@ -110,6 +110,10 @@ A banner under the thread's header says when the selected model's provider is si
 
 Open an issue from the thread's header and press **Start thread**. A new thread opens with the issue's key, title and link in the message box, for you to edit and send. Keep the link in the message to have the thread linked to the issue.
 
+## Review a pull request
+
+Open a pull request from the thread's header to see its overview or switch to **Changes** for its diff. Click a line number to draft a comment that goes with your next review, reply to or resolve review threads, and edit labels or reviewers where the host allows it. **Fix…** on a review thread or failing check copies it into this thread's message box or a new thread's, for you to edit and send. Stacks are not shown here.
+
 ## Quote a reply
 
 Select text in an agent's reply and press **Quote in your message**. The quote goes above your message, with room for a comment on it. You can add several, also from different replies, and send them with or without a message of your own.

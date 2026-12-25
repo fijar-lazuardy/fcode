@@ -60,10 +60,12 @@ type prPanel struct {
 	// Action menu and merge-method picker.
 	actionMenuOpen bool
 	mergeMenuOpen  *ui.Signal[bool]
+
+	prReview
 }
 
 func newPRPanel() *prPanel {
-	return &prPanel{
+	pp := &prPanel{
 		open:             ui.NewSignal(false),
 		stateIdx:         ui.NewSignal(0),
 		scroll:           ui.NewScrollState(),
@@ -72,6 +74,8 @@ func newPRPanel() *prPanel {
 		reviewBody:       ui.NewSignal(""),
 		mergeMenuOpen:    ui.NewSignal(false),
 	}
+	pp.startReview()
+	return pp
 }
 
 type prActor struct {
@@ -141,6 +145,8 @@ type prListResult struct {
 }
 
 type prDetail struct {
+	Provider     string    `json:"provider"`
+	Viewer       string    `json:"viewer"`
 	Repository   string    `json:"repository"`
 	Number       int       `json:"number"`
 	Title        string    `json:"title"`
@@ -174,16 +180,27 @@ type prReviewCapabilities struct {
 }
 
 type prCapabilities struct {
+	Diff         bool                 `json:"diff"`
+	Labels       bool                 `json:"labels"`
+	Reviewers    prReviewerCaps       `json:"reviewers"`
 	Comment      bool                 `json:"comment"`
 	Actions      []string             `json:"actions"`
 	MergeMethods []string             `json:"mergeMethods"`
 	Review       prReviewCapabilities `json:"review"`
 }
 
+type prReviewerCaps struct {
+	Request        bool `json:"request"`
+	ListCandidates bool `json:"listCandidates"`
+}
+
 type prViewerPermissions struct {
-	Actions  []string `json:"actions"`
-	Comment  bool     `json:"comment"`
-	Verdicts []string `json:"verdicts"`
+	Resolve          bool     `json:"resolve"`
+	RequestReviewers bool     `json:"requestReviewers"`
+	Labels           *bool    `json:"labels"` // allowed unless false
+	Actions          []string `json:"actions"`
+	Comment          bool     `json:"comment"`
+	Verdicts         []string `json:"verdicts"`
 }
 
 type prMergeCapabilities struct {
@@ -215,6 +232,11 @@ type prActivity struct {
 	Comments     []prComment `json:"comments"`
 	CommentCount int         `json:"commentCount"`
 	Commits      []prCommit  `json:"commits"`
+
+	ReviewThreads    []prThread `json:"reviewThreads"`
+	OverviewThreads  []prThread `json:"overviewThreads"`
+	CommentsCut      bool       `json:"commentsTruncated"`
+	ReviewThreadsCut bool       `json:"reviewThreadsTruncated"`
 }
 
 var prStateFilters = []string{"open", "all", "closed", "merged"}
@@ -345,9 +367,8 @@ func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp.detailLoading = true
 	pp.activity = nil
 	pp.writeErr = ""
-	pp.commentDraft.Set("")
+	pp.startReview()
 	pp.reviewOpen = false
-	pp.reviewBody.Set("")
 	pp.actionMenuOpen = false
 	pp.mergeMenuOpen.Set(false)
 	a.refreshPRDetail(e, projectID)
@@ -408,6 +429,7 @@ func (a *App) refreshPRDetail(e *Env, projectID string) {
 			return
 		}
 		pp.detail = &res
+		a.followPRHead(e, projectID)
 	})
 	a.loadPRActivity(e, projectID, ref)
 }
@@ -415,64 +437,48 @@ func (a *App) refreshPRDetail(e *Env, projectID string) {
 // addPRComment posts a conversation comment on the open PR, then refreshes it.
 func (a *App) addPRComment(e *Env, projectID, body string) {
 	pp := a.getPRPanel(e, projectID)
-	if pp.selected == nil || pp.writing {
-		return
-	}
-	pp.writing = true
-	pp.writeErr = ""
-	key := pp.selected.key()
-	payload := prRef(pp.selected)
-	payload["body"] = body
-	later(a, func(ctx context.Context) (struct{}, error) {
-		_, err := e.backend.Call(ctx, "pullRequests.comment", payload)
-		return struct{}{}, err
-	}, func(_ struct{}, err error) {
-		pp.writing = false
-		if pp.selected.key() != key {
-			return
-		}
-		if err != nil {
-			pp.writeErr = friendly(err)
-			return
-		}
-		pp.commentDraft.Set("")
-		a.refreshPRDetail(e, projectID)
+	draft := pp.commentDraft
+	a.postPR(e, projectID, prPost{
+		tag: "pullRequests.comment", fields: map[string]any{"body": body},
+		count: func(act *prActivity) int { return act.countComments(pp.viewer(), "issue-comment", body) },
+		done:  func() { draft.Set("") },
 	})
 }
 
 // submitPRReview posts a review (approve / request-changes / comment) with an
-// optional body, then refreshes the PR.
+// optional body and the comments written on lines, then refreshes the PR.
 func (a *App) submitPRReview(e *Env, projectID, verdict, body string) {
 	pp := a.getPRPanel(e, projectID)
-	if pp.selected == nil || pp.writing {
-		return
+	draft, lines := pp.draft, pp.draft.written()
+	comments := make([]any, len(lines))
+	for i, l := range lines {
+		comments[i] = l.wire()
 	}
-	pp.writing = true
-	pp.writeErr = ""
-	key := pp.selected.key()
-	payload := prRef(pp.selected)
-	payload["verdict"] = verdict
-	payload["body"] = body
-	payload["comments"] = []any{}
+	fields := map[string]any{"verdict": verdict, "body": body, "comments": comments}
 	if pp.detail != nil && pp.detail.HeadSha != "" {
-		payload["expectedHeadSha"] = pp.detail.HeadSha
+		fields["expectedHeadSha"] = pp.detail.HeadSha
 	}
-	later(a, func(ctx context.Context) (struct{}, error) {
-		_, err := e.backend.Call(ctx, "pullRequests.submitReview", payload)
-		return struct{}{}, err
-	}, func(_ struct{}, err error) {
-		pp.writing = false
-		if pp.selected.key() != key {
-			return
+	post := prPost{tag: "pullRequests.submitReview", fields: fields, done: func() {
+		draft.review.Set("")
+		draft.lines = nil
+		if pp.draft == draft {
+			pp.reviewOpen = false
 		}
-		if err != nil {
-			pp.writeErr = friendly(err)
-			return
+	}}
+	// An approval without a word can only be told from another's by its author.
+	if viewer := pp.viewer(); viewer != "" || !blank(body) || len(lines) > 0 {
+		post.count = func(act *prActivity) int {
+			n := 0
+			if viewer != "" || !blank(body) {
+				n = act.countComments(viewer, "review", body)
+			}
+			for _, l := range lines {
+				n += act.countReplies(viewer, func(t prThread) bool { return t.Path == l.path }, l.text.Peek())
+			}
+			return n
 		}
-		pp.reviewOpen = false
-		pp.reviewBody.Set("")
-		a.refreshPRDetail(e, projectID)
-	})
+	}
+	a.postPR(e, projectID, post)
 }
 
 // runPRAction performs a pull-request action (merge/close/reopen/ready/draft),
@@ -725,7 +731,13 @@ func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEn
 		ui.Show(func() bool { return url() != "" }, func() {
 			iconButton(iconEye, "Open in browser").OnClick(func() { c.OpenURL(url()) })
 		})
+		iconButton(iconRefresh, "Refresh").OnClick(a.do(func() { a.rereadPR(e, projectID) }))
 		iconButton(iconX, "Close").OnClick(func() { pp.open.Set(false) })
+	})
+
+	unsent := live(a, func() string { return pp.writeErr })
+	ui.Show(func() bool { return unsent() != "" }, func() {
+		ui.Text(unsent).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 	})
 
 	failure := live(a, func() string { return pp.detailErr })
@@ -733,7 +745,7 @@ func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEn
 		ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 	}, func() {
 		ui.Show(live(a, func() bool { return pp.detail != nil }), func() {
-			a.prDetailBody(e, pp, projectID)
+			a.prDetailTabs(e, pp, projectID)
 		}, func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				prStateIcon(entry.State, entry.IsDraft)
@@ -751,14 +763,7 @@ type prStatus struct {
 
 // prDetailBody shows the loaded detail. A refresh replaces it, so everything
 // follows it in bindings and what is typed or scrolled stays.
-func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string) {
-	last := pp.detail // shown until the body of a closed detail goes
-	d := live(a, func() *prDetail {
-		if pp.detail != nil {
-			last = pp.detail
-		}
-		return last
-	})
+func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	status := func() prStatus { return prStatus{d().State, d().IsDraft} }
 	// optional shows text while there is any.
 	optional := func(text func() string, attrs ...style.Attr) {
@@ -809,27 +814,14 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string) {
 
 			a.prActionControls(e, pp, projectID, d)
 
-			ui.Show(func() bool { return len(d().Labels) > 0 }, func() {
-				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-					ui.For(func() []prLabel { return d().Labels }, func(l prLabel) string { return l.Name }, prLabelChip)
-				})
-			})
-
-			ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
-				ui.Column().Style(style.Gap(4)).Children(func() {
-					sectionLabel("Reviewers")
-					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						ui.For(func() []prActor { return d().Reviewers }, func(r prActor) string { return r.Login }, func(r prActor) {
-							ui.Text(r.label()).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
-						})
-					})
-				})
-			})
+			a.prLabels(e, pp, projectID, d)
+			a.prReviewers(e, pp, projectID, d)
 
 			ui.Show(func() bool { return len(d().Checks) > 0 }, func() {
 				ui.Column().Style(style.Gap(4)).Children(func() {
 					sectionLabel("Checks")
-					ui.For(func() []checkLine { return checkLines(d().Checks) }, func(ck checkLine) int { return ck.index }, prCheckRow)
+					ui.For(func() []checkLine { return checkLines(d().Checks) }, func(ck checkLine) int { return ck.index },
+						func(ck checkLine) { a.prCheckRow(e, pp, projectID, ck) })
 				})
 			})
 
@@ -843,13 +835,8 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string) {
 				})
 			})
 
+			a.prThreads(e, pp, projectID, d)
 			a.prConversation(pp)
-
-			failure := live(a, func() string { return pp.writeErr })
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-			})
-
 			a.prReviewComposer(e, pp, projectID, d)
 			a.prCommentBox(e, pp, projectID, d)
 		})
@@ -924,6 +911,7 @@ func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *
 				})
 			})
 			ui.Show(open, func() {
+				a.prLineDrafts(pp, d)
 				ui.TextAreaBase(pp.reviewBody).
 					Placeholder("Leave a review comment (optional)…").Lines(2, 8).Disabled(writing)
 				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
@@ -935,8 +923,7 @@ func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *
 							button = ui.PrimaryButton[string]
 						}
 						button(verdictLabel(verdict)).Disabled(func() bool {
-							// a plain comment review needs a body
-							return writing() || verdict == "comment" && strings.TrimSpace(pp.reviewBody.Get()) == ""
+							return writing() || !d().reviewSays(verdict, pp.reviewBody.Get(), pp.draft.count())
 						}).OnClick(a.do(func() { a.submitPRReview(e, projectID, verdict, pp.reviewBody.Peek()) }))
 					})
 				})
@@ -973,9 +960,12 @@ func (a *App) prConversation(pp *prPanel) {
 		if pp.activity == nil {
 			return nil
 		}
-		lines := make([]commentLine, len(pp.activity.Comments))
-		for i, cm := range pp.activity.Comments {
-			lines[i] = commentLine{cm.ID, cm.Author.label(), prCommentKindLabel(cm), deref(cm.Path), cm.Body}
+		inThread := pp.activity.threadComments()
+		var lines []commentLine
+		for _, cm := range pp.activity.Comments {
+			if !inThread[cm.ID] {
+				lines = append(lines, commentLine{cm.ID, cm.Author.label(), prCommentKindLabel(cm), deref(cm.Path), cm.Body})
+			}
 		}
 		return lines
 	})
@@ -984,6 +974,9 @@ func (a *App) prConversation(pp *prPanel) {
 			ui.DynamicOn(func() int { return len(comments()) }, func(n int) { sectionLabel(fmt.Sprintf("Conversation (%d)", n)) })
 			ui.For(comments, func(cm commentLine) string { return cm.id }, a.prCommentRow)
 		})
+	})
+	ui.Show(live(a, func() bool { return pp.activity != nil && (pp.activity.CommentsCut || pp.activity.ReviewThreadsCut) }), func() {
+		prNote("Some comments are left out. Open the pull request in your browser to see them all.")
 	})
 }
 
@@ -1137,6 +1130,7 @@ func actionLabel(action string) string {
 type checkLine struct {
 	index             int
 	name, status, url string
+	description       string
 	required          bool
 }
 
@@ -1144,20 +1138,29 @@ func checkLines(checks []prCheck) []checkLine {
 	var lines []checkLine
 	for i, ck := range checks {
 		if !ck.Placeholder {
-			lines = append(lines, checkLine{i, ck.Name, ck.Status, deref(ck.URL), ck.Required})
+			lines = append(lines, checkLine{i, ck.Name, ck.Status, deref(ck.URL), deref(ck.Description), ck.Required})
 		}
 	}
 	return lines
 }
 
-func prCheckRow(ck checkLine) {
+func (a *App) prCheckRow(e *Env, pp *prPanel, projectID string, ck checkLine) {
 	c := ui.Current()
+	failed := ck.status == "failure"
 	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(3, 4)).Children(func() {
 		icon, color := checkStatusIcon(ck.status)
 		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(color))
-		ui.Text(ck.name).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+			ui.Text(ck.name).Style(style.FontSize(12), style.SingleLine(true))
+			if failed && !blank(ck.description) {
+				ui.Text(ck.description).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			}
+		})
 		if ck.required {
 			ui.Text("required").Style(style.FontSize(10), style.TextColor(pal.subtle))
+		}
+		if failed {
+			a.prFixMenu(e, pp, projectID, "Fix…", "Fix "+ck.name, func() []string { return []string{ck.prompt()} })
 		}
 		if ck.url != "" {
 			iconButton(iconEye, "Open check").OnClick(func() { c.OpenURL(ck.url) })

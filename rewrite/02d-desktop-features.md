@@ -79,7 +79,7 @@ Each item has my first-pass verdict: **K** = keep, **M** = maybe/later, **D** = 
 
 - [x] **M** Link a PR to a thread / show it on the thread (link and unlink in the thread details)
 - [x] PR browser in the thread header: list, state and author filters, detail, checks, comments, reviews, merge/close — see [05](05-pr-review-actions.md)
-- [ ] **D** Rest of the PR page: line comments, editing labels and reviewers, stacks
+- [x] Line comments, review threads, editing labels and reviewers, fix in thread (stacks are left out)
 
 ## 7. Issues page
 
