@@ -315,6 +315,10 @@
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"
     },
+    "./state/phoneNotifications": {
+      "types": "./src/state/phoneNotifications.ts",
+      "default": "./src/state/phoneNotifications.ts"
+    },
     "./state/peerPairingCode": {
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"

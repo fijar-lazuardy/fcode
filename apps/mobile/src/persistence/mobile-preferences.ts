@@ -117,12 +117,26 @@ const WorkspaceSelections = Schema.Struct({
 });
 export type WorkspaceSelections = typeof WorkspaceSelections.Type;
 
+/** This phone's choices for push notifications, and what it has told others about them. */
+const PhoneNotificationPreferences = Schema.Struct({
+  enabled: Schema.Boolean,
+  needsYou: Schema.Boolean,
+  finished: Schema.Boolean,
+  failed: Schema.Boolean,
+  /** Environments that may still hold this phone's registration. */
+  servers: Schema.Array(Schema.String),
+  /** Firebase may still hold a token for this install, so turning off deletes it. */
+  hasToken: Schema.Boolean,
+});
+export type PhoneNotificationPreferences = typeof PhoneNotificationPreferences.Type;
+
 const PullRequestActivityVisibility = Schema.Struct({
   bots: Schema.Boolean,
   resolved: Schema.Boolean,
 });
 export type PullRequestActivityVisibility = typeof PullRequestActivityVisibility.Type;
 
+const isPhoneNotificationPreferences = Schema.is(PhoneNotificationPreferences);
 const isThreadListFilters = Schema.is(ThreadListFilters);
 const isPullRequestActivityVisibility = Schema.is(PullRequestActivityVisibility);
 const isWorkspaceSelections = Schema.is(WorkspaceSelections);
@@ -181,6 +195,7 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  readonly phoneNotifications?: PhoneNotificationPreferences;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -266,6 +281,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    phoneNotifications?: PhoneNotificationPreferences;
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -413,6 +429,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
     preferences.pullRequestListFilters = parsed.pullRequestListFilters;
+  }
+  if (isPhoneNotificationPreferences(parsed.phoneNotifications)) {
+    preferences.phoneNotifications = parsed.phoneNotifications;
   }
   if (isWorkspaceSelections(parsed.workspaceSelections)) {
     preferences.workspaceSelections = parsed.workspaceSelections;

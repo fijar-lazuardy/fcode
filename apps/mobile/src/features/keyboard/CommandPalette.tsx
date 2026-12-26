@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   Text as NativeText,
   TextInput,
@@ -357,6 +358,15 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsArchive"),
       },
     ];
+    if (Platform.OS === "android") {
+      actions.push({
+        key: "notifications",
+        kind: "action",
+        title: gt("Notifications"),
+        searchTerms: ["push", "alerts", "firebase"],
+        run: () => openSettings(navigation, "SettingsNotifications"),
+      });
+    }
     if (anyServerSupportsTeams(serverConfigs)) {
       actions.push({
         key: "teams",

@@ -40,6 +40,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg("reorder", { $context: "settings search keyword" }),
     msg("hide tabs", { $context: "settings search keyword" }),
   ],
+  SettingsNotifications: [
+    msg("push", { $context: "settings search keyword" }),
+    msg("alerts", { $context: "settings search keyword" }),
+    msg("approval", { $context: "settings search keyword" }),
+    "firebase",
+  ],
   SettingsKeyboard: [
     msg("return key", { $context: "settings search keyword" }),
     msg("send message", { $context: "settings search keyword" }),

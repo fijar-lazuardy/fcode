@@ -225,6 +225,9 @@ function useSettingsIndexSections(): SettingsListSection[] {
         ...(navigationCustomizationAvailable()
           ? [page("SettingsNavigation", "line.3.horizontal", gt("Navigation tabs"))]
           : []),
+        ...(Platform.OS === "android"
+          ? [page("SettingsNotifications", "bell.badge", gt("Notifications"))]
+          : []),
         page("SettingsKeyboard", "keyboard", gt("Keyboard")),
         page("SettingsVoice", "mic", gt("Voice")),
       ],
