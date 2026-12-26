@@ -28,9 +28,7 @@ type colorScheme struct {
 
 	sidebar      style.Color // sidebar background
 	sidebarHover style.Color
-	sidebarPick  style.Color // the selected sidebar row
 	card         style.Color // composer, cards, popovers
-	message      style.Color // the user's message bubble
 	input        style.Color // field and composer borders
 	subtle       style.Color // third-level text: hints, timestamps
 }
@@ -45,7 +43,8 @@ const defaultPaletteID = "default"
 
 // colorPalettes lists the desktop color palettes in Settings and Command
 // Palette order. Default preserves the stock fcode zinc look; High Contrast
-// maximizes text and surface legibility; the rest match T3's built-in palettes.
+// maximizes text and surface legibility; then come T3's built-in palettes and
+// well-known editor schemes.
 var colorPalettes = []colorPalette{
 	{
 		id:    defaultPaletteID,
@@ -57,7 +56,7 @@ var colorPalettes = []colorPalette{
 			surfacePressed: style.Hex("#e4e4e7"),
 			border:         style.Hex("#e4e4e7"),
 			text:           style.Hex("#18181b"),
-			textMuted:      style.Hex("#71717a"),
+			textMuted:      style.Hex("#62626b"),
 			accent:         style.Oklch(0.488, 0.217, 264),
 			danger:         style.Hex("#dc2626"),
 			warning:        style.Hex("#d97706"),
@@ -65,9 +64,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.RGBA(0, 0, 0, 0.18),
 			sidebar:        style.Hex("#fafafa"),
 			sidebarHover:   style.Hex("#f4f4f5"),
-			sidebarPick:    style.Hex("#ffffff"),
 			card:           style.Hex("#ffffff"),
-			message:        style.Hex("#ebebed"),
 			input:          style.Hex("#d4d4d8"),
 			subtle:         style.Hex("#a1a1aa"),
 		},
@@ -88,9 +85,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Hex("#f5f5f5"),
 			sidebar:        style.Hex("#111111"),
 			sidebarHover:   style.RGBA(255, 255, 255, 0.04),
-			sidebarPick:    style.RGBA(255, 255, 255, 0.07),
 			card:           style.Hex("#111111"),
-			message:        style.Hex("#1e1e1e"),
 			input:          style.RGBA(255, 255, 255, 0.11),
 			subtle:         style.Hex("#737373"),
 		},
@@ -116,9 +111,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Hex("#ffffff"),
 			sidebar:        style.Hex("#edf0f5"),
 			sidebarHover:   style.Hex("#dfe4ee"),
-			sidebarPick:    style.Hex("#ffffff"),
 			card:           style.Hex("#f7f8fb"),
-			message:        style.Hex("#e2e7f2"),
 			input:          style.Hex("#5c6478"),
 			subtle:         style.Hex("#4e5566"),
 		},
@@ -140,9 +133,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Hex("#09090b"),
 			sidebar:        style.Hex("#121218"),
 			sidebarHover:   style.Hex("#20202b"),
-			sidebarPick:    style.Hex("#2a2a38"),
 			card:           style.Hex("#15151c"),
-			message:        style.Hex("#242432"),
 			input:          style.Hex("#787892"),
 			subtle:         style.Hex("#a8a8ba"),
 		},
@@ -166,9 +157,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.Oklch(0.740, 0.065, 336.6),
 			sidebar:        style.Oklch(0.929, 0.031, 322.6),
 			sidebarHover:   style.Oklch(0.958, 0.018, 325.0),
-			sidebarPick:    style.Oklch(0.988, 0.005, 325.6),
 			card:           style.Oklch(0.992, 0.005, 325.6),
-			message:        style.Oklch(0.920, 0.038, 332.6),
 			input:          style.Oklch(0.785, 0.070, 336.6),
 			subtle:         style.Oklch(0.515, 0.095, 325.0),
 		},
@@ -190,9 +179,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Oklch(0.981, 0.004, 301.4),
 			sidebar:        style.Oklch(0.180, 0.019, 322.2),
 			sidebarHover:   style.Oklch(0.245, 0.026, 322.0),
-			sidebarPick:    style.Oklch(0.295, 0.034, 322.0),
 			card:           style.Oklch(0.258, 0.022, 311.8),
-			message:        style.Oklch(0.315, 0.032, 310.0),
 			input:          style.Oklch(0.435, 0.042, 330.0),
 			subtle:         style.Oklch(0.710, 0.032, 318.0),
 		},
@@ -216,9 +203,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.Oklch(0.745, 0.012, 165.0),
 			sidebar:        style.Oklch(0.936, 0.015, 163.6),
 			sidebarHover:   style.Oklch(0.887, 0.027, 165.0),
-			sidebarPick:    style.Oklch(0.988, 0.004, 158.0),
 			card:           style.Oklch(0.992, 0.003, 158.0),
-			message:        style.Oklch(0.891, 0.026, 164.9),
 			input:          style.Oklch(0.785, 0.022, 168.2),
 			subtle:         style.Oklch(0.520, 0.018, 165.0),
 		},
@@ -240,9 +225,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Oklch(0.985, 0.006, 160.0),
 			sidebar:        style.Oklch(0.248, 0.024, 161.5),
 			sidebarHover:   style.Oklch(0.315, 0.036, 160.0),
-			sidebarPick:    style.Oklch(0.365, 0.048, 159.0),
 			card:           style.Oklch(0.262, 0.022, 162.5),
-			message:        style.Oklch(0.345, 0.045, 159.5),
 			input:          style.Oklch(0.480, 0.048, 160.9),
 			subtle:         style.Oklch(0.690, 0.018, 168.0),
 		},
@@ -266,9 +249,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.Oklch(0.745, 0.012, 250.0),
 			sidebar:        style.Oklch(0.939, 0.012, 241.7),
 			sidebarHover:   style.Oklch(0.891, 0.025, 241.9),
-			sidebarPick:    style.Oklch(0.990, 0.002, 242.0),
 			card:           style.Oklch(0.994, 0.002, 242.0),
-			message:        style.Oklch(0.895, 0.023, 241.9),
 			input:          style.Oklch(0.785, 0.024, 252.6),
 			subtle:         style.Oklch(0.520, 0.022, 250.0),
 		},
@@ -290,9 +271,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Oklch(0.985, 0.006, 250.0),
 			sidebar:        style.Oklch(0.242, 0.027, 248.0),
 			sidebarHover:   style.Oklch(0.308, 0.038, 245.5),
-			sidebarPick:    style.Oklch(0.360, 0.048, 244.0),
 			card:           style.Oklch(0.255, 0.025, 249.5),
-			message:        style.Oklch(0.340, 0.046, 244.5),
 			input:          style.Oklch(0.475, 0.044, 244.8),
 			subtle:         style.Oklch(0.685, 0.020, 255.0),
 		},
@@ -316,9 +295,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.Oklch(0.745, 0.012, 42.0),
 			sidebar:        style.Oklch(0.942, 0.012, 50.8),
 			sidebarHover:   style.Oklch(0.895, 0.024, 49.1),
-			sidebarPick:    style.Oklch(0.992, 0.002, 55.0),
 			card:           style.Oklch(0.994, 0.002, 55.0),
-			message:        style.Oklch(0.899, 0.023, 49.2),
 			input:          style.Oklch(0.785, 0.022, 38.7),
 			subtle:         style.Oklch(0.520, 0.020, 40.0),
 		},
@@ -340,9 +317,7 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Oklch(0.985, 0.006, 55.0),
 			sidebar:        style.Oklch(0.246, 0.024, 45.0),
 			sidebarHover:   style.Oklch(0.312, 0.036, 48.5),
-			sidebarPick:    style.Oklch(0.365, 0.048, 50.0),
 			card:           style.Oklch(0.260, 0.022, 43.5),
-			message:        style.Oklch(0.345, 0.048, 50.0),
 			input:          style.Oklch(0.480, 0.044, 49.4),
 			subtle:         style.Oklch(0.690, 0.018, 42.0),
 		},
@@ -366,9 +341,7 @@ var colorPalettes = []colorPalette{
 			scrollbar:      style.Oklch(0.745, 0.014, 305.0),
 			sidebar:        style.Oklch(0.941, 0.015, 300.5),
 			sidebarHover:   style.Oklch(0.893, 0.030, 299.7),
-			sidebarPick:    style.Oklch(0.992, 0.003, 303.0),
 			card:           style.Oklch(0.994, 0.003, 303.0),
-			message:        style.Oklch(0.897, 0.029, 299.8),
 			input:          style.Oklch(0.785, 0.028, 303.7),
 			subtle:         style.Oklch(0.520, 0.025, 305.0),
 		},
@@ -390,11 +363,317 @@ var colorPalettes = []colorPalette{
 			inverseText:    style.Oklch(0.985, 0.006, 300.0),
 			sidebar:        style.Oklch(0.242, 0.038, 294.1),
 			sidebarHover:   style.Oklch(0.305, 0.052, 294.2),
-			sidebarPick:    style.Oklch(0.355, 0.066, 294.2),
 			card:           style.Oklch(0.255, 0.034, 294.8),
-			message:        style.Oklch(0.338, 0.062, 294.2),
 			input:          style.Oklch(0.468, 0.064, 296.3),
 			subtle:         style.Oklch(0.685, 0.024, 302.0),
+		},
+	},
+	{
+		id:    "dracula",
+		label: "Dracula",
+		light: colorScheme{
+			background:     style.Hex("#fffbeb"),
+			surface:        style.Hex("#fffdf5"),
+			surfaceHover:   style.Hex("#f0ecdb"),
+			surfacePressed: style.Hex("#e3dfcc"),
+			border:         style.Hex("#dedac8"),
+			text:           style.Hex("#1f1f1f"),
+			textMuted:      style.Hex("#5a553d"),
+			accent:         style.Hex("#644ac9"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#c0342a"),
+			warning:        style.Hex("#9a4712"),
+			success:        style.Hex("#14710a"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#f3efdd"),
+			sidebarHover:   style.Hex("#eae6d3"),
+			card:           style.Hex("#fffdf5"),
+			input:          style.Hex("#c7c3b0"),
+			subtle:         style.Hex("#6c664b"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#282a36"),
+			surface:        style.Hex("#343746"),
+			surfaceHover:   style.Hex("#3d4052"),
+			surfacePressed: style.Hex("#44475a"),
+			border:         style.Hex("#44475a"),
+			text:           style.Hex("#f8f8f2"),
+			textMuted:      style.Hex("#c3c6da"),
+			accent:         style.Hex("#bd93f9"),
+			accentText:     style.Hex("#282a36"),
+			danger:         style.Hex("#ff6e6e"),
+			warning:        style.Hex("#ffb86c"),
+			success:        style.Hex("#50fa7b"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#21222c"),
+			sidebarHover:   style.Hex("#2c2e3c"),
+			card:           style.Hex("#2f3140"),
+			input:          style.Hex("#565a73"),
+			subtle:         style.Hex("#939ac0"),
+		},
+	},
+	{
+		id:    "nord",
+		label: "Nord",
+		light: colorScheme{
+			background:     style.Hex("#eceff4"),
+			surface:        style.Hex("#f8f9fb"),
+			surfaceHover:   style.Hex("#e0e5ed"),
+			surfacePressed: style.Hex("#d8dee9"),
+			border:         style.Hex("#d8dee9"),
+			text:           style.Hex("#2e3440"),
+			textMuted:      style.Hex("#4c566a"),
+			accent:         style.Hex("#4a6a94"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#a53e48"),
+			warning:        style.Hex("#85601a"),
+			success:        style.Hex("#4a6b35"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#e5e9f0"),
+			sidebarHover:   style.Hex("#dce2ec"),
+			card:           style.Hex("#f8f9fb"),
+			input:          style.Hex("#bcc5d4"),
+			subtle:         style.Hex("#5b6579"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#2e3440"),
+			surface:        style.Hex("#3b4252"),
+			surfaceHover:   style.Hex("#434c5e"),
+			surfacePressed: style.Hex("#4c566a"),
+			border:         style.Hex("#434c5e"),
+			text:           style.Hex("#eceff4"),
+			textMuted:      style.Hex("#cbd2de"),
+			accent:         style.Hex("#88c0d0"),
+			accentText:     style.Hex("#2e3440"),
+			danger:         style.Hex("#e08a92"),
+			warning:        style.Hex("#ebcb8b"),
+			success:        style.Hex("#a3be8c"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#292e39"),
+			sidebarHover:   style.Hex("#343a47"),
+			card:           style.Hex("#353c4a"),
+			input:          style.Hex("#4c566a"),
+			subtle:         style.Hex("#a3adc0"),
+		},
+	},
+	{
+		id:    "catppuccin",
+		label: "Catppuccin",
+		light: colorScheme{
+			background:     style.Hex("#eff1f5"),
+			surface:        style.Hex("#ffffff"),
+			surfaceHover:   style.Hex("#e6e9ef"),
+			surfacePressed: style.Hex("#ccd0da"),
+			border:         style.Hex("#ccd0da"),
+			text:           style.Hex("#454862"),
+			textMuted:      style.Hex("#585b72"),
+			accent:         style.Hex("#8839ef"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#c00f35"),
+			warning:        style.Hex("#a94a08"),
+			success:        style.Hex("#2f7a1f"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#e6e9ef"),
+			sidebarHover:   style.Hex("#dce0e8"),
+			card:           style.Hex("#f9fafc"),
+			input:          style.Hex("#bcc0cc"),
+			subtle:         style.Hex("#6c6f85"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#1e1e2e"),
+			surface:        style.Hex("#313244"),
+			surfaceHover:   style.Hex("#3b3c52"),
+			surfacePressed: style.Hex("#45475a"),
+			border:         style.Hex("#36374a"),
+			text:           style.Hex("#cdd6f4"),
+			textMuted:      style.Hex("#b4bcd8"),
+			accent:         style.Hex("#cba6f7"),
+			accentText:     style.Hex("#1e1e2e"),
+			danger:         style.Hex("#f38ba8"),
+			warning:        style.Hex("#fab387"),
+			success:        style.Hex("#a6e3a1"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#181825"),
+			sidebarHover:   style.Hex("#26263a"),
+			card:           style.Hex("#27273a"),
+			input:          style.Hex("#45475a"),
+			subtle:         style.Hex("#8f94ad"),
+		},
+	},
+	{
+		id:    "tokyo-night",
+		label: "Tokyo Night",
+		light: colorScheme{
+			background:     style.Hex("#e1e2e7"),
+			surface:        style.Hex("#eeeff3"),
+			surfaceHover:   style.Hex("#d5d7e0"),
+			surfacePressed: style.Hex("#c6cada"),
+			border:         style.Hex("#c8cbd9"),
+			text:           style.Hex("#23336b"),
+			textMuted:      style.Hex("#444d73"),
+			accent:         style.Hex("#2458b8"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#b31d4c"),
+			warning:        style.Hex("#7a5a2a"),
+			success:        style.Hex("#46602c"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#d6d8df"),
+			sidebarHover:   style.Hex("#cdd0da"),
+			card:           style.Hex("#eceef3"),
+			input:          style.Hex("#b3b8cc"),
+			subtle:         style.Hex("#5a6390"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#1a1b26"),
+			surface:        style.Hex("#24283b"),
+			surfaceHover:   style.Hex("#292e42"),
+			surfacePressed: style.Hex("#343a55"),
+			border:         style.Hex("#2c3147"),
+			text:           style.Hex("#c0caf5"),
+			textMuted:      style.Hex("#9aa5ce"),
+			accent:         style.Hex("#7aa2f7"),
+			accentText:     style.Hex("#16161e"),
+			danger:         style.Hex("#f7768e"),
+			warning:        style.Hex("#e0af68"),
+			success:        style.Hex("#9ece6a"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#16161e"),
+			sidebarHover:   style.Hex("#1f2130"),
+			card:           style.Hex("#1f2233"),
+			input:          style.Hex("#3b4261"),
+			subtle:         style.Hex("#7a83ad"),
+		},
+	},
+	{
+		id:    "gruvbox",
+		label: "Gruvbox",
+		light: colorScheme{
+			background:     style.Hex("#fbf1c7"),
+			surface:        style.Hex("#f9f5d7"),
+			surfaceHover:   style.Hex("#ebdbb2"),
+			surfacePressed: style.Hex("#d5c4a1"),
+			border:         style.Hex("#e0cfa3"),
+			text:           style.Hex("#32302f"),
+			textMuted:      style.Hex("#5a504a"),
+			accent:         style.Hex("#9d3a03"),
+			accentText:     style.Hex("#fbf1c7"),
+			danger:         style.Hex("#9d0006"),
+			warning:        style.Hex("#8a5a0a"),
+			success:        style.Hex("#6a6500"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#f2e5bc"),
+			sidebarHover:   style.Hex("#ebdbb2"),
+			card:           style.Hex("#f9f5d7"),
+			input:          style.Hex("#c9b890"),
+			subtle:         style.Hex("#6f635a"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#282828"),
+			surface:        style.Hex("#3c3836"),
+			surfaceHover:   style.Hex("#46413e"),
+			surfacePressed: style.Hex("#504945"),
+			border:         style.Hex("#45403d"),
+			text:           style.Hex("#ebdbb2"),
+			textMuted:      style.Hex("#c2b59b"),
+			accent:         style.Hex("#fabd2f"),
+			accentText:     style.Hex("#282828"),
+			danger:         style.Hex("#ff6a55"),
+			warning:        style.Hex("#fe8019"),
+			success:        style.Hex("#b8bb26"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#1f2122"),
+			sidebarHover:   style.Hex("#32302f"),
+			card:           style.Hex("#32302f"),
+			input:          style.Hex("#504945"),
+			subtle:         style.Hex("#a89984"),
+		},
+	},
+	{
+		id:    "rose-pine",
+		label: "Rosé Pine",
+		light: colorScheme{
+			background:     style.Hex("#faf4ed"),
+			surface:        style.Hex("#fffaf3"),
+			surfaceHover:   style.Hex("#f2e9e1"),
+			surfacePressed: style.Hex("#dfdad9"),
+			border:         style.Hex("#dfdad9"),
+			text:           style.Hex("#45406a"),
+			textMuted:      style.Hex("#605b7e"),
+			accent:         style.Hex("#286983"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#a24a63"),
+			warning:        style.Hex("#8f5a14"),
+			success:        style.Hex("#3a6e76"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#f2e9e1"),
+			sidebarHover:   style.Hex("#ebe1da"),
+			card:           style.Hex("#fffaf3"),
+			input:          style.Hex("#cbc7ca"),
+			subtle:         style.Hex("#6e6a8a"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#191724"),
+			surface:        style.Hex("#26233a"),
+			surfaceHover:   style.Hex("#2f2c45"),
+			surfacePressed: style.Hex("#403d52"),
+			border:         style.Hex("#302d46"),
+			text:           style.Hex("#e0def4"),
+			textMuted:      style.Hex("#aaa6c4"),
+			accent:         style.Hex("#ebbcba"),
+			accentText:     style.Hex("#191724"),
+			danger:         style.Hex("#eb6f92"),
+			warning:        style.Hex("#f6c177"),
+			success:        style.Hex("#9ccfd8"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#13111c"),
+			sidebarHover:   style.Hex("#1f1d2e"),
+			card:           style.Hex("#1f1d2e"),
+			input:          style.Hex("#403d52"),
+			subtle:         style.Hex("#908caa"),
+		},
+	},
+	{
+		id:    "solarized",
+		label: "Solarized",
+		light: colorScheme{
+			background:     style.Hex("#fdf6e3"),
+			surface:        style.Hex("#fffbef"),
+			surfaceHover:   style.Hex("#eee8d5"),
+			surfacePressed: style.Hex("#ddd6c1"),
+			border:         style.Hex("#e4ddc6"),
+			text:           style.Hex("#073642"),
+			textMuted:      style.Hex("#49626a"),
+			accent:         style.Hex("#1b6ca8"),
+			accentText:     style.Hex("#ffffff"),
+			danger:         style.Hex("#bd2a27"),
+			warning:        style.Hex("#876500"),
+			success:        style.Hex("#586a00"),
+			scrollbar:      style.RGBA(0, 0, 0, 0.22),
+			sidebar:        style.Hex("#eee8d5"),
+			sidebarHover:   style.Hex("#e6dfca"),
+			card:           style.Hex("#fffbef"),
+			input:          style.Hex("#cbc4ad"),
+			subtle:         style.Hex("#5f747c"),
+		},
+		dark: colorScheme{
+			background:     style.Hex("#002b36"),
+			surface:        style.Hex("#073642"),
+			surfaceHover:   style.Hex("#0a414f"),
+			surfacePressed: style.Hex("#16495a"),
+			border:         style.Hex("#10434f"),
+			text:           style.Hex("#eee8d5"),
+			textMuted:      style.Hex("#aab8b8"),
+			accent:         style.Hex("#2aa198"),
+			accentText:     style.Hex("#002b36"),
+			danger:         style.Hex("#f5716d"),
+			warning:        style.Hex("#c99a0c"),
+			success:        style.Hex("#93a800"),
+			scrollbar:      style.RGBA(255, 255, 255, 0.22),
+			sidebar:        style.Hex("#00222b"),
+			sidebarHover:   style.Hex("#05313d"),
+			card:           style.Hex("#063340"),
+			input:          style.Hex("#1f5261"),
+			subtle:         style.Hex("#839496"),
 		},
 	},
 }
@@ -423,6 +702,34 @@ func palColor(pick func(colorScheme) style.Color) func() style.Color {
 	}
 }
 
+// tinted washes a surface in the palette's accent, for the selected row and
+// the user's bubble. The dark needs more of it to show the same step.
+func (p colorPalette) tinted(dark bool, base func(colorScheme) style.Color) style.Color {
+	s, t := p.light, float32(0.12)
+	if dark {
+		s, t = p.dark, 0.2
+	}
+	return base(s).Mix(s.accent, t)
+}
+
+func sidebarSurface(s colorScheme) style.Color { return s.sidebar }
+
+func pageSurface(s colorScheme) style.Color { return s.background }
+
+func tintColor(base func(colorScheme) style.Color) func() style.Color {
+	return func() style.Color {
+		p := paletteByID(activePalette.Get())
+		return style.LightDark(p.tinted(false, base), p.tinted(true, base))
+	}
+}
+
+// pillColors are a status pill's word and ground, the word drawn toward the
+// text color so that it reads on its own tint.
+func pillColors(th *ui.Theme, c style.Color) (fg, bg style.Color) {
+	c = th.Resolve(c)
+	return c.Mix(th.Text, 0.2), c.Alpha(0.14)
+}
+
 // pal holds the desktop tokens that ui.Theme has no field for. Each field is a
 // reactive ColorValue that follows both light/dark mode and the chosen palette.
 var pal = struct {
@@ -436,9 +743,9 @@ var pal = struct {
 }{
 	sidebar:      palColor(func(s colorScheme) style.Color { return s.sidebar }),
 	sidebarHover: palColor(func(s colorScheme) style.Color { return s.sidebarHover }),
-	sidebarPick:  palColor(func(s colorScheme) style.Color { return s.sidebarPick }),
+	sidebarPick:  tintColor(sidebarSurface),
 	card:         palColor(func(s colorScheme) style.Color { return s.card }),
-	message:      palColor(func(s colorScheme) style.Color { return s.message }),
+	message:      tintColor(pageSurface),
 	input:        palColor(func(s colorScheme) style.Color { return s.input }),
 	subtle:       palColor(func(s colorScheme) style.Color { return s.subtle }),
 }
@@ -488,7 +795,7 @@ func ghostRow[V ui.StringValue](icon *ui.SVG, label V, active func() bool) ui.El
 	return ui.ButtonBase().Label(label).
 		Style(style.Padding(6, 10), style.Radius(themeRadius), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), lit(active, pal.sidebarPick, pal.sidebarHover)).
 		Children(func() {
-			ui.Icon(icon).Style(style.FontSize(15), style.TextColor(fg))
+			ui.Icon(icon).Style(fontSize(15), style.TextColor(fg))
 			ui.Text(label).Style(style.TextColor(fg))
 		})
 }
@@ -536,7 +843,7 @@ func card() ui.Element {
 
 // sectionLabel heads a group of settings, below a page title.
 func sectionLabel(text string) ui.Element {
-	return ui.Text(text).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+	return ui.Text(text).Style(fontSize(13), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 }
 
 // contentWidth is T3's reading width for the timeline and the composer.
@@ -551,9 +858,10 @@ func centered(children func()) ui.Element {
 
 // fitWindow is the width of a popover meant to be w wide: a window too narrow
 // for it gets one between the margins of 4 that MyGo keeps around popovers.
+// It grows with the text it holds.
 func fitWindow(w float32) func() style.Length {
 	size := ui.Current().Size()
-	return func() style.Length { return style.Length(min(w, size.Get().Width-8)) }
+	return func() style.Length { return style.Length(min(w*textScale.Get(), size.Get().Width-8)) }
 }
 
 // segmented is ui.Segmented on a zinc track, so the white chosen segment
@@ -582,7 +890,7 @@ func toggleIconButton[V ui.StringValue](icon *ui.SVG, label V, active func() boo
 	return ui.ButtonBase().Label(label).Tooltip(label).
 		Style(style.Padding(6), style.Radius(8), lit(active, style.Palette.SurfacePressed, style.Palette.SurfacePressed)).
 		Children(func() {
-			ui.Icon(icon).Style(style.FontSize(16), style.TextColor(func() style.Color {
+			ui.Icon(icon).Style(fontSize(16), style.TextColor(func() style.Color {
 				if active() {
 					return style.Palette.Text
 				}
@@ -591,8 +899,9 @@ func toggleIconButton[V ui.StringValue](icon *ui.SVG, label V, active func() boo
 		})
 }
 
-// roundButton is the composer's send or stop button.
-func roundButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Element {
+// roundButton is the composer's send or stop button, filled with fill while it
+// can be pressed and quiet otherwise.
+func roundButton(icon *ui.SVG, label string, fill, ink style.Color, enabled, busy func() bool) ui.Element {
 	pick := func(on, off style.Color) func() style.Color {
 		return func() style.Color {
 			if enabled() {
@@ -603,10 +912,10 @@ func roundButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Eleme
 	}
 	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
 		Style(style.Width(32), style.Height(32), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
-			style.Background(pick(style.Palette.Text, style.Palette.SurfacePressed))).
+			style.Background(pick(fill, style.Palette.SurfacePressed))).
 		Children(func() {
 			ui.Show(busy, func() { ui.Spinner() }, func() {
-				ui.Icon(icon).Style(style.FontSize(16), style.TextColor(pick(style.Palette.Background, style.Palette.TextMuted)))
+				ui.Icon(icon).Style(fontSize(16), style.TextColor(pick(ink, style.Palette.TextMuted)))
 			})
 		})
 }

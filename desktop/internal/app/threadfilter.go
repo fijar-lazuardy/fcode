@@ -94,9 +94,9 @@ func (a *App) filterBar() {
 			Style(style.Margin(6, 0, 0, 0), style.Padding(5, 10), style.Gap(8), style.Radius(themeRadius), style.Align(style.Center), style.Justify(style.Start),
 				style.Background(style.Palette.Accent.Alpha(0.14)), style.Hover(style.Background(style.Palette.Accent.Alpha(0.22)))).
 			Children(func() {
-				ui.Icon(iconFilter).Style(style.FontSize(14), style.TextColor(style.Palette.Accent))
+				ui.Icon(iconFilter).Style(fontSize(14), style.TextColor(style.Palette.Accent))
 				ui.Text(label).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
-				ui.Icon(iconX).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconX).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 			}).
 			OnClick(a.do(func() { a.setFilter(nil) }))
 	})

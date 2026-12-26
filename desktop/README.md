@@ -68,7 +68,9 @@ The window reopens at the size it had when you closed it, maximized or in full s
 
 Cmd/Ctrl and plus, minus or 0 make everything in the window larger, smaller, or its normal size, from 75% to 200%. A window too small for the zoom you chose shows as much of it as leaves room to work, and the rest once you make the window larger.
 
-**Settings → Appearance** lets you pick a color palette (including **High Contrast** and T3's built-in palettes, also in Cmd/Ctrl+K), change the zoom, choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
+The sidebar widens with the window until you drag its divider, and then keeps the width you gave it. Double-click the divider to have it follow the window again.
+
+**Settings → Appearance** lets you pick a color palette (including **High Contrast**, T3's built-in palettes, and Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine and Solarized, also in Cmd/Ctrl+K), change the zoom, change the size of text (**Font size**, also **Larger text** and **Smaller text** in Cmd/Ctrl+K) or of the threads in the sidebar (**Thread size**), choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
 
 ## Command palette
 

@@ -297,7 +297,7 @@ func (a *App) findBar() {
 					default:
 						return fmt.Sprintf("%d of %d", f.index+1, f.total)
 					}
-				})).Role(ui.RoleStatus).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.MinWidth(76))
+				})).Role(ui.RoleStatus).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.MinWidth(76))
 				iconButton(iconChevronUp, "Previous match").Disabled(none).OnClick(a.do(func() { a.stepFind(-1) }))
 				iconButton(iconChevron, "Next match").Disabled(none).OnClick(a.do(func() { a.stepFind(1) }))
 				iconButton(iconX, "Close find").OnClick(a.do(a.closeFindBar))

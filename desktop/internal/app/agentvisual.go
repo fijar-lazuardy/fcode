@@ -31,10 +31,10 @@ func (a *App) pageCard(e *Env, t state.ToolShown) {
 	open := a.do(func() { a.openPage(e, key, t) })
 	card().Children(func() {
 		ui.Row().Style(s.Gap(12), s.Padding(12, 14), s.Align(s.Center)).Children(func() {
-			ui.Icon(iconTrendingUp).Style(s.FontSize(18), s.TextColor(s.Palette.Accent), s.Shrink(0))
+			ui.Icon(iconTrendingUp).Style(fontSize(18), s.TextColor(s.Palette.Accent), s.Shrink(0))
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(t.Title).Selectable().Style(s.FontWeight(600), s.MaxLines(2))
-				ui.Text("Made by the agent. Opens in your browser.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Made by the agent. Opens in your browser.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Button("Open").Label("Open " + t.Title).Disabled(live(a, func() bool { return a.pagesOpening[key] })).OnClick(open)
 		})

@@ -163,7 +163,7 @@ func (a *App) snoozePresets(e *Env) {
 				ui.Button("Back to defaults").Disabled(func() bool { return off() || editing() }).
 					OnClick(a.do(func() { a.saveSetting(r, state.ResetSnoozePatch(), nil) }))
 			})
-			ui.Show(full, func() { ui.Text("8 is the most.").Style(s.FontSize(12), muted) })
+			ui.Show(full, func() { ui.Text("8 is the most.").Style(fontSize(12), muted) })
 		})
 	})
 }
@@ -188,7 +188,7 @@ func (a *App) snoozePresetEditor(off func() bool) {
 		})
 		failure := live(a, func() string { return f.err })
 		ui.Show(func() bool { return failure() != "" }, func() {
-			ui.Text(failure).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failure).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").Disabled(off).OnClick(a.do(func() {

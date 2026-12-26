@@ -243,7 +243,7 @@ func (a *App) projectView(e *Env, id string) {
 	a.settingsColumn(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			iconButton(iconArrowLeft, "Back").OnClick(a.do(a.closeProjectSettings))
-			ui.Text("Project settings").Style(s.FontSize(20), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
+			ui.Text("Project settings").Style(fontSize(20), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			ui.Show(live(a, func() bool { return pg.busy }), func() { ui.Spinner() })
 		})
 		ui.Text(live(a, func() string { p, _ := e.project(id); return a.onServer(e, p.WorkspaceRoot) })).Selectable().Style(muted, s.Margin(0, 0, 8, 0))
@@ -271,7 +271,7 @@ func (a *App) projectView(e *Env, id string) {
 			failure(&pg.scriptErr)
 			note := live(a, func() string { return pg.scriptNote })
 			ui.Show(func() bool { return note() != "" }, func() {
-				ui.Text(note).Style(s.FontSize(12), muted)
+				ui.Text(note).Style(fontSize(12), muted)
 			})
 			a.projectScripts(e, id, off)
 			a.projectOverridesSection(e, id, off)
@@ -314,7 +314,7 @@ func (a *App) projectScripts(e *Env, id string, off func() bool) {
 	pg := a.projectPage
 	h := a.projectScriptHost(e, id)
 	muted := s.TextColor(s.Palette.TextMuted)
-	small := s.FontSize(12)
+	small := fontSize(12)
 	own := live(a, func() bool { p, _ := e.project(id); return e.config.OwnScripts(p) })
 	locked := h.locked
 

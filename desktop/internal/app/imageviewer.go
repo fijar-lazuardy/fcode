@@ -120,9 +120,9 @@ func remoteImage(n parser.Inline) {
 	ui.ButtonBase().Label("Open "+label).Tooltip(n.Dest).
 		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
-			ui.Icon(iconImage).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconImage).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 			ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(300))
-			ui.Text("Opens in your browser").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text("Opens in your browser").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		}).
 		OnClick(func() {
 			if strings.HasPrefix(n.Dest, "http") {
@@ -184,8 +184,8 @@ func (a *App) picture(e *Env, r imageRef) {
 	}, func() {
 		ui.Row().Style(s.Width(200), s.Height(120), s.Radius(10), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 			ui.Show(func() bool { return st().err != nil }, func() {
-				ui.Icon(iconImage).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted))
-				ui.Text("Image unavailable").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconImage).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Image unavailable").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			}, func() { ui.Spinner() })
 		})
 	})
@@ -344,11 +344,11 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	})
 	bar := s.Of(s.Gap(4), s.Padding(4, 6), s.Radius(10), s.Align(s.Center), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	ui.Row().Style(s.Position(s.Absolute), s.Top(12), s.Right(12), bar).Children(func() {
-		ui.Text(r.title()).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 6))
+		ui.Text(r.title()).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 6))
 		textIconButton("−", "Zoom out", out)
 		ui.ButtonBase().Label("Show all of it").Tooltip("Show all of it (0)").Style(s.Padding(4, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
 			Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Style(s.FontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
+				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
 			}).OnClick(whole)
 		textIconButton("+", "Zoom in", in)
 		iconButton(iconX, "Close").OnClick(closeIt)
@@ -360,6 +360,6 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 const maxViewerSide = 4096
 
 func textIconButton(text, label string, onClick func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(28), s.Height(28), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text(text).Style(s.FontSize(16)) }).OnClick(onClick)
+	ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(scaled(28)), s.Height(scaled(28)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() { ui.Text(text).Style(fontSize(16)) }).OnClick(onClick)
 }

@@ -579,7 +579,8 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	}
 	check := func(what string, winW, want float32) {
 		t.Helper()
-		if got := winW - divider() - 1; got < want-1 || got > want+1 {
+		// Less the margin and border of the page's panel.
+		if got := winW - divider() - 1 - 9; got < want-1 || got > want+1 {
 			t.Errorf("%s: the panel is %v wide, want %v", what, got, want)
 		}
 	}
@@ -599,7 +600,7 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	check("dragged", 1100, 520)
 	win(900, 760)
 	h.snapshot("wide-panel-900")
-	check("dragged, less room", 900, 900-260-2-panelMinChatW)
+	check("dragged, less room", 900, 900-260-11-panelMinChatW)
 	win(1100, 760)
 	check("dragged, room again", 1100, 520)
 
@@ -611,7 +612,7 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	for _, w := range []float32{-300, 0, 40, 5000} { // what the wrong measure could have left behind
 		h.a.rightPanelW.Set(w)
 		h.settle()
-		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-2-panelMinChatW))
+		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-11-panelMinChatW))
 	}
 }
 

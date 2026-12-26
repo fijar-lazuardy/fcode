@@ -402,8 +402,8 @@ func (a *App) childList(e *Env) {
 				Style(s.Padding(7, 12), s.Radius(11), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
 				Children(func() {
 					childDot(func() s.Color { return childStates[lead()].color })
-					ui.Text(summary).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted),
+					ui.Text(summary).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted),
 						s.Rotate(func() float32 { return chevronRotation(!open()) }))
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
@@ -445,7 +445,7 @@ func (a *App) childListHeight(e *Env) float32 {
 				}
 			}
 		}
-		return 45 + min(childListMax, h)
+		return 45 + min(childListMax, h*textScale.Peek())
 	}
 	return 45
 }
@@ -460,7 +460,7 @@ func (a *App) narrowRows(e *Env) bool {
 	if a.refs.window == nil {
 		return false
 	}
-	w := a.refs.window.Size().Get().Width - a.sidebarWidth.Get() - 2
+	w := a.mainWidth()
 	if w >= panelMinW+panelMinChatW && a.rightPanelOpen[a.gitPanelKey(e)] {
 		w -= a.rightPanelW.Get() // beside the thread
 	}
@@ -491,11 +491,11 @@ func (a *App) childRow(e *Env, r childRow) {
 	wide := func() bool { return !below() }
 	status := func() {
 		if word != "" {
-			ui.Text(word).Style(s.FontSize(12), s.NoWrap(true), s.NoShrink(true), s.TextColor(look.color))
+			ui.Text(word).Style(fontSize(12), s.NoWrap(true), s.NoShrink(true), s.TextColor(look.color))
 		}
 	}
 	muted := func() {
-		ui.Text(meta).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		ui.Text(meta).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 	}
 	ui.Column().Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
@@ -504,7 +504,7 @@ func (a *App) childRow(e *Env, r childRow) {
 				Children(func() {
 					childDot(look.color)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
+						ui.Text(r.title).Style(fontSize(13), s.SingleLine(true), s.MinWidth(0))
 						ui.Show(below, func() {
 							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 								muted()
@@ -549,10 +549,10 @@ func (a *App) childStopButton(e *Env, title string, stop childStop, header bool,
 		Children(func() {
 			if header && narrow != nil {
 				ui.Show(narrow, func() {}, func() {
-					ui.Icon(iconStop).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconStop).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
 				})
 			}
-			ui.Text("Stop").Style(s.FontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Stop").Style(fontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() { a.stopChild(e, stop) }))
 }
@@ -597,7 +597,7 @@ func (a *App) subagentItem(e *Env, item *ui.Memo[state.TurnItem]) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { a.workItem(e, "subagent", item) })
 		ui.Show(func() bool { return child() != "" }, func() {
 			ui.ButtonBase().Label("Open subagent").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Open").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+				Children(func() { ui.Text("Open").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
 				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), child())) }))
 		})
 	})
@@ -623,9 +623,9 @@ func (a *App) parentLink(e *Env, narrow func() bool) {
 		ui.ButtonBase().Label("Back to "+p.title).Tooltip("Back to "+p.title).
 			Style(s.Padding(5, 8), s.Radius(6), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed))).
 			Children(func() {
-				ui.Icon(iconArrowLeft).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconArrowLeft).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 				ui.Show(narrow, func() {}, func() {
-					ui.Text(p.title).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180))
+					ui.Text(p.title).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180))
 				})
 			}).
 			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), p.id)) }))

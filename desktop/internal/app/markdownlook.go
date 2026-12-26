@@ -249,8 +249,8 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 	b := ui.ButtonBase().Label(func() string { return "Code language: " + current().label }).
 		Style(style.Padding(2, 6), style.Radius(6), style.Gap(4), style.Align(style.Center), lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Text(func() string { return current().label }).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
-			ui.Icon(iconChevron).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+			ui.Text(func() string { return current().label }).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
+			ui.Icon(iconChevron).Style(fontSize(10), style.TextColor(style.Palette.TextMuted))
 		}).
 		OnClick(func() {
 			query.Set("")
@@ -266,10 +266,10 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 	}
 	ui.PopoverBase(b, open, func(panel ui.Element) {
 		found := ui.NewMemoFunc(func() []codeLanguage { return matchingLanguages(query.Get()) }, slices.Equal)
-		panel.Style(panelLook, style.Width(224))
+		panel.Style(panelLook, style.Width(fitWindow(224)))
 		ui.Column().Style(style.Gap(6), style.Padding(8)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(4, 8), style.BorderColor(style.Palette.Accent), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconSearch).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 				ui.TextInputBase(query).Placeholder("Search languages").
 					OnSubmit(func() {
 						if list := found.Peek(); len(list) > 0 {

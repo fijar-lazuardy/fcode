@@ -624,16 +624,16 @@ func (a *App) gitBranchBadge(e *Env, cwd string, narrow func() bool) {
 		b := ui.ButtonBase().Label("Git operations").Tooltip("Git operations").
 			Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Shrink(1), lit(gp.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 			Children(func() {
-				ui.Icon(iconGitBranch).Style(s.FontSize(12), muted)
+				ui.Icon(iconGitBranch).Style(fontSize(12), muted)
 				ui.Show(func() bool { return !narrow() }, func() {
-					ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "git") })).Style(s.FontSize(11), muted, s.SingleLine(true))
+					ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "git") })).Style(fontSize(11), muted, s.SingleLine(true))
 				})
 				ui.Show(live(a, func() bool { return gp.hasChanges }), func() {
 					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
 				})
 				ahead := live(a, func() int { return gp.aheadCount })
 				ui.Show(func() bool { return ahead() > 0 && !narrow() }, func() {
-					ui.Text(func() string { return fmt.Sprintf("↑%d", ahead()) }).Style(s.FontSize(10), muted)
+					ui.Text(func() string { return fmt.Sprintf("↑%d", ahead()) }).Style(fontSize(10), muted)
 				})
 			}).
 			OnClick(a.do(func() {
@@ -656,7 +656,7 @@ func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Eleme
 		panel.Style(s.Width(fitWindow(560)), caret)
 		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconGitBranch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconGitBranch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 				a.branchButton(e, gp, cwd)
 				ui.Spacer()
 				ui.Show(live(a, func() bool { return gp.loading }), func() { ui.Spinner() })
@@ -689,7 +689,7 @@ func (a *App) gitActionsTab(e *Env, gp *gitPanel, cwd string) {
 	// line is a line of small text, there while it says something.
 	line := func(color s.Color, text func() string) {
 		text = live(a, text)
-		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(s.FontSize(12), s.TextColor(color)) })
+		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(fontSize(12), s.TextColor(color)) })
 	}
 
 	line(s.Palette.TextMuted, func() string {
@@ -754,15 +754,15 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 		Style(s.Padding(4, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
 			fileIcon(fileIconFor(f.Path))
-			ui.Text(filepath.Base(f.Path)).Style(s.FontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
+			ui.Text(filepath.Base(f.Path)).Style(fontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
 			if dir := filepath.Dir(f.Path); dir != "." && dir != "" {
-				ui.Text(dir).Style(s.FontSize(10), s.TextColor(pal.subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))
+				ui.Text(dir).Style(fontSize(10), s.TextColor(pal.subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))
 			}
 			if f.Insertions > 0 {
-				ui.Textf("+%d", f.Insertions).Style(s.FontSize(10), s.TextColor(s.Palette.Success))
+				ui.Textf("+%d", f.Insertions).Style(fontSize(10), s.TextColor(s.Palette.Success))
 			}
 			if f.Deletions > 0 {
-				ui.Textf("-%d", f.Deletions).Style(s.FontSize(10), s.TextColor(s.Palette.Danger))
+				ui.Textf("-%d", f.Deletions).Style(fontSize(10), s.TextColor(s.Palette.Danger))
 			}
 			iconButton(iconMessageCircle, "Comment on "+filepath.Base(f.Path)).OnClick(a.do(func() { a.prefillComposer(e, f.Path) }))
 		}).
@@ -808,8 +808,8 @@ func (a *App) diffBlock(diff string) {
 		ui.ButtonBase().Label("Diff line").
 			Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start), s.Background(bg)).
 			Children(func() {
-				ui.Textf("%4d", l.n).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
-				ui.Text(l.text).Selectable().Style(s.FontSize(11), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
+				ui.Textf("%4d", l.n).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
+				ui.Text(l.text).Selectable().Style(fontSize(11), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
 			})
 	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
 }
@@ -887,14 +887,14 @@ func (gp *gitPanel) textGenModelLabel(e *Env) string {
 func (a *App) textGenModelRow(e *Env, gp *gitPanel) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Icon(iconSparkles).Style(s.FontSize(12), muted)
-		ui.Text("Auto-generate model").Style(s.FontSize(12), muted)
+		ui.Icon(iconSparkles).Style(fontSize(12), muted)
+		ui.Text("Auto-generate model").Style(fontSize(12), muted)
 		ui.Spacer()
 		b := ui.ButtonBase().Label("Change model").
 			Style(s.Padding(3, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), lit(gp.textGenModelOpen.Get, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
 			Children(func() {
-				ui.Text(live(a, func() string { return gp.textGenModelLabel(e) })).Style(s.FontSize(11), s.SingleLine(true), s.MaxWidth(200))
-				ui.Icon(iconChevron).Style(s.FontSize(10), muted)
+				ui.Text(live(a, func() string { return gp.textGenModelLabel(e) })).Style(fontSize(11), s.SingleLine(true), s.MaxWidth(200))
+				ui.Icon(iconChevron).Style(fontSize(10), muted)
 			}).
 			OnClick(func() { gp.textGenModelOpen.Set(!gp.textGenModelOpen.Peek()) })
 		a.textGenModelPopover(e, gp, b)
@@ -927,13 +927,13 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 						Children(func() {
 							providerIcon(m.driver, m.provider, 14)
 							ui.Column().Style(s.Grow(1)).Children(func() {
-								ui.Text(m.name).Style(s.FontSize(12), s.SingleLine(true))
-								ui.Text(m.provider).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+								ui.Text(m.name).Style(fontSize(12), s.SingleLine(true))
+								ui.Text(m.provider).Style(fontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 							})
 							ui.Show(live(a, func() bool {
 								cur := gp.textGenModel
 								return cur != nil && cur.InstanceID == m.instanceID && cur.Model == m.slug
-							}), func() { ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(s.Palette.Accent)) })
+							}), func() { ui.Icon(iconCheck).Style(fontSize(13), s.TextColor(s.Palette.Accent)) })
 						}).
 						OnClick(a.do(func() {
 							a.setTextGenModel(e, sel)
@@ -941,7 +941,7 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 						}))
 				})
 				ui.Show(live(a, func() bool { return len(usableProviders(&e.config, "")) == 0 }), func() {
-					ui.Text("No providers available.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
+					ui.Text("No providers available.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
 				})
 			})
 		})
@@ -959,8 +959,8 @@ func gitActionButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.E
 	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
 		Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.When(enabled, s.Hover(s.Background(s.Palette.SurfaceHover)))).
 		Children(func() {
-			ui.Show(busy, func() { ui.Spinner() }, func() { ui.Icon(icon).Style(s.FontSize(14), fg) })
-			ui.Text(label).Style(s.FontSize(12), fg)
+			ui.Show(busy, func() { ui.Spinner() }, func() { ui.Icon(icon).Style(fontSize(14), fg) })
+			ui.Text(label).Style(fontSize(12), fg)
 		})
 }
 

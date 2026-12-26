@@ -429,9 +429,9 @@ func (a *App) outputPane(e *Env) {
 				on := func() bool { return shown().ID == t.id }
 				ui.ButtonBase().Label(t.title).Style(s.Padding(3, 8), s.Radius(6), s.Gap(6), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 					Children(func() {
-						ui.Text(t.title).Style(s.FontSize(12), s.SingleLine(true), s.MaxWidth(180))
+						ui.Text(t.title).Style(fontSize(12), s.SingleLine(true), s.MaxWidth(180))
 						if t.running {
-							ui.Text("running").Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
+							ui.Text("running").Style(fontSize(11), s.TextColor(s.Palette.Accent))
 						}
 					}).
 					OnClick(a.do(func() { gp.terminal = t.id }))
@@ -440,9 +440,9 @@ func (a *App) outputPane(e *Env) {
 		ui.DynamicOn(func() [2]string { t := shown(); return [2]string{t.ThreadID, t.ID} }, func(at [2]string) { a.terminalOutput(e, at[1]) })
 	}, func() {
 		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Padding(24)).Children(func() {
-			ui.Icon(iconPlay).Style(s.FontSize(22), s.TextColor(pal.subtle))
+			ui.Icon(iconPlay).Style(fontSize(22), s.TextColor(pal.subtle))
 			ui.Text("Nothing has run in this thread yet.").Style(muted)
-			ui.Text("Run a script with the button at the top. To add one, choose Edit Scripts there.").Style(muted, s.FontSize(12), s.TextAlign(s.Center))
+			ui.Text("Run a script with the button at the top. To add one, choose Edit Scripts there.").Style(muted, fontSize(12), s.TextAlign(s.Center))
 		})
 	})
 }
@@ -461,7 +461,7 @@ func (a *App) terminalOutput(e *Env, id string) {
 	off := live(a, func() bool { return !a.canRun(e) })
 	ui.Show(func() bool { return mine }, func() {
 		ui.Row().Style(s.Gap(8), s.Padding(4, 12, 8, 12), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string { return script().Command }).Selectable().Style(s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+			ui.Text(func() string { return script().Command }).Selectable().Style(s.Font("monospace"), fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			ui.Show(running, func() {
 				ui.Button("Stop").Disabled(off).OnClick(a.do(func() {
 					a.terminalCall(e, "terminal.write", id, "Not stopped: ", map[string]any{"data": "\x03"}) // Ctrl+C
@@ -488,7 +488,7 @@ func (a *App) terminalOutput(e *Env, id string) {
 		return nil
 	})
 	list := ui.List(lines, func(l state.Line) int { return l.N }, func(l state.Line, _ ui.ListRow) {
-		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), s.FontSize(11), s.Padding(0, 12))
+		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), fontSize(11), s.Padding(0, 12))
 	}).EstimatedRowHeight(15).FollowEnd().Label("Output")
 	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 10, 0))
 }

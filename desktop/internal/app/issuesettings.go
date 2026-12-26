@@ -223,7 +223,7 @@ func (a *App) issueTrackerEnv(e *Env) {
 	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
 		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
 		ui.Show(live(a, func() bool { return s.err != "" }), func() {
-			ui.Text(live(a, func() string { return s.err })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(live(a, func() string { return s.err })).Style(fontSize(12), style.TextColor(style.Palette.Danger))
 		})
 		ui.DynamicOn(live(a, func() int {
 			switch {
@@ -241,7 +241,7 @@ func (a *App) issueTrackerEnv(e *Env) {
 					ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
 				})
 			case none:
-				ui.Text("This server offers no standalone issue trackers.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text("This server offers no standalone issue trackers.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			case ready:
 				ui.For(live(a, func() []issueConn { return s.trackers }), func(tr issueConn) string { return tr.Tracker },
 					func(tr issueConn) { a.issueTrackerCard(e, s, tr) })
@@ -254,20 +254,20 @@ func (a *App) issueTrackerCard(e *Env, s *itSettings, tr issueConn) {
 	busy := live(a, func() bool { return s.busy[tr.Tracker] })
 	ui.Column().Style(style.Gap(8), style.Padding(10, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Icon(iconCircleDot).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+			ui.Icon(iconCircleDot).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 			ui.Text(tr.DisplayName).Style(style.FontWeight(600), style.Grow(1))
 			ui.Show(busy, func() { ui.Spinner() })
 		})
 
 		if tr.Connected {
 			if tr.Account != nil && *tr.Account != "" {
-				ui.Text("Connected as "+*tr.Account).Style(style.FontSize(12), style.TextColor(style.Palette.Success))
+				ui.Text("Connected as "+*tr.Account).Style(fontSize(12), style.TextColor(style.Palette.Success))
 			} else {
 				detail := "The stored credential was refused."
 				if tr.Detail != nil && *tr.Detail != "" {
 					detail = *tr.Detail
 				}
-				ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+				ui.Text(detail).Style(fontSize(12), style.TextColor(style.Palette.Danger))
 			}
 			ui.Button("Disconnect").Disabled(busy).OnClick(a.do(func() { a.disconnectTracker(e, tr.Tracker) }))
 			a.issueTrackerBindings(e, s, tr)
@@ -303,9 +303,9 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 		}
 		return out
 	})
-	ui.Text("Projects").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
+	ui.Text("Projects").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
 	ui.Show(func() bool { return len(projects()) == 0 }, func() {
-		ui.Text("No projects on this server yet.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Text("No projects on this server yet.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 	})
 	ui.For(projects, func(p project) string { return p.id }, func(p project) {
 		// The scope of this tracker the project is bound to, if any.
@@ -335,10 +335,10 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 
 func (a *App) scopePicker(e *Env, tr issueConn, projectID string, anchor ui.Element, open *ui.Signal[bool]) {
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(style.Width(260))
+		panel.Style(style.Width(fitWindow(260)))
 		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
 			if len(tr.Scopes) == 0 {
-				ui.Text("No "+tr.ScopeNoun+"s are reachable.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6))
+				ui.Text("No "+tr.ScopeNoun+"s are reachable.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6))
 				return
 			}
 			ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {

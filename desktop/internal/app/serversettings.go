@@ -84,11 +84,11 @@ func (a *App) settingNotes(r setting) {
 		return ""
 	})
 	ui.Show(func() bool { return lock() != "" }, func() {
-		ui.Text(lock).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(lock).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 	failed := live(a, func() string { return a.settings.failed[r.id()] })
 	ui.Show(func() bool { return failed() != "" }, func() {
-		ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 	})
 }
 
@@ -96,7 +96,7 @@ func (a *App) settingRow(r setting, control func()) {
 	text := func() {
 		ui.Text(r.title)
 		if r.detail != nil {
-			ui.Text(r.detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(r.detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		}
 		a.settingNotes(r)
 	}
@@ -163,10 +163,10 @@ func (a *App) settingChoice(r setting, options []settingOption, value func(c *st
 							ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 								ui.Text(o.label)
 								if o.detail != "" {
-									ui.Text(o.detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+									ui.Text(o.detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 								}
 							})
-							ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+							ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 						}).OnClick(a.do(func() {
 							open.Set(false)
 							if current() != o.value {
@@ -288,7 +288,7 @@ func (a *App) eachServer(view func(e *Env)) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	a.eachEnv(func(e *Env) {
 		ui.Column().Style(s.Gap(10), s.Padding(8, 0, 16, 0)).Children(func() {
-			ui.Text(e.Label()).Style(s.FontSize(15), s.FontWeight(600))
+			ui.Text(e.Label()).Style(fontSize(15), s.FontWeight(600))
 			ui.Show(live(a, func() bool { return e.conn.Kind == session.Ready && e.config.SettingsSeq > 0 }), func() { view(e) }, func() {
 				ui.Text(live(a, func() string {
 					return connectionStatus(e.conn) + " · These settings are on the server. They show once it is connected."
@@ -296,7 +296,7 @@ func (a *App) eachServer(view func(e *Env)) {
 			})
 		})
 	})
-	ui.Text("Projects with their own settings for these keep using those.").Style(s.FontSize(12), muted)
+	ui.Text("Projects with their own settings for these keep using those.").Style(fontSize(12), muted)
 }
 
 func setKey(key string) func(value any) map[string]any {

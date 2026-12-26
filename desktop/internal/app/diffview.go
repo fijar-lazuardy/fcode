@@ -91,17 +91,17 @@ func (a *App) diffRow(e *Env, name string, icon *ui.SVG, line *ui.Memo[changeLin
 	ui.ButtonBase().Label(name).
 		Style(s.Padding(2, 4), s.Radius(4), s.Gap(4), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
-			ui.Icon(icon).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(icon).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			ui.DynamicOn(line.Get, func(l changeLine) {
-				ui.Text(l.label).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted), s.FontSize(12))
+				ui.Text(l.label).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted), fontSize(12))
 				if l.additions > 0 {
-					ui.Textf("+%d", l.additions).Style(s.FontSize(10), s.TextColor(s.Palette.Success))
+					ui.Textf("+%d", l.additions).Style(fontSize(10), s.TextColor(s.Palette.Success))
 				}
 				if l.deletions > 0 {
-					ui.Textf("-%d", l.deletions).Style(s.FontSize(10), s.TextColor(s.Palette.Danger))
+					ui.Textf("-%d", l.deletions).Style(fontSize(10), s.TextColor(s.Palette.Danger))
 				}
 				if l.status != "" {
-					ui.Text("· "+l.status).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("· "+l.status).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 		}).

@@ -53,7 +53,7 @@ func (a *App) projectOverridesSection(e *Env, id string, off func() bool) {
 	failure := func(msg *string) {
 		text := live(a, func() string { return *msg })
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(text).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 		})
 	}
 
@@ -126,7 +126,7 @@ func (a *App) projectProviderRow(e *Env, projectID, instanceID string, off func(
 				providerIcon(driver, driverName(driver), 16)
 				ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			})
-			ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, "providerInstances")
 		})
 		segmented(idx, "Follow server", "On", "Off").Label(func() string { return "Project provider: " + name() }).Disabled(disabled).OnChange(a.do(func() {
@@ -162,7 +162,7 @@ func (a *App) projectLockNote(e *Env, key string) {
 		return ""
 	})
 	ui.Show(func() bool { return text() != "" }, func() {
-		ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -204,7 +204,7 @@ func (a *App) projectModelRow(e *Env, id string, off func() bool) {
 	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text("Model")
-			ui.Text(detail).Style(s.FontSize(12), s.TextColor(detailColor))
+			ui.Text(detail).Style(fontSize(12), s.TextColor(detailColor))
 			a.projectLockNote(e, defaultModelKey)
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -233,13 +233,13 @@ func (a *App) projectModelButton(e *Env, id string, m modelSetting, shown func()
 				return pickerProvider{cur.instance, cur.driver, firstNonEmpty(cur.instance, cur.name)}
 			}, func(p pickerProvider) {
 				if p.instance == "" {
-					ui.Icon(iconSparkles).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconSparkles).Style(fontSize(15), s.TextColor(s.Palette.TextMuted))
 					return
 				}
 				providerIcon(p.driver, p.name, 15)
 			})
 			ui.Text(func() string { return shown().name }).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-			ui.Icon(iconChevron).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() {
 			query.Set("")
@@ -271,13 +271,13 @@ func (a *App) projectModelButton(e *Env, id string, m modelSetting, shown func()
 		panel.Style(panelLook, s.Width(width))
 		ui.Column().Style(s.Gap(6), s.Padding(8)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconSearch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 				ui.TextInputBase(query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, s.Grow(1))
 			})
 			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
 				ui.Column().Style(s.Gap(2)).Children(func() {
 					ui.Show(func() bool { return query.Get() == "" }, func() {
-						defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted)) },
+						defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(fontSize(16), s.TextColor(s.Palette.TextMuted)) },
 							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
 					}, func() {
 						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
@@ -313,7 +313,7 @@ func (a *App) projectModeRow(e *Env, id string, off func() bool) {
 	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text("Permissions")
-			ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, defaultModeKey)
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -330,9 +330,9 @@ func (a *App) projectModeRow(e *Env, id string, off func() bool) {
 				Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
 					s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 				Children(func() {
-					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(s.FontSize(15), fg)
+					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
 					ui.Text(func() string { return permission(mode()).label }).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Icon(iconChevron).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 				}).
 				OnClick(a.do(func() { open.Set(!open.Peek()) }))
 			width := fitWindow(320)
@@ -383,7 +383,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 					return "Following server · deletes worktrees of a thread that " + rulesText(rules)
 				}
 				return "Following server · off"
-			})).Style(s.FontSize(12), muted)
+			})).Style(fontSize(12), muted)
 			a.projectLockNote(e, worktreeCleanupKey)
 		})
 		segmented(idx, "Follow server", "Off", "Custom").Label("Worktree cleanup policy").Disabled(disabled).OnChange(a.do(func() {
@@ -435,7 +435,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(2)).Children(func() {
 						ui.Text(title)
 						if detail != nil {
-							ui.Text(detail).Style(s.FontSize(12), muted)
+							ui.Text(detail).Style(fontSize(12), muted)
 						}
 					})
 					b := ui.ButtonBase().Label(func() string { return title + ": " + label() }).Disabled(disabled).
@@ -443,7 +443,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 							s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 						Children(func() {
 							ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-							ui.Icon(iconChevron).Style(s.FontSize(14), muted)
+							ui.Icon(iconChevron).Style(fontSize(14), muted)
 						}).
 						OnClick(a.do(func() { open.Set(!open.Peek()) }))
 					width := float32(320)
@@ -460,10 +460,10 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 										ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 											ui.Text(o.label)
 											if o.detail != "" {
-												ui.Text(o.detail).Style(s.FontSize(12), muted)
+												ui.Text(o.detail).Style(fontSize(12), muted)
 											}
 										})
-										ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+										ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 									}).OnClick(a.do(func() {
 										open.Set(false)
 										if current() != o.value {
@@ -491,7 +491,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(2)).Children(func() {
 						ui.Text(title)
 						if detail != "" {
-							ui.Text(detail).Style(s.FontSize(12), muted)
+							ui.Text(detail).Style(fontSize(12), muted)
 						}
 					})
 					ui.Switch(on, "").Label("Project: " + title).Disabled(disabled).OnChange(a.do(func() {

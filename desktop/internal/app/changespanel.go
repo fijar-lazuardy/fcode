@@ -19,7 +19,7 @@ func (a *App) changesPanel(e *Env, cwd string) {
 
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Icon(iconFileDiff).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconFileDiff).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 			ui.Text("Changes").Style(s.FontWeight(600), s.Grow(1))
 			ui.Show(live(a, func() bool {
 				return gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading || gp.fileView.Loading || gp.search.loading
@@ -121,7 +121,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 				centered(func() {
 					ui.Column().Style(s.Gap(6), s.Padding(16, 20), s.Align(s.Center)).Children(func() {
 						for _, line := range strings.Split(msg, "\n") {
-							ui.Text(line).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							ui.Text(line).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 						}
 					})
 				})
@@ -140,7 +140,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 					}
 				}
 				return fmt.Sprintf("%d file%s changed  (+%d / -%d)", len(files), plural(len(files)), ins, del)
-			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12, 0, 12))
+			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12, 0, 12))
 		})
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12)).Children(func() {
 			ui.List(files, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
@@ -165,10 +165,10 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 		a.loadBranchDiff(e, cwd)
 		a.changed()
 	})
-	note := func(text string) { ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }
+	note := func(text string) { ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }
 	failure := func(text func() string) {
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 		})
 	}
 	ui.Row().Style(s.Gap(8), s.Padding(8, 12), s.Align(s.Center)).Children(func() {
@@ -323,10 +323,10 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 		back := a.do(func() { gp.selectedFile = "" })
 		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 			backButton("Back to files").OnClick(back)
-			ui.Text(changeLabel(fd.ChangeType())).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {
+			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {
 				return changeColor(ui.Current().Theme(), fd.ChangeType())
 			}))
-			ui.Text(fd.Path()).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+			ui.Text(fd.Path()).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
 			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
 		})
 		a.fileDiffView(gp, fd)
@@ -340,10 +340,11 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 func (a *App) fileDiffView(gp *gitPanel, fd *parsedFileDiff) {
 	st := a.diffViewerState(gp, fd)
 	if st == nil {
-		ui.Text("Could not render this diff").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Could not render this diff").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		return
 	}
 	editor.DiffView(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
+	followCodeFont(&st.Font, st.Refresh)
 }
 
 // diffViewerState returns the panel's diff viewer state for fd, rebuilding
@@ -357,7 +358,7 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 			ExpansionLines: 100,
 		}
 	}
-	gp.diffViewer.Wrap = !a.prefs.NoWrap
+	gp.diffViewer.Wrap, gp.diffViewer.Font = !a.prefs.NoWrap, codeFont()
 	if gp.diffViewerFile == fd {
 		if gp.diffUnreadable {
 			return nil
@@ -453,7 +454,7 @@ func (a *App) treeBody(e *Env, gp *gitPanel, cwd string) {
 			ui.Spinner()
 		case "error":
 			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			})
 		case "none":
 			muted("No files")
@@ -511,11 +512,11 @@ func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
 			r.Element().Style(s.PaddingLeft(8 + treeIndent*float32(r.Depth())))
 			switch {
 			case it.err != "":
-				ui.Text(it.err).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+				ui.Text(it.err).Style(fontSize(11), s.TextColor(s.Palette.Danger))
 			case it.note == "loading":
 				ui.Spinner()
 			case it.note == "truncated":
-				ui.Text("list truncated").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("list truncated").Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
 			default:
 				a.treeNode(e, gp, cwd, it.fileEntry, r)
 			}
@@ -533,13 +534,13 @@ const treeIndent = 14
 func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
 	row := r.Element().Focusable().
 		Style(s.Direction(s.Horizontal), s.Gap(6), s.PaddingY(3), s.PaddingRight(8), s.Radius(6), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	arrow := ui.Row().Style(s.Width(14), s.Height(14))
+	arrow := ui.Row().Style(s.Width(scaled(14)), s.Height(scaled(14)))
 	if entry.IsDir() {
 		dir := entry.Path
 		arrow.Children(func() {
-			ui.Icon(iconChevron).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
+			ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
 		})
-		ui.Icon(iconFolder).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(iconFolder).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
 		show := func(open bool) bool {
 			defer a.changed()
 			if open {
@@ -559,7 +560,7 @@ func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.T
 		fileIcon(fIcon, fColor)
 		row.OnClick(a.do(func() { a.loadFileViewer(e, cwd, entry.Path) }))
 	}
-	label := ui.Text(entry.Name()).Style(s.FontSize(12), s.SingleLine(true))
+	label := ui.Text(entry.Name()).Style(fontSize(12), s.SingleLine(true))
 	if entry.Ignored {
 		label.Style(s.TextColor(pal.subtle))
 	}
@@ -570,7 +571,7 @@ func fileIcon(icon *ui.SVG, color s.Color) ui.Element {
 	if !color.IsSet() {
 		color = s.Palette.TextMuted
 	}
-	return ui.Icon(icon).Style(s.FontSize(13), s.TextColor(color))
+	return ui.Icon(icon).Style(fontSize(13), s.TextColor(color))
 }
 
 // arrowAngle is the chevron rotation for a folder row: pointing right when
@@ -661,12 +662,12 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 			}
 			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
-			ui.Text(path).Selectable().Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+			ui.Text(path).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
 				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, cwd, path) }))
 			})
 			ui.Show(live(a, func() bool { return gp.fileView.Truncated }), func() {
-				ui.Text("truncated").Style(s.FontSize(10), s.TextColor(s.Palette.Warning))
+				ui.Text("truncated").Style(fontSize(10), s.TextColor(s.Palette.Warning))
 			})
 		})
 
@@ -677,12 +678,14 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 				centered(func() { ui.Spinner() })
 			case "error":
 				centered(func() {
-					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
+					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
 				})
 			case "empty":
-				centered(func() { ui.Text("empty").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+				centered(func() { ui.Text("empty").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) })
 			case "text":
-				editor.View(a.fileEditorState(gp)).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
+				st := a.fileEditorState(gp)
+				editor.View(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
+				followCodeFont(&st.Font, st.Refresh)
 			default:
 				a.previewBody(e, gp, cwd, path, previewKind(state))
 			}
@@ -697,7 +700,7 @@ func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 		gp.fileEditor = &editor.State{ReadOnly: true, Label: "File contents"}
 		gp.fileEditor.Buffer = editor.NewBuffer("")
 	}
-	gp.fileEditor.SoftWrap = !a.prefs.NoWrap
+	gp.fileEditor.SoftWrap, gp.fileEditor.Font = !a.prefs.NoWrap, codeFont()
 	if gp.fileEditorPath != gp.fileView.Path || gp.fileEditorText != gp.fileView.Contents {
 		gp.fileEditorPath = gp.fileView.Path
 		gp.fileEditorText = gp.fileView.Contents
@@ -716,6 +719,6 @@ func backButton(label string) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).
 		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfacePressed))).
 		Children(func() {
-			ui.Icon(iconChevron).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
+			ui.Icon(iconChevron).Style(fontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
 		})
 }

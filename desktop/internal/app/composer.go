@@ -68,9 +68,9 @@ func (a *App) composer(e *Env) {
 		}
 		note := live(a, func() string { return a.modeNote(e) })
 		ui.Show(func() bool { return note() != "" }, func() {
-			ui.Text(note).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+			ui.Text(note).Style(fontSize(12), style.TextColor(style.Palette.Warning))
 		})
-		card().Style(style.Position(style.Relative), style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.BorderColor(func() style.Color {
+		card().Style(style.Position(style.Relative), style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.Shadow(style.BoxShadow{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.08)}), style.BorderColor(func() style.Color {
 			if a.filesOver.Get() {
 				return style.Palette.Accent
 			}
@@ -129,7 +129,7 @@ func (a *App) composer(e *Env) {
 					a.modelButton(e)
 					ui.DynamicOn(activeRun, func(runID string) {
 						if runID == "" {
-							roundButton(iconArrowUp, "Send", canSend, sending).
+							roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
 								OnClick(a.do(func() { submit(false) })).
 								ContextMenu(func(m *ui.Menu) {
 									m.Item(awayLabel(inThread)).Disabled(!canSend()).OnClick(a.do(func() { submit(true) }))
@@ -137,7 +137,7 @@ func (a *App) composer(e *Env) {
 							return
 						}
 						stopping := live(a, func() bool { return a.stopping[runID] })
-						roundButton(iconStop, "Stop", func() bool { return ready() && !stopping() }, stopping).
+						roundButton(iconStop, "Stop", style.Palette.Text, style.Palette.Background, func() bool { return ready() && !stopping() }, stopping).
 							OnClick(a.do(func() { a.stop(e, a.threadID, runID) }))
 					})
 				})

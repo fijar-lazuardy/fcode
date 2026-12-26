@@ -33,9 +33,6 @@ func contrastRatio(fg, bg style.Color) float64 {
 
 func TestColorPaletteContrast(t *testing.T) {
 	for _, p := range colorPalettes {
-		if p.id == defaultPaletteID {
-			continue // Default preserves the stock zinc look verbatim.
-		}
 		for _, mode := range []struct {
 			name   string
 			base   *ui.Theme
@@ -52,10 +49,25 @@ func TestColorPaletteContrast(t *testing.T) {
 						t.Errorf("%s contrast %.2f < %.2f (fg=%+v bg=%+v)", what, got, minRatio, fg.SRGB(), bg.SRGB())
 					}
 				}
+				// The accent's tints, under rows, bubbles and pills.
+				pick := p.tinted(th.Dark, sidebarSurface)
+				bubble := p.tinted(th.Dark, pageSurface)
+				check("text/selected row", th.Text, pick, 4.5)
+				check("textMuted/selected row", th.TextMuted, pick, 4.5)
+				check("text/message", th.Text, bubble, 4.5)
+				for name, c := range map[string]style.Color{"running": style.Palette.Accent, "needs you": style.Palette.Warning, "archived": style.Palette.TextMuted} {
+					fg, bg := pillColors(th, c)
+					for _, under := range []style.Color{mode.scheme.sidebar, pick} {
+						check(name+" pill", fg, bg.Over(under), 3)
+					}
+				}
+				if p.id == defaultPaletteID {
+					return // the rest of Default preserves the stock zinc look verbatim
+				}
+
 				check("text/background", th.Text, th.Background, 7.0)
 				check("text/card", th.Text, mode.scheme.card, 7.0)
 				check("text/sidebar", th.Text, mode.scheme.sidebar, 7.0)
-				check("text/message", th.Text, mode.scheme.message, 4.5)
 				check("textMuted/background", th.TextMuted, th.Background, 4.5)
 				check("textMuted/card", th.TextMuted, mode.scheme.card, 4.5)
 				check("textMuted/sidebar", th.TextMuted, mode.scheme.sidebar, 4.5)
@@ -204,7 +216,7 @@ func TestColorPaletteSnapshots(t *testing.T) {
 		map[string]any{"id": "u1", "type": "user_message", "text": "Can we make the borders and muted labels easier to read?"},
 		map[string]any{"id": "m1", "type": "assistant_message", "text": "Sure — here is a quick check with `contrastRatio(fg, bg)`:\n\n```go\nfunc readable(ratio float64) bool {\n\treturn ratio >= 4.5\n}\n```\n\nSwitch palettes anytime under **Settings → Appearance**."},
 	}})
-	for _, id := range []string{"high-contrast", "t3-chat", "grove", "ocean", "ember", "iris"} {
+	for _, id := range []string{"high-contrast", "t3-chat", "grove", "ocean", "ember", "iris", "dracula", "nord", "catppuccin", "tokyo-night", "gruvbox", "rose-pine", "solarized"} {
 		h.a.setPalette(id)
 		h.settle()
 		h.snapshot("palette-thread-" + id)

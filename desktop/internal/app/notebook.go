@@ -235,7 +235,7 @@ func fenced(code, lang string) string {
 func (a *App) notebookRow(r notebookRow) {
 	ui.Column().Style(s.Gap(4), s.Padding(6, 16), s.Width(s.Fill)).Children(func() {
 		if r.label != "" {
-			ui.Text(r.label).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(pal.subtle))
+			ui.Text(r.label).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle))
 		}
 		switch r.kind {
 		case "markdown":
@@ -245,13 +245,13 @@ func (a *App) notebookRow(r notebookRow) {
 		case "image":
 			a.notebookImage(r)
 		case "note":
-			ui.Text(r.text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(r.text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		default:
 			color := s.Palette.Text
 			if r.kind == "error" {
 				color = s.Palette.Danger
 			}
-			ui.Text(r.text).Selectable().Style(s.FontSize(12), s.Font("monospace"), s.TextColor(color))
+			ui.Text(r.text).Selectable().Style(fontSize(12), s.Font("monospace"), s.TextColor(color))
 		}
 	})
 }

@@ -75,8 +75,7 @@ func (a *App) threadView(e *Env) {
 		}
 		return workplace{}
 	})
-	size := ui.Current().Size()
-	mainW := func() float32 { return size.Get().Width - a.sidebarWidth.Get() }
+	mainW := a.mainWidth
 	narrow := func() bool { return mainW() < 480 }
 	pick := func(wide, slim float32) func() float32 {
 		return func() float32 {
@@ -88,9 +87,9 @@ func (a *App) threadView(e *Env) {
 	}
 	pad := style.PaddingX(pick(20, 12))
 
-	// Less the sidebar's divider and the panel's. Without room for both, the
-	// panel takes the timeline's place until the header's toggle closes it.
-	tight := func() bool { return mainW()-2 < panelMinW+panelMinChatW }
+	// Less the panel's divider. Without room for both, the panel takes the
+	// timeline's place until the header's toggle closes it.
+	tight := func() bool { return mainW()-1 < panelMinW+panelMinChatW }
 	panelOpen := live(a, func() bool {
 		return inThread && at().cwd != "" && a.rightPanelOpen[a.gitPanelKey(e)]
 	})
@@ -99,7 +98,7 @@ func (a *App) threadView(e *Env) {
 	}
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.Height(48), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.MinHeight(48), style.Align(style.Center)).Children(func() {
 			a.parentLink(e, narrow)
 			ui.Text(live(a, func() string { return a.threadHeading(e) })).
 				Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(pick(80, 0)))
@@ -109,8 +108,8 @@ func (a *App) threadView(e *Env) {
 				}
 				ui.Show(narrow, func() {}, func() {
 					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
-						ui.Icon(iconFolder).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						ui.Text(shortenPath(w.cwd)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+						ui.Icon(iconFolder).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text(shortenPath(w.cwd)).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 				})
 				if inThread {
@@ -124,7 +123,7 @@ func (a *App) threadView(e *Env) {
 			}
 			summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
 			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
-				ui.Text(func() string { return summary().Status }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text(func() string { return summary().Status }).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			a.childHeaderStop(e, narrow)
 			ui.Show(func() bool { return summary().ID != "" && !narrow() }, func() { a.detailsButton(e) })
@@ -143,7 +142,7 @@ func (a *App) threadView(e *Env) {
 			ui.Show(func() bool { return summary().ID != "" }, func() {
 				ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").
 					Style(style.Padding(5), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
-					Children(func() { ui.Icon(iconMore).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted)) }).
+					Children(func() { ui.Icon(iconMore).Style(fontSize(15), style.TextColor(style.Palette.TextMuted)) }).
 					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
 			})
 		})
@@ -204,7 +203,7 @@ func (a *App) threadHeading(e *Env) string {
 func (a *App) timeline(e *Env) {
 	if a.page == pageNewThread {
 		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-			ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal.subtle))
+			ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
 			ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
 		})
 		return

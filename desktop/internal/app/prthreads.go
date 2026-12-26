@@ -220,7 +220,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 					place := ui.ButtonBase().Label(func() string { return "Show " + where() + " in the diff" }).
 						Style(style.Shrink(1), style.MinWidth(0), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed)))
 					place.Children(func() {
-						ui.Text(where).Style(style.FontSize(11), style.FontWeight(500), style.SingleLine(true))
+						ui.Text(where).Style(fontSize(11), style.FontWeight(500), style.SingleLine(true))
 					}).Disabled(live(a, func() bool { return t().Path == "" || !d().Capabilities.Diff })).
 						OnClick(a.do(func() { a.showInPRDiff(e, projectID, t()) }))
 				}
@@ -249,7 +249,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 			ui.For(comments, func(cm commentLine) string { return cm.id }, func(cm commentLine) {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					if cm.author != "" {
-						ui.Text(cm.author).Style(style.FontSize(11), style.FontWeight(600))
+						ui.Text(cm.author).Style(fontSize(11), style.FontWeight(600))
 					}
 					markdown.View(cm.body, &a.md)
 				})

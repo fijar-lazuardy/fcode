@@ -160,8 +160,8 @@ func (a *App) branchButton(e *Env, gp *gitPanel, cwd string) {
 	ui.ButtonBase().Label(func() string { return "Switch branch" }).Tooltip("Switch branch").Expanded(b.open.Get).
 		Style(s.Padding(3, 6), s.Radius(6), s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), lit(b.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "No branch") })).Style(s.FontWeight(600), s.FontSize(13), s.SingleLine(true))
-			ui.Icon(iconChevron).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "No branch") })).Style(s.FontWeight(600), fontSize(13), s.SingleLine(true))
+			ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() {
 			b.open.Set(!b.open.Peek())
@@ -176,7 +176,7 @@ func (a *App) branchList(e *Env, gp *gitPanel, cwd string) {
 	b := &gp.branches
 	busy := live(a, func() bool { return e.folderBusy(cwd) })
 	off := live(a, func() bool { return b.switching || e.conn.Kind != session.Ready || e.folderBusy(cwd) })
-	small := func(color s.Color) s.Attr { return s.Of(s.FontSize(12), s.TextColor(color)) }
+	small := func(color s.Color) s.Attr { return s.Of(fontSize(12), s.TextColor(color)) }
 	matching := live(a, func() []branch { list, _ := b.matching(b.query.Get()); return list })
 	fresh := live(a, func() string {
 		if _, isNew := b.matching(b.query.Get()); isNew && !b.loading {
@@ -187,9 +187,9 @@ func (a *App) branchList(e *Env, gp *gitPanel, cwd string) {
 	ui.Show(b.open.Get, func() {
 		ui.Column().Style(s.Gap(6), s.Padding(8), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconSearch).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconSearch).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
 				in := ui.TextInputBase(b.query)
-				in.Placeholder("Find a branch, or name a new one").Label("Find a branch").AutoFocus().Style(caret, s.Grow(1), s.FontSize(13))
+				in.Placeholder("Find a branch, or name a new one").Label("Find a branch").AutoFocus().Style(caret, s.Grow(1), fontSize(13))
 				in.OnChange(a.do(func() {
 					b.err = ""
 					if b.more || b.query.Peek() == "" {
@@ -217,11 +217,11 @@ func (a *App) branchList(e *Env, gp *gitPanel, cwd string) {
 							if elsewhere {
 								fg = s.Palette.TextMuted
 							}
-							ui.Text(r.Name).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.TextColor(fg))
+							ui.Text(r.Name).Style(fontSize(13), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.TextColor(fg))
 							ui.Spacer()
 							switch {
 							case r.Current:
-								ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+								ui.Icon(iconCheck).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
 							case elsewhere:
 								ui.Text("In another worktree").Style(small(s.Palette.TextMuted), s.NoWrap(true))
 							case r.IsRemote:
@@ -249,7 +249,7 @@ func (a *App) branchList(e *Env, gp *gitPanel, cwd string) {
 func textButtonRow(label func() string, off func() bool) ui.Element {
 	return ui.ButtonBase().Label(label).Disabled(off).
 		Style(s.Padding(6, 8), s.Radius(8), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text(label).Style(s.FontSize(13), s.SingleLine(true)) })
+		Children(func() { ui.Text(label).Style(fontSize(13), s.SingleLine(true)) })
 }
 
 func newBranchPicker() branchPicker {

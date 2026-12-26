@@ -248,6 +248,10 @@ func (a *App) paletteCommands() []paletteEntry {
 		add("palette|"+p.id, "Palette: "+p.label, detail, "color palette theme appearance contrast", func() { a.setPalette(p.id) })
 	}
 	a.paletteZoom(cmd)
+	const textWords = "font size scale"
+	add("text-larger", "Larger text", "", textWords+" bigger", func() { a.setTextSize(a.textStep.Peek() + 1) })
+	add("text-smaller", "Smaller text", "", textWords, func() { a.setTextSize(a.textStep.Peek() - 1) })
+	add("text-default", "Default text size", "", textWords+" reset", func() { a.setTextSize(defaultSizeStep) })
 	for _, by := range projectSorts {
 		detail := ""
 		if by.id == a.prefs.Sidebar.Sort {

@@ -113,7 +113,7 @@ func parseQuestions(it state.TurnItem) []question {
 func (a *App) questionCard(requestID string, q question, draft *questionAnswer) {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(q.Header).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+			ui.Text(q.Header).Style(fontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Text(q.Question).Style(breakLong(func() string { return q.Question }), s.FontWeight(500))
 		for _, o := range q.Options {
@@ -125,9 +125,9 @@ func (a *App) questionCard(requestID string, q question, draft *questionAnswer) 
 		}
 		key := questionKey(requestID, q.ID)
 		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
-			ui.Text("Other:").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Other:").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(s.FontSize(13), s.Grow(1), s.MinWidth(0)).
+				ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(fontSize(13), s.Grow(1), s.MinWidth(0)).
 					OnChange(func() {
 						if draft.custom.Peek() != "" {
 							draft.selected.Clear()
@@ -160,11 +160,11 @@ func optionRow(o questionOption, selected func() bool, multi bool, onClick func(
 						return on
 					}
 					return off
-				}).Style(s.FontSize(14), s.TextColor(s.Palette.Accent), s.MinWidth(18))
+				}).Style(fontSize(14), s.TextColor(s.Palette.Accent), s.MinWidth(18))
 				ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
 					ui.Text(o.Label).Style(s.FontWeight(500))
 					if o.Description != "" {
-						ui.Text(o.Description).Style(s.FontSize(12), s.TextColor(pal.subtle))
+						ui.Text(o.Description).Style(fontSize(12), s.TextColor(pal.subtle))
 					}
 				})
 			})

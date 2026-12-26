@@ -174,7 +174,11 @@ func (a *App) renameRow() {
 		if ok && title != "" && title != th.Title {
 			a.threadAction(e, "thread.metadata.update", th.ID, map[string]any{"title": title})
 		}
-	})).Label("Thread title").AutoFocus().OnFocusLeave(stop).Style(s.FontSize(13), s.Margin(0, 0, 0, 23))
+	})).Label("Thread title").AutoFocus().OnFocusLeave(stop).Style(s.Dynamic(func() s.Attr {
+		// Where the title of its row was, under the same size.
+		m := threadMetrics(threadSize.Get())
+		return s.Of(fontSize(m.title-1), s.Margin(0, 0, 0, m.slot*textScale.Get()+m.gap-3))
+	}))
 }
 
 // threadAt is the thread of a sidebar item id, with no title once it is gone.
@@ -196,13 +200,13 @@ func (a *App) threadAt(id string) (*Env, state.ThreadSummary) {
 func (a *App) deleteDialog() {
 	ui.Dialog(a.deleting, func(panel ui.Element) {
 		panel.Style(s.BorderWidth(0))
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {
+		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(fitWindow(380))).Children(func() {
 			ui.Text(live(a, func() string {
 				if n := len(a.confirmDelete); n > 1 {
 					return "Delete " + count(n, "thread") + "?"
 				}
 				return "Delete thread?"
-			})).Style(s.FontSize(15), s.FontWeight(600))
+			})).Style(fontSize(15), s.FontWeight(600))
 			ui.Text(func() string {
 				a.rev.Get()
 				var titles []string

@@ -192,7 +192,7 @@ func requestReason(req agentRequest) {
 }
 
 func requestNote(text string) {
-	ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
 func (a *App) secretCard(e *Env, p pendingRequest, busy func() bool) {
@@ -228,12 +228,12 @@ func (a *App) secretCard(e *Env, p pendingRequest, busy func() bool) {
 		if page := webPage(req.URL); page != nil {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Button("Open " + page.Host).OnClick(func() { ui.Current().OpenURL(page.String()) })
-				ui.Text(page.String()).Selectable().Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.Shrink(1))
+				ui.Text(page.String()).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.Shrink(1))
 			})
 		}
 		for i, f := range fields {
 			if !single {
-				ui.Text(f.Label).Style(s.FontSize(12), s.FontWeight(500))
+				ui.Text(f.Label).Style(fontSize(12), s.FontWeight(500))
 			}
 			ui.TextInput(inputs[i]).Placeholder(f.Placeholder).Password(f.Secret == nil || *f.Secret).OnSubmit(save).Label(f.Label).Disabled(busy)
 		}
@@ -324,7 +324,7 @@ func (a *App) linkCard(e *Env, p pendingRequest, busy func() bool) {
 		}, func() {
 			ui.Text(func() string {
 				return "This app does not know " + linkOrigin(address.Get()) + ". The pairing code is sent there, so check that it is your machine."
-			}).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+			}).Style(fontSize(12), s.TextColor(s.Palette.Warning))
 		})
 		a.agentButtons(e, p, "Link", link, missing, busy)
 		requestNote("Run fcode pair on that machine to get a code.")

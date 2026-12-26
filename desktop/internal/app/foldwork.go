@@ -121,7 +121,7 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 		Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
 		Children(func() {
 			ui.DynamicOn(head.Get, func(h workHead) { workLine("", h, style.MaxLines(1)) })
-			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted),
+			ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(style.Palette.TextMuted),
 				style.Rotate(func() float32 { return chevronRotation(!opened()) }))
 		}).
 		OnClick(a.do(func() {

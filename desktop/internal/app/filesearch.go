@@ -303,7 +303,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 				}
 				return true
 			}).
-			Label("Search in files").Style(s.Grow(1), s.MinWidth(80), s.FontSize(12))
+			Label("Search in files").Style(s.Grow(1), s.MinWidth(80), fontSize(12))
 		a.refs.fileSearch = field
 		if f.focus {
 			f.focusField(field)
@@ -314,7 +314,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 				sign, label string
 			}{{f.matchCase, "Aa", "Match case"}, {f.wholeWord, "ab", "Match whole word"}, {f.regex, ".*", "Use regular expression"}} {
 				ui.Toggle(o.on, "").Label(o.label).Tooltip(o.label).
-					Style(s.Padding(3, 6), s.FontSize(11), s.Font("monospace")).
+					Style(s.Padding(3, 6), fontSize(11), s.Font("monospace")).
 					Children(func() { ui.Text(o.sign).Style(s.Underline(o.on == f.wholeWord)) }).
 					OnChange(a.do(func() { a.searchFiles(e, gp, cwd) }))
 			}
@@ -373,14 +373,14 @@ func (f *fileSearch) status() string {
 // fileSearchResults lists what was found, by file.
 func (a *App) fileSearchResults(e *Env, gp *gitPanel, cwd string) {
 	f := &gp.search
-	ui.Text(live(a, f.status)).Role(ui.RoleStatus).Style(s.FontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(live(a, func() s.Color {
+	ui.Text(live(a, f.status)).Role(ui.RoleStatus).Style(fontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(live(a, func() s.Color {
 		if f.err != "" {
 			return s.Palette.Danger
 		}
 		return s.Palette.TextMuted
 	})))
 	ui.Show(live(a, func() bool { return f.badRegex }), func() {
-		ui.Text("Not a valid regular expression, so this looks for the text as typed.").Style(s.FontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(s.Palette.Warning))
+		ui.Text("Not a valid regular expression, so this looks for the text as typed.").Style(fontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(s.Palette.Warning))
 	})
 	list := ui.List(live(a, func() []foundLine { return f.rows }), func(l foundLine) string {
 		return fmt.Sprint(l.spot.line, " ", l.path)
@@ -393,7 +393,7 @@ func (a *App) fileSearchResults(e *Env, gp *gitPanel, cwd string) {
 		ui.ButtonBase().Label(fmt.Sprintf("%s line %d", l.path, l.spot.line)).
 			Style(s.Gap(8), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 			Children(func() {
-				ui.Text(fmt.Sprint(l.spot.line)).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(32), s.TextAlign(s.End), s.NoShrink(true))
+				ui.Text(fmt.Sprint(l.spot.line)).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(32), s.TextAlign(s.End), s.NoShrink(true))
 				spans := make([]ui.Span, len(l.parts))
 				for i, p := range l.parts {
 					spans[i].Text = p.text
@@ -401,7 +401,7 @@ func (a *App) fileSearchResults(e *Env, gp *gitPanel, cwd string) {
 						spans[i].Style = s.Of(s.Background(foundBg), s.Radius(2))
 					}
 				}
-				ui.Spans(spans).Style(s.FontSize(11), s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				ui.Spans(spans).Style(fontSize(11), s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 			}).
 			OnClick(a.do(func() {
 				f.pick.Set(r.Index())
@@ -420,8 +420,8 @@ func foundFile(l foundLine) {
 	dir, name := path.Split(l.path)
 	ui.Row().Style(s.Gap(6), s.Padding(6, 8, 3, 8), s.Align(s.Center), s.Background(s.Palette.Background)).Children(func() {
 		fileIcon(fileIconFor(l.path))
-		ui.Text(name).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
-		ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-		ui.Text(fmt.Sprint(l.count)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		ui.Text(name).Style(fontSize(12), s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+		ui.Text(fmt.Sprint(l.count)).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	})
 }

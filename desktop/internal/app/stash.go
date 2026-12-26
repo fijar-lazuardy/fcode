@@ -133,8 +133,7 @@ func (a *App) stashSummary(key string) (title, note string) {
 func (a *App) stashButton(key string) {
 	count := live(a, func() int { return len(a.stashed()) })
 	written := live(a, func() bool { return !a.draftEmpty(key) })
-	size := ui.Current().Size()
-	roomy := func() bool { return size.Get().Width-a.sidebarWidth.Get() >= 480 } // the keys work without it
+	roomy := func() bool { return a.mainWidth() >= 480 } // the keys work without it
 	ui.Show(func() bool { return roomy() && (count() > 0 || written() || a.draft(key).Get() != "") }, func() {
 		label := func() string {
 			if n := count(); n > 0 {
@@ -145,9 +144,9 @@ func (a *App) stashButton(key string) {
 		b := ui.ButtonBase().Label(label).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
 			Style(s.Padding(6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(a.stashOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
-				ui.Icon(iconInbox).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconInbox).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprint(count()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return fmt.Sprint(count()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			}).
 			OnClick(a.do(func() {
@@ -173,7 +172,7 @@ func (a *App) stashButton(key string) {
 									Children(func() {
 										ui.Text(title).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 										if note != "" {
-											ui.Text(note).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+											ui.Text(note).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 										}
 									}).OnClick(a.do(func() { a.unstash(k) }))
 								iconButton(iconX, "Delete "+title).OnClick(a.do(func() { a.dropStashed(k) }))

@@ -29,7 +29,7 @@ func (a *App) notificationSettings() {
 			row.Children(func() {
 				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Text(n.title)
-					ui.Text(n.detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Text(n.detail).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 				})
 				ui.Switch(on, "").Label("Notify: " + n.title).OnChange(a.do(func() { a.setNotify(n.kind, on.Peek()) }))
 			})

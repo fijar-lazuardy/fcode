@@ -63,7 +63,7 @@ func newsLine() ui.Element {
 	return ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Margin(0, 0, 12, 0)).Children(func() {
 		line := func() { ui.Column().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Accent)) }
 		line()
-		ui.Text("New since your last visit").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Accent), style.NoWrap(true))
+		ui.Text("New since your last visit").Style(fontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Accent), style.NoWrap(true))
 		line()
 	})
 }
@@ -73,8 +73,8 @@ func pill(label string, icon *ui.SVG, onClick func()) {
 	ui.ButtonBase().Label(label).Style(style.Padding(5, 12, 5, 10), style.Gap(6), style.Radius(999), style.Align(style.Center), style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.08)})).
 		Children(func() {
-			ui.Icon(icon).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
-			ui.Text(label).Style(style.FontSize(12))
+			ui.Icon(icon).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+			ui.Text(label).Style(fontSize(12))
 		}).
 		OnClick(onClick)
 }

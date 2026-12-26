@@ -201,7 +201,7 @@ func (a *App) modelButton(e *Env) {
 					ui.Text(effort).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(12), s.Shrink(100))
 				})
 				ui.Show(live(a, func() bool { sel, _, m := a.pageModel(e); return sel.Fast(m) }), func() {
-					ui.Icon(iconZap).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconZap).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
 				})
 			}).
 			OnClick(a.do(func() {
@@ -289,14 +289,14 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 								search.Focus()
 							}))
 					}
-					tab(favoritesTab, "Favorites", func() { ui.Icon(iconStar).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted)) })
+					tab(favoritesTab, "Favorites", func() { ui.Icon(iconStar).Style(fontSize(17), s.TextColor(s.Palette.TextMuted)) })
 					ui.For(providers, func(p pickerProvider) string { return p.instance }, func(p pickerProvider) {
 						tab(p.instance, p.name, func() { providerIcon(p.driver, p.name, 18) })
 					})
 				})
 				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.Padding(8)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-						ui.Icon(iconSearch).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+						ui.Icon(iconSearch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 						search = ui.TextInputBase(a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, s.Grow(1))
 					})
 					ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
@@ -326,13 +326,13 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 								})
 								ui.ButtonBase().Label(label).
 									Style(s.Padding(6, 8), s.Radius(8), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover))).
-									Children(func() { ui.Text(label).Style(s.FontSize(12)) }).
+									Children(func() { ui.Text(label).Style(fontSize(12)) }).
 									OnClick(a.do(func() { a.picker.older = !a.picker.older }))
 							})
 						})
 					})
 				})
-				ui.Column().Style(s.Width(190), s.Gap(2), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() { a.modelOptions(e) })
+				ui.Column().Style(s.Width(scaled(190)), s.Gap(2), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() { a.modelOptions(e) })
 			})
 			ui.Show(live(a, func() bool { _, _, m := a.pageModel(e); return m.Boolean(fastMode) != nil }), func() {
 				ui.Row().Style(s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.speedPicker(e) })
@@ -354,9 +354,9 @@ func (a *App) favoriteButton(e *Env, m pickerModel) {
 		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
 			ui.Show(starred, func() {
-				ui.Icon(iconStarFilled).Style(s.FontSize(14), s.TextColor(s.Palette.Warning))
+				ui.Icon(iconStarFilled).Style(fontSize(14), s.TextColor(s.Palette.Warning))
 			}, func() {
-				ui.Icon(iconStar).Style(s.FontSize(14), s.TextColor(pal.subtle))
+				ui.Icon(iconStar).Style(fontSize(14), s.TextColor(pal.subtle))
 			})
 		}).
 		OnClick(a.do(func() { a.setFavorite(e, id, !starred()) }))
@@ -392,7 +392,7 @@ func (a *App) modelOptions(e *Env) {
 		ui.Text("Reasoning").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Spacer()
 		ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).
-			Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.SingleLine(true))
+			Style(s.TextColor(s.Palette.TextMuted), fontSize(12), s.SingleLine(true))
 	})
 	ui.DynamicOn(live(a, func() string {
 		if _, _, m := a.pageModel(e); m.Reasoning() != nil {
@@ -447,9 +447,9 @@ func (a *App) optionRows(e *Env, id string) {
 				ui.Text(o.Label).Style(s.NoWrap(true))
 				ui.Spacer()
 				if o.IsDefault {
-					ui.Text("Default").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text("Default").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				}
-				ui.Show(func() bool { return chosen() == o.ID }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+				ui.Show(func() bool { return chosen() == o.ID }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 			}).OnClick(a.do(func() {
 				if chosen() != o.ID {
 					a.setOption(e, id, o.ID)
@@ -475,10 +475,10 @@ func modelRow(m pickerModel, current func() bool) ui.Element {
 	return menuRow("model-"+m.provider.instance+"/"+m.slug, m.name).Children(func() {
 		providerIcon(m.provider.driver, m.provider.name, 16)
 		ui.Text(m.name).Style(s.SingleLine(true), s.Shrink(1))
-		ui.Show(current, func() { ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted)) })
+		ui.Show(current, func() { ui.Icon(iconCheck).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)) })
 		ui.Spacer()
 		if m.index < 9 {
-			ui.Text(fmt.Sprintf("%s%d", shortcutPrefix(), m.index+1)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			ui.Text(fmt.Sprintf("%s%d", shortcutPrefix(), m.index+1)).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 		}
 	})
 }

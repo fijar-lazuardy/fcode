@@ -95,8 +95,8 @@ func (a *App) snoozeDialog() {
 	f := &a.snoozing
 	ui.Dialog(f.open, func(panel ui.Element) {
 		panel.Style(s.BorderWidth(0))
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(380)).Children(func() {
-			ui.Text("Snooze until").Style(s.FontSize(15), s.FontWeight(600))
+		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(fitWindow(380))).Children(func() {
+			ui.Text("Snooze until").Style(fontSize(15), s.FontWeight(600))
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.DateInput(f.date).Label("Date").Style(s.Grow(1))
 				ui.TimeInput(f.clock).Label("Time").Style(s.Grow(1))

@@ -89,7 +89,7 @@ func (a *App) teamButton(e *Env) {
 			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
 			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(180), lit(a.teamMenu.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
-				ui.Icon(iconUsers).Style(s.FontSize(15), fg)
+				ui.Icon(iconUsers).Style(fontSize(15), fg)
 				ui.Show(func() bool { return name() != "" }, func() {
 					ui.Text(name).Style(fg, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 				})
@@ -114,7 +114,7 @@ func (a *App) teamPopover(e *Env, anchor ui.Element) {
 				})
 			})
 			ui.Column().Style(s.Margin(4, 0, 0, 0), s.Padding(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-				ui.Text("Choosing a team switches this thread to its lead model.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
+				ui.Text("Choosing a team switches this thread to its lead model.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
 				textMenuRow("edit-teams", "Edit teams…").OnClick(a.do(func() {
 					a.teamMenu.Set(false)
 					a.openSettings()
@@ -138,9 +138,9 @@ func (a *App) teamRows(e *Env, chosen func(id string) bool, pick func(id string)
 		menuRow("team-"+id, ui.Untrack(name)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				ui.Text(name).Style(s.SingleLine(true))
-				ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Show(func() bool { return chosen(id) }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+			ui.Show(func() bool { return chosen(id) }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 		}).OnClick(a.do(func() { pick(id) }))
 	}
 	row("", plain("No team"), plain("One model does everything."))
@@ -182,7 +182,7 @@ func (a *App) projectTeamRow(e *Env, id string, off func() bool) {
 					return prefix + " · " + teamSummary(&e.config, t)
 				}
 				return prefix
-			})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, defaultTeamKey)
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -198,9 +198,9 @@ func (a *App) projectTeamRow(e *Env, id string, off func() bool) {
 				Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
 					s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 				Children(func() {
-					ui.Icon(iconUsers).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconUsers).Style(fontSize(15), s.TextColor(s.Palette.TextMuted))
 					ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Icon(iconChevron).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 				}).
 				OnClick(a.do(func() { open.Set(!open.Peek()) }))
 			width := fitWindow(320)

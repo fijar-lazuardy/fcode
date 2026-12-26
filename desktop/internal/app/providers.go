@@ -345,10 +345,10 @@ func (a *App) providerAdd(f *providerForm, off func() bool) {
 				Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
 		})
 		ui.Text("Its program has to be on the server already. For a second account of Codex or Claude, give it a home folder of its own next, then sign in.").
-			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		failed := live(a, func() string { return f.err })
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").OnClick(a.do(func() { a.settings.providers.add = nil }))
@@ -391,11 +391,11 @@ func (a *App) providerRow(e *Env, id string) {
 						}
 						return 2
 					})
-					ui.Text(status).Style(s.FontSize(12), s.TextColor(func() s.Color {
+					ui.Text(status).Style(fontSize(12), s.TextColor(func() s.Color {
 						return []s.Color{s.Palette.TextMuted, s.Palette.Warning, s.Palette.Danger}[bad()]
 					}))
 				})
-				ui.Icon(iconChevron).Style(s.FontSize(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
+				ui.Icon(iconChevron).Style(fontSize(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
 					s.Rotate(func() float32 { return arrowAngle(open()) }))
 			}).
 			OnClick(a.do(func() {
@@ -463,7 +463,7 @@ func (a *App) providerConfirm(key string, question func() string, yes, no string
 func (a *App) providerDetails(e *Env, id, driver string) {
 	key := providerKey(e, id)
 	get := func() state.Instance { return e.config.Instance(id) }
-	muted := s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
 	note := func(value func() string, look s.Attr) {
 		ui.Show(func() bool { return value() != "" }, func() { ui.Text(value).Selectable().Style(look) })
 	}
@@ -493,7 +493,7 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		ui.Show(func() bool { return command() != "" }, func() {
 			ui.Text("To sign in, run this on " + e.Label() + ", then check again:").Style(muted)
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 10), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
-				ui.Text(command).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
+				ui.Text(command).Selectable().Style(s.Font("monospace"), fontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
 				iconButton(iconFile, "Copy command").OnClick(func() { copyText(ui.Untrack(command)) })
 			})
 		})
@@ -647,7 +647,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 		Style(s.Padding(6, 8), s.Margin(0, -8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
 			ui.Text(summary).Style(s.Grow(1))
-			ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
+			ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
 		}).
 		OnClick(a.do(func() { a.settings.providers.models = !a.settings.providers.models }))
 	a.settingNotes(r)
@@ -666,7 +666,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 			return out
 		}
 		ui.Text("Hidden models are left out of the model pickers on all your devices. The order is the one they show in.").
-			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.Show(func() bool { return len(all()) > 8 }, func() {
 			ui.TextInput(query).Placeholder("Search models").Label("Search models")
 		})
@@ -684,7 +684,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 							move(iconChevron, "Move "+m.name+" down", m.last, 1)
 						})
 						if m.custom {
-							ui.Text("Custom").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							ui.Text("Custom").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 							iconButton(iconX, "Remove "+m.name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, m.slug) }))
 							return
 						}
@@ -700,7 +700,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 				ui.Show(func() bool { return strings.Contains(strings.ToLower(name+" "+cm.Slug), search()) }, func() {
 					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
 						ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
-						ui.Text("Custom").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						ui.Text("Custom").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 						iconButton(iconX, "Remove "+name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, cm.Slug) }))
 					})
 				})
@@ -708,7 +708,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 		})
 		more := func() int { return len(matches()) - mostModels }
 		ui.Show(func() bool { return more() > 0 }, func() {
-			ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
 		a.providerCustomModelEditor(e, id, driver)
 	})

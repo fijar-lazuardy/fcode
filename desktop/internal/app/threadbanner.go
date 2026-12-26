@@ -230,7 +230,7 @@ func (a *App) noticeBanner(e *Env, n pageNotice, pad s.Attr) {
 	}
 	ui.Row().Role(ui.RoleStatus).Label(n.title).Style(s.Gap(10), pad, s.PaddingY(8), s.Shrink(0), s.Align(s.Start), s.Background(s.Palette.Surface),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Icon(icon).Style(s.FontSize(15), s.TextColor(color), s.Margin(2, 0, 0, 0), s.AlignSelf(s.Start), s.Shrink(0))
+		ui.Icon(icon).Style(fontSize(15), s.TextColor(color), s.Margin(2, 0, 0, 0), s.AlignSelf(s.Start), s.Shrink(0))
 		// The button goes below the text where they do not fit side by side.
 		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Wrap(true), s.GapX(10), s.GapY(6), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Basis(260), s.MinWidth(0), s.Gap(2)).Children(func() {
@@ -251,10 +251,10 @@ func (a *App) noticeBanner(e *Env, n pageNotice, pad s.Attr) {
 
 // noticeDetail shows two lines of a message, and all of it on request.
 func (a *App) noticeDetail(detail string) {
-	look := s.Of(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+	look := s.Of(fontSize(12.5), s.TextColor(s.Palette.TextMuted))
 	toggle := func(label, open string) {
 		ui.ButtonBase().Label(label).Style(s.AlignSelf(s.Start), s.Padding(2, 0)).
-			Children(func() { ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.Accent)) }).
+			Children(func() { ui.Text(label).Style(fontSize(12), s.TextColor(s.Palette.Accent)) }).
 			OnClick(a.do(func() { a.bannerOpen = open }))
 	}
 	ui.Show(live(a, func() bool { return a.bannerOpen == detail }), func() {

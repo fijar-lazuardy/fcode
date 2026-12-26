@@ -72,7 +72,7 @@ func (a *App) projectFormView() {
 	})
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(520), s.Gap(14), s.Padding(24)).Children(func() {
-			ui.Text("Add a project").Style(s.FontSize(20), s.FontWeight(s.Bold))
+			ui.Text("Add a project").Style(fontSize(20), s.FontWeight(s.Bold))
 			ui.Text("Pick a folder on the server. The agent works inside it.").Style(s.TextColor(s.Palette.TextMuted))
 			ui.DynamicOn(live(a, func() string {
 				labels := make([]string, len(a.envs))

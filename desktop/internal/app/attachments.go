@@ -415,7 +415,7 @@ func (a *App) attachmentChip(key string, c chip) {
 		ui.Show(func() bool { return thumb() != nil }, func() {
 			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(28), style.Height(28), style.Radius(6), style.Overflow(style.Clip))
 		}, func() {
-			ui.Row().Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() { fileIcon(fileIconFor(c.name)).Style(style.FontSize(18)) })
+			ui.Row().Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() { fileIcon(fileIconFor(c.name)).Style(fontSize(18)) })
 		})
 		ui.Text(c.name).Style(style.SingleLine(true), style.MaxWidth(180))
 		fileSize(c.size)
@@ -424,7 +424,7 @@ func (a *App) attachmentChip(key string, c chip) {
 }
 
 func fileSize(n int64) {
-	ui.Text(byteSize(n)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+	ui.Text(byteSize(n)).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 }
 
 // sentFile shows a file of a sent message. A click downloads it.
@@ -434,7 +434,7 @@ func (a *App) sentFile(e *Env, at chatAttachment) {
 		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
 			style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover))).
 		Children(func() {
-			fileIcon(fileIconFor(at.Name)).Style(style.FontSize(18))
+			fileIcon(fileIconFor(at.Name)).Style(fontSize(18))
 			ui.Text(at.Name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(320))
 			fileSize(at.SizeBytes)
 		}).
@@ -446,7 +446,7 @@ func (a *App) dropMark() {
 	ui.Show(a.filesOver.Get, func() {
 		ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
 			style.Radius(15), style.Background(pal.card), style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(iconPaperclip).Style(style.FontSize(18), style.TextColor(style.Palette.Accent))
+			ui.Icon(iconPaperclip).Style(fontSize(18), style.TextColor(style.Palette.Accent))
 			ui.Text("Drop to attach to your message").Style(style.FontWeight(600))
 		})
 	})

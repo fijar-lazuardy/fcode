@@ -99,6 +99,9 @@ type App struct {
 	threadID        string
 	projectID       string
 	sidebarWidth    *ui.Signal[float32]
+	sidebarShown    float32 // the width last seen, to tell a drag from our own
+	sidebarUnsaved  bool
+	textStep        *ui.Signal[int] // index in textSizes
 	md              markdown.Options
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
 	diagrams        diagrams
@@ -225,7 +228,7 @@ func New(opts Options) *App {
 	}
 	a := &App{
 		opts:            opts,
-		sidebarWidth:    ui.NewSignal[float32](260),
+		sidebarWidth:    ui.NewSignal[float32](sidebarNarrowW),
 		rightPanelW:     ui.NewSignal[float32](panelDefaultW),
 		rev:             ui.NewSignal(0),
 		find:            findState{query: ui.NewSignal("")},
@@ -286,6 +289,13 @@ func New(opts Options) *App {
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
 	a.palette = ui.NewSignal(a.prefs.Palette)
+	a.textStep = ui.NewSignal(sizeIndex(textSizes, a.prefs.TextSize))
+	textScale.Set(textSizes[a.textStep.Peek()].scale)
+	threadSize.Set(sizeIndex(threadSizes, a.prefs.ThreadSize))
+	if w := a.prefs.SidebarWidth; w > 0 {
+		a.sidebarWidth.Set(w)
+	}
+	a.sidebarShown = a.sidebarWidth.Peek()
 	activePalette.Set(a.prefs.Palette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
@@ -324,6 +334,7 @@ func (a *App) Start(win Window) error {
 // Stop saves the drafts and closes every connection.
 func (a *App) Stop() {
 	a.flushDrafts()
+	a.flushSidebarWidth()
 	for _, e := range a.envs {
 		e.stop()
 	}
@@ -375,9 +386,17 @@ func (a *App) View() {
 	ui.Effect(func() {
 		p := c.Preferences() // the desktop's text scale
 		pal := paletteByID(a.palette.Get())
-		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p), pal), fcodeTheme(ui.DarkTheme().WithPreferences(p), pal))
+		size := textSizes[a.textStep.Get()].scale
+		theme := func(t *ui.Theme) *ui.Theme {
+			t = t.WithPreferences(p)
+			t.FontSize *= size
+			return fcodeTheme(t, pal)
+		}
+		c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
 	})
 	a.display(c)
+	a.followTextScale(c)
+	a.keepSidebarWidth(c)
 	var tick func()
 	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
 	c.After(30*time.Second, tick)
@@ -385,9 +404,11 @@ func (a *App) View() {
 	ui.Show(live(a, func() bool { return a.page == pagePair && len(a.envs) == 0 }), func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), caret).Children(a.pairView)
 	}, func() {
+		// No line between: the page's panel stands apart by itself, and the
+		// divider still drags.
 		ui.Split(a.sidebarWidth, func() {
 			ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
-		}, a.content).Reset(260).Style(style.Width(style.Fill), style.Height(style.Fill), caret).
+		}, a.content).Gap(0).Handle(8).Reset(sidebarAutoMark).LimitsFunc(sidebarLimits).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar), caret).
 			OnFileDragOver(a.filesOver.Set).OnFileDrop(func(files []string) { a.do(func() { a.dropFiles(files) })() })
 	})
 	a.deleteDialog()
@@ -408,7 +429,27 @@ func (a *App) place() place {
 	return place{a.page, a.env(a.envID), a.threadID, a.projectID}
 }
 
+// content is the page, in a panel set into the sidebar-colored window.
 func (a *App) content() {
+	size := ui.Current().Size()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
+		m := panelMargin(size.Get().Width)
+		return style.Padding(m, m, m, 0)
+	})).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(12), style.Overflow(style.Clip), style.BorderWidth(1),
+			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background)).Children(a.pageContent)
+	})
+}
+
+// panelMargin is the room around the page's panel in a window this wide.
+func panelMargin(window float32) float32 {
+	if window <= 600 {
+		return 4
+	}
+	return 8
+}
+
+func (a *App) pageContent() {
 	ui.DynamicOn(live(a, a.place), func(p place) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			if p.env != nil {
@@ -442,7 +483,7 @@ func (a *App) content() {
 
 func (a *App) emptyView() {
 	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-		ui.Icon(iconMessage).Style(style.FontSize(28), style.TextColor(pal.subtle))
+		ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
 		ui.Text("Pick a thread, or start one under a project.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }

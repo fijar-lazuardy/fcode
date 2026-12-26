@@ -157,7 +157,7 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 	}
 	requestCard(p, 10, func() {
 		if p.prompt != "" {
-			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font("monospace"), style.FontSize(12.5), style.MaxLines(8),
+			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font("monospace"), fontSize(12.5), style.MaxLines(8),
 				style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
 		}
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -181,7 +181,7 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 		})
 		for _, o := range p.options {
 			if o.Warning != "" {
-				ui.Text(o.Label+": "+o.Warning).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text(o.Label+": "+o.Warning).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
 		}
 	})
@@ -194,7 +194,7 @@ func requestCard(p pendingRequest, gap float32, children func()) {
 func titledCard(p pendingRequest, heading string, gap float32, children func()) {
 	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
 		if p.from != "" {
-			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), fontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))

@@ -426,7 +426,7 @@ func (p *filePreview) columns() []ui.TableColumn {
 			}
 		}
 		cols[i] = ui.TableColumn{ID: fmt.Sprint(i), Title: title, MinWidth: narrowest,
-			Width: float32(min(max(width+padding, narrowest), widest))}
+			Width: float32(min(max(width+padding, narrowest), widest)) * textScale.Peek()}
 	}
 	return cols
 }
@@ -482,11 +482,11 @@ func (a *App) previewBar(gp *gitPanel) {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Show(both, func() { segmented(gp.previewIdx, "Preview", "Source") })
 				ui.Show(func() bool { return info() != "" }, func() {
-					ui.Text(info).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(info).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.Show(func() bool { return note() != "" }, func() {
-				ui.Text(note).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+				ui.Text(note).Style(fontSize(12), s.TextColor(s.Palette.Warning))
 			})
 		})
 	})
@@ -528,7 +528,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 							ui.ButtonBase().Label(sh.name).
 								Style(s.Padding(3, 8), s.Radius(6), lit(active, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 								Children(func() {
-									ui.Text(sh.name).Style(s.FontSize(12), s.SingleLine(true), s.TextColor(func() s.Color {
+									ui.Text(sh.name).Style(fontSize(12), s.SingleLine(true), s.TextColor(func() s.Color {
 										if active() {
 											return s.Palette.Text
 										}
@@ -550,16 +550,16 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 					if cur.sheetIdx != nil {
 						idx = cur.sheetIdx.Get()
 					}
-					return fmt.Sprintf("%d:%s", idx, strings.Join(header, "\x00"))
+					return fmt.Sprintf("%d:%g:%s", idx, textScale.Get(), strings.Join(header, "\x00"))
 				}, func(string) {
 					table := ui.Table(func() []tableRow {
 						_, rows, _, _ := cur.activeSheet()
 						return rows
 					}, func(r tableRow) int { return r.n }, ui.Untrack(cur.columns), func(r tableRow, col int) {
 						if col < len(r.cells) {
-							ui.Text(r.cells[col]).Style(s.FontSize(12), s.SingleLine(true))
+							ui.Text(r.cells[col]).Style(fontSize(12), s.SingleLine(true))
 						}
-					}).VirtualColumns().RowHeight(28).Label("Table")
+					}).VirtualColumns().RowHeight(28 * textScale.Peek()).Label("Table")
 					table.Rows.TrackScroll(gp.previewScroll)
 					fill(table.Element)
 				})
@@ -584,11 +584,11 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 				if !color.IsSet() {
 					color = s.Palette.TextMuted
 				}
-				ui.Icon(icon).Style(s.FontSize(32), s.TextColor(color))
+				ui.Icon(icon).Style(fontSize(32), s.TextColor(color))
 				ui.Text(filepath.Base(path)).Selectable().Style(s.FontWeight(600), s.SingleLine(true), s.MaxWidth(s.Fill))
-				ui.Text(func() string { return p.Get().info }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return p.Get().info }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return p.Get().note != "" }, func() {
-					ui.Text(func() string { return p.Get().note }).Style(s.FontSize(12), s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
+					ui.Text(func() string { return p.Get().note }).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
 				})
 				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, workspaceFile(cwd, path)) }))
 			})

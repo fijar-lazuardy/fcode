@@ -223,8 +223,7 @@ func (a *App) usageView() {
 		return a.spendStatus().loading
 	})
 
-	size := ui.Current().Size()
-	narrow := func() bool { return size.Get().Width-a.sidebarWidth.Get() < 560 }
+	narrow := func() bool { return a.mainWidth() < 560 }
 	filters := func() {
 		ui.Show(func() bool { return len(servers()) > 2 }, func() {
 			ui.Select(u.server, servers).Label("Server").OnChange(a.changed)
@@ -266,7 +265,7 @@ func (a *App) usageView() {
 		if compact {
 			ui.Column().Style(s.Gap(8), s.Padding(10, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Grow(1))
+					ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Grow(1))
 					actions()
 				})
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -277,7 +276,7 @@ func (a *App) usageView() {
 			return
 		}
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("Usage").Style(s.FontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
+			ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
 			filters()
 			ui.Box().Style(s.Grow(1))
 			switches()
@@ -320,7 +319,7 @@ func (a *App) limitsView() {
 
 func usageButton(icon *ui.SVG, label string) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Padding(6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Icon(icon).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted)) })
+		Children(func() { ui.Icon(icon).Style(fontSize(15), s.TextColor(s.Palette.TextMuted)) })
 }
 
 func (a *App) usageSection(section func() usageSection) {
@@ -429,10 +428,10 @@ func (a *App) usageCard(read func() usageReading) {
 	r := ui.NewMemo(read)
 	// The bar drops below the numbers when the window is narrow.
 	ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12), s.Padding(14), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Column().Style(s.Width(164), s.Gap(4)).Children(func() {
+		ui.Column().Style(s.Width(scaled(164)), s.Gap(4)).Children(func() {
 			ui.Text(func() string { return r.Get().label }).Style(s.FontWeight(500))
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().remaining) }).Style(s.FontSize(30), s.FontWeight(600))
+				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().remaining) }).Style(fontSize(30), s.FontWeight(600))
 				ui.Text("left").Style(s.TextColor(s.Palette.TextMuted))
 				ui.DynamicOn(func() string { return r.Get().pace }, func(pace string) {
 					icon, tip := iconGauge, "On pace with the window"
@@ -444,7 +443,7 @@ func (a *App) usageCard(read func() usageReading) {
 					case "under":
 						icon, tip = iconTrendingDown, "Under pace: headroom left for the rest of the window"
 					}
-					ui.Icon(icon).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
+					ui.Icon(icon).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
 				})
 			})
 		})
@@ -498,15 +497,15 @@ func usageBar(reading *ui.Memo[usageReading]) {
 			}
 			ui.Row().Style(s.Gap(5), s.Padding(3, 7), s.Radius(4), s.Align(s.Center), s.Background(s.Palette.Background.Alpha(0.85))).Children(func() {
 				if r.resets != "" {
-					ui.Icon(iconRefresh).Style(s.FontSize(10), s.TextColor(s.Palette.Text))
-					ui.Text(r.resets).Style(s.FontSize(11), s.NoWrap(true))
+					ui.Icon(iconRefresh).Style(fontSize(10), s.TextColor(s.Palette.Text))
+					ui.Text(r.resets).Style(fontSize(11), s.NoWrap(true))
 				}
 				if r.credits > 0 {
 					if r.resets != "" {
-						ui.Text("·").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						ui.Text("·").Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
-					ui.Icon(iconTicket).Style(s.FontSize(12), s.TextColor(s.Palette.Text)).Label(r.creditText)
-					ui.Text(fmt.Sprint(r.credits)).Style(s.FontSize(11), s.FontWeight(600))
+					ui.Icon(iconTicket).Style(fontSize(12), s.TextColor(s.Palette.Text)).Label(r.creditText)
+					ui.Text(fmt.Sprint(r.credits)).Style(fontSize(11), s.FontWeight(600))
 				}
 			})
 		})

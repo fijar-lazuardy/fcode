@@ -434,7 +434,7 @@ func (a *App) mentionRow(item menuItem, width func() style.Length, picked func()
 		Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), lit(picked, style.Palette.SurfaceHover, style.Palette.SurfaceHover)).
 		Children(func() {
 			if item.icon != nil {
-				ui.Icon(item.icon).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(item.icon).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 			} else {
 				providerIcon(item.driver, item.provider, 14)
 			}
@@ -442,7 +442,7 @@ func (a *App) mentionRow(item menuItem, width func() style.Length, picked func()
 			// both are cut in the middle, and the name leaves the folder some room.
 			ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(func() style.Length { return width() - 200 })).TruncateMiddle()
 			if item.sub != "" {
-				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.SingleLine(true), style.Shrink(1))
+				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), fontSize(12), style.SingleLine(true), style.Shrink(1))
 				if item.icon == iconFile {
 					sub.TruncateMiddle()
 				}

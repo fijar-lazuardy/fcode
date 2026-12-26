@@ -116,7 +116,7 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 	})
 	ui.Column().Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(themeRadius+2), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label("Mermaid diagram").Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(5, 6, 0, 12)).Children(func() {
-			ui.Text("mermaid").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Unselectable()
+			ui.Text("mermaid").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Unselectable()
 			ui.Spacer()
 			ui.Show(drawn, func() {
 				label := func() string {
@@ -126,7 +126,7 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 					return "Show code"
 				}
 				ui.ButtonBase().Label(label).Style(s.NoShrink(true), s.Padding(3, 7), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+					Children(func() { ui.Text(label).Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
 					OnClick(func() {
 						asCode.Set(!asCode.Peek())
 						if a.refs.timeline != nil {
@@ -145,7 +145,7 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 						return "Could not draw the diagram: " + err.Error()
 					}
 					return ""
-				}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12))
+				}).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12))
 			})
 			b.Body()
 		})

@@ -32,12 +32,17 @@ type prefs struct {
 
 	// SideChats are the item ids of side chats opened here that may still be
 	// unused, so that the next start deletes those a quit left behind.
-	SideChats []string     `json:"openedSideChats,omitempty"`
-	Zoom      int          `json:"zoom,omitempty"`  // percent
-	Clock     string       `json:"clock,omitempty"` // one of clocks
-	NoWrap    bool         `json:"noWrap,omitempty"`
-	FoldWork  bool         `json:"foldWork,omitempty"`
-	Sidebar   sidebarPrefs `json:"sidebar,omitzero"`
+	SideChats []string `json:"openedSideChats,omitempty"`
+	Zoom      int      `json:"zoom,omitempty"`  // percent
+	Clock     string   `json:"clock,omitempty"` // one of clocks
+	// TextSize and ThreadSize are ids of textSizes and threadSizes.
+	TextSize   string `json:"textSize,omitempty"`
+	ThreadSize string `json:"threadSize,omitempty"`
+	// SidebarWidth is what the user dragged the sidebar to; 0 follows the window.
+	SidebarWidth float32      `json:"sidebarWidth,omitempty"`
+	NoWrap       bool         `json:"noWrap,omitempty"`
+	FoldWork     bool         `json:"foldWork,omitempty"`
+	Sidebar      sidebarPrefs `json:"sidebar,omitzero"`
 
 	// Shortcuts are the keys the user gave commands, by shortcutCommand.id:
 	// an accelerator, or noKeys. The others have their defaults.
@@ -61,6 +66,13 @@ func loadPrefs(path string) prefs {
 	p.Palette = normalizePaletteID(p.Palette)
 	if !slices.Contains(clocks, p.Clock) {
 		p.Clock = ""
+	}
+	p.TextSize = textSizes[sizeIndex(textSizes, p.TextSize)].id
+	p.ThreadSize = threadSizes[sizeIndex(threadSizes, p.ThreadSize)].id
+	if p.SidebarWidth <= 0 {
+		p.SidebarWidth = 0
+	} else {
+		p.SidebarWidth = min(max(p.SidebarWidth, sidebarMinW), sidebarMaxW)
 	}
 	if p.Version == 0 {
 		p.Version = prefsVersion
@@ -219,7 +231,7 @@ func (a *App) settingsNav() {
 				for _, g := range settingsGroups {
 					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
 					if g.heading != "" {
-						gap.Children(func() { sectionLabel(g.heading).Style(style.FontSize(12), style.Padding(0, 10, 4, 10)) })
+						gap.Children(func() { sectionLabel(g.heading).Style(fontSize(12), style.Padding(0, 10, 4, 10)) })
 					}
 					for _, p := range g.pages {
 						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
@@ -239,7 +251,7 @@ func (a *App) settingsView() {
 					continue
 				}
 				a.settingsColumn(func() {
-					ui.Text(p.title).Style(style.FontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
+					ui.Text(p.title).Style(fontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
 					ui.Show(func() bool { return failure() != "" }, func() {
 						ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
 					})
@@ -252,10 +264,9 @@ func (a *App) settingsView() {
 
 // settingsColumn is the scrolling body of a page of settings.
 func (a *App) settingsColumn(children func()) {
-	size := ui.Current().Size()
 	ui.ScrollView().Style(style.Grow(1)).Children(func() {
 		ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
-			if size.Get().Width-a.sidebarWidth.Get() < 480 {
+			if a.mainWidth() < 480 {
 				return style.Padding(32, 12)
 			}
 			return style.Padding(32, 24)
@@ -281,7 +292,7 @@ func (a *App) appearanceSettings() {
 			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					ui.Text("Color palette")
-					ui.Text("Colors and contrast for this window.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Text("Colors and contrast for this window.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					for _, p := range colorPalettes {
@@ -306,14 +317,14 @@ func (a *App) paletteOption(p colorPalette) {
 			})).
 		Children(func() {
 			paletteSwatch(p)
-			ui.Text(p.label).Style(style.FontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
+			ui.Text(p.label).Style(fontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
 				if selected() {
 					return style.FontWeight(600)
 				}
 				return style.Attr{}
 			}))
 			ui.Show(selected, func() {
-				ui.Icon(iconCheck).Style(style.FontSize(13), style.TextColor(style.Palette.Accent))
+				ui.Icon(iconCheck).Style(fontSize(13), style.TextColor(style.Palette.Accent))
 			})
 		}).
 		OnClick(a.do(func() { a.setPalette(p.id) }))
@@ -356,7 +367,7 @@ func (a *App) eachEnv(view func(e *Env)) {
 
 // keycap shows a key combination as T3's <kbd>.
 func keycap(keys string) {
-	ui.Text(keys).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5),
+	ui.Text(keys).Style(style.Font("monospace"), fontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5),
 		style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
@@ -368,7 +379,7 @@ func (a *App) envSettings(e *Env) {
 			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
 				ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
 				ui.Text(live(a, func() string { return address + " · " + connectionStatus(e.conn) })).
-					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			ui.Show(func() bool { return !confirming() }, func() {
 				ui.Button("Pair again").OnClick(a.do(func() { a.openPair(address) }))
@@ -411,7 +422,7 @@ func (a *App) deviceRow(e *Env, id string) {
 		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 			ui.Text(live(a, func() string { return e.access.device(id).name() })).Style(style.SingleLine(true))
 			ui.Text(live(a, func() string { return e.access.device(id).details() })).
-				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
 		ui.Show(live(a, func() bool { return e.access.device(id).Current }), func() {
 			ui.Badge("This device")

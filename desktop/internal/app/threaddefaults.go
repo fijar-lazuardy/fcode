@@ -25,7 +25,7 @@ func (a *App) newThreadSettings() {
 		Style(style.TextColor(style.Palette.TextMuted))
 	a.eachEnv(a.envThreadDefaults)
 	ui.Text("Projects with their own default permissions keep using those.").
-		Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 }
 
 func (a *App) envThreadDefaults(e *Env) {
@@ -107,7 +107,7 @@ func (a *App) modelSettingButton(e *Env, m modelSetting, shown func() shownModel
 			return pickerProvider{m.instance, m.driver, firstNonEmpty(m.instance, m.name)}
 		}, func(p pickerProvider) {
 			if p.instance == "" {
-				ui.Icon(iconSparkles).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconSparkles).Style(fontSize(15), style.TextColor(style.Palette.TextMuted))
 				return
 			}
 			providerIcon(p.driver, p.name, 15)
@@ -149,7 +149,7 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 		panel.Style(panelLook, style.Width(width))
 		ui.Column().Style(style.Gap(6), style.Padding(8)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(4, 8), style.BorderColor(style.Palette.Accent), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconSearch).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 				ui.TextInputBase(query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, style.Grow(1))
 			})
 			ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
@@ -158,7 +158,7 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 						if setting.automatic == "" {
 							return
 						}
-						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted)) },
+						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(fontSize(16), style.TextColor(style.Palette.TextMuted)) },
 							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
 					}, func() {
 						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
@@ -182,9 +182,9 @@ func defaultModelRow(key, name, provider string, icon func(), chosen func() bool
 		ui.Text(name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		ui.Spacer()
 		if provider != "" {
-			ui.Text(provider).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			ui.Text(provider).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 		}
-		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(style.FontSize(14)) })
+		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 	})
 }
 
@@ -195,7 +195,7 @@ func (a *App) defaultPermissions(e *Env) {
 	defaultRow("Permissions", func() string { return permission(mode()).description }, muted, func() {
 		fg := style.TextColor(func() style.Color { return permissionColor(mode()) })
 		b := a.defaultButton(e, defaultModeKey, open, never, func() string { return "Default permissions: " + permission(mode()).label }, func() {
-			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(style.FontSize(15), fg)
+			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
 			ui.Text(func() string { return permission(mode()).label }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		})
 		width := fitWindow(320)
@@ -219,7 +219,7 @@ func defaultRow(title string, detail func() string, detailColor func() style.Col
 	ui.Row().Style(style.Wrap(true), style.Gap(12), style.GapY(6), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Basis(160), style.MinWidth(0), style.Gap(2)).Children(func() {
 			ui.Text(title)
-			ui.Text(detail).Style(style.FontSize(12), style.TextColor(detailColor))
+			ui.Text(detail).Style(fontSize(12), style.TextColor(detailColor))
 		})
 		control()
 	})
@@ -238,7 +238,7 @@ func (a *App) defaultButton(e *Env, key string, open *ui.Signal[bool], off func(
 			ui.Show(saving, func() {
 				ui.Spinner().Style(style.Width(14), style.Height(14))
 			}, func() {
-				ui.Icon(iconChevron).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconChevron).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
 			})
 		}).
 		OnClick(a.do(func() {

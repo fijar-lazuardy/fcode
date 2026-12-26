@@ -147,7 +147,7 @@ func (a *App) providerSignInView(e *Env, id string) {
 		}
 		small := func(value func() string, color s.Color) {
 			ui.Show(func() bool { return value() != "" }, func() {
-				ui.Text(value).Style(s.FontSize(12), s.TextColor(color))
+				ui.Text(value).Style(fontSize(12), s.TextColor(color))
 			})
 		}
 		off := live(a, func() bool { return p.busy })
@@ -213,7 +213,7 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 	})
 	stops := live(a, func() bool { return p.e.workingWith(p.id) > 0 })
 	ui.Show(stops, func() {
-		ui.Text("Signing in stops the threads working with it now.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Signing in stops the threads working with it now.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 	a.providerConfirm(confirmSignOut+key, func() string {
 		return "Sign out of " + name() + " on " + p.e.Label() + "? Threads working with this account stop. What they wrote stays."
@@ -221,7 +221,7 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 }
 
 func (a *App) signInSteps(p *providerSignIn, off func() bool) {
-	muted := s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
 	// What is asked changes only along with these.
 	type step struct{ phase, flow, typ, id, url string }
 	now := live(a, func() step {
@@ -267,7 +267,7 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 		if ask.UserCode != "" {
 			ui.Text("Enter this code on the sign-in page:").Style(muted)
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(ask.UserCode).Selectable().Style(s.Font("monospace"), s.FontSize(16), s.FontWeight(600))
+				ui.Text(ask.UserCode).Selectable().Style(s.Font("monospace"), fontSize(16), s.FontWeight(600))
 				iconButton(iconFile, "Copy code").OnClick(func() { copyText(ask.UserCode) })
 			})
 		} else if link {

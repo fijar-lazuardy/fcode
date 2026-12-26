@@ -154,7 +154,7 @@ func (a *App) providerConfigChoice(e *Env, id, driver, name, title, detail strin
 					for _, o := range options {
 						menuRow("option-"+name+"-"+o.value, o.label).Children(func() {
 							ui.Text(o.label).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+							ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 						}).OnClick(a.do(func() {
 							open.Set(false)
 							if current() != o.value {
@@ -212,7 +212,7 @@ func (a *App) providerConfigSecret(e *Env, id, driver, name, title, detail, plac
 	a.settingRow(r, func() {
 		ui.Show(has, func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("Saved on server").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(100), s.MinWidth(0))
+				ui.Text("Saved on server").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(100), s.MinWidth(0))
 				ui.Button("Clear").Label("Clear " + title).Disabled(off).OnClick(clearVal)
 			})
 		})
@@ -273,10 +273,10 @@ func (a *App) providerPrepareAcp(e *Env, id, driver string, source func() string
 				ui.Show(busy, func() { ui.Spinner() })
 			})
 			ui.Show(func() bool { return msg() != "" }, func() {
-				ui.Text(msg).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(msg).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Show(func() bool { return failed() != "" }, func() {
-				ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			})
 		})
 	})
@@ -295,10 +295,10 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 		}
 		return nil
 	})
-	muted := s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
 
 	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text("Environment variables").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Environment variables").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.For(vars, func(v state.EnvVar) string {
 			return fmt.Sprintf("%s\x00%t\x00%t\x00%s", v.Name, v.Sensitive, v.KeptSecret(), v.Value)
 		}, func(v state.EnvVar) {
@@ -315,7 +315,7 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 			}
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(v.Name).Style(s.Font("monospace"), s.FontSize(12), s.SingleLine(true))
+					ui.Text(v.Name).Style(s.Font("monospace"), fontSize(12), s.SingleLine(true))
 					ui.Text(summary).Style(muted, s.SingleLine(true))
 				})
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -413,7 +413,7 @@ func (a *App) envVarFormView(e *Env, id string, r setting, f *envVarForm, off fu
 			ui.Switch(f.sensitive, "Store as secret").Label("Store as secret").Disabled(off)
 		})
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").OnClick(a.do(func() { a.settings.providers.envForm = nil }))
@@ -493,7 +493,7 @@ func (a *App) providerCustomModelEditor(e *Env, id, driver string) {
 						Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
 				})
 				ui.Show(func() bool { return failed() != "" }, func() {
-					ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+					ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 				})
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.Button("Cancel").Label("Cancel custom model").OnClick(a.do(func() { a.settings.providers.modelForm = nil }))
@@ -593,7 +593,7 @@ func (a *App) acpRegistryBrowserView(b *acpRegistryBrowser, off func() bool) {
 	searched := live(a, func() bool { return b.searched })
 	failed := live(a, func() string { return b.err })
 	search := a.do(func() { a.searchAcpRegistry(b) })
-	muted := s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
 
 	card().Children(func() {
 		ui.Column().Style(s.Gap(10), s.Padding(12, 16)).Children(func() {
@@ -608,7 +608,7 @@ func (a *App) acpRegistryBrowserView(b *acpRegistryBrowser, off func() bool) {
 				ui.Show(loading, func() { ui.Spinner() })
 			})
 			ui.Show(func() bool { return failed() != "" }, func() {
-				ui.Text(failed).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return searched() && !loading() && len(agents()) == 0 && failed() == "" }, func() {
 				ui.Text("No matching agents.").Style(muted)

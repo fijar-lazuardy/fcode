@@ -137,8 +137,14 @@ func (a *App) displaySettings() {
 			if shown := zoomFor(ui.Current(), want); shown < want {
 				return fmt.Sprintf("Shown at %d%%, as this window is too small for more.", shown)
 			}
-			return "The size of everything in the window."
+			return "Scales the whole window: text, icons and spacing."
 		}), a.zoomSelect)
+		divided(func() {
+			a.sizeRow("Font size", "Text only, on top of your desktop's text size.", textSizes, a.textStep.Peek, a.setTextSize)
+		})
+		divided(func() {
+			a.sizeRow("Thread size", "How large the threads in the sidebar are.", threadSizes, threadSize.Peek, a.setThreadSize)
+		})
 		divided(func() {
 			clock := ui.NewSignal(slices.Index(clocks, a.prefs.Clock))
 			prefRow("Time format", func() string { return "How times show. Fields you type a time in follow the system." }, func() {
@@ -192,7 +198,7 @@ func prefRow(title string, detail func() string, control func()) {
 	ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(6), style.Padding(12, 16), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Basis(110), style.MinWidth(0), style.Gap(2)).Children(func() {
 			ui.Text(title)
-			ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text(detail).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 		control()
 	})

@@ -344,7 +344,7 @@ func (a *App) keybindingSettings() {
 		}
 	})
 	ui.Text("A project's script also runs with the shortcut another client gave it, unless that is one of the above.").
-		Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
 func shortcutRow(i int, children func()) {
@@ -363,7 +363,6 @@ func (a *App) shortcutField(c shortcutCommand) {
 			iconButton(iconRefresh, "Reset: "+c.title).OnClick(a.do(func() { a.resetShortcut(c) }))
 		})
 	})
-	size := ui.Current().Size()
 	value := ui.NewSignal(a.keys[c.cmd])
 	ui.Watch(now, func(k, _ ui.KeyShortcut) { value.Set(k) })
 	ui.Row().Style(s.Position(s.Relative)).Children(func() {
@@ -378,7 +377,7 @@ func (a *App) shortcutField(c shortcutCommand) {
 			return nil
 		})
 		field.Style(s.Dynamic(func() s.Attr {
-			room := size.Get().Width - a.sidebarWidth.Get() - 60 // beside the page's and the row's padding
+			room := a.mainWidth() - 60 // beside the page's and the row's padding
 			if field.Recording() {
 				return s.Width(max(140, min(320, room))) // for why keys are refused
 			}

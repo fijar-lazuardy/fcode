@@ -130,7 +130,7 @@ func (a *App) taskRow(e *Env, id string) {
 	}
 	small := func(value func() string, color style.Color) {
 		ui.Show(func() bool { return value() != "" }, func() {
-			ui.Text(value).Style(style.FontSize(12), style.TextColor(color))
+			ui.Text(value).Style(fontSize(12), style.TextColor(color))
 		})
 	}
 	off := live(a, func() bool { return a.settings.taskBusy[key] || e.conn.Kind != session.Ready })
@@ -142,7 +142,7 @@ func (a *App) taskRow(e *Env, id string) {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Text(title)
 				ui.Text(text(func(t state.ScheduledTask) string { return firstLine(t.Prompt) })).
-					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				small(text(func(t state.ScheduledTask) string {
 					return t.Schedule.Label(e.tasks.timeZone, time.Now()) + " · " + e.projectTitle(t.ProjectID)
 				}), style.Palette.TextMuted)

@@ -754,7 +754,7 @@ func (a *App) linkedWorkItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) 
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() { a.workItem(e, typ, item) })
 		ui.Show(func() bool { return target() != "" }, func() {
 			ui.ButtonBase().Label("Open thread").Style(style.Padding(2, 8), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Open").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)) }).
+				Children(func() { ui.Text("Open").Style(fontSize(12), style.TextColor(style.Palette.TextMuted)) }).
 				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), target())) }))
 		})
 	})
@@ -773,7 +773,7 @@ func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 				Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
 				Children(func() {
 					ui.DynamicOn(head, func(h workHead) { workLine(typ, h, style.MaxLines(1)) })
-					ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted),
+					ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(style.Palette.TextMuted),
 						style.Rotate(func() float32 { return chevronRotation(!opened()) }))
 				}).
 				OnClick(a.do(func() {
@@ -840,10 +840,10 @@ func workLine(typ string, h workHead, label ...style.Attr) {
 	case h.running:
 		fg = style.Palette.Accent
 	}
-	ui.Icon(icon).Style(style.FontSize(12), style.TextColor(fg))
-	ui.Text(h.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.Of(label...))
+	ui.Icon(icon).Style(fontSize(12), style.TextColor(fg))
+	ui.Text(h.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), fontSize(12), style.Of(label...))
 	if h.status != "" {
-		ui.Text(h.status).Style(style.NoWrap(true), style.FontSize(11), style.TextColor(fg))
+		ui.Text(h.status).Style(style.NoWrap(true), fontSize(11), style.TextColor(fg))
 	}
 }
 
@@ -913,10 +913,10 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 		}, func(n workNote) {
 			switch {
 			case n.loading:
-				ui.Text("Loading details…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text("Loading details…").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			case n.err != "":
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(n.err).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(12), style.TextColor(style.Palette.Danger))
+					ui.Text(n.err).Style(style.Shrink(1), style.MinWidth(0), fontSize(12), style.TextColor(style.Palette.Danger))
 					ui.Button("Retry").OnClick(a.do(func() {
 						if o := a.openWork[key]; o != nil {
 							o.fetchedRev = ""
@@ -924,7 +924,7 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 					}))
 				})
 			case n.waiting:
-				ui.Text("Still running. The rest shows when it finishes.").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text("Still running. The rest shows when it finishes.").Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
 			}
 		})
 		ui.Show(func() bool { return row.Get().exitCode != nil }, func() {
@@ -938,7 +938,7 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 				if code != 0 {
 					fg = style.Palette.Danger
 				}
-				ui.Textf("Exit code %d", code).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg))
+				ui.Textf("Exit code %d", code).Style(fontSize(11), style.FontWeight(600), style.TextColor(fg))
 			})
 		})
 	})
@@ -946,29 +946,29 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 
 func (a *App) workBlock(s func() workSection) {
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Text(func() string { return s().title }).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+		ui.Text(func() string { return s().title }).Style(fontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 		ui.Spacer()
 		ui.ButtonBase().Label(func() string { return "Copy " + strings.ToLower(s().title) }).
 			Style(style.Padding(1, 6), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed))).
-			Children(func() { ui.Text("Copy").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)) }).
+			Children(func() { ui.Text("Copy").Style(fontSize(11), style.TextColor(style.Palette.TextMuted)) }).
 			OnClick(func() { copyText(s().text) })
 	})
 	part := func(text func() string) {
 		ui.Show(func() bool { return s().prose }, func() { markdown.View(text, &a.md).Style(breakLong(text)) }, func() {
-			ui.Text(text).Style(breakLong(text), style.Font("monospace"), style.FontSize(11))
+			ui.Text(text).Style(breakLong(text), style.Font("monospace"), fontSize(11))
 		})
 	}
 	ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
 		ui.Column().Style(style.Gap(6)).Selectable().Children(func() {
 			part(func() string { return s().head })
 			ui.Show(func() bool { return s().hidden != "" }, func() {
-				ui.Text(func() string { return "… " + s().hidden + ". Copy has all of it. …" }).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+				ui.Text(func() string { return "… " + s().hidden + ". Copy has all of it. …" }).Style(fontSize(11), style.TextColor(style.Palette.Warning))
 				part(func() string { return s().tail })
 			})
 		})
 	})
 	ui.Show(func() bool { return s().cut }, func() {
-		ui.Text("The server cut this short; the rest is not available here.").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+		ui.Text("The server cut this short; the rest is not available here.").Style(fontSize(11), style.TextColor(style.Palette.Warning))
 	})
 }
 

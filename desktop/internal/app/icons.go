@@ -136,11 +136,11 @@ var (
 func providerIcon(driver, name string, size float32) ui.Element {
 	switch driver {
 	case "claudeAgent":
-		return ui.Icon(iconClaude).Style(s.FontSize(size), s.TextColor(claudeOrange))
+		return ui.Icon(iconClaude).Style(fontSize(size), s.TextColor(claudeOrange))
 	case "codex":
-		return ui.Icon(iconOpenAI).Style(s.FontSize(size))
+		return ui.Icon(iconOpenAI).Style(fontSize(size))
 	case "antigravity":
-		return ui.Image(antigravityLogo).Style(s.Width(size), s.Height(size))
+		return ui.Image(antigravityLogo).Style(s.Width(scaled(size)), s.Height(scaled(size)))
 	}
 	initials := ""
 	for _, w := range strings.Fields(name) {
@@ -154,5 +154,5 @@ func providerIcon(driver, name string, size float32) ui.Element {
 	if initials == "" {
 		initials = "?"
 	}
-	return ui.Text(initials).Style(s.FontSize(size*0.6), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+	return ui.Text(initials).Style(fontSize(size*0.6), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 }

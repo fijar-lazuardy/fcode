@@ -110,7 +110,7 @@ func (a *App) prReviewers(e *Env, pp *prPanel, projectID string, d func() *prDet
 			ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					ui.For(func() []prActor { return d().Reviewers }, func(r prActor) string { return r.Login }, func(r prActor) {
-						ui.Text(r.label()).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
+						ui.Text(r.label()).Style(fontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
 					})
 				})
 			}, func() { prNote("None") })
@@ -125,7 +125,7 @@ func (a *App) prPickerHead(title string, can func() bool, pp *prPanel, pk *prPic
 		ui.Show(can, func() {
 			pencil := ui.ButtonBase().Label(edit).Tooltip(edit).
 				Style(style.Padding(4), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
-				Children(func() { ui.Icon(iconPencil).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)) }).
+				Children(func() { ui.Icon(iconPencil).Style(fontSize(12), style.TextColor(style.Palette.TextMuted)) }).
 				OnClick(a.do(func() {
 					pk.open.Set(!pk.open.Peek())
 					if pk.open.Peek() {
@@ -146,7 +146,7 @@ func (a *App) prPickerList(pp *prPanel, pk *prPicker, toggle func(prChoice)) {
 	ui.Show(live(a, func() bool { return pk.loading && len(pk.items) == 0 }), func() { ui.Spinner() })
 	failure := live(a, func() string { return firstNonEmpty(pk.err, pp.writeErr) })
 	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger))
 	})
 	shown := live(a, func() []prChoice {
 		query := strings.ToLower(strings.TrimSpace(pk.query.Get()))
@@ -160,9 +160,9 @@ func (a *App) prPickerList(pp *prPanel, pk *prPicker, toggle func(prChoice)) {
 	})
 	ui.List(shown, func(it prChoice) string { return it.id }, func(it prChoice, _ ui.ListRow) {
 		menuRow("", it.name).Checked(it.on).Disabled(live(a, func() bool { return pp.writing })).Children(func() {
-			ui.Text(it.name).Style(style.FontSize(12), style.SingleLine(true), style.Grow(1))
+			ui.Text(it.name).Style(fontSize(12), style.SingleLine(true), style.Grow(1))
 			if it.on {
-				ui.Icon(iconCheck).Style(style.FontSize(14))
+				ui.Icon(iconCheck).Style(fontSize(14))
 			}
 		}).OnClick(a.do(func() { toggle(it) }))
 	}).Style(style.MaxHeight(220))

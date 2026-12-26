@@ -663,7 +663,7 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 	inactiveCount := live(a, func() int { return len(inactiveScriptRules(&h.e.config, scriptID)) })
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(func() *ui.SVG { return scriptIconSVG(script().Icon()) }).Style(s.FontSize(14), muted, s.Shrink(0))
+			ui.Icon(func() *ui.SVG { return scriptIconSVG(script().Icon()) }).Style(fontSize(14), muted, s.Shrink(0))
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(2), s.Align(s.Center)).Children(func() {
 					ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
@@ -674,7 +674,7 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 					})
 				})
 				ui.Text(func() string { return strings.ReplaceAll(script().Command, "\n", " ↵ ") }).
-					Style(s.Font("monospace"), s.FontSize(11), muted, s.SingleLine(true))
+					Style(s.Font("monospace"), fontSize(11), muted, s.SingleLine(true))
 				preview := func() string {
 					sc := script()
 					if sc.PreviewURL == "" {
@@ -686,17 +686,17 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 					return "Preview: " + sc.PreviewURL
 				}
 				ui.Show(func() bool { return preview() != "" }, func() {
-					ui.Text(preview).Style(s.FontSize(12), muted, s.SingleLine(true))
+					ui.Text(preview).Style(fontSize(12), muted, s.SingleLine(true))
 				})
 				when := func() string { return scriptOccasions(script()) }
-				ui.Show(func() bool { return when() != "" }, func() { ui.Text(when).Style(s.FontSize(12), muted) })
+				ui.Show(func() bool { return when() != "" }, func() { ui.Text(when).Style(fontSize(12), muted) })
 				ui.Show(func() bool { return inactiveCount() > 0 }, func() {
 					ui.Text(func() string {
 						if inactiveCount() == 1 {
 							return "1 conditional shortcut not used here."
 						}
 						return fmt.Sprintf("%d conditional shortcuts not used here.", inactiveCount())
-					}).Style(s.FontSize(12), muted)
+					}).Style(fontSize(12), muted)
 				})
 			})
 			ui.Show(func() bool { return !locked() }, func() {
@@ -756,7 +756,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(title)
-				ui.Text(detail).Style(s.FontSize(12), muted)
+				ui.Text(detail).Style(fontSize(12), muted)
 			})
 			ui.Switch(on, "").Label(title).Disabled(busy)
 		})
@@ -764,10 +764,10 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 	inactive := live(a, func() []state.ScriptKey { return inactiveScriptRules(&h.e.config, f.id) })
 	ui.Column().Style(s.Gap(10)).Children(func() {
 		ui.TextInput(f.name).Placeholder("Name, such as Test").OnSubmit(save).Label("Script name").AutoFocus().Disabled(busy)
-		ui.TextArea(f.command).Lines(1, 6).Placeholder("Command, such as npm test").Label("Command").Disabled(busy).Style(s.Font("monospace"), s.FontSize(12))
+		ui.TextArea(f.command).Lines(1, 6).Placeholder("Command, such as npm test").Label("Command").Disabled(busy).Style(s.Font("monospace"), fontSize(12))
 
 		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Text("Icon").Style(s.FontSize(12), muted)
+			ui.Text("Icon").Style(fontSize(12), muted)
 			ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 				for _, icon := range state.ScriptIcons() {
 					chosen := func() bool { return f.icon.Get() == icon }
@@ -781,8 +781,8 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 							})).
 						OnClick(a.do(func() { f.icon.Set(icon) })).
 						Children(func() {
-							ui.Icon(scriptIconSVG(icon)).Style(s.FontSize(13))
-							ui.Text(scriptIconLabel(icon)).Style(s.FontSize(12))
+							ui.Icon(scriptIconSVG(icon)).Style(fontSize(13))
+							ui.Text(scriptIconLabel(icon)).Style(fontSize(12))
 						})
 				}
 			})
@@ -810,7 +810,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 					} else if f.initialRule != nil && f.initialRule.When != "" {
 						detail = "Applies when " + f.initialRule.When + ". Recording replaces it without a condition."
 					}
-					ui.Text(detail).Style(s.FontSize(12), muted)
+					ui.Text(detail).Style(fontSize(12), muted)
 				})
 				ui.Row().Style(s.Position(s.Relative)).Children(func() {
 					field := ui.ShortcutRecorder(f.shortcut).Label("Script shortcut").Placeholder("None").Validate(func(k ui.KeyShortcut) error {
@@ -835,7 +835,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 						ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(6, 10), s.Radius(6),
 							s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 							keycap(scriptKeyLabel(r))
-							ui.Text("Inactive here · when "+r.When).Style(s.FontSize(12), muted, s.Grow(1), s.Basis(120), s.MinWidth(0))
+							ui.Text("Inactive here · when "+r.When).Style(fontSize(12), muted, s.Grow(1), s.Basis(120), s.MinWidth(0))
 							ui.Button("Remove").Label("Remove shortcut " + scriptKeyLabel(r)).Disabled(off).
 								OnClick(a.do(func() { a.removeScriptRule(h, r) }))
 						})

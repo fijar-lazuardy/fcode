@@ -16,7 +16,7 @@ func (a *App) prFixMenu(e *Env, pp *prPanel, projectID, text, label string, item
 	open := ui.NewSignal(false)
 	anchor := prTextButton(text, label).OnClick(func() { open.Set(!open.Peek()) })
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(style.Width(180))
+		panel.Style(style.Width(fitWindow(180)))
 		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
 			for i, where := range []string{"In this thread", "In a new thread"} {
 				textMenuRow(where, where).OnClick(a.do(func() {

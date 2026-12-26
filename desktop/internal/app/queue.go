@@ -102,11 +102,11 @@ func (a *App) queueView(e *Env) {
 							return fmt.Sprintf("%d queued, %d paused", n, paused)
 						}
 						return "Queue paused"
-					})).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+					})).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				})
 				ui.Show(held, func() {
 					ui.Button("Resume").Tooltip("Let queued messages run again").Disabled(func() bool { return !enabled() }).
-						Style(s.FontSize(12), s.Padding(3, 10)).
+						Style(fontSize(12), s.Padding(3, 10)).
 						OnClick(a.do(func() { a.queueCommand(e, "queue.resume", a.threadID, nil, "Not resumed: ", nil) }))
 				})
 			})
@@ -145,7 +145,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		}
 		return q
 	}
-	small := s.Of(s.FontSize(12), s.NoWrap(true))
+	small := s.Of(fontSize(12), s.NoWrap(true))
 	ui.Row().Style(s.Wrap(true), s.GapX(8), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		guest := live(a, func() string {
 			if g := message().Message.Context.Guest; g != nil {
@@ -167,8 +167,8 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 			files := live(a, func() int { return len(message().Message.Attachments) })
 			ui.Show(func() bool { return files() > 0 }, func() {
 				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconPaperclip).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-					ui.Text(func() string { return fmt.Sprint(files()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconPaperclip).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return fmt.Sprint(files()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.DynamicOn(live(a, func() string {
@@ -297,7 +297,7 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 				a.changed()
 				return true
 			}).Label("Queued message").AutoFocus().Disabled(saving).Style(breakLong(edit.text.Get))
-		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)) })
+		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(fontSize(12), s.TextColor(s.Palette.Danger)) })
 		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Show(saving, func() { ui.Spinner() })
 			ui.Button("Cancel").Disabled(saving).OnClick(a.do(closeEdit))

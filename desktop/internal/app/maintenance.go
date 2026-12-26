@@ -193,7 +193,7 @@ func (a *App) maintenanceSettings() {
 				return e.upkeep.page
 			}), func(u *upkeepPage) {
 				if u == nil {
-					ui.Text(e.Label()).Style(s.FontSize(15), s.FontWeight(600))
+					ui.Text(e.Label()).Style(fontSize(15), s.FontWeight(600))
 					ui.Text(live(a, func() string { return connectionStatus(e.conn) + " · This shows once the server is connected." })).
 						Style(s.TextColor(s.Palette.TextMuted))
 					return
@@ -207,7 +207,7 @@ func (a *App) maintenanceSettings() {
 // note is a small line below a row's title. It takes no room while empty.
 func note(text func() string, color s.Color) {
 	ui.Show(func() bool { return text() != "" }, func() {
-		ui.Text(text).Style(s.FontSize(12), s.TextColor(color))
+		ui.Text(text).Style(fontSize(12), s.TextColor(color))
 	})
 }
 
@@ -224,7 +224,7 @@ func upkeepRow(text, control func()) {
 func (a *App) upkeepView(e *Env, u *upkeepPage) {
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(e.Label()).Style(s.FontSize(15), s.FontWeight(600))
+			ui.Text(e.Label()).Style(fontSize(15), s.FontWeight(600))
 			note(live(a, func() string { return hostLine(e.config.ServerVersion, u.host) }), s.Palette.TextMuted)
 		})
 		ui.Button("Copy report").Label("Copy report: " + e.Label()).Tooltip("Without commands, folders or anything that looks like a secret").
@@ -375,7 +375,7 @@ func (a *App) cleanupView(e *Env, u *upkeepPage) {
 				cleanupEntry(entry)
 			}
 			if r.OmittedCount > 0 {
-				ui.Text(fmt.Sprintf("And %d more.", r.OmittedCount)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(fmt.Sprintf("And %d more.", r.OmittedCount)).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 	})
@@ -416,9 +416,9 @@ func cleanupEntry(entry state.CleanupEntry) {
 	}
 	ui.Column().Style(s.Gap(2)).Children(func() {
 		ui.Text(name).Style(s.SingleLine(true))
-		ui.Text(outcome+" · "+entry.Reason).Style(s.FontSize(12), s.TextColor(color))
+		ui.Text(outcome+" · "+entry.Reason).Style(fontSize(12), s.TextColor(color))
 		if entry.Path != "" && entry.Path != name {
-			ui.Text(entry.Path).Selectable().Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(entry.Path).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
@@ -541,8 +541,8 @@ func (a *App) providerVersion(e *Env, u *upkeepPage, id string) {
 			return ""
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
-			ui.Text("To update, run this on the server:").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Text(command).Selectable().Style(s.FontSize(12), s.Font("monospace"))
+			ui.Text("To update, run this on the server:").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(command).Selectable().Style(fontSize(12), s.Font("monospace"))
 		})
 		progress := func(problem bool) func() string {
 			return text(func(p state.Provider) string {
@@ -689,7 +689,7 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			ui.Text(live(a, func() string {
 				p := process()
 				return fmt.Sprintf("Process %d: %s", p.PID, cut(p.Command, 300))
-			})).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})).Selectable().Style(s.Font("monospace"), fontSize(12), s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if asked() {
@@ -778,7 +778,7 @@ func (a *App) errorsView(e *Env, u *upkeepPage) {
 		divided(func() {
 			ui.Column().Style(s.Gap(2), s.Padding(10, 16)).Children(func() {
 				ui.Text(cut(f.Text, 400)).Selectable()
-				ui.Text(live(a, func() string { return failureTimes(f) })).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(live(a, func() string { return failureTimes(f) })).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})

@@ -229,7 +229,7 @@ func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 }
 
 func prNote[V ui.StringValue](text V) {
-	ui.Text(text).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+	ui.Text(text).Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
 }
 
 // prTextButton is a quiet small button, for the actions on a comment.
@@ -237,7 +237,7 @@ func prTextButton[V ui.StringValue](text V, label string) ui.Element {
 	return ui.ButtonBase().Label(label).
 		Style(style.Padding(3, 7), style.Radius(6), style.Hover(style.Background(style.Palette.SurfacePressed))).
 		Children(func() {
-			ui.Text(text).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			ui.Text(text).Style(fontSize(11), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 		})
 }
 

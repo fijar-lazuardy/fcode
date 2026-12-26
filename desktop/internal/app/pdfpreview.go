@@ -195,28 +195,28 @@ func (a *App) pdfPreviewBody(e *Env, gp *gitPanel, cwd, path string, p *filePrev
 		ui.Row().Style(s.Gap(6), s.Padding(6, 12), s.Align(s.Center), s.Wrap(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			if n > 1 {
 				ui.ButtonBase().Label("Previous page").Tooltip("Previous page").Disabled(func() bool { return pv.page.Get() <= 0 }).
-					Style(s.Width(26), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text("‹").Style(s.FontSize(16)) }).
+					Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+					Children(func() { ui.Text("‹").Style(fontSize(16)) }).
 					OnClick(a.do(func() { stepPage(-1) }))
-				ui.Text(func() string { return fmt.Sprintf("%d / %d", pv.page.Get()+1, n) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(38), s.TextAlign(s.Center))
+				ui.Text(func() string { return fmt.Sprintf("%d / %d", pv.page.Get()+1, n) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(38), s.TextAlign(s.Center))
 				ui.ButtonBase().Label("Next page").Tooltip("Next page").Disabled(func() bool { return pv.page.Get() >= n-1 }).
-					Style(s.Width(26), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text("›").Style(s.FontSize(16)) }).
+					Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+					Children(func() { ui.Text("›").Style(fontSize(16)) }).
 					OnClick(a.do(func() { stepPage(1) }))
 			}
 			ui.ButtonBase().Label("Zoom out").Tooltip("Zoom out").Disabled(func() bool { return pv.zoom.Get() <= minPDFZoom }).
-				Style(s.Width(26), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("−").Style(s.FontSize(15)) }).
+				Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() { ui.Text("−").Style(fontSize(15)) }).
 				OnClick(a.do(func() { setZoom(pv.zoom.Peek() - 0.25) }))
 			ui.ButtonBase().Label("Reset zoom").Tooltip("Fit page").
 				Style(s.Padding(3, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
 				Children(func() {
-					ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(pv.zoom.Get())*100))) }).Style(s.FontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
+					ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(pv.zoom.Get())*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
 				}).
 				OnClick(a.do(func() { setZoom(1) }))
 			ui.ButtonBase().Label("Zoom in").Tooltip("Zoom in").Disabled(func() bool { return pv.zoom.Get() >= maxPDFZoom }).
-				Style(s.Width(26), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("+").Style(s.FontSize(15)) }).
+				Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() { ui.Text("+").Style(fontSize(15)) }).
 				OnClick(a.do(func() { setZoom(pv.zoom.Peek() + 0.25) }))
 			ui.Spacer()
 			ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, workspaceFile(cwd, path)) }))
@@ -269,7 +269,7 @@ func (a *App) pdfPageView(pv *pdfPreview, item pdfPageItem, path string, zoomed 
 				Style(s.Width(s.Fill), s.Height(s.Fill))
 		}, func() {
 			ui.Show(func() bool { return entry().err != "" }, func() {
-				ui.Text(func() string { return entry().err }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(12))
+				ui.Text(func() string { return entry().err }).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(12))
 			}, func() {
 				ui.Spinner()
 			})

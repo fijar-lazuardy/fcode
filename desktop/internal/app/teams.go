@@ -80,7 +80,7 @@ func (a *App) envTeams(e *Env) {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button("Add team").Disabled(func() bool { return off() || none() }).OnClick(a.do(func() { a.addTeam(e, "") }))
 			ui.Show(none, func() {
-				ui.Text("Sign in to a provider first.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Sign in to a provider first.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})
@@ -126,14 +126,14 @@ func (a *App) teamItem(e *Env, id string) {
 					ui.Text(name).Style(s.FontWeight(s.Bold), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 					ui.Show(live(a, func() bool { return e.config.DefaultTeam == id }), func() { ui.Badge("Default") })
 				})
-				ui.Text(summary).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(summary).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Icon(func() *ui.SVG {
 				if open() {
 					return iconChevronUp
 				}
 				return iconChevron
-			}).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			}).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() {
 			if a.settings.team.open == key {
@@ -373,7 +373,7 @@ func (a *App) teamModelRow(e *Env, id, part, title, does, none string,
 		if part != "lead" && part != "implementation" {
 			ui.Show(func() bool { return shown().driver != "" && !slices.Contains(readOnlyDrivers, shown().driver) }, func() {
 				ui.Text("This provider may still change files. Read-only work isn't enforced for it.").
-					Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+					Style(fontSize(12), s.TextColor(s.Palette.Warning))
 			})
 		}
 		ui.Show(func() bool { return shown().instance != "" }, func() {
@@ -475,7 +475,7 @@ func (a *App) teamModelOptions(e *Env, key, title string, off func() bool, selec
 					ui.For(choices, func(c state.OptionChoice) string { return c.ID }, func(c state.OptionChoice) {
 						menuRow(menu+"-"+c.ID, c.Label).Children(func() {
 							ui.Text(c.Label).Style(s.Grow(1))
-							ui.Show(func() bool { return chosen() == c.ID }, func() { ui.Icon(iconCheck).Style(s.FontSize(14)) })
+							ui.Show(func() bool { return chosen() == c.ID }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
 						}).OnClick(a.do(func() {
 							open.Set(false)
 							if ui.Untrack(chosen) == c.ID {

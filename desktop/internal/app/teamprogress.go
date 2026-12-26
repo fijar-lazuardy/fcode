@@ -312,8 +312,8 @@ func (a *App) teamSteps(e *Env) {
 				})
 				ui.Show(func() bool { return waiting() != "" }, func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(0, 8)).Children(func() {
-						ui.Icon(iconCircleAlert).Style(s.FontSize(13), s.TextColor(s.Palette.Warning), s.Margin(2, 0, 0, 0), s.NoShrink(true))
-						ui.Text(waiting).Role(ui.RoleStatus).Style(s.FontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
+						ui.Icon(iconCircleAlert).Style(fontSize(13), s.TextColor(s.Palette.Warning), s.Margin(2, 0, 0, 0), s.NoShrink(true))
+						ui.Text(waiting).Role(ui.RoleStatus).Style(fontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
 					})
 				})
 			})
@@ -330,9 +330,9 @@ func (a *App) teamStep(e *Env, r stepRow) {
 	name := roleName(r.Step)
 	label := name + ": " + look.word
 	content := func() {
-		ui.Icon(look.icon).Style(s.FontSize(12), s.TextColor(look.color), s.NoShrink(true))
+		ui.Icon(look.icon).Style(fontSize(12), s.TextColor(look.color), s.NoShrink(true))
 		muted := r.State != "running" && r.State != "done"
-		text := ui.Text(name).Style(s.FontSize(12), s.NoWrap(true), s.Strikethrough(r.State == "skipped"))
+		text := ui.Text(name).Style(fontSize(12), s.NoWrap(true), s.Strikethrough(r.State == "skipped"))
 		if muted {
 			text.Style(s.TextColor(s.Palette.TextMuted))
 		}
@@ -353,7 +353,7 @@ func (a *App) teamStep(e *Env, r stepRow) {
 		Children(func() {
 			content()
 			ui.Show(func() bool { return !narrow() }, func() {
-				ui.Icon(iconChevron).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
 		}).
 		Menu(func(m *ui.Menu) {
@@ -387,8 +387,8 @@ func (a *App) verdictButton(e *Env, r childRow, verdict verdictLook) {
 			s.Margin(0, 8, 0, 0), // the list's scroll bar
 			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Icon(verdict.icon).Style(s.FontSize(12), s.TextColor(verdict.color))
-			ui.Text(verdict.word).Style(s.FontSize(12), s.NoWrap(true), s.TextColor(verdict.color))
+			ui.Icon(verdict.icon).Style(fontSize(12), s.TextColor(verdict.color))
+			ui.Text(verdict.word).Style(fontSize(12), s.NoWrap(true), s.TextColor(verdict.color))
 		}).
 		OnClick(a.do(func() { open.Set(!open.Peek()) }))
 	fit := fitWindow(420)
@@ -417,7 +417,7 @@ func verdictDetails(v state.ReviewVerdict) {
 	text := func(t string, style ...s.Attr) {
 		ui.Text(t).Selectable().Style(append(style, breakLong(func() string { return t }))...)
 	}
-	ui.Column().Style(s.Gap(10), s.Padding(12, 14), s.FontSize(13)).Children(func() {
+	ui.Column().Style(s.Gap(10), s.Padding(12, 14), fontSize(13)).Children(func() {
 		if len(v.Checks) == 0 && len(v.Findings) == 0 {
 			text("The reviewer gave no checks or findings.", s.TextColor(s.Palette.TextMuted))
 		}
@@ -427,12 +427,12 @@ func verdictDetails(v state.ReviewVerdict) {
 				look.word, look.icon, look.color = check.Status, iconCircle, s.Palette.TextMuted
 			}
 			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-				ui.Icon(look.icon).Style(s.FontSize(13), s.TextColor(look.color), s.Margin(2, 0, 0, 0), s.NoShrink(true))
+				ui.Icon(look.icon).Style(fontSize(13), s.TextColor(look.color), s.Margin(2, 0, 0, 0), s.NoShrink(true))
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
 					text(check.Check)
-					ui.Text(look.word).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(look.color))
+					ui.Text(look.word).Style(fontSize(12), s.FontWeight(600), s.TextColor(look.color))
 					if check.Reason != "" {
-						text(check.Reason, s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						text(check.Reason, fontSize(12), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			})

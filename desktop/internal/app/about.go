@@ -82,7 +82,7 @@ func buildName(version string) string {
 }
 
 func (a *App) aboutSettings() {
-	muted := style.Of(style.TextColor(style.Palette.TextMuted), style.FontSize(12))
+	muted := style.Of(style.TextColor(style.Palette.TextMuted), fontSize(12))
 	build := buildName(a.opts.Version)
 	card().Children(func() {
 		row := func(first bool, label string, value func() string) {
@@ -125,11 +125,11 @@ func (a *App) aboutSettings() {
 						ui.Text(l.name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 						ui.Spacer()
 						ui.Text(l.kind()).Style(muted, style.NoWrap(true))
-						ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
+						ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
 					}).
 					OnClick(func() { open.Set(!open.Peek()) })
 				ui.Show(open.Get, func() {
-					ui.Text(l.text).Selectable().Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 14, 16))
+					ui.Text(l.text).Selectable().Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 14, 16))
 				})
 			})
 		}

@@ -183,7 +183,7 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 	ui.Show(func() bool { return outdated() && !busy() }, func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("The lead changed the plan while you were writing.").Role(ui.RoleAlert).
-				Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+				Style(fontSize(12), s.TextColor(s.Palette.Warning))
 			ui.Button("See the new plan").OnClick(a.do(func() { delete(a.briefDrafts, key) }))
 			ui.Show(live(a, func() bool { d := draft(); return d != nil && d.editing }), func() {
 				ui.Button("Keep my version").OnClick(a.do(func() {
@@ -267,7 +267,7 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 				return d.texts().problem(brief)
 			}
 			ui.Show(func() bool { return problem() != "" }, func() {
-				ui.Text(problem).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(problem).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			})
 			buttons(func() {
 				ui.PrimaryButton("Approve my version").Disabled(func() bool { return busy() || outdated() || problem() != "" }).
@@ -411,11 +411,11 @@ func (a *App) teamPlanDetails(e *Env) {
 		ui.Column().Style(s.Gap(6)).Children(func() {
 			detailHeading("Team plan")
 			ui.Show(func() bool { return now().status != "" }, func() {
-				ui.Text(func() string { return now().status }).Style(s.FontSize(12), s.FontWeight(600))
+				ui.Text(func() string { return now().status }).Style(fontSize(12), s.FontWeight(600))
 			})
 			ui.DynamicOn(func() string { return now().revision }, func(string) {
 				b := ui.Untrack(live(a, func() state.TeamBrief { return a.openBrief(e) }))
-				ui.Column().Style(s.Gap(4), s.FontSize(13)).Children(func() {
+				ui.Column().Style(s.Gap(4), fontSize(13)).Children(func() {
 					ui.Text(b.Goal).Selectable().Style(breakLong(func() string { return b.Goal }))
 					checkList(b.DoneWhen)
 				})
