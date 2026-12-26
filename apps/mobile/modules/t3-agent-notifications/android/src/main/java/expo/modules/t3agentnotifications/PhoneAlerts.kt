@@ -96,6 +96,8 @@ internal object PhoneAlerts {
   private const val DECLINE = "decline"
   private const val SENDING_LIMIT_MS = 30_000L
   private const val RESULT_LIFETIME_MS = 8_000L
+  private const val UNLOCK_WAIT_MS = 2_000L
+  private const val UNLOCK_CHECK_MS = 50L
 
   private val ANSWER_TEXTS = listOf(
     ALLOW, DECLINE, "sending", "allowed", "declined", "already_answered", "expired", "changed",
@@ -116,7 +118,8 @@ internal object PhoneAlerts {
   fun press(
     context: Context,
     intent: Intent,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    unlockWaitedMs: Long? = null
   ): (() -> Unit)? {
     val alert = ThreadAlert.from(intent.getBundleExtra(ALERT_EXTRA) ?: return null)
     val decision = intent.getStringExtra(DECISION_EXTRA)
@@ -135,6 +138,10 @@ internal object PhoneAlerts {
       return null
     }
     if (keyguard(context).isDeviceLocked) {
+      // Android delivers the press as the user unlocks, a moment before it reports the unlock.
+      if (unlockWaitedMs == null) {
+        return { press(context, intent, unlockWaitedMs = awaitUnlock(context))?.invoke() }
+      }
       show(context, alert, texts.optString("locked"), buttons = true)
       return null
     }
@@ -149,11 +156,26 @@ internal object PhoneAlerts {
     return {
       var result = "unconfirmed"
       try {
-        result = PhoneApprovalClient.answer(addresses, token)
+        result = PhoneApprovalClient.answer(
+          addresses,
+          token,
+          PhoneApprovalClient.TOTAL_MS - (unlockWaitedMs ?: 0)
+        )
       } finally {
         finish(context, alert, result)
       }
     }
+  }
+
+  /** Bounded, since the press and the answer share the few seconds a receiver may run. */
+  private fun awaitUnlock(context: Context): Long {
+    val start = System.nanoTime()
+    var waited = 0L
+    while (waited < UNLOCK_WAIT_MS && keyguard(context).isDeviceLocked) {
+      Thread.sleep(UNLOCK_CHECK_MS)
+      waited = (System.nanoTime() - start) / 1_000_000
+    }
+    return waited
   }
 
   @Synchronized

@@ -31,6 +31,7 @@ import * as Logger from "effect/Logger";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -82,7 +83,7 @@ interface World {
   /** The phone's pairing; undefined once revoked. */
   scopes: ReadonlyArray<string> | undefined;
   /** How the next dispatch goes wrong. */
-  dispatch?: "fails" | "reply lost" | undefined;
+  dispatch?: "fails" | "refused" | "reply lost" | "unreadable" | undefined;
 }
 
 const makeWorld = (): World => ({
@@ -96,12 +97,30 @@ function layerTest(world: World) {
     ThreadManagementService.ThreadManagementService,
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
       return ThreadManagementService.ThreadManagementService.of({
         dispatch: (command) =>
           Effect.suspend(() => {
             const fault = world.dispatch;
             world.dispatch = undefined;
             if (fault === "fails") return Effect.die("unavailable");
+            // A refusal the orchestrator records under the command's id.
+            if (fault === "refused") {
+              return orchestrator.dispatch({
+                ...command,
+                requestId: RuntimeRequestId.make("request:gone"),
+              } as typeof command);
+            }
+            if (fault === "unreadable") {
+              return orchestrator
+                .dispatch(command)
+                .pipe(
+                  Effect.andThen(
+                    sql`ALTER TABLE orchestration_v2_projection_runtime_requests RENAME TO gone`,
+                  ),
+                  Effect.andThen(Effect.die("lost")),
+                );
+            }
             return orchestrator
               .dispatch(command)
               .pipe(Effect.tap(() => (fault === "reply lost" ? Effect.die("lost") : Effect.void)));
@@ -437,15 +456,28 @@ it.effect("can be pressed again when an answer did not arrive or its reply was l
   return Effect.gen(function* () {
     const run = yield* start();
     const failing = yield* asked(world, run);
-    world.dispatch = "fails";
-    assert.strictEqual(yield* press(failing.buttons.allow), "failed");
-    assert.strictEqual(yield* press(failing.buttons.decline), "already_answered");
-    assert.strictEqual(yield* press(failing.buttons.allow), "allowed");
+    for (const fault of ["fails", "refused"] as const) {
+      world.dispatch = fault;
+      assert.strictEqual(yield* press(failing.buttons.allow), "failed");
+    }
+    // Nothing was answered, so the user may also change their mind.
+    assert.strictEqual(yield* press(failing.buttons.decline), "declined");
+    assert.strictEqual(yield* press(failing.buttons.allow), "already_answered");
+
+    const refused = yield* asked(world, run);
+    world.dispatch = "refused";
+    assert.strictEqual(yield* press(refused.buttons.allow), "failed");
+    assert.strictEqual(yield* press(refused.buttons.allow), "allowed");
 
     const lost = yield* asked(world, run);
     world.dispatch = "reply lost";
     assert.strictEqual(yield* press(lost.buttons.allow), "allowed");
     assert.strictEqual(yield* press(lost.buttons.allow), "allowed");
+
+    // Given, but nobody can tell: never "nothing was answered".
+    const unread = yield* asked(world, run);
+    world.dispatch = "unreadable";
+    assert.strictEqual(yield* press(unread.buttons.allow), "unknown");
   }).pipe(Effect.provide(layerTest(world)));
 });
 
@@ -627,6 +659,13 @@ it.effect("answers over HTTP from the body alone, and records no token", () => {
     world.dispatch = "fails";
     assert.deepStrictEqual(yield* post(`{"token":"${buttons.allow}"}`), [200, reply("failed")]);
     assert.deepStrictEqual(yield* post(`{"token":"${buttons.allow}"}`), [200, reply("allowed")]);
+
+    const unread = yield* asked(world, run);
+    world.dispatch = "unreadable";
+    assert.deepStrictEqual(yield* post(`{"token":"${unread.buttons.allow}"}`), [
+      500,
+      reply("failed"),
+    ]);
 
     const text = JSON.stringify(recorded, (_key, value) =>
       value instanceof Map ? [...value] : typeof value === "bigint" ? String(value) : value,

@@ -4,6 +4,7 @@ import {
   type PhoneNotificationAnswerResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -14,15 +15,18 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
-import { approvalFacts, sha256 } from "./alertContent.ts";
+import { approvalFacts } from "./alertContent.ts";
 import * as PhoneNotifications from "./PhoneNotifications.ts";
 
 /** Answers an approval for a button pressed on a phone notification. */
 export class PhoneApprovalAnswers extends Context.Service<
   PhoneApprovalAnswers,
   {
-    /** The token is the whole authentication. */
-    readonly answer: (token: string) => Effect.Effect<PhoneNotificationAnswerResult>;
+    /**
+     * The token is the whole authentication. "unknown" is an answer that may have been given, but
+     * could not be read back.
+     */
+    readonly answer: (token: string) => Effect.Effect<PhoneNotificationAnswerResult | "unknown">;
   }
 >()("t3/notifications/PhoneApprovalAnswers") {}
 
@@ -32,6 +36,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+  const random = yield* SecureRandom.SecureRandom;
   // Presses are rare, so one at a time: two of them cannot both find a request pending.
   const answering = yield* Semaphore.make(1);
 
@@ -78,13 +83,14 @@ const make = Effect.gen(function* () {
     if (!facts.answerable) return "not_allowed";
 
     pair.usedBy = grant.tokenHash;
-    // Fixed, so pressing again after a lost reply answers nothing twice.
-    const id = sha256(`${grant.threadId}\0${grant.requestId}`);
+    // New each time: a refused command's id would refuse the next press too. Only a request
+    // still pending takes an answer, so a repeat cannot answer twice.
+    const id = yield* random.uuidV4();
     const exit = yield* Effect.exit(
       startup.enqueueCommand(
         threads.dispatch({
           type: "runtime-request.respond",
-          commandId: CommandId.make(`command:phone-notification:${id}:${grant.decision}`),
+          commandId: CommandId.make(`command:phone-notification:${id}`),
           threadId: grant.threadId,
           requestId: grant.requestId,
           decision: grant.decision,
@@ -99,8 +105,13 @@ const make = Effect.gen(function* () {
       threadId: grant.threadId,
     });
     // The request says what happened better than the error does.
-    const after = (yield* read).request;
-    return after === undefined || after.status === "pending" ? "failed" : settled(grant, after);
+    const after = yield* Effect.exit(read);
+    if (Exit.isFailure(after)) return "unknown";
+    if (after.value.request === undefined) return "expired";
+    if (after.value.request.status !== "pending") return settled(grant, after.value.request);
+    // Nothing was answered, so either button may be pressed again.
+    pair.usedBy = null;
+    return "failed";
   });
 
   const answer: PhoneApprovalAnswers["Service"]["answer"] = Effect.fn(
@@ -112,9 +123,7 @@ const make = Effect.gen(function* () {
         return grant === undefined ? "expired" : yield* answerGrant(grant);
       }).pipe(
         Effect.catchCause(() =>
-          Effect.logWarning("notification answer failed").pipe(
-            Effect.as<PhoneNotificationAnswerResult>("failed"),
-          ),
+          Effect.logWarning("notification answer failed").pipe(Effect.as("failed" as const)),
         ),
       ),
     );

@@ -12,7 +12,7 @@ import org.json.JSONObject
 internal object PhoneApprovalClient {
   private const val PATH = "/api/phone-notifications/answer"
   private const val REPLY_TYPE = "t3.phone-notification-answer"
-  private const val TOTAL_MS = 8_000L
+  const val TOTAL_MS = 8_000L
   private const val CONNECT_MS = 3_000L
   private const val EARLIER_READ_MS = 4_000L
   private const val MAX_REPLY_BYTES = 1024
@@ -65,11 +65,11 @@ internal object PhoneApprovalClient {
       connection.setRequestProperty("Connection", "close")
       connection.setFixedLengthStreamingMode(body.size)
       connection.connectTimeout = remaining(deadline).coerceIn(1, CONNECT_MS).toInt()
+      // Before connecting: the open socket keeps the timeout it was given.
+      connection.readTimeout = remaining(deadline)
+        .coerceIn(1, if (last) Long.MAX_VALUE else EARLIER_READ_MS).toInt()
       connection.connect()
-      val left = remaining(deadline)
-      if (left <= 0) return null
-      connection.readTimeout =
-        (if (last) left else left.coerceAtMost(EARLIER_READ_MS)).coerceAtLeast(1).toInt()
+      if (remaining(deadline) <= 0) return null
       wrote = true
       // Also true while waiting, for a deadline that ends this request from outside.
       val before = attempt.uncertain

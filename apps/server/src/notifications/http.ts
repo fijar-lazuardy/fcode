@@ -43,7 +43,9 @@ export const layer = HttpRouter.use(
       Effect.gen(function* () {
         const body = yield* readBody;
         if (body === undefined) return reply("failed", 400);
-        return reply(yield* answers.answer(body.token));
+        const result = yield* answers.answer(body.token);
+        // The phone takes a server error for an answer it cannot confirm.
+        return result === "unknown" ? reply("failed", 500) : reply(result);
       }),
     );
   }),

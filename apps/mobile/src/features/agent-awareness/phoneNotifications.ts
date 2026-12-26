@@ -1,4 +1,4 @@
-import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
+import { routeHttpBaseUrl, usableRoutes } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { createPhoneNotificationEnvironmentAtoms } from "@t3tools/client-runtime/state/phoneNotifications";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -65,7 +65,7 @@ const serversKeyAtom = Atom.make((get) => {
         environmentId,
         addresses: answerAddresses([
           inUse?.httpBaseUrl ?? null,
-          ...connectionRoutes(entry).map(routeHttpBaseUrl),
+          ...usableRoutes(entry).map(routeHttpBaseUrl),
         ]),
         label: entry.target.label,
         enabled: entry.enabled,

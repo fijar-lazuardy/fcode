@@ -85,8 +85,9 @@ export const PhoneNotificationAnswerResult = Schema.Literals([
 export type PhoneNotificationAnswerResult = typeof PhoneNotificationAnswerResult.Type;
 
 /**
- * Every reply, with status 200, or 400 and `failed` for a body that could not be read. A reply
- * without this `type` did not come from this route, so it says nothing about the request.
+ * Every reply, with status 200, or 400 and `failed` for a body that could not be read, or
+ * 500 when the request may have been answered but that cannot be told. A reply without this `type` did
+ * not come from this route, so it says nothing about the request.
  */
 export const PhoneNotificationAnswerReply = Schema.Struct({
   type: Schema.Literal("t3.phone-notification-answer"),

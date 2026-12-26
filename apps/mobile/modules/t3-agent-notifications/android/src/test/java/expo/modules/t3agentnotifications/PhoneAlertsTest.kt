@@ -333,9 +333,27 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     phone(addresses = listOf(server.url))
     approve()
     keyguard().setIsDeviceLocked(true)
-    assertNull(press())
+    press()!!()
     assertEquals("say locked", shown().text(Notification.EXTRA_TEXT))
+    assertEquals(2, shown().buttons().size)
     assertTrue(server.requests.isEmpty())
+  }
+
+  @Test
+  fun answersAPressThatArrivesJustBeforeTheUnlockIsReported() {
+    val server = server(result("already_answered"))
+    phone(addresses = listOf(server.url))
+    approve()
+    keyguard().setIsDeviceLocked(true)
+    val send = press()!!
+    val unlock = thread {
+      Thread.sleep(200)
+      keyguard().setIsDeviceLocked(false)
+    }
+    send()
+    unlock.join()
+    assertEquals("say already_answered", shown().text(Notification.EXTRA_TEXT))
+    assertEquals(1, server.requests.size)
   }
 
   @Test
@@ -432,6 +450,15 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     assertEquals("allowed", PhoneApprovalClient.answer(addresses, "token"))
     assertEquals(1, wrong.requests.size)
     assertEquals(1, right.requests.size)
+  }
+
+  @Test
+  fun leavesAnAddressThatAcceptsAndNeverReplies() {
+    ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")).use { silent ->
+      val right = server(result("allowed"))
+      val addresses = listOf("http://127.0.0.1:${silent.localPort}", right.url)
+      assertEquals("allowed", PhoneApprovalClient.answer(addresses, "token"))
+    }
   }
 
   @Test
