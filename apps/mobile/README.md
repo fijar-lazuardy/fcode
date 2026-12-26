@@ -156,3 +156,9 @@ vp run eas:android:dev
 vp run eas:android:preview:dev
 vp run eas:android:preview
 ```
+
+Or build an installable APK on this machine, without EAS (see `scripts/build-apk.sh --help`):
+
+```bash
+scripts/build-apk.sh
+```
