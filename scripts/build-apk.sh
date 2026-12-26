@@ -70,6 +70,13 @@ export APP_VARIANT="$variant" NODE_ENV=production EXPO_NO_GIT_STATUS=1
 cd "$mobile"
 vp exec expo prebuild --clean --platform android --no-install
 
+# app.config.ts hands the file to the build only when it lists this variant's package.
+if [ -f android/app/google-services.json ]; then
+  echo "build-apk: notifications included"
+else
+  echo "build-apk: notifications not included, no google-services.json for $variant (see docs/user/mobile-notifications.md)"
+fi
+
 cd "$mobile/android"
 ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abi" \
   -x lintVitalAnalyzeRelease -x lintVitalRelease 9>&-

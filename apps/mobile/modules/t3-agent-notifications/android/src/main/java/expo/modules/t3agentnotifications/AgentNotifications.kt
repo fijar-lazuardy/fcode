@@ -8,14 +8,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import java.security.MessageDigest
+import org.json.JSONObject
 
 class AgentActivityDismissReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -29,55 +28,34 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
   }
 }
 
-/** Renders agent notifications natively so it does not depend on a running JS bridge. */
+/**
+ * Posts agent notifications natively, so a Firebase message is handled while the app's
+ * JavaScript is not running.
+ */
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
+  private const val CONFIG_KEY = "phoneConfig"
+  private const val SEEN_KEY = "seenAlertsOrdered"
   private const val ACTIVITY_CHANNEL = "agent-activity"
-  private const val ALERT_CHANNEL = "agent-alerts"
+  private const val NEEDS_YOU_CHANNEL = "agent-alerts"
+  private const val FINISHED_CHANNEL = "agent-finished"
+  private const val FAILED_CHANNEL = "agent-failed"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ACTIVITY_ID = 73001
-  private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
-  private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
+  private const val SHOWCASE_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
 
-  @Synchronized
-  fun configure(
-    context: Context,
-    deviceId: String,
-    userId: String,
-    scheme: String,
-    ongoingEnabled: Boolean
-  ) {
-    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    // JS identity is empty on a cold start. Compare the durable identity here
-    // so reopening preserves cards, dismissal and replay history for this user.
-    if (prefs.getString("userId", null) != userId ||
-      prefs.getString("deviceId", null) != deviceId
-    ) {
-      clear(context)
-    }
-    val wasEnabled = prefs.getBoolean("ongoing", false)
-    prefs.edit().putString(
-      "deviceId",
-      deviceId
-    ).putString("userId", userId).putString("scheme", scheme)
-      .putBoolean("enabled", true).putBoolean("ongoing", ongoingEnabled).apply()
-    if (ongoingEnabled && !wasEnabled) prefs.edit().putBoolean("dismissed", false).apply()
-    if (!ongoingEnabled) cancelActivity(context)
-    channels(context)
-  }
+  // The server's Firebase time-to-live, plus the clocks of the two machines disagreeing.
+  private const val NEEDS_YOU_TTL_MS = 4 * 60 * 60 * 1000L
+  private const val OUTCOME_TTL_MS = 60 * 60 * 1000L
+  private const val CLOCK_SKEW_MS = 10 * 60 * 1000L
 
+  /** The choices, known servers and translated texts, as JavaScript last handed them over. */
   @Synchronized
-  fun clear(context: Context) {
-    cancelActivity(context)
-    context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().clear().apply()
-    val manager = manager(context)
-    manager.activeNotifications.filter {
-      it.tag == ACTIVITY_TAG || it.tag == ALERT_TAG ||
-        it.tag?.startsWith("$ALERT_TAG-summary:") == true
-    }
-      .forEach { manager.cancel(it.tag, it.id) }
+  fun configure(context: Context, config: String) {
+    prefs(context).edit().putString(CONFIG_KEY, config).apply()
+    if (JSONObject(config).optBoolean("enabled")) channels(context)
   }
 
   @Volatile private var threadOnScreen: String? = null
@@ -88,195 +66,109 @@ object AgentNotifications {
 
   @Synchronized
   fun dismiss(context: Context) {
-    context.getSharedPreferences(
-      STORE,
-      Context.MODE_PRIVATE
-    ).edit().putBoolean("dismissed", true).apply()
     cancelActivity(context)
   }
 
   @Synchronized
   fun expire(context: Context, now: Long = System.currentTimeMillis()) {
-    val expiresAt = context.getSharedPreferences(
-      STORE,
-      Context.MODE_PRIVATE
-    ).getLong("expiresAt", 0)
+    val expiresAt = prefs(context).getLong("expiresAt", 0)
     // An already-dispatched alarm must not remove a newer run's card.
     if (expiresAt > 0 && expiresAt <= now) cancelActivity(context)
   }
 
+  /** One data-only Firebase message from a paired server. */
   @Synchronized
-  fun receive(context: Context, data: Map<String, String>) {
-    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    val updatedAt = data["updated_at"]?.toLongOrNull() ?: return
-    val deviceId = prefs.getString("deviceId", null)
-    val userId = prefs.getString("userId", null)
-    val registered = prefs.getBoolean("enabled", false) &&
-      deviceId != null && userId != null &&
-      data["device_id"] == deviceId &&
-      data["user_hash"] == userHash(userId, deviceId)
-    val fresh = System.currentTimeMillis() - updatedAt in -MAX_MESSAGE_AGE_MS..MAX_MESSAGE_AGE_MS
-    if (registered && fresh && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-      channels(context)
-      val scheme = prefs.getString("scheme", "t3code") ?: "t3code"
-      val alerted = showAlert(context, prefs, scheme, data)
-      updateActivity(context, prefs, data, updatedAt, alerted)
+  fun receive(
+    context: Context,
+    data: Map<String, String>,
+    now: Long = System.currentTimeMillis()
+  ) {
+    val prefs = prefs(context)
+    val config = config(context) ?: return
+    if (!config.optBoolean("enabled")) return
+    val environmentId = data["environmentId"] ?: return
+    val environments = config.optJSONObject("environments") ?: return
+    if (!environments.has(environmentId)) return
+    val kind = data["kind"] ?: return
+    val (channel, choice) = when (kind) {
+      "approval", "question" -> NEEDS_YOU_CHANNEL to "needsYou"
+      "finished" -> FINISHED_CHANNEL to "finished"
+      "failed" -> FAILED_CHANNEL to "failed"
+      "test" -> NEEDS_YOU_CHANNEL to null
+      else -> return
     }
+    // A server that was unreachable when a kind was switched off keeps sending it.
+    if (choice != null && config.optJSONObject("kinds")?.optBoolean(choice, true) == false) return
+    val sentAt = data["sentAt"]?.toLongOrNull() ?: return
+    val ttl = if (channel == NEEDS_YOU_CHANNEL) NEEDS_YOU_TTL_MS else OUTCOME_TTL_MS
+    if (now - sentAt > ttl + CLOCK_SKEW_MS) return
+    val alertId = data["alertId"] ?: return
+    val threadId = data["threadId"]
+    if (threadId == null && kind != "test") return
+    // Not consumed while Android would drop it, so a resend after permission is granted shows.
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val seen = prefs.getString(SEEN_KEY, null)?.split('\n').orEmpty()
+    if (alertId in seen) return
+    // Consume suppressed alerts too, so a retry cannot resurface them.
+    prefs.edit().putString(SEEN_KEY, (seen.takeLast(63) + alertId).joinToString("\n")).apply()
+    if (threadId != null && isOnScreen(environmentId, threadId)) return
+    val text = config.optJSONObject("texts")?.optString(kind).orEmpty()
+    if (text.isEmpty()) return
+    channels(context)
+    postAlert(
+      context,
+      config.optString("scheme"),
+      channel,
+      alertId,
+      text,
+      environments.optString(environmentId),
+      threadId?.let { "/threads/${Uri.encode(environmentId)}/${Uri.encode(it)}" }
+    )
   }
 
-  // Payloads carry this hash instead of the raw user id.
-  private fun userHash(userId: String, deviceId: String): String =
-    MessageDigest.getInstance("SHA-256").digest("$userId:$deviceId".toByteArray())
-      .joinToString("") { "%02x".format(it) }
-
-  private fun showAlert(
-    context: Context,
-    prefs: SharedPreferences,
-    scheme: String,
-    data: Map<String, String>
-  ): Boolean {
-    // Queue retries carry the same alert id. Keep a bounded history even when
-    // notification A is retried after notification B has already arrived.
-    val alertId = data["alert_id"]
-    val seen = prefs.getString("seenAlertsOrdered", null)?.split('\n')
-      ?: prefs.getStringSet("seenAlerts", emptySet()).orEmpty().toList()
-    if (alertId != null && alertId !in seen) {
-      // Consume suppressed alerts so retries cannot resurface them later.
-      val resumed = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
-        Lifecycle.State.RESUMED
-      )
-      val visibleThread = threadOnScreen
-      val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
-      if (!onScreen) {
-        postAlert(context, scheme, data, alertId)
-      }
-      prefs.edit().remove("seenAlerts").putString(
-        "seenAlertsOrdered",
-        (seen.takeLast(63) + alertId).joinToString("\n")
-      ).apply()
-      // Android drops posts to a blocked channel, so that alert shows nothing.
-      return !onScreen && (
-        Build.VERSION.SDK_INT < 26 ||
-          manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
-          NotificationManager.IMPORTANCE_NONE
-        )
-    }
-    return false
+  // The app's path and the message encode ids differently, so compare them decoded.
+  private fun isOnScreen(environmentId: String, threadId: String): Boolean {
+    val resumed = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
+      Lifecycle.State.RESUMED
+    )
+    return resumed && threadOnScreen?.split('/')?.map(Uri::decode) ==
+      listOf("", "threads", environmentId, threadId)
   }
 
   private fun postAlert(
     context: Context,
     scheme: String,
-    data: Map<String, String>,
-    alertId: String
+    channel: String,
+    alertId: String,
+    title: String,
+    body: String,
+    path: String?
   ) {
-    val title = data["alert_title"].orEmpty().take(120)
-    // Grouped alerts list up to five 120-character thread titles.
-    val body = data["alert_body"].orEmpty().take(608)
     val id = alertId.hashCode()
-    val group = data["alert_group"]?.takeIf { it.isNotBlank() } ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
-      .setContentTitle(title).setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+    val builder = base(context, channel)
+      .setContentTitle(title.take(120))
       .setAutoCancel(true)
-      .setGroup(group)
-      .setContentIntent(contentIntent(context, scheme, data["alert_path"], id))
-      .build()
-    manager(context).notify(ALERT_TAG, id, notification)
-    val children = manager(context).activeNotifications.filter {
-      it.tag == ALERT_TAG && it.notification.group == group
-    }
-    if (children.size > 1) {
-      val style = NotificationCompat.InboxStyle()
-      children.forEach {
-        style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
-      }
-      val summary = base(context, ALERT_CHANNEL)
-        .setContentTitle(title)
-        .setContentText(body)
-        .setStyle(style)
-        .setGroup(group)
-        .setGroupSummary(true)
-        .setSilent(true)
-        .setAutoCancel(true)
-        .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
-        .build()
-      manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
-    }
+      .setContentIntent(contentIntent(context, scheme, path, id))
+    if (body.isNotEmpty()) builder.setContentText(body.take(120))
+    manager(context).notify(ALERT_TAG, id, builder.build())
   }
 
-  /**
-   * Renders a payload without the registration, freshness and
-   * foreground checks, for the showcase capture's staged notifications.
-   */
+  /** Renders the showcase capture's staged notifications, past every check on a real message. */
   @Synchronized
   fun showcase(context: Context, scheme: String, data: Map<String, String>) {
     channels(context)
-    data["alert_id"]?.let { postAlert(context, scheme, data, it) }
-    showActivity(context, scheme, data, data["active"] == "true", RUNNING_LIFETIME_MS)
-  }
-
-  private fun updateActivity(
-    context: Context,
-    prefs: SharedPreferences,
-    data: Map<String, String>,
-    updatedAt: Long,
-    alerted: Boolean
-  ) {
-    val terminal = singleTerminal(data)
-    // Only a one-row card on the alert's own thread is known to show nothing more
-    // than the alert. Grouped alerts and cards with other rows stay visible.
-    val covered = terminal?.takeIf { alerted && data["alert_path"] == data["activity_path"] }
-    if (covered != null) coverTerminal(prefs, covered, updatedAt)
-    if (updatedAt < prefs.getLong("lastUpdate", 0)) {
-      // A newer replay of this same finish may already show the card.
-      if (isCovered(prefs, prefs.getString("lastTerminal", null))) cancelActivity(context)
-      return
+    data["alert_id"]?.let {
+      postAlert(
+        context,
+        scheme,
+        NEEDS_YOU_CHANNEL,
+        it,
+        data["alert_title"].orEmpty(),
+        data["alert_body"].orEmpty(),
+        data["alert_path"]
+      )
     }
-    prefs.edit().putLong("lastUpdate", updatedAt).putString("lastTerminal", terminal).apply()
-    val active = data["active"] == "true"
-    // Use absolute state expiry: a replay must not extend a finished card or
-    // make an abandoned host look active indefinitely. Older senders omit it.
-    val expiresAt = data["activity_expires_at"]?.toLongOrNull()
-      ?: if (active) updatedAt + RUNNING_LIFETIME_MS else 0L
-    val remainingMs = (expiresAt - System.currentTimeMillis()).coerceAtMost(MAX_LIFETIME_MS)
-    val wasActive = prefs.getBoolean("lastActive", false)
-    prefs.edit().putBoolean("lastActive", active).apply()
-    if (remainingMs <= 0 || !prefs.getBoolean("ongoing", false)) {
-      cancelActivity(context)
-      prefs.edit().putBoolean("dismissed", false).apply()
-      return
-    }
-    // Dismissing a run includes its finished card. A new run, or toggling
-    // activity off/on, arms it again; terminal replays stay dismissed.
-    if (active && !wasActive) prefs.edit().putBoolean("dismissed", false).apply()
-    if (prefs.getBoolean("dismissed", false) || isCovered(prefs, terminal)) {
-      cancelActivity(context)
-    } else {
-      val scheme = prefs.getString("scheme", "t3code") ?: "t3code"
-      showActivity(context, scheme, data, active, remainingMs)
-    }
-  }
-
-  /** Identifies a finished one-thread card by its path, phase and absolute expiry. */
-  private fun singleTerminal(data: Map<String, String>): String? {
-    val phase = data["activity_phase"]
-    val finished = phase == "completed" || phase == "failed"
-    val single = data.containsKey("activity_line_0") && !data.containsKey("activity_line_1")
-    val expiresAt = data["activity_expires_at"]
-    return "${data["activity_path"]}\n$phase\n$expiresAt"
-      .takeIf { finished && single && expiresAt != null }
-  }
-
-  private fun isCovered(prefs: SharedPreferences, terminal: String?) =
-    terminal != null && terminal == prefs.getString("coveredTerminal", null)
-
-  private fun coverTerminal(prefs: SharedPreferences, terminal: String?, updatedAt: Long) {
-    if (updatedAt >= prefs.getLong("lastUpdate", 0) ||
-      prefs.getString("lastTerminal", null) == terminal
-    ) {
-      prefs.edit().putString("coveredTerminal", terminal).apply()
-    }
+    showActivity(context, scheme, data, data["active"] == "true", SHOWCASE_LIFETIME_MS)
   }
 
   private fun showActivity(
@@ -284,8 +176,18 @@ object AgentNotifications {
     scheme: String,
     data: Map<String, String>,
     active: Boolean,
-    remainingMs: Long
+    lifetimeMs: Long
   ) {
+    val remainingMs = lifetimeMs.coerceAtMost(MAX_LIFETIME_MS)
+    if (Build.VERSION.SDK_INT >= 26) {
+      manager(context).createNotificationChannel(
+        NotificationChannel(
+          ACTIVITY_CHANNEL,
+          "Ongoing agent activity",
+          NotificationManager.IMPORTANCE_LOW
+        )
+      )
+    }
     val dismissIntent = PendingIntent.getBroadcast(
       context,
       ACTIVITY_ID,
@@ -315,8 +217,7 @@ object AgentNotifications {
       // expires cards on Android 7, including when the app process has exited.
       // No exact-alarm permission, foreground service or periodic work needed.
       val expiresAt = System.currentTimeMillis() + remainingMs
-      context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
-        .putLong("expiresAt", expiresAt).apply()
+      prefs(context).edit().putLong("expiresAt", expiresAt).apply()
       context.getSystemService(
         AlarmManager::class.java
       ).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAt, expiryIntent(context))
@@ -334,42 +235,45 @@ object AgentNotifications {
     manager(context).cancel(ACTIVITY_TAG, ACTIVITY_ID)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       context.getSystemService(AlarmManager::class.java).cancel(expiryIntent(context))
-      context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().remove("expiresAt").apply()
+      prefs(context).edit().remove("expiresAt").apply()
     }
   }
 
   private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
+  private fun prefs(context: Context) =
+    context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+  private fun config(context: Context): JSONObject? =
+    prefs(context).getString(CONFIG_KEY, null)?.let(::JSONObject)
+
   private fun channels(context: Context) {
     if (Build.VERSION.SDK_INT >= 26) {
+      val names = config(context)?.optJSONObject("channels")
       manager(context).createNotificationChannels(
         listOf(
-          NotificationChannel(ALERT_CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH),
-          NotificationChannel(
-            ACTIVITY_CHANNEL,
-            "Ongoing agent activity",
-            NotificationManager.IMPORTANCE_LOW
-          ),
-        )
+          Triple(NEEDS_YOU_CHANNEL, "needsYou", "Needs you"),
+          Triple(FINISHED_CHANNEL, "finished", "Finished"),
+          Triple(FAILED_CHANNEL, "failed", "Failed")
+        ).map { (id, key, fallback) ->
+          val name = names?.optString(key).orEmpty().ifEmpty { fallback }
+          NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
+        }
       )
     }
   }
 
-  private fun base(context: Context, channel: String): NotificationCompat.Builder =
-    NotificationCompat.Builder(context, channel)
+  private fun base(context: Context, channel: String): NotificationCompat.Builder {
+    val alert = channel != ACTIVITY_CHANNEL
+    return NotificationCompat.Builder(context, channel)
       .setPriority(
-        if (channel ==
-          ALERT_CHANNEL
-        ) {
-          NotificationCompat.PRIORITY_HIGH
-        } else {
-          NotificationCompat.PRIORITY_LOW
-        }
+        if (alert) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW
       )
-      .setDefaults(if (channel == ALERT_CHANNEL) Notification.DEFAULT_ALL else 0)
+      .setDefaults(if (alert) Notification.DEFAULT_ALL else 0)
       .setSmallIcon(R.drawable.agent_activity_mark)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setShowWhen(false)
+  }
 
   private fun contentIntent(
     context: Context,
@@ -378,11 +282,12 @@ object AgentNotifications {
     id: Int
   ): PendingIntent? {
     val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
+    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') }
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?: return null
-    intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
-      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    // With no thread to open, the plain launcher intent only brings the app forward.
+    if (route != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
+    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return PendingIntent.getActivity(
       context,
       id,
