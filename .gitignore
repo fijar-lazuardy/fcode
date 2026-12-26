@@ -54,3 +54,8 @@ node_modules/
 
 # Amp orb portal registrations
 .amp/portals/*
+
+# Firebase files of the phone app and the server's key
+google-services*.json
+*firebase-adminsdk*.json
+*service-account*.json
