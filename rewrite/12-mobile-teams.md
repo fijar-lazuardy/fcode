@@ -40,8 +40,8 @@ Stage 11 (2026-12-26): the user chose Firebase instead of the planned direct con
 have kept an Android background service alive. The server sends data-only messages with a service
 account key from the user's own project (`fcode notifications set-key`), the app is built with that
 project's `google-services.json`, and nothing else of Firebase is added. Setup is in
-[mobile notifications](../docs/user/mobile-notifications.md). Not checked yet against a real
-Firebase project or phone.
+[mobile notifications](../docs/user/mobile-notifications.md). Delivery was checked with a real
+Firebase project on an Android 16 emulator, not yet on a phone.
 
 Thread links (2026-12-26): a copied link is `fcode://threads/<environment>/<thread>`. Links to
 T3's web app are ordinary web links now, and nothing in the product points there.
