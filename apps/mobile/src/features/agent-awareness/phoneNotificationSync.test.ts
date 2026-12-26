@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { PhoneNotificationPreferences } from "../../persistence/mobile-preferences";
 import {
+  answerAddresses,
   createPhoneNotificationSync,
   DEFAULT_PHONE_NOTIFICATION_PREFERENCES,
   type NativePhoneNotificationState,
@@ -14,6 +15,7 @@ const server = (environmentId: string, patch: Partial<PhoneNotificationServer> =
   enabled: true,
   connected: true,
   supported: true,
+  addresses: [`http://${environmentId}.local:3773`],
   ...patch,
 });
 
@@ -26,6 +28,9 @@ function harness(initial: Partial<PhoneNotificationPreferences> = {}) {
     allowed: true,
     reachable: true,
     token: "token-1",
+    keys: new Map<string, string>(),
+    keyFails: false,
+    registeredKeys: [] as Array<string | undefined>,
     onRegister: () => {},
   };
   const sync = createPhoneNotificationSync({
@@ -45,6 +50,7 @@ function harness(initial: Partial<PhoneNotificationPreferences> = {}) {
     tokenFailed: () => {},
     register: async (id, input) => {
       calls.push(`register ${id} ${input.token} finished=${input.kinds.finished}`);
+      state.registeredKeys.push(input.key);
       state.onRegister();
       return state.reachable;
     },
@@ -53,6 +59,14 @@ function harness(initial: Partial<PhoneNotificationPreferences> = {}) {
       return state.reachable;
     },
     configureNative: (next) => native.push(next),
+    key: (id) => {
+      if (state.keyFails) return null;
+      if (!state.keys.has(id)) state.keys.set(id, `key-${id}`);
+      return state.keys.get(id) ?? null;
+    },
+    keepKeys: (ids) => {
+      for (const id of state.keys.keys()) if (!ids.includes(id)) state.keys.delete(id);
+    },
   });
   const took = () => calls.splice(0);
   return { sync, state, native, took };
@@ -180,6 +194,74 @@ describe("phone notification sync", () => {
     state.preferences = { ...state.preferences, enabled: true };
     await sync.sync();
     expect(took()).toEqual(["token", "register a token-1 finished=true"]);
+  });
+
+  it("registers each server with its key, again when the key changes", async () => {
+    const { sync, state, took, native } = harness({ enabled: true });
+    await sync.sync();
+    expect(state.registeredKeys).toEqual(["key-a"]);
+    took();
+    state.keys.set("a", "new-key");
+    await sync.sync();
+    expect(took()).toEqual(["register a token-1 finished=true"]);
+    expect(state.registeredKeys).toEqual(["key-a", "new-key"]);
+    // The key is for the server alone, never for what is saved on the phone.
+    expect(JSON.stringify([native, state.preferences])).not.toContain("key");
+  });
+
+  it("registers without a key when none can be made", async () => {
+    const { sync, state, took } = harness({ enabled: true });
+    state.keyFails = true;
+    await sync.sync();
+    expect(took()).toEqual(["token", "register a token-1 finished=true"]);
+    expect(state.registeredKeys).toEqual([undefined]);
+  });
+
+  it("deletes a server's key with the server, and every key on turning off", async () => {
+    const { sync, state } = harness({ enabled: true });
+    state.servers = [server("a"), server("b")];
+    await sync.sync();
+    expect([...state.keys.keys()]).toEqual(["a", "b"]);
+
+    await sync.removeServer("a", async () => {
+      state.servers = [server("b")];
+    });
+    await sync.sync();
+    expect([...state.keys.keys()]).toEqual(["b"]);
+
+    state.preferences = { ...state.preferences, enabled: false };
+    await sync.sync();
+    expect([...state.keys.keys()]).toEqual([]);
+  });
+
+  it("asks nothing of a server too old to notify", async () => {
+    const { sync, state, took } = harness({ enabled: true });
+    state.servers = [server("a", { supported: false })];
+    await sync.sync();
+    expect(took()).toEqual([]);
+    expect(state.registeredKeys).toEqual([]);
+  });
+
+  it("hands over new addresses without registering again", async () => {
+    const { sync, state, took, native } = harness({ enabled: true });
+    await sync.sync();
+    took();
+    state.servers = [server("a", { addresses: ["https://a.example"] })];
+    await sync.sync();
+    expect(took()).toEqual([]);
+    expect(native.at(-1)?.addresses).toEqual({ a: ["https://a.example"] });
+  });
+
+  it("keeps only http addresses, the first one given once", () => {
+    expect(
+      answerAddresses([
+        "http://desk.local:3773/",
+        null,
+        "ws://desk.local",
+        "http://desk.local:3773",
+        "HTTPS://desk.example",
+      ]),
+    ).toEqual(["http://desk.local:3773", "https://desk.example"]);
   });
 
   it("does not let a switched-off server notify", async () => {

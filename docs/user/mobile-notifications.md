@@ -50,12 +50,39 @@ shows **Ready**, or what is missing, and **Send test** checks the whole path.
 
 Switching notifications off, removing a server or revoking the phone on the server stops them.
 
+## What a notification shows
+
+It names the thread, what happened and the project, and the server if you have paired more than
+one. Expand it to read the command or change an agent wants to run, or its question. Very long text
+is shortened in the middle and says so, and your phone may show only the first lines: open the
+thread to read all of it. On a locked screen, your Android settings can hide these details and show
+only a general message.
+
+Without the details, for example from an older server, you get the general message alone. Update
+the server, then open the app once.
+
+## Answer from the notification
+
+Many approval requests come with **Allow once** and **Decline**. They answer that one request, and
+the agent carries on. To allow something for a whole session, to answer a question, or to reply,
+open the thread.
+
+- Your phone asks you to unlock it first. Before Android 12 the buttons only appear if your phone
+  has no secure lock.
+- Your phone has to reach your server, so keep Tailscale on if that is how you connect. If it
+  can't, the notification says so and you can try again.
+- A request that was already answered, has expired or has changed is left alone, and the
+  notification tells you.
+- Requests that need a closer look have no buttons.
+
 ## What Google sees
 
-Each message carries the kind of notification, a random or internal id of the alert, the ids of the
-server and thread, and the time. It never carries a thread title, prompt, code or file path. The
-text you read is written by the app on your phone. Google also sees that your server sends to your
-phone, and when.
+Each message carries the kind of notification, a scrambled id of the alert, the ids of the server
+and thread, and the time. The thread title, project name, command, question and the permission to
+answer are sealed with a key that your phone made and gave only to your own server, so Google
+cannot read them. Google also sees that your server sends to your phone, when, and roughly how much.
+
+On the phone itself, an app that you allow to read notifications can read what yours show.
 
 ## If they arrive late
 

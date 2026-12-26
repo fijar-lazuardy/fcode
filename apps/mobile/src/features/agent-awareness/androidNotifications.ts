@@ -6,6 +6,8 @@ interface AndroidAgentNotifications {
   isFirebaseAvailable?(): boolean;
   configurePhoneNotifications?(config: string): void;
   setThreadOnScreen?(path: string | null): void;
+  phoneNotificationKey?(environmentId: string): string | null;
+  keepPhoneNotificationKeys?(environmentIds: ReadonlyArray<string>): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
 }
@@ -28,6 +30,20 @@ export function isAndroidFirebaseAvailable(): boolean {
 /** Saved natively, so a message is handled with the app's JavaScript not running. */
 export function configureAndroidPhoneNotifications(config: string): void {
   native?.configurePhoneNotifications?.(config);
+}
+
+/** The key this server seals alert text with, made on first use. Null when there is none. */
+export function androidPhoneNotificationKey(environmentId: string): string | null {
+  try {
+    return native?.phoneNotificationKey?.(environmentId) ?? null;
+  } catch {
+    // Without a key the server still notifies, with no thread text.
+    return null;
+  }
+}
+
+export function keepAndroidPhoneNotificationKeys(environmentIds: ReadonlyArray<string>): void {
+  native?.keepPhoneNotificationKeys?.(environmentIds);
 }
 
 export function showAndroidShowcaseAgentActivity(data: Record<string, string>): boolean {

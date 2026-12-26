@@ -19,6 +19,8 @@ export interface PhoneNotificationServer {
   readonly enabled: boolean;
   readonly connected: boolean;
   readonly supported: boolean;
+  /** HTTP base addresses that reach it, the one in use first. */
+  readonly addresses: ReadonlyArray<string>;
 }
 
 export interface NativePhoneNotificationState {
@@ -26,6 +28,8 @@ export interface NativePhoneNotificationState {
   readonly kinds: PhoneNotificationKinds;
   /** Every server that may notify, with the name to show for it, or "" to show none. */
   readonly environments: Readonly<Record<string, string>>;
+  /** Where each of them takes an answer given from a notification. */
+  readonly addresses: Readonly<Record<string, ReadonlyArray<string>>>;
 }
 
 export interface PhoneNotificationSyncDeps {
@@ -44,10 +48,31 @@ export interface PhoneNotificationSyncDeps {
   /** Both resolve false when the server did not accept the call. */
   readonly register: (
     environmentId: string,
-    input: { readonly token: string; readonly kinds: PhoneNotificationKinds },
+    input: {
+      readonly token: string;
+      readonly kinds: PhoneNotificationKinds;
+      readonly key?: string;
+    },
   ) => Promise<boolean>;
   readonly unregister: (environmentId: string) => Promise<boolean>;
   readonly configureNative: (state: NativePhoneNotificationState) => void;
+  /** The key the server seals alert text with, or null when the phone cannot keep one. */
+  readonly key: (environmentId: string) => string | null;
+  /** Deletes the keys of all other servers. */
+  readonly keepKeys: (environmentIds: ReadonlyArray<string>) => void;
+}
+
+/** The http(s) addresses among these, each once, in the order given. */
+export function answerAddresses(addresses: ReadonlyArray<string | null>): string[] {
+  return [
+    ...new Set(
+      addresses.flatMap((address) =>
+        address !== null && /^https?:\/\//i.test(address)
+          ? [address.replace(/^https?/i, (scheme) => scheme.toLowerCase()).replace(/\/+$/, "")]
+          : [],
+      ),
+    ),
+  ];
 }
 
 const REMOVAL_WAIT_MS = 3_000;
@@ -98,7 +123,8 @@ export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
     const preferences = deps.preferences();
     if (preferences === null || !preferences.enabled) return;
     const kinds = kindsOf(preferences);
-    const key = JSON.stringify([token, kinds]);
+    const sealKey = deps.key(environmentId);
+    const key = JSON.stringify([token, kinds, sealKey]);
     if (asked.get(environmentId)?.key === key) return;
     const request = { key, ok: false };
     asked.set(environmentId, request);
@@ -108,7 +134,11 @@ export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
         ? current.servers
         : [...current.servers, environmentId],
     }));
-    request.ok = await deps.register(environmentId, { token, kinds });
+    request.ok = await deps.register(environmentId, {
+      token,
+      kinds,
+      ...(sealKey === null ? {} : { key: sealKey }),
+    });
   };
 
   const unregister = async (environmentId: string) => {
@@ -167,7 +197,13 @@ export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
             .filter((server) => server.enabled)
             .map((server) => [server.environmentId, servers.length > 1 ? server.label : ""]),
         ),
+        addresses: Object.fromEntries(
+          servers
+            .filter((server) => server.enabled)
+            .map((server) => [server.environmentId, server.addresses]),
+        ),
       });
+      deps.keepKeys(preferences.enabled ? servers.map((server) => server.environmentId) : []);
       if (preferences.enabled) tokenDeleteFailed = false;
       // A dropped server is asked again when it returns.
       for (const server of servers) {

@@ -115,16 +115,45 @@ object AgentNotifications {
     val text = config.optJSONObject("texts")?.optString(kind).orEmpty()
     if (text.isEmpty()) return
     channels(context)
-    postAlert(
+    val server = environments.optString(environmentId)
+    val path = threadId?.let { "/threads/${Uri.encode(environmentId)}/${Uri.encode(it)}" }
+    val content = if (path == null || kind == "test") {
+      null
+    } else {
+      PhoneNotificationKeys.read(context, environmentId)?.let { SealedAlert.open(it, data) }
+    }
+    val detailTexts = config.optJSONObject("detailTexts")
+    val happened = detailTexts?.optString(kind).orEmpty()
+    if (content == null || path == null || happened.isEmpty()) {
+      postAlert(context, config.optString("scheme"), channel, alertId, text, server, path)
+      return
+    }
+    val answer = content.answer?.takeIf { kind == "approval" }
+    val shortened =
+      if (content.detailCut) detailTexts?.optString("shortened").orEmpty() else ""
+    PhoneAlerts.post(
       context,
-      config.optString("scheme"),
-      channel,
-      alertId,
-      text,
-      environments.optString(environmentId),
-      threadId?.let { "/threads/${Uri.encode(environmentId)}/${Uri.encode(it)}" }
+      ThreadAlert(
+        environmentId = environmentId,
+        alertId = alertId,
+        channel = channel,
+        path = path,
+        title = content.title.ifEmpty { text },
+        line = listOf(happened, content.project, server)
+          .filter { it.isNotEmpty() }
+          .joinToString(" · "),
+        detail = listOf(shortened, content.detail).filter { it.isNotEmpty() }.joinToString("\n\n"),
+        publicTitle = text,
+        publicText = server,
+        allow = answer?.allow,
+        decline = answer?.decline,
+        expiresAt = answer?.expiresAt ?: 0
+      )
     )
   }
+
+  // Alert ids are hashes of their own, so two alerts never share a tag and a number.
+  internal fun alertTag(alertId: String) = "$ALERT_TAG/$alertId"
 
   // The app's path and the message encode ids differently, so compare them decoded.
   private fun isOnScreen(environmentId: String, threadId: String): Boolean {
@@ -150,7 +179,7 @@ object AgentNotifications {
       .setAutoCancel(true)
       .setContentIntent(contentIntent(context, scheme, path, id))
     if (body.isNotEmpty()) builder.setContentText(body.take(120))
-    manager(context).notify(ALERT_TAG, id, builder.build())
+    manager(context).notify(alertTag(alertId), id, builder.build())
   }
 
   /** Renders the showcase capture's staged notifications, past every check on a real message. */
@@ -239,12 +268,12 @@ object AgentNotifications {
     }
   }
 
-  private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+  internal fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
   private fun prefs(context: Context) =
     context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
 
-  private fun config(context: Context): JSONObject? =
+  internal fun config(context: Context): JSONObject? =
     prefs(context).getString(CONFIG_KEY, null)?.let(::JSONObject)
 
   private fun channels(context: Context) {
@@ -263,7 +292,7 @@ object AgentNotifications {
     }
   }
 
-  private fun base(context: Context, channel: String): NotificationCompat.Builder {
+  internal fun base(context: Context, channel: String): NotificationCompat.Builder {
     val alert = channel != ACTIVITY_CHANNEL
     return NotificationCompat.Builder(context, channel)
       .setPriority(
@@ -275,7 +304,7 @@ object AgentNotifications {
       .setShowWhen(false)
   }
 
-  private fun contentIntent(
+  internal fun contentIntent(
     context: Context,
     scheme: String,
     path: String?,

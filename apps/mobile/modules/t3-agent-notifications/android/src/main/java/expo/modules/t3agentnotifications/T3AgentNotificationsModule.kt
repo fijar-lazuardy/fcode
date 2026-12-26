@@ -20,6 +20,15 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.configure(it, config) }
     }
 
+    // Returned for registration only; JavaScript does not keep it.
+    Function("phoneNotificationKey") { environmentId: String ->
+      appContext.reactContext?.let { PhoneNotificationKeys.keyFor(it, environmentId) }
+    }
+
+    Function("keepPhoneNotificationKeys") { environmentIds: List<String> ->
+      appContext.reactContext?.let { PhoneNotificationKeys.keepOnly(it, environmentIds) }
+    }
+
     Function("showShowcaseActivity") { scheme: String, data: Map<String, String> ->
       appContext.reactContext?.let { AgentNotifications.showcase(it, scheme, data) }
     }

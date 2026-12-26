@@ -430,7 +430,7 @@ class AgentActivityCardTest : AgentNotificationsFixture() {
   @Test
   fun stagedAlertAndCardUseVersionAppropriatePriorityAndPromotion() {
     show(card(true) + mapOf("alert_id" to "a", "alert_title" to "Test thread"))
-    val alert = manager.activeNotifications.single { it.tag == "t3-agent-alert" }.notification
+    val alert = manager.activeNotifications.single { it.tag.startsWith("t3-agent-alert/") }.notification
     val card = manager.activeNotifications.single { it.tag == "t3-agent-activity" }.notification
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       assertEquals(Notification.PRIORITY_HIGH, alert.priority)

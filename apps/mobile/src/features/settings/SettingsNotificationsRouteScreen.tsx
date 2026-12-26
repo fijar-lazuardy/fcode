@@ -129,7 +129,9 @@ function AndroidNotificationSettings() {
       <SettingsSection
         footer={
           tokenError === null
-            ? gt("Sent by your own server through Firebase. Messages carry no thread content.")
+            ? gt(
+                "Sent by your own server through Firebase. Google can't read thread names or requests.",
+              )
             : gt("Firebase didn't give this phone a token: {reason}", { reason: tokenError })
         }
       >

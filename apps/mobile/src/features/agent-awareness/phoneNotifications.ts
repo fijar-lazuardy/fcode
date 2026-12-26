@@ -1,9 +1,11 @@
+import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { createPhoneNotificationEnvironmentAtoms } from "@t3tools/client-runtime/state/phoneNotifications";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PhoneNotificationKinds } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Notifications from "expo-notifications";
 import { msg } from "gt-react-native";
@@ -15,13 +17,17 @@ import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
+import { environmentSession } from "../../state/session";
 import {
+  androidPhoneNotificationKey,
   appScheme,
   configureAndroidPhoneNotifications,
   isAndroidFirebaseAvailable,
+  keepAndroidPhoneNotificationKeys,
 } from "./androidNotifications";
 import { requestAgentNotificationPermission } from "./notificationPermissions";
 import {
+  answerAddresses,
   createPhoneNotificationSync,
   DEFAULT_PHONE_NOTIFICATION_PREFERENCES,
   type NativePhoneNotificationState,
@@ -52,8 +58,15 @@ const serversKeyAtom = Atom.make((get) => {
   return JSON.stringify(
     [...catalog.entries].map(([environmentId, entry]): PhoneNotificationServer => {
       const presentation = get(environmentPresentations.presentationAtom(environmentId));
+      const inUse = Option.getOrNull(
+        get(environmentSession.preparedConnectionValueAtom(environmentId)),
+      );
       return {
         environmentId,
+        addresses: answerAddresses([
+          inUse?.httpBaseUrl ?? null,
+          ...connectionRoutes(entry).map(routeHttpBaseUrl),
+        ]),
         label: entry.target.label,
         enabled: entry.enabled,
         connected: presentation?.connection.phase === "connected",
@@ -80,6 +93,28 @@ function configureNative(state: NativePhoneNotificationState): void {
       finished: m(msg("An agent finished")),
       failed: m(msg("An agent run failed")),
       test: m(msg("Test notification")),
+    },
+    detailTexts: {
+      approval: m(msg("Needs your approval")),
+      question: m(msg("Has a question")),
+      finished: m(msg("Finished", { $context: "kind of notification" })),
+      failed: m(msg("Failed", { $context: "kind of notification" })),
+      shortened: m(msg("Shortened here. Open the thread to read all of it.")),
+    },
+    answerTexts: {
+      allow: m(msg("Allow once")),
+      decline: m(msg("Decline", { $context: "verb, rejects the approval request" })),
+      sending: m(msg("Sending… If this stays, open the thread.")),
+      allowed: m(msg("Allowed")),
+      declined: m(msg("Declined", { $context: "the approval request was rejected" })),
+      already_answered: m(msg("This was already answered.")),
+      expired: m(msg("This request has expired.")),
+      changed: m(msg("The request changed. Open the thread to answer it.")),
+      not_allowed: m(msg("This phone can't answer this. Open the thread.")),
+      failed: m(msg("Nothing was answered. Try again or open the thread.")),
+      unreachable: m(msg("Couldn't reach the server. Check your connection and try again.")),
+      unconfirmed: m(msg("Couldn't confirm your answer arrived. Open the thread to check.")),
+      locked: m(msg("Unlock your phone, then press again.")),
     },
     channels: {
       needsYou: m(msg("Needs you", { $context: "kind of notification" })),
@@ -143,6 +178,8 @@ const sync = createPhoneNotificationSync({
     return AsyncResult.isSuccess(result);
   },
   configureNative,
+  key: androidPhoneNotificationKey,
+  keepKeys: keepAndroidPhoneNotificationKeys,
 });
 
 /** App-lifetime: follows choices, servers, the token and Android's permission. */
