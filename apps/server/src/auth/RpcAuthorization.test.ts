@@ -50,6 +50,17 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("lets a session that can only read register its own phone for notifications", () => {
+    for (const method of [
+      WS_METHODS.phoneNotificationsGetStatus,
+      WS_METHODS.phoneNotificationsRegister,
+      WS_METHODS.phoneNotificationsUnregister,
+      WS_METHODS.phoneNotificationsSendTest,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

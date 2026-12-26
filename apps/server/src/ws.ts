@@ -135,6 +135,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as PhoneNotifications from "./notifications/PhoneNotifications.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
@@ -1413,6 +1414,7 @@ export const layerWsRpc = (
         new WorkflowRequestError({ message: error.message });
       const secretRequests = yield* SecretRequests.SecretRequests;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
+      const phoneNotifications = yield* PhoneNotifications.PhoneNotifications;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const issues = yield* IssueService.IssueService;
@@ -2417,6 +2419,14 @@ export const layerWsRpc = (
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+        // A registration belongs to the calling device, so no MCP tool offers these.
+        [WS_METHODS.phoneNotificationsGetStatus]: () => phoneNotifications.status(currentSessionId),
+        [WS_METHODS.phoneNotificationsRegister]: (input) =>
+          phoneNotifications.register(currentSessionId, input),
+        [WS_METHODS.phoneNotificationsUnregister]: () =>
+          phoneNotifications.unregister(currentSessionId),
+        [WS_METHODS.phoneNotificationsSendTest]: () =>
+          phoneNotifications.sendTest(currentSessionId),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

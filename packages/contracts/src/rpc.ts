@@ -461,6 +461,12 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  PhoneNotificationError,
+  PhoneNotificationRegisterInput,
+  PhoneNotificationStatus,
+  PhoneNotificationTestError,
+} from "./phoneNotifications.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -658,6 +664,12 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
+
+  // Notifications to the user's phone, sent by this server
+  phoneNotificationsGetStatus: "phoneNotifications.getStatus",
+  phoneNotificationsRegister: "phoneNotifications.register",
+  phoneNotificationsUnregister: "phoneNotifications.unregister",
+  phoneNotificationsSendTest: "phoneNotifications.sendTest",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2461,6 +2473,31 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsPhoneNotificationsGetStatusRpc = Rpc.make(WS_METHODS.phoneNotificationsGetStatus, {
+  payload: Schema.Struct({}),
+  success: PhoneNotificationStatus,
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsRegisterRpc = Rpc.make(WS_METHODS.phoneNotificationsRegister, {
+  payload: PhoneNotificationRegisterInput,
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsUnregisterRpc = Rpc.make(WS_METHODS.phoneNotificationsUnregister, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsSendTestRpc = Rpc.make(WS_METHODS.phoneNotificationsSendTest, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([
+    PhoneNotificationTestError,
+    PhoneNotificationError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2597,6 +2634,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsPhoneNotificationsGetStatusRpc,
+  WsPhoneNotificationsRegisterRpc,
+  WsPhoneNotificationsUnregisterRpc,
+  WsPhoneNotificationsSendTestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,

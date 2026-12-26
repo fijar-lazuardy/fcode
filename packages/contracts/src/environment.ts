@@ -225,6 +225,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   agentFeedback: Schema.optionalKey(Schema.Boolean),
   /** Has agent teams. `settings.agentTeams` decodes to {} from older servers, so it cannot say. */
   agentTeams: Schema.optionalKey(Schema.Boolean),
+  /** Has the `phoneNotifications.*` methods; whether it can send is in their status. */
+  phoneNotifications: Schema.optionalKey(Schema.Boolean),
   /** Answers `issues.linkedThreads`, the threads an issue is linked to. */
   issueLinkedThreads: Schema.optionalKey(Schema.Boolean),
   /** Keeps more than one account per standalone issue tracker; older servers keep one. */

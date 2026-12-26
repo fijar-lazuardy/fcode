@@ -137,6 +137,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneNotificationsGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsRegister]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsUnregister]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsSendTest]: AuthOrchestrationReadScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,

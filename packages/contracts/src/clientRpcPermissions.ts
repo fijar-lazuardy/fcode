@@ -107,6 +107,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneNotificationsGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsRegister]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsUnregister]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneNotificationsSendTest]: AuthOrchestrationReadScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
