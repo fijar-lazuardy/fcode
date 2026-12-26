@@ -48,7 +48,7 @@ or question, and an approval can be allowed once or declined from it. The title,
 one-use answer tokens travel sealed with AES-256-GCM under a key the phone made and registered with
 its own server, so Google reads only the kind, the server and thread ids, a hash as the alert id and
 the time. Android only. A press is sent once, straight to the server's HTTP address, with no later
-retry. Covered by tests; not yet seen on an emulator or a phone.
+retry. Covered by tests; checked on an Android 16 emulator, not yet on a phone.
 
 Thread links (2026-12-26): a copied link is `fcode://threads/<environment>/<thread>`. Links to
 T3's web app are ordinary web links now, and nothing in the product points there.

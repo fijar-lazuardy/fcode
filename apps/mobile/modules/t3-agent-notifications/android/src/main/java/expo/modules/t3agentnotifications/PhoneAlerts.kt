@@ -140,7 +140,9 @@ internal object PhoneAlerts {
     if (keyguard(context).isDeviceLocked) {
       // Android delivers the press as the user unlocks, a moment before it reports the unlock.
       if (unlockWaitedMs == null) {
-        return { press(context, intent, unlockWaitedMs = awaitUnlock(context))?.invoke() }
+        // Taken already, so a second press during the wait cannot follow this one on its own.
+        sending += key
+        return { resume(context, intent, key, awaitUnlock(context))?.invoke() }
       }
       show(context, alert, texts.optString("locked"), buttons = true)
       return null
@@ -165,6 +167,12 @@ internal object PhoneAlerts {
         finish(context, alert, result)
       }
     }
+  }
+
+  @Synchronized
+  private fun resume(context: Context, intent: Intent, key: String, waitedMs: Long): (() -> Unit)? {
+    sending -= key
+    return press(context, intent, unlockWaitedMs = waitedMs)
   }
 
   /** Bounded, since the press and the answer share the few seconds a receiver may run. */

@@ -120,10 +120,18 @@ const make = Effect.gen(function* () {
     return yield* answering.withPermits(1)(
       Effect.gen(function* () {
         const grant = yield* notifications.findAnswerGrant(token);
-        return grant === undefined ? "expired" : yield* answerGrant(grant);
+        if (grant === undefined) return "expired";
+        return yield* answerGrant(grant).pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning("notification answer failed").pipe(
+              // An earlier press may have got through, so only an unused pair says nothing did.
+              Effect.map(() => (grant.pair.usedBy === null ? "failed" : "unknown")),
+            ),
+          ),
+        );
       }).pipe(
         Effect.catchCause(() =>
-          Effect.logWarning("notification answer failed").pipe(Effect.as("failed" as const)),
+          Effect.logWarning("notification answer failed").pipe(Effect.as("unknown" as const)),
         ),
       ),
     );

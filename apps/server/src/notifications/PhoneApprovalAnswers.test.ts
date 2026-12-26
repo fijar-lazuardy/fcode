@@ -478,6 +478,7 @@ it.effect("can be pressed again when an answer did not arrive or its reply was l
     const unread = yield* asked(world, run);
     world.dispatch = "unreadable";
     assert.strictEqual(yield* press(unread.buttons.allow), "unknown");
+    assert.strictEqual(yield* press(unread.buttons.allow), "unknown");
   }).pipe(Effect.provide(layerTest(world)));
 });
 

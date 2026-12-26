@@ -28,6 +28,7 @@ internal object PhoneApprovalClient {
 
   /** The server's result, or "unreachable" or "unconfirmed" when no address gave one. */
   fun answer(addresses: List<String>, token: String, totalMs: Long = TOTAL_MS): String {
+    if (totalMs <= 0) return "unreachable"
     val deadline = System.nanoTime() + totalMs * 1_000_000
     val attempt = Attempt()
     val body = JSONObject().put("token", token).toString().toByteArray()

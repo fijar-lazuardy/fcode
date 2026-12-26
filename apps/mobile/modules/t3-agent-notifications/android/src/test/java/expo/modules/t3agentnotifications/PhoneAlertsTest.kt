@@ -453,6 +453,30 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun takesOnePressWhileThePhoneUnlocks() {
+    val server = server(result("failed"))
+    phone(addresses = listOf(server.url))
+    approve()
+    val alert = shown()
+    keyguard().setIsDeviceLocked(true)
+    val send = press(button = 1, notification = alert)!!
+    assertNull(press(button = 0, notification = alert))
+    keyguard().setIsDeviceLocked(false)
+    send()
+    assertEquals("decline-token", JSONObject(server.requests.single().second).getString("token"))
+    // The user may still press again.
+    press()!!()
+    assertEquals(2, server.requests.size)
+  }
+
+  @Test
+  fun sendsNothingWithNoTimeLeft() {
+    val server = server(result("allowed"))
+    assertEquals("unreachable", PhoneApprovalClient.answer(listOf(server.url), "token", 0))
+    assertTrue(server.requests.isEmpty())
+  }
+
+  @Test
   fun leavesAnAddressThatAcceptsAndNeverReplies() {
     ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")).use { silent ->
       val right = server(result("allowed"))
