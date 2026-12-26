@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -36,6 +37,10 @@ type UsageWindow struct {
 	UsedPercent        float64 `json:"usedPercent"`
 	ResetsAt           string  `json:"resetsAt"`
 	WindowDurationMins float64 `json:"windowDurationMins"`
+
+	// The models it applies to; all of the account's when empty.
+	ModelIDs    []string `json:"modelIds"`
+	ProviderIDs []string `json:"providerIds"`
 }
 
 // ReportsLimits reports a provider the usage page has something to say about.
@@ -59,6 +64,76 @@ func (p Provider) AccountKey() string {
 		return ""
 	}
 	return p.Driver + "|" + id + "|" + p.Auth.WorkspaceID
+}
+
+var (
+	notInToken        = regexp.MustCompile(`[^a-z0-9]+`)
+	cursorAutoModel   = regexp.MustCompile(`^(auto|default|grok|composer)`)
+	antigravityModel  = regexp.MustCompile(`^(gemini|claude|gpt)-`)
+	antigravityWindow = regexp.MustCompile(`^(gemini|claude|gpt|3p)-`)
+)
+
+// limits reports a window that spending on the model counts against. It
+// follows exhaustedUsageWindow in packages/shared/src/usageLimits.ts and
+// windowLimitsModel in apps/server/src/provider/claudeUsageLimits.ts.
+func (w UsageWindow) limits(driver, model string, all []UsageWindow) bool {
+	routed, _, _ := strings.Cut(model, "/")
+	if len(w.ModelIDs) > 0 && !slices.Contains(w.ModelIDs, model) || len(w.ProviderIDs) > 0 && !slices.Contains(w.ProviderIDs, routed) {
+		return false
+	}
+	switch driver {
+	case "claudeAgent": // seven_day_opus counts Opus alone
+		scope, scoped := strings.CutPrefix(w.ID, "seven_day_")
+		return !scoped || strings.Contains(notInToken.ReplaceAllString(strings.ToLower(model), "_"), scope)
+	case "codex": // the credit cap matters only to plans without windows
+		return w.ID != "individual" || !slices.ContainsFunc(all, func(o UsageWindow) bool { return o.ID == "primary" || o.ID == "secondary" })
+	case "opencode":
+		return !strings.HasPrefix(w.ID, "go_") || strings.HasPrefix(model, "opencode-go/")
+	case "antigravity":
+		family, pool := antigravityModel.FindStringSubmatch(model), antigravityWindow.FindStringSubmatch(w.ID)
+		return family == nil || pool == nil || pool[1] == family[1] || pool[1] == "3p" && family[1] != "gemini"
+	case "cursor":
+		return w.ID == "apiPercentUsed" || w.ID == "autoPercentUsed" && cursorAutoModel.MatchString(model)
+	}
+	return true
+}
+
+// TightestWindow is the allowance that will stop the model first. One that has
+// refilled since the server looked does not count.
+func (p Provider) TightestWindow(model string, now time.Time) (UsageWindow, bool) {
+	var out UsageWindow
+	found := false
+	if p.UsageLimits == nil || p.UsageLimits.Unavailable != nil {
+		return out, false
+	}
+	for _, w := range p.UsageLimits.Windows {
+		if !p.counts(w, model, now) {
+			continue
+		}
+		// Cursor's auto models go on with either pool, so the fuller one counts.
+		fuller := w.UsedPercent > out.UsedPercent
+		if p.Driver == "cursor" {
+			fuller = w.UsedPercent < out.UsedPercent
+		}
+		if !found || fuller {
+			out, found = w, true
+		}
+	}
+	return out, found
+}
+
+// ModelWindows are the allowances spending on the model counts against, but for
+// those that have refilled since the server looked.
+func (p Provider) ModelWindows(model string, now time.Time) []UsageWindow {
+	if p.UsageLimits == nil || p.UsageLimits.Unavailable != nil {
+		return nil
+	}
+	return slices.DeleteFunc(p.UsageLimits.DisplayWindows(p.Driver, now), func(w UsageWindow) bool { return !p.counts(w, model, now) })
+}
+
+func (p Provider) counts(w UsageWindow, model string, now time.Time) bool {
+	at, ok := w.resetTime()
+	return (!ok || at.After(now)) && w.limits(p.Driver, model, p.UsageLimits.Windows)
 }
 
 // Notice says why there are no windows to show, or "".

@@ -250,7 +250,13 @@ describe("CodexAdapterV2 runtime policy", () => {
         CodexAdapterV2.buildCodexTurnStartParams({
           nativeThreadId: `native-workspace-${runtimeMode}`,
           codexInput: [{ type: "text", text: "test" }],
-          runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/work/app", workspace },
+          runtimePolicy: {
+            runtimeMode,
+            interactionMode: "default",
+            cwd: "/work/app",
+            workspace,
+            agentTeam: "You lead a team.",
+          },
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
           hasT3Mcp: false,
         });
@@ -263,7 +269,10 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
       assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
       // The folder list reaches the model without T3 Code's MCP tools.
-      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["t3_code_workspace"]);
+      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), [
+        "t3_code_workspace",
+        "t3_code_agent_team",
+      ]);
       assert.include(
         autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
         "- api (Git repository): /work/api",
@@ -1385,7 +1394,7 @@ describe("CodexAdapterV2 session initialize", () => {
       assert.instanceOf(failure.cause, ProviderSetupError);
       assert.equal(
         failure.cause.message,
-        "Codex 0.144.3 does not work with this T3 Code release. Update Codex to >=0.159.0, then retry.",
+        "Codex 0.144.3 does not work with this fcode release. Update Codex to >=0.159.0, then retry.",
       );
     }).pipe(
       Effect.scoped,

@@ -95,8 +95,31 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
   }),
 }));
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
-vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("./components/SettingsSection", () => ({
+  SettingsSection: (props: { footer?: string; children?: ReactNode }) => (
+    <>
+      {props.children}
+      {props.footer}
+    </>
+  ),
+}));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: (props: { label: string; selected: boolean; onPress: () => void }) => (
+    <button aria-pressed={props.selected} onClick={props.onPress}>
+      {props.label}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: (props: { label: string; onPress: () => void }) => (
+    <button onClick={props.onPress}>{props.label}</button>
+  ),
+}));
+vi.mock("../../state/entities", () => ({
+  useEnvironmentServerConfig: (id: string) =>
+    mocks.targets.find((target) => target.environmentId === id)?.serverConfig ?? null,
+}));
+vi.mock("../../lib/agentTeams", () => ({ agentTeamSummary: () => "" }));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -235,5 +258,54 @@ describe("SettingsServerControlsRouteScreen", () => {
       (button) => button.textContent === "Auto-settle merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
+  });
+
+  it("sets and follows the project's team on each server apart", async () => {
+    mocks.projectSelected = true;
+    const lead = { instanceId: "claudeAgent", model: "sonnet" };
+    const withTeams = (id: string, label: string, override: object | null) => {
+      const target = environment(id, label);
+      Object.assign(target.serverConfig.environment.capabilities, { agentTeams: true });
+      Object.assign(target.serverConfig.settings, {
+        agentTeams: { mixed: { name: "Mixed", lead, roles: {} } },
+        defaultAgentTeamId: "mixed",
+        projectSettingsOverrides: override === null ? {} : { project: override },
+      });
+      return target;
+    };
+    mocks.targets = [
+      withTeams("local", "Local", null),
+      withTeams("remote", "Remote", { defaultAgentTeamId: null }),
+      environment("old", "Old"),
+    ];
+    await act(async () => root.render(<SettingsThreadsRouteScreen />));
+    const buttons = (label: string) =>
+      [...container.querySelectorAll("button")].filter((button) => button.textContent === label);
+    expect(container.textContent).toContain("Following server");
+    expect(container.textContent).toContain("Custom for this project");
+    // The server without teams shows nothing.
+    expect(buttons("Mixed").map((button) => button.getAttribute("aria-pressed"))).toEqual([
+      "true",
+      "false",
+    ]);
+    expect(buttons("Follow server")).toHaveLength(1);
+
+    await act(async () => buttons("No team")[0]!.click());
+    expect(mocks.updateSettings.mock.calls).toEqual([
+      [
+        {
+          environmentId: "local",
+          input: {
+            patch: { projectSettingsOverrides: { project: { defaultAgentTeamId: null } } },
+          },
+        },
+      ],
+    ]);
+
+    await act(async () => buttons("Follow server")[0]!.click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "remote",
+      input: { patch: { projectSettingsOverrides: { project: null } } },
+    });
   });
 });

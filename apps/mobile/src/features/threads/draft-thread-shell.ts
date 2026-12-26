@@ -1,5 +1,6 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type {
+  AgentTeamId,
   EnvironmentId,
   ThreadId,
   ProjectId,
@@ -20,6 +21,7 @@ export function draftThreadShell(
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
+    readonly agentTeamId?: AgentTeamId | null;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
@@ -35,6 +37,7 @@ export function draftThreadShell(
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
+    ...(input.agentTeamId == null ? {} : { agentTeamId: input.agentTeamId }),
     branch: input.branch,
     pullRequests: [],
     worktreePath: input.worktreePath,

@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
+  type AgentTeamId,
   type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
@@ -157,6 +158,8 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly expectedEmpty?: boolean;
+  /** Null leaves the team; absent keeps it. */
+  readonly agentTeamId?: AgentTeamId | null;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
@@ -177,6 +180,8 @@ interface StartThreadBootstrap {
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
+    /** Absent takes the project's default team; null starts without one. */
+    readonly agentTeamId?: AgentTeamId | null;
   };
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
@@ -724,7 +729,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.agentTeamId !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
@@ -732,6 +738,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         commandId,
         threadId: input.threadId,
         ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.agentTeamId === undefined ? {} : { agentTeamId: input.agentTeamId }),
         ...(input.branch === undefined ? {} : { branch: input.branch }),
         ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
         ...(input.expectedEmpty === true ? { expectedEmpty: true } : {}),
@@ -836,6 +843,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       modelSelection: input.modelSelection ?? thread.modelSelection,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
+      ...(bootstrap?.agentTeamId === undefined ? {} : { agentTeamId: bootstrap.agentTeamId }),
       workspaceStrategy,
       initialMessage: {
         messageId: input.message.messageId,

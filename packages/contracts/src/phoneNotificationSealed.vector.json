@@ -1,0 +1,14 @@
+{
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "iv": "ZGVmZ2hpamtsbW5v",
+  "data": {
+    "kind": "approval",
+    "environmentId": "environment:one",
+    "threadId": "thread:one",
+    "alertId": "6ddc164a1c28db19cbbd4f7214a80364f3cb3524502c1cc2bf710ea9f54b8c7f",
+    "sentAt": "1800000000000"
+  },
+  "aad": "[\"approval\",\"environment:one\",\"thread:one\",\"6ddc164a1c28db19cbbd4f7214a80364f3cb3524502c1cc2bf710ea9f54b8c7f\",\"1800000000000\"]",
+  "plaintext": "{\"v\":1,\"project\":\"fcode\",\"title\":\"Fix the tests 🧪\",\"detail\":\"git push origin main\\nrm -rf \\\"build\\\"\",\"answer\":{\"allow\":\"allow-token\",\"decline\":\"decline-token\",\"expiresAt\":1800014400000}}",
+  "sealed": "ZGVmZ2hpamtsbW5vMzmoREPYerxOEDCCvwYe33jgYGnkCJZQi/PYIY/PwGquywapNDLvbJjTDFqONrnv68Q/TQJmY0yfhc2/g6OfqG/lry6mPkhtqwCfKnbjX8YJGXZa+6v/q//cRKJbT2wz+xj+GjdvmlKRm7C21WjKyhhQon6tFdZDkEOx0LbYZ7Af6/fDDFxgB+stM2bl6TLntP3fIjUo6vtf9FM5j3rAlLIdBTnorIiSDivgg85Okvamwf2YA4di/0gxITW/AG9TsTDwW75ZhL5Ys3Xk5w=="
+}

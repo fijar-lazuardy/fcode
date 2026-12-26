@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,6 +27,10 @@ var (
 	iconPaperclip      = mustIcon("paperclip")
 	iconArrowUp        = mustIcon("arrow-up")
 	iconStop           = mustIcon("stop")
+	iconPlay           = mustIcon("play")
+	iconQuote          = mustIcon("quote")
+	iconInfo           = mustIcon("info")
+	iconInbox          = mustIcon("inbox")
 	iconSearch         = mustIcon("search")
 	iconCheck          = mustIcon("check")
 	iconX              = mustIcon("x")
@@ -58,6 +63,8 @@ var (
 	iconGitCommit      = mustIcon("git-commit")
 	iconGitPullRequest = mustIcon("git-pull-request")
 	iconCircleDot      = mustIcon("circle-dot")
+	iconCircle         = mustIcon("circle")
+	iconSkip           = mustIcon("skip-forward")
 	iconUpload         = mustIcon("upload")
 	iconFileDiff       = mustIcon("file-diff")
 	iconMessageCircle  = mustIcon("message-circle")
@@ -66,7 +73,9 @@ var (
 	iconMore           = mustIcon("more-vertical")
 	iconArchive        = mustIcon("archive")
 	iconGauge          = mustIcon("gauge")
+	iconWrench         = mustIcon("wrench")
 	iconTicket         = mustIcon("ticket")
+	iconUsers          = mustIcon("users")
 	iconTrendingUp     = mustIcon("trending-up")
 	iconTrendingDown   = mustIcon("trending-down")
 	iconLock           = mustIcon("lock")
@@ -77,6 +86,13 @@ var (
 	iconPalette        = mustIcon("palette")
 	iconKeyboard       = mustIcon("keyboard")
 	iconServer         = mustIcon("server")
+	iconBell           = mustIcon("bell")
+	iconCircleAlert    = mustIcon("circle-alert")
+	iconTriangleAlert  = mustIcon("triangle-alert")
+	iconStar           = mustIcon("star")
+	iconStarFilled     = mustIcon("star-filled")
+	iconClock          = mustIcon("clock")
+	iconFilter         = mustIcon("list-filter")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.
@@ -92,39 +108,39 @@ var antigravityLogo = func() *ui.Bitmap {
 	return b
 }()
 
-var claudeOrange = ui.Hex("#D97757")
+var claudeOrange = s.Hex("#D97757")
 
 // fileIconFor returns the icon for a workspace file by extension, and a
 // color for it: "" keeps the label's color. Defined in changespanel.go.
 var (
-	fileIconGo       = ui.Hex("#00ADD8")
-	fileIconTS       = ui.Hex("#3178C6")
-	fileIconJSON     = ui.Hex("#E8B33D")
-	fileIconToml     = ui.Color{}
-	fileIconHTML     = ui.Hex("#E34F26")
-	fileIconCSS      = ui.Hex("#663399")
-	fileIconImage    = ui.Hex("#A371F7")
-	fileIconPDF      = ui.Hex("#F85149")
-	fileIconTerminal = ui.Hex("#7EE787")
-	fileIconPy       = ui.Hex("#FFD43D")
-	fileIconRust     = ui.Hex("#DEA584")
-	fileIconJava     = ui.Hex("#ED8B00")
-	fileIconC        = ui.Hex("#659AD2")
-	fileIconRuby     = ui.Hex("#CC342D")
-	fileIconDocker   = ui.Hex("#2496ED")
-	fileIconDatabase = ui.Hex("#79C0FF")
-	fileIconMuted    = ui.Color{}
+	fileIconGo       = s.Hex("#00ADD8")
+	fileIconTS       = s.Hex("#3178C6")
+	fileIconJSON     = s.Hex("#E8B33D")
+	fileIconToml     = s.Color{}
+	fileIconHTML     = s.Hex("#E34F26")
+	fileIconCSS      = s.Hex("#663399")
+	fileIconImage    = s.Hex("#A371F7")
+	fileIconPDF      = s.Hex("#F85149")
+	fileIconTerminal = s.Hex("#7EE787")
+	fileIconPy       = s.Hex("#FFD43D")
+	fileIconRust     = s.Hex("#DEA584")
+	fileIconJava     = s.Hex("#ED8B00")
+	fileIconC        = s.Hex("#659AD2")
+	fileIconRuby     = s.Hex("#CC342D")
+	fileIconDocker   = s.Hex("#2496ED")
+	fileIconDatabase = s.Hex("#79C0FF")
+	fileIconMuted    = s.Color{}
 )
 
 // providerIcon draws a provider's glyph, or its initials where there is none.
-func providerIcon(c *ui.Context, driver, name string, size float32) ui.Element {
+func providerIcon(driver, name string, size float32) ui.Element {
 	switch driver {
 	case "claudeAgent":
-		return ui.Icon(c, iconClaude).FontSize(size).TextColor(claudeOrange)
+		return ui.Icon(iconClaude).Style(fontSize(size), s.TextColor(claudeOrange))
 	case "codex":
-		return ui.Icon(c, iconOpenAI).FontSize(size)
+		return ui.Icon(iconOpenAI).Style(fontSize(size))
 	case "antigravity":
-		return ui.Image(c, antigravityLogo).Size(size, size)
+		return ui.Image(antigravityLogo).Style(s.Width(scaled(size)), s.Height(scaled(size)))
 	}
 	initials := ""
 	for _, w := range strings.Fields(name) {
@@ -138,5 +154,5 @@ func providerIcon(c *ui.Context, driver, name string, size float32) ui.Element {
 	if initials == "" {
 		initials = "?"
 	}
-	return ui.Text(c, initials).FontSize(size * 0.6).Bold().TextColor(c.Theme().TextMuted)
+	return ui.Text(initials).Style(fontSize(size*0.6), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 }

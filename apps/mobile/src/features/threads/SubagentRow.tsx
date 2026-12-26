@@ -8,6 +8,11 @@ import {
   resolveSubagentMetadata,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  teamRoleName,
+  teamVerdictText,
+  type TeamChildTask,
+} from "@t3tools/client-runtime/state/agent-teams";
 import { formatSubagentEffort } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
 import { msg, T, useMessages, Var } from "gt-react-native";
@@ -44,6 +49,8 @@ export function SubagentRow(props: {
   readonly elapsed: ReactNode;
   /** The task runs in a linked environment this app is connected to. */
   readonly canOpenRemote?: boolean;
+  /** What its thread does for the team. */
+  readonly team?: TeamChildTask | undefined;
 }) {
   const messages = useMessages();
   const presentation = resolveSubagentRowPresentation(
@@ -52,6 +59,8 @@ export function SubagentRow(props: {
     messages,
   );
   const detail = subagentCardDetail(presentation.detail);
+  // The verdict button beside the row says it in place of "Completed".
+  const judged = isJudged(props.subagent, props.team);
   return (
     <View className="flex-row gap-3">
       <View className="h-5 justify-center">
@@ -66,21 +75,25 @@ export function SubagentRow(props: {
             >
               {presentation.title}
             </Text>
-            <Text
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              className="shrink-0 text-xs text-foreground-muted"
-            >
-              ·
-            </Text>
-            <Text
-              className={cn(
-                "shrink-0 text-xs font-t3-medium",
-                SUBAGENT_TONE_TEXT_CLASS[presentation.tone],
-              )}
-            >
-              {presentation.statusLabel}
-            </Text>
+            {judged ? null : (
+              <>
+                <Text
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                  className="shrink-0 text-xs text-foreground-muted"
+                >
+                  ·
+                </Text>
+                <Text
+                  className={cn(
+                    "shrink-0 text-xs font-t3-medium",
+                    SUBAGENT_TONE_TEXT_CLASS[presentation.tone],
+                  )}
+                >
+                  {presentation.statusLabel}
+                </Text>
+              </>
+            )}
             {presentation.runsOn !== null ? (
               <Text numberOfLines={1} className="shrink text-xs text-foreground-muted">
                 <T>
@@ -94,7 +107,11 @@ export function SubagentRow(props: {
             <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-subtle" />
           ) : null}
         </View>
-        <SubagentMetadata environmentId={props.environmentId} subagent={props.subagent} />
+        <SubagentMetadata
+          environmentId={props.environmentId}
+          subagent={props.subagent}
+          team={props.team}
+        />
         {detail ? (
           <Text
             numberOfLines={3}
@@ -111,11 +128,24 @@ export function SubagentRow(props: {
   );
 }
 
+/** Whether a finished review's verdict stands for the row's status. */
+export function isJudged(
+  subagent: Pick<OrchestrationV2Subagent, "status">,
+  team: TeamChildTask | undefined,
+): boolean {
+  return (
+    subagent.status === "completed" &&
+    team?.verdict !== undefined &&
+    teamVerdictText(team.verdict.outcome) !== null
+  );
+}
+
 function SubagentMetadata(props: {
   readonly environmentId: EnvironmentId;
   readonly subagent: SubagentRowSubagent;
+  readonly team: TeamChildTask | undefined;
 }) {
-  const { environmentId, subagent } = props;
+  const { environmentId, subagent, team } = props;
   const messages = useMessages();
   // A task in a linked environment runs a provider instance of that environment.
   const config = useEnvironmentServerConfig(subagent.remoteChild?.environmentId ?? environmentId);
@@ -148,10 +178,14 @@ function SubagentMetadata(props: {
     parent ? scopeProjectRef(environmentId, parent.projectId) : null,
   );
   const childProject = useProject(child ? scopeProjectRef(environmentId, child.projectId) : null);
-  const selection = subagent.modelSelection;
+  // A team's worker shows its thread's model, else its newest task's.
+  const selection =
+    team === undefined
+      ? subagent.modelSelection
+      : (child?.modelSelection ?? team.modelSelection ?? subagent.modelSelection);
   const { modelLabel, modelSlug, workspace } = resolveSubagentMetadata(
     {
-      model: subagent.model,
+      model: team === undefined || selection === undefined ? subagent.model : null,
       modelSelection: selection,
       provider,
       parentThread: parent,
@@ -180,7 +214,11 @@ function SubagentMetadata(props: {
         <ProviderIcon provider={driver} iconUrl={provider?.iconUrl} size={12} />
       )}
       <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-        {provider ? `${resolveProviderInstanceDisplayName(provider)} · ` : ""}
+        {team
+          ? `${teamRoleName(team.role, messages)} · `
+          : provider
+            ? `${resolveProviderInstanceDisplayName(provider)} · `
+            : ""}
         {modelLabel}
         {effort ? ` · ${effort}` : ""}
       </Text>

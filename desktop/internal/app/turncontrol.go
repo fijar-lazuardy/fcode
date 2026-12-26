@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -49,9 +51,12 @@ var defaultApprovalOptions = []approvalOption{
 }
 
 type pendingRequest struct {
+	threadID         string // the thread that asks
+	from             string // its title when that is a child of the open one
 	id, kind, prompt string
 	options          []approvalOption
-	questions        []question // non-nil for user_input requests
+	questions        []question   // non-nil for user_input requests
+	agent            agentRequest // secret and link requests only
 }
 
 var approvalHeadings = map[string]string{
@@ -61,11 +66,20 @@ var approvalHeadings = map[string]string{
 	"permission":      "Grant this permission?",
 	"mcp-elicitation": "A tool is asking for input",
 	"user_input":      "The agent asked a question",
+	secretRequest:     "The agent needs a secret",
+	linkRequest:       "Link another machine?",
 }
 
 // pendingRequests lists what the run waits on, joined with the approval items
 // that describe them. Called with e.mu held.
 func pendingRequests(th *state.Thread) []pendingRequest {
+	return append(runtimeRequests(th), agentRequests(th)...)
+}
+
+func runtimeRequests(th *state.Thread) []pendingRequest {
+	if !slices.ContainsFunc(th.RuntimeRequests, func(r state.RuntimeRequest) bool { return r.Status == "pending" }) {
+		return nil // the usual case, asked on every streamed token
+	}
 	approvalItems := map[string]json.RawMessage{}
 	questionItems := map[string]state.TurnItem{}
 	for _, it := range th.TurnItems {
@@ -81,7 +95,7 @@ func pendingRequests(th *state.Thread) []pendingRequest {
 		if r.Status != "pending" || approvalHeadings[r.Kind] == "" {
 			continue
 		}
-		p := pendingRequest{id: r.ID, kind: r.Kind}
+		p := pendingRequest{threadID: th.ID, id: r.ID, kind: r.Kind}
 		if r.Kind == "user_input" {
 			if it, ok := questionItems[r.ID]; ok {
 				p.questions = parseQuestions(it)
@@ -113,87 +127,134 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-// requestCards stays until the server marks the request resolved. Called with e.mu held.
-func (a *App) requestCards(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
-	for _, p := range pendingRequests(th) {
-		busy := a.responding[p.id]
-		if p.kind == "user_input" && len(p.questions) > 0 {
-			a.userInputCard(c, e, th, p, busy)
-			continue
+// requestCards stays until the server marks the request resolved.
+func (a *App) requestCards(e *Env) {
+	ui.For(live(a, func() []pendingRequest {
+		if th := a.loaded(e); th != nil {
+			return pendingRequests(th)
 		}
-		card(c.Key(p.id)).Gap(10).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
-				ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
-			})
-			if p.prompt != "" {
-				ui.Text(c, p.prompt).Wrap().Selectable().Font("monospace").FontSize(12.5).MaxLines(8).
-					Padding(8, 10).Radius(8).Background(t.SurfaceHover)
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if p.kind == "user_input" {
-					ui.Text(c, "No questions to show.").TextColor(t.TextMuted).Grow(1)
-					if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
-						a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
-					}
-					return
-				}
-				for _, o := range p.options {
-					btn := ui.Button
-					if o.Decision == "accept" {
-						btn = ui.PrimaryButton
-					}
-					if btn(c, o.Label).Disabled(busy).Clicked() {
-						a.respond(e, p.id, map[string]any{
-							"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id, "decision": o.Decision,
-						})
-					}
-				}
-				if busy {
-					ui.Spinner(c)
-				}
-			})
-			for _, o := range p.options {
-				if o.Warning != "" {
-					ui.Text(c, o.Label+": "+o.Warning).Wrap().FontSize(12).TextColor(t.TextMuted)
-				}
-			}
-		})
-	}
+		return nil
+	}), func(p pendingRequest) string { return p.id }, func(p pendingRequest) { a.answerCard(e, p) })
 }
 
-// userInputCard renders a card with the agent's questions and selection controls.
-func (a *App) userInputCard(c *ui.Context, e *Env, th *state.Thread, p pendingRequest, busy bool) {
-	t := c.Theme()
+func (a *App) answerCard(e *Env, p pendingRequest) {
+	busy := live(a, func() bool { return a.responding[p.id] })
+	switch {
+	case p.kind == "user_input" && len(p.questions) == 1 && p.questions[0].ID == teamPlanQuestion:
+		// The brief may arrive after the request, or not at all from an older server.
+		ui.Show(live(a, func() bool { return a.asksForPlan(e, p) }),
+			func() { a.teamPlanCard(e, p, busy) }, func() { a.userInputCard(e, p, busy) })
+		return
+	case p.kind == "user_input" && len(p.questions) > 0:
+		a.userInputCard(e, p, busy)
+		return
+	case p.kind == secretRequest:
+		a.secretCard(e, p, busy)
+		return
+	case p.kind == linkRequest:
+		a.linkCard(e, p, busy)
+		return
+	}
+	requestCard(p, 10, func() {
+		if p.prompt != "" {
+			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font("monospace"), fontSize(12.5), style.MaxLines(8),
+				style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
+		}
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			if p.kind == "user_input" {
+				ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				a.dismissButton(e, p, busy)
+				return
+			}
+			for _, o := range p.options {
+				btn := ui.Button[string]
+				if o.Decision == "accept" {
+					btn = ui.PrimaryButton[string]
+				}
+				btn(o.Label).Disabled(busy).OnClick(a.do(func() {
+					a.respond(e, p.id, map[string]any{
+						"type": "runtime-request.respond", "threadId": p.threadID, "requestId": p.id, "decision": o.Decision,
+					})
+				}))
+			}
+			ui.Show(busy, func() { ui.Spinner() })
+		})
+		for _, o := range p.options {
+			if o.Warning != "" {
+				ui.Text(o.Label+": "+o.Warning).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+		}
+	})
+}
+
+func requestCard(p pendingRequest, gap float32, children func()) {
+	titledCard(p, approvalHeadings[p.kind], gap, children)
+}
+
+func titledCard(p pendingRequest, heading string, gap float32, children func()) {
+	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+		if p.from != "" {
+			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), fontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
+			ui.Text(heading).Style(style.FontWeight(600))
+		})
+		children()
+	})
+}
+
+// cardScroll holds the text of a card, however long. The card's buttons go
+// below it, so they stay in reach. rest is about what the rest of the card, the
+// header and the message box take of the window.
+func (a *App) cardScroll(e *Env, rest, gap float32, children func()) {
+	size := ui.Current().Size()
+	list := live(a, func() float32 { return a.childListHeight(e) })
+	room := live(a, func() float32 { return a.roomAboveCards(e, size.Get().Height) })
+	steps := a.refs.steps
+	ui.ScrollView().Style(style.MaxHeight(func() float32 {
+		h := size.Get().Height
+		var line float32
+		if steps != nil {
+			line = steps.Get().Height
+		}
+		taken := rest
+		if room() < anyRoom { // a narrow window wraps the card and the message box
+			taken = max(rest, 360)
+		}
+		return max(80, min(h*0.6, h-taken-min(room(), list()+line)))
+	})).Children(func() {
+		ui.Column().Style(style.Gap(gap)).Children(children)
+	})
+}
+
+func (a *App) dismissButton(e *Env, p pendingRequest, busy func() bool) {
+	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
+		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id})
+	}))
+}
+
+// userInputCard is a card with the agent's questions and selection controls.
+func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 	draft := a.questionDrafts[p.id]
 	if draft == nil {
-		draft = &questionDraft{}
+		draft = newQuestionDraft(p.questions)
 		a.questionDrafts[p.id] = draft
 	}
-	card(c.Key(p.id)).Gap(12).Padding(12, 14).Margin(0, 0, 8, 0).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
-			ui.Text(c, approvalHeadings[p.kind]).FontWeight(600)
+	requestCard(p, 12, func() {
+		a.cardScroll(e, 320, 12, func() {
+			for _, q := range p.questions {
+				a.questionCard(p.id, q, draft[q.ID])
+			}
 		})
-		for _, q := range p.questions {
-			a.questionCard(c, q, draft)
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			answers := draft.answers(p.questions)
-			canSubmit := answers != nil
-			if ui.PrimaryButton(c, "Submit").Disabled(busy || !canSubmit).Clicked() {
-				a.respond(e, p.id, map[string]any{
-					"type": "runtime-request.respond", "threadId": th.ID, "requestId": p.id,
-					"answers": answers,
-				})
-			}
-			if ui.Button(c, "Dismiss").Disabled(busy).Clicked() {
-				a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": th.ID, "requestId": p.id})
-			}
-			if busy {
-				ui.Spinner(c)
-			}
+		a.uploadRow(questionKey(p.id, ""))
+		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
+				a.answerQuestions(e, p, a.questionAnswers(p, draft))
+			}))
+			a.dismissButton(e, p, busy)
+			ui.Show(busy, func() { ui.Spinner() })
 		})
 	})
 }
@@ -201,13 +262,17 @@ func (a *App) userInputCard(c *ui.Context, e *Env, th *state.Thread, p pendingRe
 func (a *App) respond(e *Env, requestID string, cmd map[string]any) {
 	a.responding[requestID] = true
 	a.sendErr = ""
-	a.command(e, cmd, "Not answered: ", func(err error) {
-		if err != nil {
-			delete(a.responding, requestID)
-		} else {
-			delete(a.questionDrafts, requestID)
-		}
-	})
+	a.command(e, cmd, "Not answered: ", func(err error) { a.responded(requestID, err) })
+}
+
+func (a *App) responded(requestID string, err error) {
+	if err != nil {
+		delete(a.responding, requestID)
+		return
+	}
+	a.questionDrafts[requestID].clear() // its card may still show
+	delete(a.questionDrafts, requestID)
+	a.forgetQuestionFiles(requestID)
 }
 
 func (a *App) stop(e *Env, threadID, runID string) {
@@ -228,27 +293,38 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 	var server state.ModelSelection
 	ok := false
 	if a.page == pageThread && th != nil && th.HasSnapshot {
-		ok = json.Unmarshal(th.Info.ModelSelection, &server) == nil && server.Model != ""
+		server = th.Info.ParsedModel
+		ok = server.Model != ""
 	} else if a.page == pageNewThread {
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
-				server, ok = e.config.NewThreadModel(p.DefaultModelSelection)
+				server, ok = e.config.NewThreadModel(p)
+				if team, leads := a.currentTeam(e, nil); leads {
+					server, ok = team.Lead, true
+				}
 			}
 		}
 	}
-	if pick, picked := a.models[key]; picked {
-		if ok && a.page == pageThread {
-			// Once the stream is past the pick, what the server has is newer: another
-			// client may have changed the model since.
-			if seq := a.modelSeqs[key]; seq > 0 && th.Sequence >= seq {
-				delete(a.models, key)
-				return server, true
-			}
-			if pick.Same(server) {
-				delete(a.models, key) // the server caught up
-			}
-		}
+	if pick, picked := a.models[key]; picked && !(ok && a.modelReplaced(key, th)) {
 		return pick, true
 	}
 	return server, ok
+}
+
+// modelReplaced reports that the stream is past the pick, so what the server
+// has is newer: another client may have changed the model since.
+func (a *App) modelReplaced(key string, th *state.Thread) bool {
+	seq := a.modelSeqs[key]
+	return a.page == pageThread && seq > 0 && th.Sequence >= seq
+}
+
+// modelCaughtUp reports a pick on the open thread that is over: the server has
+// it, or something newer. Called with e.mu held.
+func (a *App) modelCaughtUp(key string, th *state.Thread) bool {
+	pick, picked := a.models[key]
+	server := th.Info.ParsedModel
+	if !picked || server.Model == "" {
+		return false
+	}
+	return a.modelReplaced(key, th) || pick.Same(server)
 }

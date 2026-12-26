@@ -18,11 +18,25 @@ type Project struct {
 	Title                 string          `json:"title"`
 	WorkspaceRoot         string          `json:"workspaceRoot"`
 	DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
+	Scripts               []Script        `json:"scripts"`
+	UpdatedAt             string          `json:"updatedAt"`
+	FaviconPath           *string         `json:"faviconPath"` // picked by hand; nil has the server look for one
+	Icon                  *ProjectIcon    `json:"projectIcon"` // takes the favicon's place
+}
+
+// ProjectIcon is ProjectIconOverride in packages/contracts/src/project.ts.
+type ProjectIcon struct {
+	Kind  string `json:"kind"` // lucide, emoji or monogram
+	Emoji string `json:"emoji"`
+	Text  string `json:"text"`
+	Color string `json:"color"`
 }
 
 type PendingRequest struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	// Secret and link cards, which no coordinating agent can answer.
+	UserOnly bool `json:"userOnly"`
 }
 
 type ThreadSummary struct {
@@ -32,6 +46,8 @@ type ThreadSummary struct {
 	Status                string          `json:"status"` // idle or a run status
 	ActiveRunID           *string         `json:"activeRunId"`
 	UpdatedAt             string          `json:"updatedAt"`
+	CreatedAt             string          `json:"createdAt"`
+	Issues                []LinkedIssue   `json:"issues"`
 	ModelSelection        json.RawMessage `json:"modelSelection"`
 	PendingRuntimeRequest *PendingRequest `json:"pendingRuntimeRequest"`
 
@@ -41,6 +57,7 @@ type ThreadSummary struct {
 	ArchivedAt      *string `json:"archivedAt"`
 	SettledAt       *string `json:"settledAt"`
 	SettledOverride *string `json:"settledOverride"`
+	UnsettledAt     *string `json:"unsettledAt"`
 	SnoozedAt       *string `json:"snoozedAt"`
 	SnoozedUntil    *string `json:"snoozedUntil"`
 	LastVisitedAt   *string `json:"lastVisitedAt"`
@@ -48,23 +65,64 @@ type ThreadSummary struct {
 	LatestRunCompletedAt *string `json:"latestRunCompletedAt"`
 	PinOrderKey          *string `json:"pinOrderKey"`
 	ActiveOrderKey       *string `json:"activeOrderKey"`
+	// Without what agents wrote as the user; null before the first.
+	LatestUserAuthoredMessageAt *string `json:"latestUserAuthoredMessageAt"`
 
 	// Context the sidebar shows per row. All optional so older servers decode.
 	ProviderInstanceID string     `json:"providerInstanceId"`
 	Branch             *string    `json:"branch"`
+	WorktreePath       *string    `json:"worktreePath"`
 	BranchPullRequest  *LinkedPR  `json:"branchPullRequest"`
 	PullRequests       []LinkedPR `json:"pullRequests"`
+
+	// Why the latest run failed. LastError alone is also set by a broken
+	// provider session, whatever the latest run's status.
+	LatestRunID       string `json:"latestRunId"`
+	LastError         string `json:"lastError"`
+	LastErrorClass    string `json:"lastErrorClass"`
+	LastErrorCode     string `json:"lastErrorCode"`
+	UsageLimitResetAt string `json:"usageLimitResetAt"`
+
+	Lineage           Lineage   `json:"lineage"`
+	CreationSource    string    `json:"creationSource"`
+	DelegatedFrom     *struct{} `json:"delegatedFrom"`     // set on work another server handed to this one
+	ActivityRunStatus *string   `json:"activityRunStatus"` // set while a run is live, even behind a queued one
+
+	ChildNeedsUser bool `json:"-"` // a thread below this one waits on the user; kept by Shell
 }
 
 // LinkedPR is a pull request linked to a thread, as the shell carries it. The
 // branch PR has no snapshot; a link in PullRequests does.
 type LinkedPR struct {
+	Host       string `json:"host"`
+	Source     string `json:"source"`
 	Repository string `json:"repository"`
 	Number     int    `json:"number"`
 	URL        string `json:"url"`
 	Snapshot   *struct {
 		State string `json:"state"`
+		Title string `json:"title"`
 	} `json:"snapshot"`
+}
+
+// Title is the PR's title, or "" when unknown.
+func (p LinkedPR) Title() string {
+	if p.Snapshot == nil {
+		return ""
+	}
+	return p.Snapshot.Title
+}
+
+// LinkedIssue is an issue linked to a thread (ThreadIssueLink in
+// packages/contracts/src/issue.ts).
+type LinkedIssue struct {
+	Tracker    string `json:"tracker"`
+	Host       string `json:"host"`
+	Scope      string `json:"scope"`
+	Key        string `json:"key"`
+	URL        string `json:"url"`
+	DisplayKey string `json:"displayKey"`
+	Title      string `json:"title"`
 }
 
 // State is the PR's state (open/closed/merged), or "" when unknown.
@@ -78,9 +136,18 @@ func (p LinkedPR) State() string {
 // IsPinned reports the server marked this thread pinned.
 func (t ThreadSummary) IsPinned() bool { return t.PinnedAt != nil }
 
+// UserActiveAt is when the user last wrote in the thread or, before that,
+// started it. Unlike UpdatedAt it stands still while an agent works.
+func (t ThreadSummary) UserActiveAt() string {
+	if t.LatestUserAuthoredMessageAt != nil {
+		return *t.LatestUserAuthoredMessageAt
+	}
+	return t.CreatedAt
+}
+
 // IsWorking reports a thread with a live run or one waiting on the user.
 func (t ThreadSummary) IsWorking() bool {
-	return t.ActiveRunID != nil || t.PendingRuntimeRequest != nil
+	return t.ActiveRunID != nil || t.NeedsUser()
 }
 
 // LinkedPullRequest returns the PR to show in the sidebar: the branch's PR if
@@ -146,10 +213,27 @@ type ThreadInfo struct {
 	ProjectID       string          `json:"projectId"`
 	Title           string          `json:"title"`
 	ModelSelection  json.RawMessage `json:"modelSelection"`
+	ParsedModel     ModelSelection  `json:"-"` // decoded once here
 	RuntimeMode     string          `json:"runtimeMode"`
 	InteractionMode string          `json:"interactionMode"`
+	AgentTeamID     string          `json:"agentTeamId"` // "" for none
+	TeamBrief       *TeamBrief      `json:"teamBrief"`   // nil without one, or from an older server
+	TeamSkips       json.RawMessage `json:"teamSkips"`   // steps the user skipped
+	ArchivedAt      *string         `json:"archivedAt"`
 
 	ActiveProviderThreadID *string `json:"activeProviderThreadId"`
+}
+
+func (i *ThreadInfo) UnmarshalJSON(b []byte) error {
+	type plain ThreadInfo
+	if err := json.Unmarshal(b, (*plain)(i)); err != nil {
+		return err
+	}
+	i.ParsedModel = ModelSelection{}
+	if len(i.ModelSelection) > 0 && json.Unmarshal(i.ModelSelection, &i.ParsedModel) != nil {
+		i.ParsedModel = ModelSelection{}
+	}
+	return nil
 }
 
 type Run struct {
@@ -220,10 +304,15 @@ type TurnItem struct {
 	InputIntent string          `json:"inputIntent"`
 	Text        string          `json:"text"`
 	Streaming   bool            `json:"streaming"`
+	CompletedAt *string         `json:"completedAt"`
 	Title       string          `json:"title"`
 	PlanID      string          `json:"planId"`   // plans only
 	Markdown    string          `json:"markdown"` // proposed plans only
 	Raw         json.RawMessage `json:"-"`
+
+	ChildThreadID string `json:"childThreadId"` // subagents only
+
+	Shown ToolShown `json:"-"` // read once here, as the timeline asks at every change
 }
 
 func (t *TurnItem) UnmarshalJSON(b []byte) error {
@@ -232,6 +321,9 @@ func (t *TurnItem) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	t.Raw = append(json.RawMessage(nil), b...)
+	if t.Type == "dynamic_tool" && t.Status == "completed" {
+		t.Shown = shownByTool(t.Raw)
+	}
 	return nil
 }
 

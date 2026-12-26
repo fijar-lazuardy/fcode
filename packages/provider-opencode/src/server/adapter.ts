@@ -12,6 +12,7 @@ import type {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { causeErrorTag } from "@t3tools/shared/observability";
+import { READ_ONLY_T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import {
   type AgentFeedbackMode,
   defaultInstanceIdForDriver,
@@ -720,6 +721,10 @@ export function openCodePermissionRules(
   }
 
   if (!requiresApproval && sandboxType === "readOnly") {
+    // OpenCode names an MCP tool `<server>_<tool>`; a read-only worker submits its result so.
+    for (const tool of READ_ONLY_T3_MCP_TOOL_NAMES) {
+      rules.push({ permission: `t3-code_${tool}`, pattern: "*", action: "allow" });
+    }
     const access = recordValue(sandboxPolicy, "access");
     if (recordString(access, "type") === "fullAccess") {
       rules.push({ permission: "external_directory", pattern: "*", action: "allow" });

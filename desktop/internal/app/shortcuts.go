@@ -1,7 +1,6 @@
 package app
 
 import (
-	"runtime"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -21,10 +20,22 @@ const (
 	CmdPinThread
 	CmdArchiveThread
 	CmdToggleChangesPanel
+	CmdPalette
+	CmdFind
+	CmdBack
+	CmdForward
+	CmdCopyReference
+	CmdStash
+	CmdSearchFiles
+	CmdZoomIn
+	CmdZoomOut
+	CmdZoomReset
+	CmdNextWaiting
+	CmdSelectThreads
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
-func (a *App) RunCommand(cmd Command) { a.win.Update(func() { a.run(cmd) }) }
+func (a *App) RunCommand(cmd Command) { a.post(func() { a.run(cmd) }) }
 
 // HasOpenThread reports whether a thread is open, so the menu bar can grey
 // the Thread actions out. Called on the main thread.
@@ -33,8 +44,8 @@ func (a *App) HasOpenThread() bool {
 	if e == nil || a.page != pageThread {
 		return false
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.lock()
+	defer e.unlock()
 	for _, s := range e.shell.Threads {
 		if s.ID == a.threadID {
 			return true
@@ -48,22 +59,51 @@ func (a *App) HasOpenThread() bool {
 func (a *App) SetThreadMenuEnabled(fn func(bool)) { a.setThreadMenuEnabled = fn }
 
 func (a *App) run(cmd Command) {
+	if a.runZoom(cmd) {
+		return
+	}
 	if len(a.envs) == 0 {
 		return
 	}
+	if cmd == CmdPalette {
+		// The menu bar's accelerator works over a dialog too.
+		a.commands.Open.Set(!a.commands.Open.Peek() && !a.deleting.Peek())
+		return
+	}
+	a.commands.Open.Set(false)
 	switch cmd {
 	case CmdNewThread:
 		a.newThreadHere()
 	case CmdFocusComposer:
 		if a.page == pageThread || a.page == pageNewThread {
-			a.composerFocus.Focus()
+			a.refs.composer.Focus()
 		}
+	case CmdFind:
+		a.openFind()
+	case CmdSearchFiles:
+		a.openFileSearch()
 	case CmdStop:
 		a.stopHere()
 	case CmdNextThread:
 		a.stepThread(1)
 	case CmdPrevThread:
 		a.stepThread(-1)
+	case CmdNextWaiting:
+		a.openWaiting()
+	case CmdSelectThreads:
+		a.selectThreads()
+	case CmdStash:
+		a.stashHere()
+	case CmdBack:
+		a.goHistory(-1)
+	case CmdForward:
+		a.goHistory(1)
+	case CmdCopyReference:
+		if e, th, ok := a.currentThread(); ok {
+			_, link := threadReference(e, th)
+			a.refs.window.WriteClipboard(link)
+			a.toast = "Copied"
+		}
 	case CmdSettings:
 		a.openSettings()
 	case CmdToggleChangesPanel:
@@ -72,12 +112,14 @@ func (a *App) run(cmd Command) {
 		e, th, ok := a.currentThread()
 		switch {
 		case !ok:
+		case !th.IsListed():
+			a.toast = "A child thread has no place in the sidebar to rename, pin or archive."
 		case cmd == CmdRenameThread:
-			a.rename = threadEdit{itemID("thread", e.ID(), th.ID), th.Title}
+			a.startRename(itemID("thread", e.ID(), th.ID), th.Title)
 		case cmd == CmdPinThread && th.IsPinned():
 			a.threadAction(e, "thread.unpin", th.ID, nil)
 		case cmd == CmdPinThread:
-			a.threadAction(e, "thread.pin", th.ID, nil)
+			a.pin(e, th.ID)
 		case th.IsArchived():
 			a.threadAction(e, "thread.unarchive", th.ID, nil)
 		default:
@@ -86,34 +128,24 @@ func (a *App) run(cmd Command) {
 	}
 }
 
-func shortcutHelp() [][2]string {
-	cmd := "Ctrl+"
-	if runtime.GOOS == "darwin" {
-		cmd = "⌘"
-	}
-	return [][2]string{
-		{cmd + "N", "New thread in the current project"},
-		{cmd + "L", "Focus the message box"},
-		{cmd + ".", "Stop the running turn"},
-		{"Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous thread"},
-		{cmd + ",", "Settings"},
-	}
-}
-
 // shortcuts back the menu bar's accelerators, which take the keys first
 // where the menu exists.
-func (a *App) shortcuts(c *ui.Context) {
-	bind := func(mods ui.Modifiers, key ui.Key, cmd Command) {
-		c.OnWindowShortcut(mods, key, func() { a.run(cmd) })
-	}
-	bind(ui.Cmd, ui.KeyN, CmdNewThread)
-	bind(ui.Cmd, ui.KeyL, CmdFocusComposer)
-	bind(ui.Cmd, ui.KeyPeriod, CmdStop)
-	// Ctrl on every platform, as browsers switch tabs; Alt+arrows belong to the text box.
-	bind(ui.Ctrl, ui.KeyTab, CmdNextThread)
-	bind(ui.Ctrl|ui.Shift, ui.KeyTab, CmdPrevThread)
-	bind(ui.Cmd, ui.KeyComma, CmdSettings)
-	bind(ui.Cmd|ui.Shift, ui.KeyD, CmdToggleChangesPanel)
+func (a *App) shortcuts() {
+	ui.For(live(a, a.boundKeys), func(b boundKey) boundKey { return b }, func(b boundKey) {
+		ui.Shortcut(b.keys.Mods, b.keys.Key, a.do(func() {
+			if b.script != "" {
+				a.runScriptByKey(b.script)
+				return
+			}
+			a.run(b.cmd)
+		}))
+	})
+	ui.Show(live(a, a.zoomKeysAreOurs), func() {
+		ui.Shortcut(plusKeys.Mods, plusKeys.Key, a.do(func() { a.run(CmdZoomIn) }))
+	})
+	// The side buttons of a mouse.
+	ui.Shortcut(0, ui.KeyBack, a.do(func() { a.run(CmdBack) }))
+	ui.Shortcut(0, ui.KeyForward, a.do(func() { a.run(CmdForward) }))
 }
 
 // newThreadHere opens the new-thread page of the project in view, else the
@@ -121,31 +153,25 @@ func (a *App) shortcuts(c *ui.Context) {
 func (a *App) newThreadHere() {
 	envID, projectID := a.envID, a.projectID
 	if e := a.env(envID); e != nil && a.page == pageThread {
-		e.mu.Lock()
+		e.lock()
 		for _, t := range e.shell.Threads {
 			if t.ID == a.threadID {
 				projectID = t.ProjectID
 			}
 		}
-		e.mu.Unlock()
+		e.unlock()
 	}
 	if projectID == "" || a.env(envID) == nil {
 		envID, projectID = "", ""
-		for _, e := range a.envs {
-			e.mu.Lock()
-			projects, _ := e.sorted()
-			e.mu.Unlock()
-			if len(projects) > 0 {
-				envID, projectID = e.ID(), projects[0].ID
-				break
-			}
+		if first := live(a, a.projects)(); len(first) > 0 {
+			envID, projectID = first[0].env.ID(), first[0].ID
 		}
 	}
 	if projectID == "" {
 		return
 	}
 	a.choose(itemID("new", envID, projectID))
-	a.composerFocus.Focus()
+	a.refs.composer.Focus()
 }
 
 func (a *App) stopHere() {
@@ -153,14 +179,14 @@ func (a *App) stopHere() {
 	if e == nil || a.page != pageThread {
 		return
 	}
-	e.mu.Lock()
+	e.lock()
 	runID := ""
 	if entry := e.threads[a.threadID]; entry != nil {
 		if run := entry.data.ActiveRun(); run != nil {
 			runID = run.ID
 		}
 	}
-	e.mu.Unlock()
+	e.unlock()
 	if runID != "" && !a.stopping[runID] {
 		a.stop(e, a.threadID, runID)
 	}
@@ -172,7 +198,7 @@ func (a *App) stepThread(by int) {
 	if len(ids) == 0 {
 		return
 	}
-	i := slices.Index(ids, a.selected)
+	i := slices.Index(ids, a.openRow)
 	switch {
 	case i < 0 && by > 0:
 		i = 0

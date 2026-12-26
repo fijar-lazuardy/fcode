@@ -36,7 +36,7 @@ func planned(markdown string) modeSnap {
 }
 
 func (h *harness) offered(label string) bool {
-	info, ok := h.tt.Access(label)
+	info, ok := h.tt.AccessNamed(label)
 	return ok && !info.Disabled
 }
 
@@ -186,21 +186,23 @@ func TestLongPlanCollapsesAndCopiesWhole(t *testing.T) {
 		t.Fatal("a long plan opened whole")
 	}
 	h.snapshot("plan-long")
-	h.click("Copy plan")
+	h.copy("Copy plan")
 	if got := h.tt.Clipboard(); got != strings.TrimSpace(long)+"\n" {
 		t.Fatalf("copied %q", got)
 	}
+	h.stale = true // the list stays at the line clicked; a view made anew shows the end
 	h.click("Show all")
 	if !h.tt.HasText("Drop the old table") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	h.tt.SetSize(1100, 1400)
+	h.resize(1100, 1400)
 	h.settle()
+	h.stale = false
 	h.click("Show less")
 	if h.tt.HasText("Drop the old table") {
 		t.Fatal("did not collapse again")
 	}
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.settle()
 	h.snapshot("plan-narrow")
 	const cardEnd = 480 - 20

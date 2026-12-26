@@ -32,6 +32,7 @@ func main() {
 	host, _ := os.Hostname()
 	var win *mygo.Window
 	a := app.New(app.Options{
+		Version:   mygo.App.Version(),
 		Store:     auth.NewStore(filepath.Join(dir, "credentials.json")),
 		Device:    auth.Device{Label: host, OS: osName()},
 		HTTP:      http.DefaultClient,
@@ -46,12 +47,11 @@ func main() {
 				win.SetTitle(t)
 			}
 		},
-		PickImages: func() ([]string, error) {
+		PickFiles: func() ([]string, error) {
 			return mygo.Dialog.Open(mygo.OpenDialogOptions{
 				Parent:   win,
-				Title:    "Attach images",
+				Title:    "Attach files",
 				Multiple: true,
-				Filters:  []mygo.FileFilter{{Name: "Images", Extensions: app.ImageExtensions}},
 			})
 		},
 	})
@@ -68,12 +68,20 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		menu := appMenu(a)
+		var menu *mygo.Menu
+		setMenu := func() {
+			menu = appMenu(a)
+			setThreadMenuEnabled(menu, a.HasOpenThread())
+			mygo.App.SetMenu(menu)
+		}
+		setMenu()
 		a.SetThreadMenuEnabled(func(on bool) { setThreadMenuEnabled(menu, on) })
-		mygo.App.SetMenu(menu)
+		// On Linux, MenuItem.SetAccelerator leaves the window's old key in place.
+		a.OnShortcutsChanged(setMenu)
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "fcode",
+			StateKey:  "main", // reopens where it was closed
 			Width:     1100,
 			Height:    760,
 			MinWidth:  480,
@@ -111,18 +119,18 @@ func notify(win func() *mygo.Window) func(title, body string, onClick func()) {
 }
 
 func appMenu(a *app.App) *mygo.Menu {
-	item := func(label, accel string, cmd app.Command) *mygo.MenuItem {
-		return &mygo.MenuItem{Label: label, Accelerator: accel, Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
+	item := func(label string, cmd app.Command) *mygo.MenuItem {
+		return &mygo.MenuItem{Label: label, Accelerator: a.Accelerator(cmd), Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
 	}
 	threadItem := func(id, label string, cmd app.Command) *mygo.MenuItem {
-		return &mygo.MenuItem{ID: id, Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
+		return &mygo.MenuItem{ID: id, Label: label, Accelerator: a.Accelerator(cmd), Click: func(*mygo.MenuItem, *mygo.Window) { a.RunCommand(cmd) }}
 	}
 	// The macOS-only roles are left out on Linux, leaving Settings and Quit.
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "fcode", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
 			mygo.Separator(),
-			item("Settings…", "CmdOrCtrl+,", app.CmdSettings),
+			item("Settings…", app.CmdSettings),
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
 			mygo.Separator(),
@@ -133,24 +141,39 @@ func appMenu(a *app.App) *mygo.Menu {
 			{Role: mygo.RoleQuit},
 		}},
 		{Label: "File", Submenu: []*mygo.MenuItem{
-			item("New Thread", "CmdOrCtrl+N", app.CmdNewThread),
+			item("New Thread", app.CmdNewThread),
+			item("Command Palette…", app.CmdPalette),
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
 		}},
 		{Role: mygo.RoleEditMenu},
+		// The zoom roles would do nothing here: they are for web pages.
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			item("Zoom In", app.CmdZoomIn),
+			item("Zoom Out", app.CmdZoomOut),
+			item("Actual Size", app.CmdZoomReset),
+		}},
 		{Label: "Thread", Submenu: []*mygo.MenuItem{
-			item("Focus Message Box", "CmdOrCtrl+L", app.CmdFocusComposer),
-			item("Stop Turn", "CmdOrCtrl+.", app.CmdStop),
+			item("Focus Message Box", app.CmdFocusComposer),
+			item("Stash Message", app.CmdStash),
+			threadItem("thread-find", "Find in Thread…", app.CmdFind),
+			threadItem("thread-search-files", "Search in Files…", app.CmdSearchFiles),
+			item("Stop Turn", app.CmdStop),
 			mygo.Separator(),
-			item("Next Thread", "Ctrl+Tab", app.CmdNextThread),
-			item("Previous Thread", "Ctrl+Shift+Tab", app.CmdPrevThread),
+			item("Back", app.CmdBack),
+			item("Forward", app.CmdForward),
+			item("Next Thread", app.CmdNextThread),
+			item("Previous Thread", app.CmdPrevThread),
+			item("Next Thread That Needs You", app.CmdNextWaiting),
+			item("Select Threads", app.CmdSelectThreads),
 			mygo.Separator(),
 			// Greyed while no thread is open; the click also no-ops.
 			threadItem("thread-rename", "Rename Thread…", app.CmdRenameThread),
+			threadItem("thread-copy", "Copy Link", app.CmdCopyReference),
 			threadItem("thread-pin", "Pin or Unpin Thread", app.CmdPinThread),
 			threadItem("thread-archive", "Archive or Unarchive Thread", app.CmdArchiveThread),
 			mygo.Separator(),
-			item("Show changes panel", "CmdOrCtrl+Shift+D", app.CmdToggleChangesPanel),
+			item("Show changes panel", app.CmdToggleChangesPanel),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
@@ -159,7 +182,7 @@ func appMenu(a *app.App) *mygo.Menu {
 // setThreadMenuEnabled greys the Thread actions in or out, as the view
 // reports whether a thread is open.
 func setThreadMenuEnabled(m *mygo.Menu, on bool) {
-	for _, id := range []string{"thread-rename", "thread-pin", "thread-archive"} {
+	for _, id := range []string{"thread-find", "thread-search-files", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
 		if it := m.ItemByID(id); it != nil {
 			it.SetEnabled(on)
 		}

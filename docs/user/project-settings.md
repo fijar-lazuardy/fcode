@@ -48,6 +48,19 @@ Settings that are environment-wide stay read-only while a project is selected. W
 targets disagree, a control shows **Mixed** until you choose one value. Appearance, keyboard,
 and other phone-only settings ignore the filter.
 
+[Agent teams](#agent-teams-on-mobile) belong to one server each, so changing one never changes
+another server's teams.
+
+## Agent teams on mobile
+
+A team is a lead, which you talk to, and the models it hands work to. Open **Settings → Teams**
+to add, edit, duplicate or delete the teams on each paired server, and to pick the one new threads
+use. Names and instructions save when you finish editing them; everything else saves at once. An
+offline server's teams can be read but not changed.
+
+To give a project its own team, or none, choose the project in the Settings filter and open
+**Threads**. **Follow server** goes back to the server's choice.
+
 ## Projects with several repositories
 
 A project covers every repository inside its folder, and any folder you add under **Settings →

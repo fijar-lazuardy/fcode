@@ -9,13 +9,18 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
+	"github.com/fijar-lazuardy/fcode/desktop/internal/pdf"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -23,16 +28,16 @@ import (
 // Window is the part of *mygo.Window the app uses.
 type Window interface {
 	Update(fn func())
-	Invalidate()
 }
 
 type Options struct {
-	Store  *auth.Store
-	Device auth.Device
-	HTTP   *http.Client
+	Version string // of the app; empty while developing
+	Store   *auth.Store
+	Device  auth.Device
+	HTTP    *http.Client
 	// PrefsPath holds app preferences; empty keeps them in memory.
 	PrefsPath string
-	// DraftsDir holds unsent messages and their images, and nothing else;
+	// DraftsDir holds unsent messages and their files, and nothing else;
 	// empty keeps them in memory.
 	DraftsDir string
 	// SetTheme applies "system", "light" or "dark".
@@ -44,13 +49,13 @@ type Options struct {
 	Focused  func() bool
 	SetBadge func(n int)
 	SetTitle func(title string)
-	// PickImages asks for image files to attach; nil hides the button.
-	// It is called off the main thread.
-	PickImages func() ([]string, error)
+	// PickFiles asks for files to attach. It is called off the main thread.
+	PickFiles func() ([]string, error)
 	// Pair, revoke and backends default to the real network; tests replace them.
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error
 	makeBackend backendFactory
+	tunnel      func(auth.Credential) forward.Dialer
 	spawn       func(func())                // runs background work; tests run it inline
 	after       func(time.Duration, func()) // runs fn once, later; tests run it inline
 }
@@ -63,6 +68,7 @@ const (
 	pagePair
 	pageSettings
 	pageUsage
+	pageProject
 )
 
 type App struct {
@@ -70,76 +76,131 @@ type App struct {
 	win  Window
 	envs []*Env
 
-	// Everything below is touched only on the main thread.
-	selected       string // sidebar item id
-	page           int
-	envID          string // environment of the page
-	threadID       string
-	projectID      string
-	sidebarWidth   float32
-	md             markdown.Options
-	lists          map[string]*ui.ListState
-	drafts         map[string]string
-	savedDrafts    map[string]savedDraft // drafts as last written to disk
-	draftsSaving   bool                  // a save is waiting or being written
-	draftsFailed   bool                  // the last save did not make it to disk
-	draftWrites    sync.WaitGroup
-	sendErr        string
-	sending        bool
-	responding     map[string]bool                 // runtime request ids answered
-	stopping       map[string]bool                 // run ids asked to stop
-	queueEdits     map[string]*queueEdit           // queued message being edited, per draft key
-	queueBusy      map[string]bool                 // a queue command is on its way, per draft key
-	questionDrafts map[string]*questionDraft       // user_input answers in progress, keyed by request id
-	models         map[string]state.ModelSelection // model picked per draft key
-	modes          map[string]state.Modes          // modes picked for a new thread, per draft key; "" is the default
-	modeChanges    map[string]*modeChange          // a mode change the thread's stream has yet to show, per draft key
-	permissions    bool                            // the permissions menu is open
-	planOpen       map[string]bool                 // long plans shown whole, by env/item id
-	implementing   map[string]bool                 // plan ids sent to be implemented
-	modelCommands  map[string]string               // command id of the last model pick, per draft key
-	modelSeqs      map[string]int                  // the thread's stream has that pick from here on; 0 until the server answers
-	workspaces     map[string]*workspaceChoice     // where a new thread runs, per draft key
-	attachments    map[string][]attachment         // images per draft key
-	images         map[string]*imageState          // decoded chat images, by env/attachment id
-	workRows       map[string]*workRow             // timeline work rows, by env/thread/item id
-	showPreview    bool                            // render the draft as Markdown below the composer
-	gitPanels      map[string]*gitPanel            // git operations state per thread workspace
-	prPanels       map[string]*prPanel             // pull request browser state per project
-	issuePanels    map[string]*issuePanel          // issue browser state per project
-	issueTrackerUI map[string]*itSettings          // issue-tracker connect/bind state per env
-	rightPanelOpen map[string]bool                 // changes panel open per thread (gitPanelKey)
-	rightPanelW    float32                         // changes panel width the user chose
-	queued         []func()                        // sidebar actions held until the env locks are released
-	rename         threadEdit                      // sidebar title being edited
-	renameDrawn    bool                            // the rename row was built this frame
-	confirmDelete  string                          // sidebar item id of the thread the delete dialog asks about
-	archivedTotal  int                             // archived threads counted while drawing the sidebar
-	showArchived   bool
-	groupCollapse  map[string]bool // sidebar Working/Settled groups the user toggled, by key
-	sidebarErr     string
-	picker         pickerState
-	mention        mentionState
-	composerFocus  ui.Handle
-	prefs          prefs
-	badge          int
-	title          string // last window title set
-	nextAttachment int
-	startLink      string // the pairing link the app was started with
+	redrawing atomic.Bool // redraw has posted
 
-	theme    *ui.Theme // fcode's version of the system's theme
-	themeKey themeKey  // what it was made from
+	// Everything below is touched only on the main thread.
+	rev             *ui.Signal[int] // see live.go
+	refs            viewRefs
+	find            findState
+	selected        string          // sidebar item id
+	openRow         string          // the row lit for it: a child thread's is its listed ancestor's
+	childrenOpen    map[string]bool // child lists the user opened or closed, by env/thread id
+	page            int
+	history         history
+	details         threadDetails
+	stashOpen       *ui.Signal[bool]           // the list of stashed messages
+	selection       *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
+	quotes          map[string][]quote         // that go with a draft, by draft key
+	nextQuote       int
+	quoteFocus      int       // the quote whose comment takes the focus as it shows
+	newSince        time.Time // when the open thread was last visited, if it had news
+	reopen          string    // sidebar item id of the thread an undo brings back
+	envID           string    // environment of the page
+	threadID        string
+	projectID       string
+	sidebarWidth    *ui.Signal[float32]
+	sidebarShown    float32 // the width last seen, to tell a drag from our own
+	sidebarUnsaved  bool
+	textStep        *ui.Signal[int] // index in textSizes
+	md              markdown.Options
+	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
+	diagrams        diagrams
+	pdfs            pdf.Engine
+	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
+	drafts          map[string]*ui.Signal[string] // by draft key, see draft
+	savedDrafts     map[string]savedDraft         // drafts as last written to disk
+	draftsSaving    bool                          // a save is waiting or being written
+	draftsFailed    bool                          // the last save did not make it to disk
+	draftWrites     sync.WaitGroup
+	sendErr         string
+	sending         map[string]string // the text of each message on its way, by draft key
+	responding      map[string]bool   // runtime request ids answered
+	stopping        map[string]bool   // run ids asked to stop
+	fileScripts     fileScripts
+	scriptsStarting map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
+	scriptsStarted  map[string]time.Time                     // when each was started, until something reports it running
+	devPagesOpening map[string]bool                          // web pages of a server on their way to the browser, by env/port
+	pagesOpening    map[string]bool                          // agents' pages waiting for a link, by env/attachment id
+	queueEdits      map[string]*queueEdit                    // queued message being edited, per draft key
+	queueBusy       map[string]bool                          // a queue command is on its way, per draft key
+	questionDrafts  map[string]questionDraft                 // user_input answers in progress, keyed by request id
+	requestInputs   map[string]map[string]*ui.Signal[string] // typed into secret and link cards, by request id; never saved
+	models          map[string]state.ModelSelection          // model picked per draft key
+	modes           map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
+	modeChanges     map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
+	permissions     *ui.Signal[bool]                         // the permissions menu is open
+	teams           map[string]string                        // team picked for a new thread, per draft key; "" is none
+	teamMenu        *ui.Signal[bool]
+	planOpen        map[string]bool             // long plans shown whole, by env/item id
+	briefDrafts     map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
+	teamWatches     map[string]*teamWatch       // where a team's work stands, by env/thread id
+	teamWatched     string                      // the env/thread id that was last open
+	verdictsOpen    map[string]*ui.Signal[bool] // a review's checks shown, by env/child id
+	planAnswers     map[string]bool             // runtime request ids answered from a plan's card
+	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
+	bannerOpen      string                      // the banner message shown whole
+	implementing    map[string]bool             // plan ids sent to be implemented
+	modelCommands   map[string]string           // command id of the last model pick, per draft key
+	modelSeqs       map[string]int              // the thread's stream has that pick from here on; 0 until the server answers
+	workspaces      map[string]*workspaceChoice // where a new thread runs, per draft key
+	attachments     map[string][]attachment     // files per draft key
+	uploads         map[string]uploading        // files on their way, by draft key
+	images          map[string]*imageState      // decoded chat images, by env/attachment id
+	openWork        map[string]*openWork        // timeline work rows the user opened, by env/thread/item id
+	places          map[string]*timelinePlace   // where each timeline was scrolled to, by env/thread id
+	filesOver       *ui.Signal[bool]            // files are dragged over the window
+	showPreview     bool                        // render the draft as Markdown below the composer
+	gitPanels       map[string]*gitPanel        // git operations state per thread workspace
+	prPanels        map[string]*prPanel         // pull request browser state per project
+	issuePanels     map[string]*issuePanel      // issue browser state per project
+	draftIssues     map[string][]*issueDetail   // issues a new thread is to be linked to, per draft key; not saved
+	issueTrackerUI  map[string]*itSettings      // issue-tracker connect/bind state per env
+	rightPanelOpen  map[string]bool             // changes panel open per thread (gitPanelKey)
+	rightPanelW     *ui.Signal[float32]         // changes panel width the user chose
+	rename          threadEdit                  // sidebar title being edited
+	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
+	deleting        *ui.Signal[bool]            // the delete dialog is open
+	snoozing        snoozeForm
+	showArchived    bool
+	picks           threadPicks
+	lots            int               // how many times an undo was offered for several threads
+	lotUndos        map[string]string // the toast that offers it, by undoToastID of each thread
+	filter          *threadFilter     // nil shows every thread
+	filterKept      string            // sidebar item id of the open thread while it stays in the filtered list
+	groupCollapse   map[string]bool   // sidebar groups and long lists the user opened or closed, by key
+	sidebarErr      string
+	sides           sideChats
+	commands        *command.State
+	messages        messageSearch
+	picker          pickerState
+	mention         mentionState
+	prefs           prefs
+	palette         *ui.Signal[string]
+	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
+	projectIcons    map[string]*projectPicture // by projectPictureKey
+	badge           int
+	title           string // last window title set
+	nextAttachment  int
+	startLink       string // the link the app was started with
 
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.
 	setThreadMenuEnabled func(bool)
 	threadMenuOn         bool
+	keys                 map[Command]ui.KeyShortcut // each command's; see shortcutkeys.go
+	rebuildMenu          func()                     // makes the menu bar anew with them
 
-	pair     pairForm
-	project  projectForm
-	settings settingsForm
-	usage    usagePage
-	toast    string // message waiting for c.Toast in View
+	pair        pairForm
+	project     projectForm
+	projectPage *projectSettings // of the project last opened
+	settings    settingsForm
+	usage       usagePage
+	toast       string // message waiting for c.Toast in View
+
+	openWorkRev      uint64
+	groupCollapseRev uint64
+	sidebarCache     sidebarCache
+	paletteCache     paletteCache
 }
 
 func New(opts Options) *App {
@@ -156,6 +217,9 @@ func New(opts Options) *App {
 	if opts.makeBackend == nil {
 		opts.makeBackend = realBackend(opts.HTTP)
 	}
+	if opts.tunnel == nil {
+		opts.tunnel = forward.Tunnel
+	}
 	if opts.spawn == nil {
 		opts.spawn = func(fn func()) { go fn() }
 	}
@@ -163,32 +227,84 @@ func New(opts Options) *App {
 		opts.after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
 	}
 	a := &App{
-		opts:           opts,
-		sidebarWidth:   260,
-		rightPanelW:    panelDefaultW,
-		lists:          map[string]*ui.ListState{},
-		drafts:         map[string]string{},
-		responding:     map[string]bool{},
-		stopping:       map[string]bool{},
-		queueEdits:     map[string]*queueEdit{},
-		queueBusy:      map[string]bool{},
-		questionDrafts: map[string]*questionDraft{},
-		models:         map[string]state.ModelSelection{},
-		modelCommands:  map[string]string{},
-		modelSeqs:      map[string]int{},
-		modes:          map[string]state.Modes{},
-		modeChanges:    map[string]*modeChange{},
-		planOpen:       map[string]bool{},
-		implementing:   map[string]bool{},
-		workspaces:     map[string]*workspaceChoice{},
-		attachments:    map[string][]attachment{},
-		images:         map[string]*imageState{},
-		workRows:       map[string]*workRow{},
-		rightPanelOpen: map[string]bool{},
-		prefs:          loadPrefs(opts.PrefsPath),
+		opts:            opts,
+		sidebarWidth:    ui.NewSignal[float32](sidebarNarrowW),
+		rightPanelW:     ui.NewSignal[float32](panelDefaultW),
+		rev:             ui.NewSignal(0),
+		find:            findState{query: ui.NewSignal("")},
+		drafts:          map[string]*ui.Signal[string]{},
+		permissions:     ui.NewSignal(false),
+		teams:           map[string]string{},
+		teamMenu:        ui.NewSignal(false),
+		commands:        newCommandPalette(),
+		picker:          pickerState{open: ui.NewSignal(false), query: ui.NewSignal("")},
+		mention:         mentionState{open: ui.NewSignal(false)},
+		responding:      map[string]bool{},
+		stopping:        map[string]bool{},
+		pagesOpening:    map[string]bool{},
+		devPagesOpening: map[string]bool{},
+		selection:       ui.NewSignal(state.Citation{}),
+		viewing:         ui.NewSignal(imageRef{}),
+		stashOpen:       ui.NewSignal(false),
+		details:         threadDetails{open: ui.NewSignal(false), link: ui.NewSignal("")},
+		quotes:          map[string][]quote{},
+		scriptsStarting: map[string]bool{},
+		scriptsStarted:  map[string]time.Time{},
+		queueEdits:      map[string]*queueEdit{},
+		queueBusy:       map[string]bool{},
+		questionDrafts:  map[string]questionDraft{},
+		requestInputs:   map[string]map[string]*ui.Signal[string]{},
+		models:          map[string]state.ModelSelection{},
+		modelCommands:   map[string]string{},
+		modelSeqs:       map[string]int{},
+		modes:           map[string]state.Modes{},
+		modeChanges:     map[string]*modeChange{},
+		planOpen:        map[string]bool{},
+		briefDrafts:     map[string]*briefDraft{},
+		teamWatches:     map[string]*teamWatch{},
+		verdictsOpen:    map[string]*ui.Signal[bool]{},
+		planAnswers:     map[string]bool{},
+		noticesSeen:     map[string]string{},
+		childrenOpen:    map[string]bool{},
+		sides:           sideChats{fresh: map[string]bool{}},
+		implementing:    map[string]bool{},
+		workspaces:      map[string]*workspaceChoice{},
+		attachments:     map[string][]attachment{},
+		sending:         map[string]string{},
+		uploads:         map[string]uploading{},
+		filesOver:       ui.NewSignal(false),
+		draftIssues:     map[string][]*issueDetail{},
+		images:          map[string]*imageState{},
+		openWork:        map[string]*openWork{},
+		places:          map[string]*timelinePlace{},
+		projectIcons:    map[string]*projectPicture{},
+		rightPanelOpen:  map[string]bool{},
+		rename:          threadEdit{title: ui.NewSignal("")},
+		deleting:        ui.NewSignal(false),
+		lotUndos:        map[string]string{},
+		snoozing:        newSnoozeForm(),
+		pair:            newPairForm(),
+		project:         newProjectForm(),
+		usage:           newUsagePage(),
+		prefs:           loadPrefs(opts.PrefsPath),
 	}
-	a.md.Extensions = parser.Default | parser.ExtDollarMath
-	a.md.Math = func(c *ui.Context, tex string) { mathBlock(c, tex) }
+	a.palette = ui.NewSignal(a.prefs.Palette)
+	a.textStep = ui.NewSignal(sizeIndex(textSizes, a.prefs.TextSize))
+	textScale.Set(textSizes[a.textStep.Peek()].scale)
+	threadSize.Set(sizeIndex(threadSizes, a.prefs.ThreadSize))
+	if w := a.prefs.SidebarWidth; w > 0 {
+		a.sidebarWidth.Set(w)
+	}
+	a.sidebarShown = a.sidebarWidth.Peek()
+	activePalette.Set(a.prefs.Palette)
+	a.keys = resolveShortcuts(a.prefs.Shortcuts)
+	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
+		md.Extensions = parser.Default | parser.ExtDollarMath
+		md.Math = func(tex string) { mathBlock(tex) }
+		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
+		md.OnLink, md.CodeLink = a.openDevLink, devPageCode
+	}
+	a.replyMD.Block = a.replyImages
 	return a
 }
 
@@ -207,15 +323,18 @@ func (a *App) Start(win Window) error {
 	if len(a.envs) == 0 {
 		a.page = pagePair
 	}
+	a.recallSideChats()
 	if a.startLink != "" {
 		a.showLink(a.startLink)
 	}
+	a.changed()
 	return err
 }
 
 // Stop saves the drafts and closes every connection.
 func (a *App) Stop() {
 	a.flushDrafts()
+	a.flushSidebarWidth()
 	for _, e := range a.envs {
 		e.stop()
 	}
@@ -229,8 +348,8 @@ func (a *App) addEnv(c auth.Credential) *Env {
 			break
 		}
 	}
-	e := startEnv(c, a.opts.makeBackend, a.win.Invalidate, func(e *Env, notes []notice) {
-		a.win.Update(func() { a.shellChanged(e.ID(), notes) })
+	e := startEnv(c, a.opts.makeBackend, a.redraw, func(e *Env, notes []notice) {
+		a.post(func() { a.shellChanged(e.ID(), notes) })
 	})
 	a.envs = append(a.envs, e)
 	return e
@@ -245,82 +364,127 @@ func (a *App) env(id string) *Env {
 	return nil
 }
 
+const callTimeout = 60 * time.Second
+
 // later runs fn on a goroutine and then done on the main thread.
 func later[T any](a *App, fn func(ctx context.Context) (T, error), done func(T, error)) {
+	laterWithin(a, callTimeout, fn, done)
+}
+
+func laterWithin[T any](a *App, limit time.Duration, fn func(ctx context.Context) (T, error), done func(T, error)) {
 	a.opts.spawn(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		v, err := fn(ctx)
-		a.win.Update(func() { done(v, err) })
+		a.post(func() { done(v, err) })
 	})
 }
 
-func (a *App) View(c *ui.Context) {
-	defer a.autosaveDrafts()
-	// The runtime hands back one pointer for every frame, so key on its contents.
-	if base := c.Theme(); a.theme == nil || (themeKey{base.Dark, base.FontSize}) != a.themeKey {
-		a.themeKey, a.theme = themeKey{base.Dark, base.FontSize}, fcodeTheme(base)
-	}
-	c.SetTheme(a.theme)
-	if t := a.windowTitle(); t != a.title && a.opts.SetTitle != nil {
-		a.title = t
-		a.opts.SetTitle(t)
-	}
-	a.shortcuts(c)
-	if open := a.HasOpenThread(); open != a.threadMenuOn {
-		a.threadMenuOn = open
-		if a.setThreadMenuEnabled != nil {
-			a.setThreadMenuEnabled(open)
+func (a *App) View() {
+	c := ui.Current()
+	a.refs.window = c
+	ui.Effect(func() {
+		p := c.Preferences() // the desktop's text scale
+		pal := paletteByID(a.palette.Get())
+		size := textSizes[a.textStep.Get()].scale
+		theme := func(t *ui.Theme) *ui.Theme {
+			t = t.WithPreferences(p)
+			t.FontSize *= size
+			return fcodeTheme(t, pal)
 		}
-	}
-	if a.toast != "" {
-		c.Toast(a.toast)
-		a.toast = ""
-	}
-	if a.page == pagePair && len(a.envs) == 0 {
-		ui.Column(c).Fill().Center().Children(func() { a.pairView(c) })
-		return
-	}
-	side := func() { a.sidebar(c) }
-	if a.page == pageSettings {
-		side = func() { a.settingsNav(c) }
-	}
-	ui.Split(c, &a.sidebarWidth, side, func() { a.content(c) }).SplitReset(260).Fill()
-	if a.confirmDelete != "" {
-		a.deleteDialog(c)
-	}
+		c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
+	})
+	a.display(c)
+	a.followTextScale(c)
+	a.keepSidebarWidth(c)
+	var tick func()
+	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
+	c.After(30*time.Second, tick)
+	a.shortcuts()
+	ui.Show(live(a, func() bool { return a.page == pagePair && len(a.envs) == 0 }), func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), caret).Children(a.pairView)
+	}, func() {
+		// No line between: the page's panel stands apart by itself, and the
+		// divider still drags.
+		ui.Split(a.sidebarWidth, func() {
+			ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
+		}, a.content).Gap(0).Handle(8).Reset(sidebarAutoMark).LimitsFunc(sidebarLimits).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar), caret).
+			OnFileDragOver(a.filesOver.Set).OnFileDrop(func(files []string) { a.do(func() { a.dropFiles(files) })() })
+	})
+	a.deleteDialog()
+	a.snoozeDialog()
+	a.imageViewer()
+	a.commandPalette()
 }
 
-func (a *App) content(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		if e := a.env(a.envID); e != nil {
-			a.banner(c, e)
-		}
-		switch a.page {
-		case pagePair:
-			ui.Column(c).Grow(1).Center().Children(func() { a.pairView(c) })
-		case pageAddProject:
-			a.addProjectView(c)
-		case pageSettings:
-			a.settingsView(c)
-		case pageUsage:
-			a.usageView(c)
-		case pageThread, pageNewThread:
-			if e := a.env(a.envID); e != nil {
-				a.threadView(c, e)
-				return
+// place is what the content shows. A change of it makes the page anew, so
+// within a page these are constants.
+type place struct {
+	page              int
+	env               *Env // re-pairing makes a new one
+	thread, projectID string
+}
+
+func (a *App) place() place {
+	return place{a.page, a.env(a.envID), a.threadID, a.projectID}
+}
+
+// content is the page, in a panel set into the sidebar-colored window.
+func (a *App) content() {
+	size := ui.Current().Size()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
+		m := panelMargin(size.Get().Width)
+		return style.Padding(m, m, m, 0)
+	})).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(12), style.Overflow(style.Clip), style.BorderWidth(1),
+			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background)).Children(a.pageContent)
+	})
+}
+
+// panelMargin is the room around the page's panel in a window this wide.
+func panelMargin(window float32) float32 {
+	if window <= 600 {
+		return 4
+	}
+	return 8
+}
+
+func (a *App) pageContent() {
+	ui.DynamicOn(live(a, a.place), func(p place) {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			if p.env != nil {
+				a.banner(p.env)
 			}
-			a.emptyView(c)
-		default:
-			a.emptyView(c)
-		}
+			switch p.page {
+			case pagePair:
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+			case pageAddProject:
+				a.addProjectView()
+			case pageSettings:
+				a.settingsView()
+			case pageUsage:
+				a.usageView()
+			case pageProject:
+				if p.env != nil {
+					a.projectView(p.env, p.projectID)
+				}
+			case pageThread, pageNewThread:
+				if p.env != nil {
+					a.threadView(p.env)
+					return
+				}
+				a.emptyView()
+			default:
+				a.emptyView()
+			}
+		})
 	})
 }
 
-func (a *App) emptyView(c *ui.Context) {
-	ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-		ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-		ui.Text(c, "Pick a thread, or start one under a project.").TextColor(c.Theme().TextMuted)
+func (a *App) emptyView() {
+	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+		ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
+		ui.Text("Pick a thread, or start one under a project.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }
 
@@ -333,24 +497,24 @@ func (a *App) choose(id string) {
 		return
 	}
 	a.leavePage()
-	a.selected = id
+	a.selected, a.newSince = id, time.Time{}
+	a.details.open.Set(false)
+	a.stashOpen.Set(false)
+	a.details.link.Set("")
 	a.envID = parts[1]
 	switch parts[0] {
 	case "thread":
 		a.page, a.threadID, a.projectID = pageThread, parts[2], ""
 		if e := a.env(a.envID); e != nil {
 			e.openThread(a.threadID)
-			e.mu.Lock()
+			e.lock()
 			for _, s := range e.shell.Threads {
 				if s.ID == a.threadID {
-					for i := range e.shell.Projects {
-						if e.shell.Projects[i].ID == s.ProjectID && e.shell.Projects[i].WorkspaceRoot != "" {
-							a.loadGitStatus(e, e.shell.Projects[i].WorkspaceRoot)
-						}
-					}
+					a.newSince = lastSeen(s)
 				}
 			}
-			e.mu.Unlock()
+			e.unlock()
+			a.loadGitStatus(e, a.threadCwd(e, a.threadID))
 			a.visit(e, a.threadID, true)
 		}
 	case "new":
@@ -387,20 +551,48 @@ func (a *App) loadChangesSource(e *Env, cwd string) {
 	a.loadDiffPreview(e, cwd)
 }
 
-// threadCwd is the workspace root of the project a thread runs in, "" when
-// the shell does not know it yet.
-func (a *App) threadCwd(e *Env, projectID string) string {
-	if e == nil {
-		return ""
+// threadCwd is the folder a thread works in, "" when the shell does not know
+// it yet.
+func (a *App) threadCwd(e *Env, threadID string) string {
+	e.lock()
+	defer e.unlock()
+	cwd, _ := e.workFolder(threadID)
+	return cwd
+}
+
+// syncWorkFolder starts the open thread's git panel afresh when the thread
+// moved to another folder, as into the worktree the server makes after it. What
+// the panel knows is about the old one; how the user has it stays.
+func (a *App) syncWorkFolder() {
+	e := a.env(a.envID)
+	if e == nil || a.page != pageThread {
+		return
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for i := range e.shell.Projects {
-		if e.shell.Projects[i].ID == projectID {
-			return e.shell.Projects[i].WorkspaceRoot
+	cwd, old := a.threadCwd(e, a.threadID), a.getGitPanel(e)
+	if cwd == "" || cwd == old.folder {
+		return
+	}
+	if old.folder == "" {
+		old.folder = cwd
+		return
+	}
+	key := a.gitPanelKey(e)
+	delete(a.gitPanels, key)
+	gp := a.getGitPanel(e)
+	gp.folder, gp.open, gp.commitMsg = cwd, old.open, old.commitMsg
+	gp.view, gp.viewIdx, gp.source, gp.sourceIdx, gp.terminal = old.view, old.viewIdx, old.source, old.sourceIdx, old.terminal
+	gp.search.query, gp.search.matchCase, gp.search.wholeWord, gp.search.regex = old.search.query, old.search.matchCase, old.search.wholeWord, old.search.regex
+	a.searchFiles(e, gp, cwd)
+	gp.textGenModel, gp.textGenModelLoaded = old.textGenModel, old.textGenModelLoaded
+	if !a.rightPanelOpen[key] || gp.source != "working" {
+		a.loadGitStatus(e, cwd) // the header shows it
+	}
+	if a.rightPanelOpen[key] {
+		a.loadChangesSource(e, cwd)
+		if gp.view == 1 {
+			a.loadTreeFolder(e, cwd, "")
 		}
 	}
-	return ""
 }
 
 // toggleChangesPanelShortcut toggles the panel of the env in view, for the
@@ -410,16 +602,7 @@ func (a *App) toggleChangesPanelShortcut() {
 	if e == nil || a.page != pageThread {
 		return
 	}
-	projectID := ""
-	e.mu.Lock()
-	for _, s := range e.shell.Threads {
-		if s.ID == a.threadID {
-			projectID = s.ProjectID
-			break
-		}
-	}
-	e.mu.Unlock()
-	a.toggleChangesPanel(e, a.threadCwd(e, projectID))
+	a.toggleChangesPanel(e, a.threadCwd(e, a.threadID))
 }
 
 // leavePage ends the live streams only the current page needed.
@@ -433,9 +616,13 @@ func (a *App) leavePage() {
 	case pageSettings:
 		for _, e := range a.envs {
 			e.unwatchAccess()
+			e.unwatchTasks()
 		}
 	}
-	a.rename = threadEdit{}
+	for id := range a.requestInputs {
+		a.forgetRequestInputs(id)
+	}
+	a.rename.id = ""
 	a.sendErr = ""
 }
 

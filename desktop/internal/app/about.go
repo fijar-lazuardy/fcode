@@ -1,0 +1,137 @@
+package app
+
+import (
+	"embed"
+	"path"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// licenseFiles are written by scripts/licenses.sh.
+//
+//go:embed licenses/*.txt
+var licenseFiles embed.FS
+
+type license struct{ name, text string }
+
+// licenses lists what the client is made of, itself first.
+func licenses() []license {
+	entries, _ := licenseFiles.ReadDir("licenses")
+	var out []license
+	for _, f := range entries {
+		text, _ := licenseFiles.ReadFile(path.Join("licenses", f.Name()))
+		name := strings.TrimSuffix(f.Name(), ".txt")
+		if strings.Contains(name, ".") { // a module's path
+			name = strings.ReplaceAll(name, "_", "/")
+		}
+		out = append(out, license{strings.ReplaceAll(name, "_", " "), strings.TrimSpace(string(text))})
+	}
+	slices.SortStableFunc(out, func(x, y license) int {
+		if (x.name == "fcode") != (y.name == "fcode") {
+			return boolOrder(x.name == "fcode")
+		}
+		return strings.Compare(strings.ToLower(x.name), strings.ToLower(y.name))
+	})
+	return out
+}
+
+// kind is a license's name, as its text tells.
+func (l license) kind() string {
+	switch {
+	case strings.Contains(l.text, "Permission is hereby granted, free of charge"):
+		return "MIT"
+	case strings.Contains(l.text, "Apache License"):
+		return "Apache 2.0"
+	case strings.Contains(l.text, "ISC License") || strings.Contains(l.text, "with or without fee is hereby granted"):
+		return "ISC"
+	case strings.Contains(l.text, "Redistribution and use in source and binary forms"):
+		return "BSD"
+	}
+	return ""
+}
+
+// buildName is the version and, where the build knows it, the commit.
+func buildName(version string) string {
+	name := firstNonEmpty(version, "development build")
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return name
+	}
+	revision, changed := "", false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			revision = s.Value
+		case "vcs.modified":
+			changed = s.Value == "true"
+		}
+	}
+	if len(revision) >= 10 {
+		name += " (" + revision[:10]
+		if changed {
+			name += ", with local changes"
+		}
+		name += ")"
+	}
+	return name
+}
+
+func (a *App) aboutSettings() {
+	muted := style.Of(style.TextColor(style.Palette.TextMuted), fontSize(12))
+	build := buildName(a.opts.Version)
+	card().Children(func() {
+		row := func(first bool, label string, value func() string) {
+			r := ui.Row().Style(style.Gap(12), style.Padding(12, 16), style.Align(style.Center))
+			if !first {
+				r.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
+			}
+			r.Children(func() {
+				ui.Text(label)
+				ui.Spacer()
+				ui.Text(value).Selectable().Style(muted, style.TextAlign(style.End))
+			})
+		}
+		row(true, "This app", func() string { return build })
+		row(false, "System", func() string { return runtime.GOOS + "/" + runtime.GOARCH })
+		type server struct{ id, label, version string }
+		ui.For(live(a, func() []server {
+			var out []server
+			for _, e := range a.envs {
+				out = append(out, server{e.ID(), e.Label(), e.config.ServerVersion})
+			}
+			return out
+		}), func(s server) string { return s.id }, func(s server) {
+			row(false, "Server: "+s.label, func() string { return firstNonEmpty(s.version, "Not connected") })
+		})
+	})
+	sectionLabel("Open-source licenses").Style(style.Padding(14, 0, 0, 4))
+	ui.Text("fcode's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
+	card().Children(func() {
+		for i, l := range licenses() {
+			open := ui.NewSignal(false)
+			item := ui.Column()
+			if i > 0 {
+				item.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
+			}
+			item.Children(func() {
+				ui.ButtonBase().Label(l.name).Expanded(open.Get).
+					Style(style.Padding(10, 16), style.Gap(8), style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover))).
+					Children(func() {
+						ui.Text(l.name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+						ui.Spacer()
+						ui.Text(l.kind()).Style(muted, style.NoWrap(true))
+						ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
+					}).
+					OnClick(func() { open.Set(!open.Peek()) })
+				ui.Show(open.Get, func() {
+					ui.Text(l.text).Selectable().Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 14, 16))
+				})
+			})
+		}
+	})
+}

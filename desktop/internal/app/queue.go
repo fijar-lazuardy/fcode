@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -15,7 +16,7 @@ import (
 type queueEdit struct {
 	runID    string
 	original string
-	text     string
+	text     *ui.Signal[string]
 	saving   bool
 }
 
@@ -42,185 +43,267 @@ func (a *App) rescueQueueEdit(key string, queued []state.QueuedMessage) {
 		return
 	}
 	delete(a.queueEdits, key)
-	text := strings.TrimSpace(edit.text)
+	text := strings.TrimSpace(edit.text.Peek())
 	if text == "" || text == strings.TrimSpace(edit.original) {
 		return
 	}
-	if draft := strings.TrimSpace(a.drafts[key]); draft != "" {
-		text = draft + "\n\n" + text
+	if had := strings.TrimSpace(a.draftText(key)); had != "" {
+		text = had + "\n\n" + text
 	}
-	a.drafts[key] = text
+	a.putBack(key, text)
 	a.sendErr = "That message left the queue before your edit was saved. Your text is in the composer."
 }
 
 // queueView lists the messages waiting for this thread, in delivery order.
-// It runs before the composer is drawn, which may take over an edit.
-// Called with e.mu held.
-func (a *App) queueView(c *ui.Context, e *Env, th *state.Thread) {
-	t := c.Theme()
-	key := a.draftKey(e)
-	queued, held := th.QueuedMessages(), th.QueueHeld()
-	a.rescueQueueEdit(key, queued)
-	if len(queued) == 0 && !held {
+func (a *App) queueView(e *Env) {
+	if a.page != pageThread {
 		return
 	}
-	enabled := e.conn.Kind == session.Ready && !a.queueBusy[key] && !a.changingMode(e, th)
-	heldCount := 0
-	for _, q := range queued {
-		if q.Run.QueueHeld {
-			heldCount++
+	key := a.draftKey(e)
+	queue := func() []state.QueuedMessage {
+		if th := a.loaded(e); th != nil {
+			return th.QueuedMessages()
 		}
+		return nil
 	}
-	card(c.Key("queue|"+key)).Padding(4, 6, 4, 12).Margin(0, 0, 8, 0).Children(func() {
-		ui.Row(c).Wrap().GapX(8).GapY(4).Padding(4, 0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(8).Grow(1).AlignItems(ui.Center).Children(func() {
-				title := fmt.Sprintf("%d queued", len(queued))
-				if held {
-					ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
-					title = "Queue paused"
-					if heldCount < len(queued) {
-						title = fmt.Sprintf("%d queued, %d paused", len(queued), heldCount)
-					}
-				}
-				ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(t.TextMuted).NoWrap()
-			})
-			if held && ui.Button(c, "Resume").Tooltip("Let queued messages run again").FontSize(12).Padding(3, 10).Disabled(!enabled).Clicked() {
-				a.queueCommand(e, "queue.resume", th.ID, nil, "Not resumed: ", nil)
-			}
-		})
-		if len(queued) == 0 {
-			return
+	ids := live(a, func() []string {
+		var ids []string
+		for _, q := range queue() {
+			ids = append(ids, q.Run.ID)
 		}
-		ui.Scroll(c).MaxHeight(220).Children(func() {
-			for i, q := range queued {
-				if edit := a.queueEdits[key]; edit != nil && edit.runID == q.Run.ID {
-					a.queueEditRow(c, e, th.ID, key, edit, enabled)
-					continue
-				}
-				a.queueRow(c, e, th, key, queued, i, enabled, heldCount < len(queued))
+		return ids
+	})
+	held := live(a, func() bool { th := a.loaded(e); return th != nil && th.QueueHeld() })
+	heldCount := func() int {
+		n := 0
+		for _, q := range queue() {
+			if q.Run.QueueHeld {
+				n++
 			}
+		}
+		return n
+	}
+	enabled := live(a, func() bool {
+		return e.conn.Kind == session.Ready && !a.queueBusy[key] && !a.changingMode(e, a.loaded(e))
+	})
+	ui.Show(func() bool { return held() || len(ids()) > 0 }, func() {
+		card().Style(s.Padding(4, 6, 4, 12), s.Margin(0, 0, 8, 0)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Padding(4, 0), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Grow(1), s.Align(s.Center)).Children(func() {
+					ui.Show(held, func() {
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Warning))
+					})
+					ui.Text(live(a, func() string {
+						n, paused := len(queue()), heldCount()
+						switch {
+						case !held():
+							return fmt.Sprintf("%d queued", n)
+						case paused < n:
+							return fmt.Sprintf("%d queued, %d paused", n, paused)
+						}
+						return "Queue paused"
+					})).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				})
+				ui.Show(held, func() {
+					ui.Button("Resume").Tooltip("Let queued messages run again").Disabled(func() bool { return !enabled() }).
+						Style(fontSize(12), s.Padding(3, 10)).
+						OnClick(a.do(func() { a.queueCommand(e, "queue.resume", a.threadID, nil, "Not resumed: ", nil) }))
+				})
+			})
+			ui.Show(func() bool { return len(ids()) > 0 }, func() {
+				ui.ScrollView().Style(s.MaxHeight(220)).Children(func() {
+					ui.For(ids, func(id string) string { return id }, func(id string) {
+						ui.DynamicOn(live(a, func() *queueEdit {
+							if edit := a.queueEdits[key]; edit != nil && edit.runID == id {
+								return edit
+							}
+							return nil
+						}), func(edit *queueEdit) {
+							if edit != nil {
+								a.queueEditRow(e, key, edit, enabled)
+								return
+							}
+							a.queueRow(e, key, id, queue, enabled, func() bool { return heldCount() < len(queue()) })
+						})
+					})
+				})
+			})
 		})
 	})
 }
 
-func (a *App) queueRow(c *ui.Context, e *Env, th *state.Thread, key string, queued []state.QueuedMessage, i int, enabled, tagHeld bool) {
-	t := c.Theme()
-	q := queued[i]
-	id := q.Run.ID
-	ui.Row(c.Key(id)).Wrap().GapX(8).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Row(c).Gap(8).Grow(1).Basis(140).MinWidth(0).Padding(5, 0).AlignItems(ui.Center).Children(func() {
-			if g := q.Message.Context.Guest; g != nil {
-				ui.Text(c, g.Name).FontSize(12).TextColor(t.TextMuted).NoWrap()
+// queueRow shows the message of run id. queue and tagHeld read the thread, so
+// they are called with e.mu held.
+func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessage, enabled, tagHeld func() bool) {
+	find := func(list []state.QueuedMessage) int {
+		return slices.IndexFunc(list, func(q state.QueuedMessage) bool { return q.Run.ID == id })
+	}
+	// message is empty once the message left the queue.
+	message := func() (q state.QueuedMessage) {
+		if list := queue(); find(list) >= 0 {
+			q = list[find(list)]
+		}
+		return q
+	}
+	small := s.Of(fontSize(12), s.NoWrap(true))
+	ui.Row().Style(s.Wrap(true), s.GapX(8), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		guest := live(a, func() string {
+			if g := message().Message.Context.Guest; g != nil {
+				return g.Name
 			}
-			ui.Text(c, firstLine(q.Text(), "Attachments")).SingleLine().Grow(1).Basis(0).MinWidth(0)
-			if n := len(q.Message.Attachments); n > 0 {
-				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconPaperclip).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, fmt.Sprint(n)).FontSize(12).TextColor(t.TextMuted)
-				})
-			}
-			switch {
-			case q.Run.QueueHeld && tagHeld:
-				ui.Text(c, "Paused").FontSize(12).TextColor(t.Warning).NoWrap()
-			case q.Run.SteerWhenReadyRunID != nil:
-				ui.Text(c, "Sending…").FontSize(12).TextColor(t.TextMuted).NoWrap()
-			}
+			return ""
 		})
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			button := func(icon *ui.SVG, label string, on bool) bool {
-				b := iconButton(c, icon, fmt.Sprintf("%s %d", label, i+1)).Disabled(!on)
-				if !on {
-					b.Opacity(0.35)
+		isGuest := live(a, func() bool { return message().Message.Context.Guest != nil })
+		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
+			ui.Show(isGuest, func() { ui.Text(guest).Style(small, s.TextColor(s.Palette.TextMuted)) })
+			ui.Text(live(a, func() string {
+				quotes, text := state.Citations(sentText(message().Text()))
+				if text == "" && len(quotes) > 0 {
+					text = firstNonEmpty(quotes[0].Comment, quotes[0].Text)
 				}
-				return b.Clicked()
+				return firstLine(text, "Attachments")
+			})).
+				Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+			files := live(a, func() int { return len(message().Message.Attachments) })
+			ui.Show(func() bool { return files() > 0 }, func() {
+				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconPaperclip).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return fmt.Sprint(files()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			ui.DynamicOn(live(a, func() string {
+				switch q := message(); {
+				case q.Run.QueueHeld && tagHeld():
+					return "Paused"
+				case q.Run.SteerWhenReadyRunID != nil:
+					return "Sending…"
+				}
+				return ""
+			}), func(tag string) {
+				switch tag {
+				case "Paused":
+					ui.Text(tag).Style(small, s.TextColor(s.Palette.Warning))
+				case "Sending…":
+					ui.Text(tag).Style(small, s.TextColor(s.Palette.TextMuted))
+				}
+			})
+		})
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
+			at := live(a, func() int { return find(queue()) })
+			last := live(a, func() int { return len(queue()) - 1 })
+			button := func(icon *ui.SVG, label string, on func() bool, click func()) {
+				iconButton(icon, func() string { return fmt.Sprintf("%s %d", label, at()+1) }).
+					Disabled(func() bool { return !on() }).
+					Style(s.Dynamic(func() s.Attr {
+						if on() {
+							return s.Attr{}
+						}
+						return s.Opacity(0.35)
+					})).
+					OnClick(a.do(click))
 			}
-			active := th.ActiveRun()
-			switch {
-			case active == nil:
-				if button(iconArrowUp, "Send now: message", enabled) {
-					a.queueCommand(e, "queued-run.start", th.ID, map[string]any{"runId": id}, "Not sent: ", nil)
+			activeRun := live(a, func() string {
+				if th := a.loaded(e); th != nil && th.ActiveRun() != nil {
+					return th.ActiveRun().ID
 				}
-			case !a.stopping[active.ID] && th.CanSteer(q):
-				if button(iconArrowUp, "Send into the running turn: message", enabled) {
-					a.queueCommand(e, "queued-message.promote-to-steer", th.ID,
-						map[string]any{"queuedRunId": id, "targetRunId": active.ID}, "Not sent: ", nil)
+				return ""
+			})
+			ui.Show(func() bool { return activeRun() == "" }, func() {
+				button(iconArrowUp, "Send now: message", enabled, func() {
+					a.queueCommand(e, "queued-run.start", a.threadID, map[string]any{"runId": id}, "Not sent: ", nil)
+				})
+			})
+			ui.Show(live(a, func() bool {
+				run := activeRun()
+				return run != "" && !a.stopping[run] && a.loaded(e).CanSteer(message())
+			}), func() {
+				button(iconArrowUp, "Send into the running turn: message", enabled, func() {
+					a.queueCommand(e, "queued-message.promote-to-steer", a.threadID,
+						map[string]any{"queuedRunId": id, "targetRunId": activeRun()}, "Not sent: ", nil)
+				})
+			})
+			// move puts the message before the one now at place before, or last.
+			move := func(before int) {
+				e.lock()
+				list := queue()
+				e.unlock()
+				var beforeID any
+				if before < len(list) {
+					beforeID = list[before].Run.ID
 				}
+				a.queueCommand(e, "queued-run.reorder", a.threadID, map[string]any{"runId": id, "beforeRunId": beforeID}, "Not moved: ", nil)
 			}
-			move := func(before any) {
-				a.queueCommand(e, "queued-run.reorder", th.ID, map[string]any{"runId": id, "beforeRunId": before}, "Not moved: ", nil)
-			}
-			if len(queued) > 1 {
-				if button(iconChevronUp, "Move up message", enabled && i > 0) {
-					move(queued[i-1].Run.ID)
-				}
-				if button(iconChevron, "Move down message", enabled && i < len(queued)-1) {
-					if i+2 < len(queued) {
-						move(queued[i+2].Run.ID)
-					} else {
-						move(nil)
-					}
-				}
-			}
+			ui.Show(func() bool { return last() > 0 }, func() {
+				button(iconChevronUp, "Move up message", func() bool { return enabled() && at() > 0 }, func() { move(at() - 1) })
+				button(iconChevron, "Move down message", func() bool { return enabled() && at() < last() }, func() { move(at() + 2) })
+			})
 			// The server keeps a guest's words as they are. One edit at a time, so
 			// opening another cannot drop the first.
-			if q.Message.Context.Guest == nil && button(iconPencil, "Edit message", enabled && a.queueEdits[key] == nil) {
-				a.queueEdits[key] = &queueEdit{runID: id, original: q.Message.Text, text: q.Message.Text}
-			}
-			if button(iconX, "Remove message", enabled) {
-				a.queueCommand(e, "queued-run.cancel", th.ID, map[string]any{"runId": id}, "Not removed: ", nil)
-			}
+			editing := live(a, func() bool { return a.queueEdits[key] != nil })
+			ui.Show(func() bool { return !isGuest() }, func() {
+				button(iconPencil, "Edit message", func() bool { return enabled() && !editing() }, func() {
+					e.lock()
+					text := sentText(message().Message.Text)
+					e.unlock()
+					a.queueEdits[key] = &queueEdit{runID: id, original: text, text: ui.NewSignal(text)}
+				})
+			})
+			button(iconX, "Remove message", enabled, func() {
+				a.queueCommand(e, "queued-run.cancel", a.threadID, map[string]any{"runId": id}, "Not removed: ", nil)
+			})
 		})
 	})
 }
 
-func (a *App) queueEditRow(c *ui.Context, e *Env, threadID, key string, edit *queueEdit, enabled bool) {
-	t := c.Theme()
+func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() bool) {
+	saving := live(a, func() bool { return edit.saving })
 	closeEdit := func() {
 		delete(a.queueEdits, key)
-		a.composerFocus.Focus()
+		a.refs.composer.Focus()
 	}
-	save := func(text string) {
-		if text = strings.TrimSpace(text); text == "" || !enabled || edit.saving {
+	save := func() {
+		text := strings.TrimSpace(edit.text.Peek())
+		if text == "" || !enabled() || edit.saving || tooLong(text) != "" {
 			return
 		}
 		if text == strings.TrimSpace(edit.original) {
 			closeEdit()
 			return
 		}
-		edit.text, edit.saving = text, true
-		a.queueCommand(e, "queued-run.edit", threadID, map[string]any{"runId": edit.runID, "text": text}, "Not saved: ", func(err error) {
+		edit.text.Set(text)
+		edit.saving = true
+		a.queueCommand(e, "queued-run.edit", a.threadID, map[string]any{"runId": edit.runID, "text": text}, "Not saved: ", func(err error) {
 			edit.saving = false
 			if err == nil {
 				delete(a.queueEdits, key)
 				if a.draftKey(e) == key {
-					a.composerFocus.Focus()
+					a.refs.composer.Focus()
 				}
 			}
 		})
 	}
-	ui.Column(c.Key(edit.runID+"|edit")).Gap(6).Padding(8, 6, 8, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.TextArea(c, &edit.text).Label("Queued message").Lines(1, 6).AutoFocus().Disabled(edit.saving).
+	over := func() string { return tooLong(strings.TrimSpace(edit.text.Get())) }
+	ui.Column().Style(s.Gap(6), s.Padding(8, 6, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.TextArea(edit.text).Lines(1, 6).
 			OnTextKey(func(k ui.TextKey) bool {
 				switch {
 				case k.Key == ui.KeyEnter && k.Mods == 0:
-					save(k.Text())
+					save()
 				case k.Key == ui.KeyEscape && k.Mods == 0 && !edit.saving:
 					closeEdit()
 				default:
 					return false
 				}
+				a.changed()
 				return true
-			})
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if edit.saving {
-				ui.Spinner(c)
-			}
-			if ui.Button(c, "Cancel").Disabled(edit.saving).Clicked() {
-				closeEdit()
-			}
-			if ui.PrimaryButton(c, "Save").Disabled(!enabled || edit.saving || strings.TrimSpace(edit.text) == "").Clicked() {
-				save(edit.text)
-			}
+			}).Label("Queued message").AutoFocus().Disabled(saving).Style(breakLong(edit.text.Get))
+		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(fontSize(12), s.TextColor(s.Palette.Danger)) })
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			ui.Show(saving, func() { ui.Spinner() })
+			ui.Button("Cancel").Disabled(saving).OnClick(a.do(closeEdit))
+			ui.PrimaryButton("Save").
+				Disabled(func() bool { return !enabled() || saving() || strings.TrimSpace(edit.text.Get()) == "" || over() != "" }).
+				OnClick(a.do(save))
 		})
 	})
 }

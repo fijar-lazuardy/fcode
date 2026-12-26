@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
@@ -23,12 +26,24 @@ const (
 )
 
 type usagePage struct {
-	back       string // sidebar item to return to
-	server     string // label picked in the filter
-	provider   string
+	back       string          // sidebar item to return to
+	view       *ui.Signal[int] // usageCost, usageTokens or usageLimits
+	window     *ui.Signal[int] // index into spendingDays
+	breakdown  *ui.Signal[int] // by model, or by hour or day
+	reads      map[spendKey]*spendRead
+	server     *ui.Signal[string] // label picked in the filter
+	provider   *ui.Signal[string]
 	refreshing map[string]bool // env ids being refreshed
 	refreshed  map[string]time.Time
 	failed     map[string]string // env id to why its last refresh failed
+}
+
+func newUsagePage() usagePage {
+	return usagePage{
+		server: ui.NewSignal(allServers), provider: ui.NewSignal(allProviders),
+		view: ui.NewSignal(usageLimits), window: ui.NewSignal(0), breakdown: ui.NewSignal(0),
+		reads: map[spendKey]*spendRead{},
+	}
 }
 
 // usageAccount is one subscription, with every server signed in to it.
@@ -42,15 +57,13 @@ func (a *App) openUsage() {
 	a.leavePage()
 	a.page, a.selected = pageUsage, ""
 	u := &a.usage
-	u.back, u.server, u.provider = back, allServers, allProviders
+	u.back = back
+	u.server.Set(allServers)
+	u.provider.Set(allProviders)
 	if u.refreshing == nil {
 		u.refreshing, u.refreshed, u.failed = map[string]bool{}, map[string]time.Time{}, map[string]string{}
 	}
-	for _, e := range a.envs {
-		if time.Since(u.refreshed[e.ID()]) > usageAutoRefresh {
-			a.refreshUsage(e)
-		}
-	}
+	a.showUsage()
 }
 
 func (a *App) closeUsage() {
@@ -66,9 +79,9 @@ func (a *App) closeUsage() {
 // config stream, not in the reply.
 func (a *App) refreshUsage(e *Env) {
 	u, id := &a.usage, e.ID()
-	e.mu.Lock()
+	e.lock()
 	ready := e.conn.Kind == session.Ready
-	e.mu.Unlock()
+	e.unlock()
 	if !ready || u.refreshing[id] {
 		return
 	}
@@ -92,13 +105,14 @@ func (a *App) refreshUsage(e *Env) {
 func (a *App) usageAccounts() []usageAccount {
 	var out []usageAccount
 	at := map[string]int{}
+	server := a.usage.server.Get()
 	for _, e := range a.envs {
-		if a.usage.server != allServers && a.usage.server != e.Label() {
+		if server != allServers && server != e.Label() {
 			continue
 		}
-		e.mu.Lock()
+		e.lock()
 		providers := slices.Clone(e.config.Providers)
-		e.mu.Unlock()
+		e.unlock()
 		for _, p := range providers {
 			if !p.ReportsLimits() {
 				continue
@@ -125,176 +139,331 @@ func (a *App) usageAccounts() []usageAccount {
 	return out
 }
 
-func (a *App) usageView(c *ui.Context) {
-	t, u := c.Theme(), &a.usage
-	now := time.Now()
-	c.After(time.Minute) // keep the countdowns current
-
+// usageServers lists the server filter's options.
+func (a *App) usageServers() []string {
 	servers := []string{allServers}
 	for _, e := range a.envs {
 		servers = append(servers, e.Label())
 	}
-	if !slices.Contains(servers, u.server) {
-		u.server = allServers // it was removed
-	}
-	accounts := a.usageAccounts()
+	return servers
+}
+
+// usageProviders lists the provider filter's options.
+func usageProviders(accounts []usageAccount) []string {
 	names := []string{allProviders}
-	count := map[string]int{}
 	for _, acc := range accounts {
-		name := acc.provider.Name()
-		if count[name]++; count[name] == 1 {
+		if name := acc.provider.Name(); !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
-	if !slices.Contains(names, u.provider) {
-		u.provider = allProviders
-	}
+	return names
+}
 
-	ui.Row(c).Wrap().Gap(8).Padding(10, 16).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		ui.Text(c, "Usage").FontSize(15).FontWeight(600).Margin(0, 6, 0, 0)
-		if len(servers) > 2 {
-			ui.Select(c.Key("server"), &u.server, servers).Label("Server")
-		}
-		if len(names) > 2 {
-			ui.Select(c.Key("provider"), &u.provider, names).Label("Provider")
-		}
-		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-			if len(u.refreshing) > 0 {
-				ui.Spinner(c)
-			} else if usageButton(c, iconRefresh, "Refresh usage") {
-				for _, e := range a.envs {
-					a.refreshUsage(e)
-				}
-			}
-			if usageButton(c, iconX, "Close usage") {
-				a.closeUsage()
-			}
-		})
-	})
+// dropUsageFilters resets a filter whose server or provider is gone.
+func (a *App) dropUsageFilters() {
+	u := &a.usage
 	if a.page != pageUsage {
 		return
 	}
+	if !slices.Contains(a.usageServers(), u.server.Peek()) {
+		u.server.Set(allServers)
+	}
+	// The other views keep the provider picked, see spendProviders.
+	if !u.spending() && !slices.Contains(usageProviders(a.usageAccounts()), u.provider.Peek()) {
+		u.provider.Set(allProviders)
+	}
+}
 
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Row(c).Justify(ui.Center).Padding(24, 12).Children(func() {
-			ui.Column(c).Grow(1).MaxWidth(976).Gap(28).Children(func() {
+// usageSection is what the page shows of one account.
+type usageSection struct {
+	provider state.Provider
+	detail   string // tells it from the others
+}
+
+// usageSections lists the accounts the filters let through, by their place
+// among all of them.
+func (a *App) usageSections() map[int]usageSection {
+	accounts := a.usageAccounts()
+	count := map[string]int{}
+	for _, acc := range accounts {
+		count[acc.provider.Name()]++
+	}
+	out := map[int]usageSection{}
+	for i, acc := range accounts {
+		name := acc.provider.Name()
+		if picked := a.usage.provider.Get(); picked != allProviders && picked != name {
+			continue
+		}
+		detail := ""
+		if len(a.envs) > 1 {
+			detail = strings.Join(acc.servers, ", ")
+		}
+		if count[name] > 1 { // same name twice: tell them apart by instance
+			detail = strings.TrimPrefix(detail+" · "+acc.provider.InstanceID, " · ")
+		}
+		out[i] = usageSection{acc.provider, detail}
+	}
+	return out
+}
+
+func (a *App) usageView() {
+	u := &a.usage
+	servers := live(a, a.usageServers)
+	limits := func() bool { return u.view.Get() == usageLimits }
+	names := live(a, func() []string {
+		if limits() {
+			return usageProviders(a.usageAccounts())
+		}
+		return a.spendProviders()
+	})
+	busy := live(a, func() bool {
+		if limits() {
+			return len(u.refreshing) > 0
+		}
+		return a.spendStatus().loading
+	})
+
+	narrow := func() bool { return a.mainWidth() < 560 }
+	filters := func() {
+		ui.Show(func() bool { return len(servers()) > 2 }, func() {
+			ui.Select(u.server, servers).Label("Server").OnChange(a.changed)
+		})
+		ui.Show(func() bool { return len(names()) > 2 }, func() {
+			ui.Select(u.provider, names).Label("Provider").OnChange(a.changed)
+		})
+	}
+	switches := func() {
+		ui.Show(func() bool { return !limits() }, func() {
+			segmented(u.window, "Past 24h", "7 days", "30 days").Label("Time").OnChange(a.do(a.showUsage))
+		})
+		shown := u.view.Peek()
+		segmented(u.view, "Cost", "Tokens", "Limits").Label("View").OnChange(a.do(func() {
+			// Limits names providers its own way, so a pick does not carry over.
+			if v := u.view.Peek(); (v == usageLimits) != (shown == usageLimits) {
+				u.provider.Set(allProviders)
+			}
+			shown = u.view.Peek()
+			a.showUsage()
+		}))
+	}
+	actions := func() {
+		ui.Show(busy, func() { ui.Spinner() }, func() {
+			usageButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
 				for _, e := range a.envs {
-					if msg := u.failed[e.ID()]; msg != "" {
-						ui.Text(c, "Could not refresh "+e.Label()+": "+msg).Wrap().TextColor(t.Danger)
+					if u.spending() {
+						a.loadSpending(e, true)
+					} else {
+						a.refreshUsage(e)
 					}
 				}
-				shown := false
-				for i, acc := range accounts {
-					name := acc.provider.Name()
-					if u.provider != allProviders && u.provider != name {
-						continue
+			}))
+		})
+		usageButton(iconX, "Close usage").OnClick(a.do(a.closeUsage))
+	}
+
+	ui.DynamicOn(narrow, func(compact bool) {
+		if compact {
+			ui.Column().Style(s.Gap(8), s.Padding(10, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Grow(1))
+					actions()
+				})
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+					filters()
+					switches()
+				})
+			})
+			return
+		}
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
+			filters()
+			ui.Box().Style(s.Grow(1))
+			switches()
+			actions()
+		})
+	})
+
+	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		ui.Row().Style(s.Justify(s.Center), s.Padding(24, 12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MaxWidth(976), s.Gap(28)).Children(func() {
+				ui.DynamicOn(u.view.Get, func(view int) {
+					if view == usageLimits {
+						a.limitsView()
+					} else {
+						a.spendingView(view)
 					}
-					shown = true
-					detail := ""
-					if len(a.envs) > 1 {
-						detail = strings.Join(acc.servers, ", ")
-					}
-					if count[name] > 1 { // same name twice: tell them apart by instance
-						detail = strings.TrimPrefix(detail+" · "+acc.provider.InstanceID, " · ")
-					}
-					ui.Column(c.Key(i)).Gap(12).Children(func() { usageSection(c, acc.provider, detail, now) })
-				}
-				if !shown {
-					ui.Text(c, "No provider reports subscription limits yet.").TextColor(t.TextMuted)
-				}
+				})
 			})
 		})
 	})
 }
 
-func usageButton(c *ui.Context, icon *ui.SVG, label string) bool {
-	b := ui.ButtonBase(c.Key(label)).Label(label).Tooltip(label).Padding(6).Radius(6)
-	if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover)
-	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(15).TextColor(c.Theme().TextMuted) })
-	return b.Clicked()
-}
-
-func usageSection(c *ui.Context, p state.Provider, detail string, now time.Time) {
-	t, limits := c.Theme(), p.UsageLimits
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		providerIcon(c, p.Driver, p.Name(), 17)
-		ui.Text(c, p.Name()).FontWeight(600)
-		if detail != "" {
-			ui.Text(c, detail).TextColor(t.TextMuted).SingleLine().Shrink(1)
-		}
+// limitsView is what each subscription has left.
+func (a *App) limitsView() {
+	u := &a.usage
+	sections := ui.NewMemoFunc(live(a, a.usageSections), func(x, y map[int]usageSection) bool { return reflect.DeepEqual(x, y) })
+	a.eachEnv(func(e *Env) {
+		failed := live(a, func() string { return u.failed[e.ID()] })
+		ui.Show(func() bool { return failed() != "" }, func() {
+			ui.Text(func() string { return "Could not refresh " + e.Label() + ": " + failed() }).Style(s.TextColor(s.Palette.Danger))
+		})
 	})
-	if notice := limits.Notice(); notice != "" {
-		ui.Text(c, notice).Wrap().TextColor(t.TextMuted)
-	} else {
-		for _, w := range limits.DisplayWindows(p.Driver, now) {
-			usageCard(c, w, usageColor(c, p.Driver), limits.Credits(), now)
-		}
-	}
-	if ext := limits.ExternalUsage; ext != nil && strings.HasPrefix(ext.URL, "https://") {
-		ui.Link(c, ext.Label, ext.URL)
-	}
+	ui.For(func() []int { return slices.Sorted(maps.Keys(sections.Get())) }, func(i int) int { return i }, func(i int) {
+		a.usageSection(func() usageSection { return sections.Get()[i] })
+	})
+	ui.Show(func() bool { return len(sections.Get()) == 0 }, func() {
+		ui.Text("No provider reports subscription limits yet.").Style(s.TextColor(s.Palette.TextMuted))
+	})
 }
 
-func usageCard(c *ui.Context, w state.UsageWindow, color ui.Color, credits int, now time.Time) {
-	t := c.Theme()
+func usageButton(icon *ui.SVG, label string) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Padding(6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() { ui.Icon(icon).Style(fontSize(15), s.TextColor(s.Palette.TextMuted)) })
+}
+
+func (a *App) usageSection(section func() usageSection) {
+	// A row about to go may still be read once its account is gone.
+	limits := func() *state.UsageLimits {
+		if l := section().provider.UsageLimits; l != nil {
+			return l
+		}
+		return &state.UsageLimits{}
+	}
+	windows := live(a, func() []state.UsageWindow {
+		return limits().DisplayWindows(section().provider.Driver, time.Now())
+	})
+	type link struct{ label, url string }
+	key := func(w state.UsageWindow) string { return w.Kind + "|" + w.ID }
+	type heading struct{ driver, name, detail string }
+
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.DynamicOn(func() heading {
+			sec := section()
+			return heading{sec.provider.Driver, sec.provider.Name(), sec.detail}
+		}, func(h heading) {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				providerIcon(h.driver, h.name, 17)
+				ui.Text(h.name).Style(s.FontWeight(600))
+				if h.detail != "" {
+					ui.Text(h.detail).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1))
+				}
+			})
+		})
+		ui.Show(func() bool { return limits().Notice() != "" }, func() {
+			ui.Text(func() string { return limits().Notice() }).Style(s.TextColor(s.Palette.TextMuted))
+		}, func() {
+			ui.For(func() []string {
+				var keys []string
+				for _, w := range windows() {
+					keys = append(keys, key(w))
+				}
+				return keys
+			}, func(k string) string { return k }, func(k string) {
+				a.usageCard(func() usageReading {
+					for _, w := range windows() {
+						if key(w) == k {
+							return readUsage(w, section().provider.Driver, limits().Credits(), time.Now())
+						}
+					}
+					return usageReading{}
+				})
+			})
+		})
+		ui.DynamicOn(func() link {
+			if ext := limits().ExternalUsage; ext != nil && strings.HasPrefix(ext.URL, "https://") {
+				return link{ext.Label, ext.URL}
+			}
+			return link{}
+		}, func(l link) {
+			if l.url != "" {
+				ui.Link(l.label, l.url)
+			}
+		})
+	})
+}
+
+// usageReading is a window as a card shows it at one moment.
+type usageReading struct {
+	label, driver string
+	remaining     int
+	left          float64 // percentage of the window still to come
+	timed         bool    // the window has a clock, so left counts
+	pace, resets  string
+	credits       int
+}
+
+func readUsage(w state.UsageWindow, driver string, credits int, now time.Time) usageReading {
+	r := usageReading{label: w.Label, driver: driver, remaining: w.Remaining(), pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
+	r.left, r.timed = w.TimeLeft(now)
+	return r
+}
+
+func (r usageReading) creditText() string {
+	if r.credits == 1 {
+		return "1 banked reset"
+	}
+	return fmt.Sprintf("%d banked resets", r.credits)
+}
+
+func (r usageReading) summary() string {
+	out := fmt.Sprintf("%s: %d%% left", r.label, r.remaining)
+	if r.timed {
+		out += fmt.Sprintf(", %.0f%% of the window left", r.left)
+	}
+	switch r.resets {
+	case "":
+	case "now":
+		out += ", resets now"
+	default:
+		out += ", resets in " + r.resets
+	}
+	if r.credits > 0 {
+		out += ", " + r.creditText()
+	}
+	return out
+}
+
+func (a *App) usageCard(read func() usageReading) {
+	r := ui.NewMemo(read)
 	// The bar drops below the numbers when the window is narrow.
-	ui.Row(c.Key(w.Kind+"|"+w.ID)).Wrap().GapX(24).GapY(12).Padding(14).AlignItems(ui.Center).Radius(10).Border(1, t.Border).Children(func() {
-		ui.Column(c).Width(164).Gap(4).Children(func() {
-			ui.Text(c, w.Label).Wrap().FontWeight(500)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d%%", w.Remaining())).FontSize(30).FontWeight(600)
-				ui.Text(c, "left").TextColor(t.TextMuted)
-				icon, tip := iconGauge, "On pace with the window"
-				switch w.Pace(now) {
-				case "":
-					return
-				case "ahead":
-					icon, tip = iconTrendingUp, "Ahead of pace: spending faster than the window elapses"
-				case "under":
-					icon, tip = iconTrendingDown, "Under pace: headroom left for the rest of the window"
-				}
-				ui.Icon(c, icon).FontSize(14).TextColor(t.TextMuted).Label(tip).Tooltip(tip)
+	ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12), s.Padding(14), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Column().Style(s.Width(scaled(164)), s.Gap(4)).Children(func() {
+			ui.Text(func() string { return r.Get().label }).Style(s.FontWeight(500))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().remaining) }).Style(fontSize(30), s.FontWeight(600))
+				ui.Text("left").Style(s.TextColor(s.Palette.TextMuted))
+				ui.DynamicOn(func() string { return r.Get().pace }, func(pace string) {
+					icon, tip := iconGauge, "On pace with the window"
+					switch pace {
+					case "":
+						return
+					case "ahead":
+						icon, tip = iconTrendingUp, "Ahead of pace: spending faster than the window elapses"
+					case "under":
+						icon, tip = iconTrendingDown, "Under pace: headroom left for the rest of the window"
+					}
+					ui.Icon(icon).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
+				})
 			})
 		})
-		usageBar(c, w, color, credits, now)
+		usageBar(r)
 	})
 }
 
 // usageBar fills what is left. The tick is where even spending would be, and
 // the hatched part comes back at the reset.
-func usageBar(c *ui.Context, w state.UsageWindow, color ui.Color, credits int, now time.Time) {
-	t := c.Theme()
-	left, timed := w.TimeLeft(now)
-	resets := w.ResetsIn(now)
-	summary := fmt.Sprintf("%s: %d%% left", w.Label, w.Remaining())
-	if timed {
-		summary += fmt.Sprintf(", %.0f%% of the window left", left)
-	}
-	switch resets {
-	case "":
-	case "now":
-		summary += ", resets now"
-	default:
-		summary += ", resets in " + resets
-	}
-	creditText := ""
-	if credits > 0 {
-		creditText = fmt.Sprintf("%d banked reset", credits)
-		if credits > 1 {
-			creditText += "s"
-		}
-		summary += ", " + creditText
-	}
-	track, page := t.SurfaceHover, t.Background
-	ui.Row(c).Grow(1).Basis(160).Height(32).Padding(0, 8).AlignItems(ui.Center).Justify(ui.End).Label(summary).Tooltip(summary).
+func usageBar(reading *ui.Memo[usageReading]) {
+	summary := func() string { return reading.Get().summary() }
+	bar := ui.Row().Style(s.Grow(1), s.Basis(160), s.Height(32), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.End)).Label(summary).Tooltip(summary).
 		Draw(func(p *ui.Painter, r ui.Rect) {
+			u, t := reading.Peek(), p.Theme()
+			color := t.Resolve(usageColor(u.driver)) // Over blends a palette token as black
 			p.Clip(r, 6, func() {
-				p.Fill(r, track, 0)
+				p.Fill(r, t.SurfaceHover, 0)
 				fill := r
-				fill.W = r.W * float32(w.Remaining()) / 100
-				if resets != "" {
+				fill.W = r.W * float32(u.remaining) / 100
+				if u.resets != "" {
 					rest := ui.Rect{X: r.X + fill.W, Y: r.Y, W: r.W - fill.W, H: r.H}
 					p.Clip(rest, 0, func() {
 						for x := rest.X - r.H; x < rest.X+rest.W; x += 7 {
@@ -302,48 +471,62 @@ func usageBar(c *ui.Context, w state.UsageWindow, color ui.Color, credits int, n
 						}
 					})
 				}
-				p.Fill(fill, color.Alpha(0.35).Over(track), 6)
+				p.Fill(fill, color.Alpha(0.35).Over(t.SurfaceHover), 6)
 			})
-			if timed && r.W >= 6 {
-				at := r.X + min(max(r.W*float32(left)/100, 3), r.W-3)
-				p.Fill(ui.Rect{X: at - 3, Y: r.Y, W: 6, H: r.H}, page, 0)
+			if u.timed && r.W >= 6 {
+				at := r.X + min(max(r.W*float32(u.left)/100, 3), r.W-3)
+				p.Fill(ui.Rect{X: at - 3, Y: r.Y, W: 6, H: r.H}, t.Background, 0)
 				p.Fill(ui.Rect{X: at - 1, Y: r.Y + 2, W: 2, H: r.H - 4}, t.Text, 1)
 			}
-		}).Children(func() {
-		if resets == "" && credits == 0 {
-			return
-		}
-		ui.Row(c).Gap(5).Padding(3, 7).Radius(4).AlignItems(ui.Center).Background(page.Alpha(0.85)).Children(func() {
-			if resets != "" {
-				ui.Icon(c, iconRefresh).FontSize(10).TextColor(t.Text)
-				ui.Text(c, resets).FontSize(11).NoWrap()
+		})
+	ui.Effect(func() {
+		reading.Get()
+		bar.Repaint()
+	})
+	type chip struct {
+		resets, creditText string
+		credits            int
+	}
+	bar.Children(func() {
+		ui.DynamicOn(func() chip {
+			r := reading.Get()
+			return chip{r.resets, r.creditText(), r.credits}
+		}, func(r chip) {
+			if r.resets == "" && r.credits == 0 {
+				return
 			}
-			if credits > 0 {
-				if resets != "" {
-					ui.Text(c, "·").FontSize(11).TextColor(t.TextMuted)
+			ui.Row().Style(s.Gap(5), s.Padding(3, 7), s.Radius(4), s.Align(s.Center), s.Background(s.Palette.Background.Alpha(0.85))).Children(func() {
+				if r.resets != "" {
+					ui.Icon(iconRefresh).Style(fontSize(10), s.TextColor(s.Palette.Text))
+					ui.Text(r.resets).Style(fontSize(11), s.NoWrap(true))
 				}
-				ui.Icon(c, iconTicket).FontSize(12).TextColor(t.Text).Label(creditText)
-				ui.Text(c, fmt.Sprint(credits)).FontSize(11).FontWeight(600)
-			}
+				if r.credits > 0 {
+					if r.resets != "" {
+						ui.Text("·").Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+					}
+					ui.Icon(iconTicket).Style(fontSize(12), s.TextColor(s.Palette.Text)).Label(r.creditText)
+					ui.Text(fmt.Sprint(r.credits)).Style(fontSize(11), s.FontWeight(600))
+				}
+			})
 		})
 	})
 }
 
 // usageColor is the provider's color in T3's usage charts.
-func usageColor(c *ui.Context, driver string) ui.Color {
+func usageColor(driver string) s.Color {
 	switch driver {
 	case "claudeAgent":
 		return claudeOrange
 	case "antigravity":
-		return ui.Hex("#8c7bd1")
+		return s.Hex("#8c7bd1")
 	case "cursor":
-		return ui.Hex("#8b8b8b")
+		return s.Hex("#8b8b8b")
 	case "opencode":
-		return ui.Hex("#5b9bbd")
+		return s.Hex("#5b9bbd")
 	case "pi":
-		return ui.Hex("#4d9f8a")
+		return s.Hex("#4d9f8a")
 	case "muse":
-		return ui.Hex("#0866ff")
+		return s.Hex("#0866ff")
 	}
-	return c.Theme().Text
+	return s.Palette.Text
 }

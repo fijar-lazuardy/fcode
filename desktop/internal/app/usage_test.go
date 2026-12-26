@@ -71,10 +71,16 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 		t.Error("a provider without subscription limits is listed")
 	}
 	h.snapshot("usage-limits")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("usage-limits-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
+
+	h.a.usage.server.Set("gone")
+	h.settle()
+	if h.a.usage.server.Peek() != allServers {
+		t.Fatal("a filter for a server that is gone was kept")
+	}
 
 	// A new reading arrives on the config stream while the page is open.
 	raw, _ := json.Marshal(map[string]any{"type": "providerStatusDeltas", "payload": map[string]any{"providers": []any{
@@ -121,7 +127,7 @@ func TestUsageMergesOneAccountAcrossServers(t *testing.T) {
 		limitsProvider("claude", "claudeAgent", "Claude", "a@b.c", claudeLimits("2026-12-22T01:00:00Z", 4)),
 		limitsProvider("work", "claudeAgent", "Claude", "work@b.c", claudeLimits("2026-12-22T01:00:00Z", 80)),
 	))
-	h.a.usage.server = allServers
+	h.a.usage.server.Set(allServers)
 	got := h.a.usageAccounts()
 	if len(got) != 2 || len(got[0].servers) != 2 || got[0].provider.UsageLimits.Windows[0].UsedPercent != 30 {
 		t.Fatalf("accounts %+v", got)

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import com.google.firebase.FirebaseApp
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -11,19 +12,21 @@ class T3AgentNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 
-    Function("configure") {
-        deviceId: String,
-        userId: String,
-        scheme: String,
-        ongoingEnabled: Boolean
-      ->
-      appContext.reactContext?.let {
-        AgentNotifications.configure(it, deviceId, userId, scheme, ongoingEnabled)
-      }
+    Function("isFirebaseAvailable") {
+      appContext.reactContext?.let { FirebaseApp.getApps(it).isNotEmpty() } ?: false
     }
 
-    Function("clear") {
-      appContext.reactContext?.let { AgentNotifications.clear(it) }
+    Function("configurePhoneNotifications") { config: String ->
+      appContext.reactContext?.let { AgentNotifications.configure(it, config) }
+    }
+
+    // Returned for registration only; JavaScript does not keep it.
+    Function("phoneNotificationKey") { environmentId: String ->
+      appContext.reactContext?.let { PhoneNotificationKeys.keyFor(it, environmentId) }
+    }
+
+    Function("keepPhoneNotificationKeys") { environmentIds: List<String> ->
+      appContext.reactContext?.let { PhoneNotificationKeys.keepOnly(it, environmentIds) }
     }
 
     Function("showShowcaseActivity") { scheme: String, data: Map<String, String> ->

@@ -48,6 +48,7 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -76,6 +77,7 @@ import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
+import { isAgentTeamReviewRun } from "./agentTeamReview.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
@@ -436,6 +438,7 @@ export interface ThreadManagementServiceShape {
   readonly getMessageCount: Orchestrator.OrchestratorV2["Service"]["getMessageCount"];
   readonly getRunCount: Orchestrator.OrchestratorV2["Service"]["getRunCount"];
   readonly getMessagesById: Orchestrator.OrchestratorV2["Service"]["getMessagesById"];
+  readonly getTeamProgress: Orchestrator.OrchestratorV2["Service"]["getTeamProgress"];
   readonly getTurnItem: (input: {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
@@ -844,10 +847,32 @@ const make = Effect.gen(function* () {
     }
   };
 
+  /** Threads that do one step of someone else's work, or continue imported work, lead no team. */
+  const withDefaultAgentTeam = (command: OrchestrationV2ServerCommand) =>
+    command.type !== "thread.create" ||
+    command.agentTeamId !== undefined ||
+    command.workflowRun !== undefined ||
+    command.delegatedFrom !== undefined ||
+    command.importedNativeThread !== undefined
+      ? Effect.succeed(command)
+      : serverSettings.getSettings.pipe(
+          Effect.map((settings) => ({
+            ...command,
+            agentTeamId: resolveProjectSettings(settings, command.projectId).settings
+              .defaultAgentTeamId,
+          })),
+          Effect.catch((error) =>
+            Effect.logWarning("Starting a thread without its default agent team.", error).pipe(
+              Effect.as(command),
+            ),
+          ),
+        );
+
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     ensureCommandTranscripts(command).pipe(
       Effect.andThen(assertDispatchTargetEnabled(command)),
-      Effect.andThen(orchestrator.dispatch(command)),
+      Effect.andThen(withDefaultAgentTeam(command)),
+      Effect.flatMap(orchestrator.dispatch),
     );
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
@@ -1069,7 +1094,13 @@ const make = Effect.gen(function* () {
           !cancelledBeforeStart(candidate),
       )
       .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-    const owing = asked?.status === "completed" && asked.output === undefined ? asked : undefined;
+    // A follow-up to a reviewer is another task, and its verdict is settled by then. Until then
+    // the reviewer may correct it.
+    const takesResult =
+      asked !== undefined && isAgentTeamReviewRun(asked)
+        ? asked.delegatedTaskId === active?.delegatedTaskId
+        : asked?.output === undefined;
+    const owing = asked?.status === "completed" && takesResult ? asked : undefined;
     const forgotten =
       owing !== undefined &&
       records.runs.some((later) => later.freshContext === true && later.ordinal > owing.ordinal) &&
@@ -1962,6 +1993,7 @@ const make = Effect.gen(function* () {
         );
       },
     ),
+    getTeamProgress: orchestrator.getTeamProgress,
     getTurnItem: Effect.fn("ThreadManagementService.getTurnItem")(function (input) {
       return ensureProjectionTranscript(input.threadId).pipe(
         Effect.andThen(orchestrator.getTurnItem(input)),

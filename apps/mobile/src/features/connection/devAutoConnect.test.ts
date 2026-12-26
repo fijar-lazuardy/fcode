@@ -69,6 +69,7 @@ import {
   devAutoConnectAttemptAtom,
   pairingFormLinkAction,
   startDevAutoConnect,
+  withoutPairingTarget,
 } from "./devAutoConnect";
 
 const PAIRING_URL = "http://192.168.1.10:3773/pair#token=abc";
@@ -253,4 +254,12 @@ it("a pairing link fills the pairing form already on screen instead of stacking 
     key: open.routes[2]!.key,
     params: { pairingUrl: PAIRING_URL },
   });
+});
+
+it("takes from a link neither the route it pairs for nor the linked machine", () => {
+  const state = withoutPairingTarget(
+    settingsLink({ pairingUrl: PAIRING_URL, routeFor: "env", linked: "env" }),
+  );
+  expect(state).toEqual(settingsLink({ pairingUrl: PAIRING_URL }));
+  expect(withoutPairingTarget(settingsLink({ linked: "env" }))).toEqual(settingsLink({}));
 });

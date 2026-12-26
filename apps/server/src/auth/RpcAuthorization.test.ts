@@ -44,6 +44,23 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it("lets a read-only session see a team's progress", () => {
+    expect(requiredScopeForRpcMethod(ORCHESTRATION_V2_WS_METHODS.getTeamProgress)).toBe(
+      AuthOrchestrationReadScope,
+    );
+  });
+
+  it("lets a session that can only read register its own phone for notifications", () => {
+    for (const method of [
+      WS_METHODS.phoneNotificationsGetStatus,
+      WS_METHODS.phoneNotificationsRegister,
+      WS_METHODS.phoneNotificationsUnregister,
+      WS_METHODS.phoneNotificationsSendTest,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

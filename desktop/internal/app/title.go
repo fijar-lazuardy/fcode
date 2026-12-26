@@ -13,20 +13,15 @@ func (a *App) windowTitle() string {
 		if e == nil {
 			return base
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		name, known := "", false
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				known, name = true, s.Title
-				if th := e.threads[a.threadID]; th != nil && th.data.HasSnapshot && th.data.Info.Title != "" {
-					name = th.data.Info.Title
-				}
-				break
-			}
-		}
+		e.lock()
+		defer e.unlock()
+		s, known := e.summary(a.threadID)
 		if !known {
 			return base // selected but not in the shell yet: never flash a wrong name
+		}
+		name := s.Title
+		if th := e.threads[a.threadID]; th != nil && th.data.HasSnapshot && th.data.Info.Title != "" {
+			name = th.data.Info.Title
 		}
 		if name == "" {
 			name = "Untitled"
@@ -40,11 +35,20 @@ func (a *App) windowTitle() string {
 		if e == nil {
 			return base
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
+		e.lock()
+		defer e.unlock()
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
 				return "New thread in " + p.Title + windowSep + base
+			}
+		}
+		return base
+	case pageProject:
+		if e := a.env(a.envID); e != nil {
+			e.lock()
+			defer e.unlock()
+			if p, ok := e.project(a.projectID); ok {
+				return p.Title + " settings" + windowSep + base
 			}
 		}
 		return base
@@ -63,16 +67,15 @@ func (a *App) windowTitle() string {
 // titleStatus matches the sidebar pills: a pending request beats an active
 // run. Caller holds e.mu.
 func titleStatus(e *Env, id string) string {
-	for _, s := range e.shell.Threads {
-		if s.ID != id {
-			continue
-		}
-		switch {
-		case s.PendingRuntimeRequest != nil:
-			return "needs you"
-		case s.ActiveRunID != nil:
-			return "running"
-		}
+	s, ok := e.summary(id)
+	if !ok {
+		return ""
+	}
+	switch {
+	case s.NeedsUser():
+		return "needs you"
+	case s.ActiveRunID != nil:
+		return "running"
 	}
 	return ""
 }

@@ -65,9 +65,11 @@ func (p ProviderThread) placeholder() bool {
 }
 
 type ProviderTurn struct {
-	ID           string  `json:"id"`
-	RunAttemptID *string `json:"runAttemptId"`
-	Status       string  `json:"status"`
+	ID               string      `json:"id"`
+	RunAttemptID     *string     `json:"runAttemptId"`
+	Status           string      `json:"status"`
+	ProviderThreadID string      `json:"providerThreadId"`
+	TokenUsage       *TokenUsage `json:"tokenUsage"`
 }
 
 // QueuedMessage is a waiting run and the message it will send.

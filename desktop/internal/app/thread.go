@@ -10,21 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
-
-func (a *App) listState(key string) *ui.ListState {
-	l := a.lists[key]
-	if l == nil {
-		l = &ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
-		a.lists[key] = l
-	}
-	return l
-}
 
 // The changes panel's width in DIPs: where it starts, and the least it and the
 // chat beside it keep.
@@ -34,242 +26,382 @@ const (
 	panelMinChatW = 238
 )
 
-// fitPanel limits a remembered panel width to what room, the width the chat and
-// the panel share, has to give.
-func fitPanel(room, panelW float32) float32 {
-	return max(min(panelW, room-panelMinChatW), panelMinW)
-}
-
-// panelWidthFromPercent converts the chat's percentage of room to the panel's
-// width.
-func panelWidthFromPercent(room, chatPct float32) float32 {
-	return room * (100 - chatPct) / 100
-}
-
-// chatPercent is the chat's percentage of room beside a panel panelW wide.
-func chatPercent(room, panelW float32) float32 {
-	if room <= 0 {
-		return 50
-	}
-	return min(max(100*(room-panelW)/room, 0), 100)
-}
-
-func (a *App) threadView(c *ui.Context, e *Env) {
-	t := c.Theme()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	var th *state.Thread
-	var project *state.Project
-	title, status := "New thread", ""
+// loaded is the page's thread once the server sent it, else nil. Called with e locked.
+func (a *App) loaded(e *Env) *state.Thread {
 	if a.page == pageThread {
-		if entry := e.threads[a.threadID]; entry != nil {
-			th = entry.data
+		if entry := e.threads[a.threadID]; entry != nil && entry.data.HasSnapshot {
+			return entry.data
 		}
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				title, status = s.Title, s.Status
-				// Find the project for this thread
-				for i := range e.shell.Projects {
-					if e.shell.Projects[i].ID == s.ProjectID {
-						project = &e.shell.Projects[i]
-						break
-					}
+	}
+	return nil
+}
+
+// pageProject is the project of the page's thread, else nil. Called with e locked.
+func (a *App) pageProject(e *Env) *state.Project {
+	id := a.projectID
+	if a.page == pageThread {
+		th, _ := e.summary(a.threadID)
+		id = th.ProjectID
+	}
+	for i := range e.shell.Projects {
+		if e.shell.Projects[i].ID == id {
+			return &e.shell.Projects[i]
+		}
+	}
+	return nil
+}
+
+// pageProjectKey is the id of the page's project, or "". Called with e locked.
+func (a *App) pageProjectKey(e *Env) string {
+	if p := a.pageProject(e); p != nil {
+		return p.ID
+	}
+	return ""
+}
+
+// workplace is where the page's thread works; a change of it makes what works
+// there anew.
+type workplace struct{ cwd, projectID string }
+
+func (a *App) threadView(e *Env) {
+	inThread := a.page == pageThread
+	at := live(a, func() workplace {
+		if p := a.pageProject(e); p != nil {
+			if inThread {
+				cwd, _ := e.workFolder(a.threadID)
+				return workplace{cwd, p.ID}
+			}
+			return workplace{p.WorkspaceRoot, p.ID}
+		}
+		return workplace{}
+	})
+	mainW := a.mainWidth
+	narrow := func() bool { return mainW() < 480 }
+	pick := func(wide, slim float32) func() float32 {
+		return func() float32 {
+			if narrow() {
+				return slim
+			}
+			return wide
+		}
+	}
+	pad := style.PaddingX(pick(20, 12))
+
+	// Less the panel's divider. Without room for both, the panel takes the
+	// timeline's place until the header's toggle closes it.
+	tight := func() bool { return mainW()-1 < panelMinW+panelMinChatW }
+	panelOpen := live(a, func() bool {
+		return inThread && at().cwd != "" && a.rightPanelOpen[a.gitPanelKey(e)]
+	})
+	panel := func() {
+		ui.DynamicOn(at, func(w workplace) { a.changesPanel(e, w.cwd) })
+	}
+
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.MinHeight(48), style.Align(style.Center)).Children(func() {
+			a.parentLink(e, narrow)
+			ui.Text(live(a, func() string { return a.threadHeading(e) })).
+				Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(pick(80, 0)))
+			ui.DynamicOn(at, func(w workplace) {
+				if w.cwd == "" {
+					return
 				}
-			}
-		}
-		if th != nil && th.HasSnapshot && th.Info.Title != "" {
-			title = th.Info.Title
-		}
-	} else {
-		for i := range e.shell.Projects {
-			if e.shell.Projects[i].ID == a.projectID {
-				project = &e.shell.Projects[i]
-				title = "New thread in " + project.Title
-			}
-		}
-	}
-
-	cwd := ""
-	if project != nil {
-		cwd = project.WorkspaceRoot
-	}
-
-	var summary *state.ThreadSummary
-	if a.page == pageThread {
-		for _, s := range e.shell.Threads {
-			if s.ID == a.threadID {
-				summary = &s
-				break
-			}
-		}
-	}
-
-	winW, _ := c.Size()
-	narrow := winW-a.sidebarWidth < 480
-	gap, pad, minTitle := float32(10), float32(20), float32(80)
-	if narrow {
-		gap, pad, minTitle = 4, 12, 0
-	}
-	ui.Column(c).Grow(1).Children(func() {
-		ui.Row(c).Gap(gap).Padding(0, pad).Height(48).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, title).FontWeight(600).SingleLine().Grow(1).MinWidth(minTitle)
-			if cwd != "" && !narrow {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
-					ui.Icon(c, iconFolder).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, shortenPath(cwd)).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Show(narrow, func() {}, func() {
+					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
+						ui.Icon(iconFolder).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text(shortenPath(w.cwd)).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					})
 				})
-			}
-			if cwd != "" && a.page == pageThread {
-				a.gitBranchBadge(c, e, cwd, narrow)
-				if project != nil {
-					a.prBadge(c, e, project.ID)
-					a.issueBadge(c, e, project.ID)
+				if inThread {
+					a.gitBranchBadge(e, w.cwd, narrow)
+					a.prBadge(e, w.projectID)
+					a.issueBadge(e, w.projectID)
 				}
+			})
+			if !inThread {
+				return
 			}
-			if status != "" && status != "idle" && !narrow {
-				ui.Text(c, status).FontSize(12).TextColor(t.TextMuted)
-			}
-			if cwd != "" && a.page == pageThread {
-				label := "Show changes panel"
-				if a.rightPanelOpen[a.gitPanelKey(e)] {
-					label = "Hide changes panel"
-				}
-				btn := toggleIconButton(c, iconPanelRight, label, a.rightPanelOpen[a.gitPanelKey(e)])
-				if btn.Clicked() {
-					a.toggleChangesPanel(e, cwd)
-				}
-			}
-			if summary != nil {
-				more := ui.ButtonBase(c).Label("Thread actions").Tooltip("Thread actions").Padding(5).Radius(6)
-				if more.Hovered() {
-					more.Background(t.SurfaceHover)
-				}
-				more.Children(func() { ui.Icon(c, iconMore).FontSize(15).TextColor(t.TextMuted) })
-				more.Menu(func(m *ui.Menu) { a.threadMenu(m, e, *summary, itemID("thread", e.ID(), summary.ID)) })
-			}
-		})
-		composerRow := func() {
-			ui.Column(c).Padding(0, pad).Children(func() {
-				centered(c, func() {
-					if th != nil && th.HasSnapshot {
-						a.requestCards(c, e, th)
-						a.queueView(c, e, th)
+			summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
+			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
+				ui.Text(func() string { return summary().Status }).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			a.childHeaderStop(e, narrow)
+			ui.Show(func() bool { return summary().ID != "" && !narrow() }, func() { a.detailsButton(e) })
+			ui.Show(func() bool { return at().cwd != "" && !narrow() }, func() { a.scriptMenu(e) })
+			ui.Show(func() bool { return at().cwd != "" }, func() {
+				ui.DynamicOn(panelOpen, func(open bool) {
+					label := "Show changes panel"
+					if open {
+						label = "Hide changes panel"
 					}
-					a.composer(c, e, th)
+					toggleIconButton(iconPanelRight, label, func() bool { return open }).
+						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.threadID)) }))
+				})
+			})
+			threadID := a.threadID
+			ui.Show(func() bool { return summary().ID != "" }, func() {
+				ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").
+					Style(style.Padding(5), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
+					Children(func() { ui.Icon(iconMore).Style(fontSize(15), style.TextColor(style.Palette.TextMuted)) }).
+					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
+			})
+		})
+		a.threadBanners(e, pad)
+		covered := func() bool { return panelOpen() && tight() }
+		chat := func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				a.findBar()
+				finding := live(a, func() bool { return a.find.open })
+				ui.Show(func() bool { return covered() && !finding() }, panel, func() {
+					ui.Show(live(a, func() bool { return a.inEmptySideChat(e) }), func() { a.sideChatIntro(e) }, func() { a.timeline(e) })
+				})
+				// The panel opened last goes before the bar, which goes before
+				// one that was there.
+				ui.Watch(covered, func(on, _ bool) {
+					if on && finding() {
+						a.do(a.closeFindBar)()
+					}
+				})
+				ui.Column().Style(pad).Children(func() {
+					centered(func() {
+						a.aboveCards(e)
+						a.requestCards(e)
+						a.childRequestCards(e)
+						a.queueView(e)
+						ui.Show(live(a, func() bool { return a.readOnly(e) }), a.readOnlyNote, func() { a.composer(e) })
+					})
 				})
 			})
 		}
-		panelOpen := cwd != "" && a.page == pageThread && a.rightPanelOpen[a.gitPanelKey(e)]
-		chat := func() {
-			switch {
-			case a.page == pageNewThread:
-				ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-					ui.Icon(c, iconMessage).FontSize(28).TextColor(pal(c).subtle)
-					ui.Text(c, "Send the first message to start the thread on the server.").TextColor(t.TextMuted)
-				})
-			case th == nil || !th.HasSnapshot:
-				ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
-			default:
-				rows := th.Visible
-				list := a.listState(e.ID() + "/" + th.ID)
-				list.Key = func(i int) any { return rows[i].SourceItemID }
-				ui.List(c.Key(e.ID()+"/"+th.ID), list, len(rows), func(i int) {
-					centered(c, func() { a.turnItem(c, e, rows[i].Item) })
-				}).Grow(1).Padding(20, 20).Gap(14).Justify(ui.End)
-				if !list.AtEnd() {
-					ui.Row(c).Justify(ui.Center).Margin(-44, 0, 8, 0).Children(func() {
-						b := ui.ButtonBase(c).Label("Jump to latest").Padding(5, 12, 5, 10).Gap(6).Radius(999).AlignItems(ui.Center).
-							Background(pal(c).card).Border(1, t.Border).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
-						b.Children(func() {
-							ui.Icon(c, iconChevron).FontSize(14).TextColor(t.TextMuted)
-							ui.Text(c, "Jump to latest").FontSize(12)
-						})
-						if b.Clicked() {
-							list.ScrollToEnd()
-						}
-					})
-				}
-			}
-		}
-		room := winW - a.sidebarWidth - 2 // less the sidebar's divider and the panel's
-		switch {
-		case panelOpen && room < panelMinW+panelMinChatW:
-			// No room for both: the panel takes the chat's place until the
-			// header's toggle closes it.
-			a.changesPanel(c, e, cwd)
-			composerRow()
-		case panelOpen:
-			// Grow (not Fill): the split takes the leftover height and can
-			// shrink below the panel's content. Fill sized it to the full
-			// column height plus the panel's unbounded content, pushing the
-			// composer out of the window.
-			// Chat first, panel second: the split's percentage is the CHAT's, so
-			// a drag right narrows the panel and a drag left widens it.
-			// The composer lives inside the chat pane, so resizing the panel
-			// moves the text and the input together.
-			chatPane := func() {
-				ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-					chat()
-					composerRow()
-				})
-			}
-			panel := func() { a.changesPanel(c, e, cwd) }
-			chatPct := chatPercent(room, fitPanel(room, a.rightPanelW))
-			shown := chatPct
-			ui.SplitPercent(c, &chatPct, chatPane, panel).SplitReset(chatPercent(room, panelDefaultW)).Grow(1).Shrink(1).MinHeight(0)
-			if chatPct != shown { // moved by the user; a window too small for the width does not change it
-				a.rightPanelW = fitPanel(room, panelWidthFromPercent(room, chatPct))
-			}
-		default:
-			chat()
-			composerRow()
-		}
+		ui.Split(a.rightPanelW, chat, func() {
+			ui.Show(func() bool { return panelOpen() && !tight() }, panel)
+		}).Second().Collapsed(func() bool { return !panelOpen() || tight() }).Reset(panelDefaultW).
+			Limits(ui.SplitLimits{FirstMin: panelMinChatW, SecondMin: panelMinW}).
+			Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
 	})
 }
 
-func (a *App) turnItem(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
-	switch it.Type {
+// threadHeading is the page's title. Called with e locked.
+func (a *App) threadHeading(e *Env) string {
+	if a.page == pageThread {
+		if s, _ := e.summary(a.threadID); !s.IsListed() {
+			return childTitle(s)
+		}
+		if th := a.loaded(e); th != nil && th.Info.Title != "" {
+			return th.Info.Title
+		}
+		if s, ok := e.summary(a.threadID); ok {
+			return s.Title
+		}
+	} else if p := a.pageProject(e); p != nil {
+		return "New thread in " + p.Title
+	}
+	return "New thread"
+}
+
+// timeline is what the thread did so far.
+func (a *App) timeline(e *Env) {
+	if a.page == pageNewThread {
+		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+			ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
+			ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
+		})
+		return
+	}
+	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
+		// Rows are ids, so an item that changes updates its row rather than
+		// making it anew: a reply being written keeps what it shows.
+		var cached struct {
+			valid   bool
+			th      *state.Thread
+			visRev  uint64
+			fold    bool
+			openRev uint64
+			envID   string
+			tid     string
+			rows    []timelineRow
+			ids     []string
+		}
+		rows := ui.NewMemoFunc(live(a, func() []timelineRow {
+			th := a.loaded(e)
+			if th == nil {
+				cached.valid, cached.rows, cached.ids = false, nil, nil
+				return nil
+			}
+			if cached.valid && cached.th == th && cached.visRev == th.VisibleRev &&
+				cached.fold == a.prefs.FoldWork && cached.openRev == a.openWorkRev &&
+				cached.envID == a.envID && cached.tid == a.threadID {
+				return cached.rows
+			}
+			out := a.timelineRows(th)
+			idList := make([]string, len(out))
+			for i, r := range out {
+				idList[i] = r.id
+			}
+			cached.valid, cached.th, cached.visRev = true, th, th.VisibleRev
+			cached.fold, cached.openRev, cached.envID, cached.tid = a.prefs.FoldWork, a.openWorkRev, a.envID, a.threadID
+			cached.rows, cached.ids = out, idList
+			return out
+		}), sameSlice)
+		ids := ui.NewMemoFunc(func() []string {
+			_ = rows.Get()
+			return cached.ids
+		}, sameSlice)
+		news := a.newsRow(e, rows)
+		wentToNews, newsInView := ui.NewSignal(false), ui.NewSignal(false)
+		var line *ui.Element // while its row is made
+		var list *ui.ListElement[string, string]
+		newsAbove := func(id string) {
+			ui.Show(func() bool { return news() == id }, func() {
+				el := newsLine()
+				line = &el
+				ui.OnCleanup(func() { line = nil })
+			})
+		}
+		list = ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			if isFold(id) {
+				centered(func() {
+					newsAbove(id)
+					a.foldedWork(e, id, rows)
+				})
+				return
+			}
+			var last state.TurnItem // shown until a row that lost its item goes
+			at := 0                 // where the item was last
+			item := ui.NewMemoFunc(live(a, func() state.TurnItem {
+				th := a.loaded(e)
+				if th == nil {
+					return last
+				}
+				if at >= len(th.Visible) || th.Visible[at].SourceItemID != id {
+					at = slices.IndexFunc(th.Visible, func(r state.Row) bool { return r.SourceItemID == id })
+				}
+				if at < 0 {
+					at = 0
+					return last
+				}
+				last = th.Visible[at].Item
+				return last
+			}), sameItem)
+			centered(func() {
+				newsAbove(id)
+				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
+			})
+		}).FollowEnd().FollowAnimation(ui.Smooth).
+			Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
+		list.Keep(a.findRow)
+		a.refs.timeline = list
+		a.keepPlace(e.ID()+"/"+a.threadID, list)
+		if a.messages.jump != nil {
+			a.post(a.jumpToMessage)
+		}
+		ui.AfterFrame(func() {
+			in := false
+			if line != nil {
+				at, view := line.Bounds(), list.Bounds()
+				in = at.H > 0 && at.Y+at.H > view.Y && at.Y < view.Y+view.H
+			}
+			if in != newsInView.Peek() {
+				newsInView.Set(in)
+			}
+		})
+		// From the end, where a thread opens: a line that glides by as the news
+		// arrives has not been seen.
+		ui.Show(func() bool {
+			return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == ""
+		}, func() {
+			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
+				pill("Go to what's new", iconArrowUp, func() {
+					wentToNews.Set(true)
+					if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
+						list.HoldPlace()
+						list.ScrollTo(i, style.Start)
+					}
+				})
+			})
+		})
+		a.quotePill(e)
+		ui.Show(func() bool { return !list.AtEnd() && a.selection.Get().Text == "" }, func() {
+			// Over the end of the timeline, without taking or giving any height.
+			ui.Row().Style(style.Height(0), style.NoShrink(true), style.Justify(style.Center), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.NoShrink(true), style.Padding(0, 0, 8, 0)).Children(func() { pill("Jump to latest", iconChevron, list.ScrollToEnd) })
+			})
+		})
+	}, func() {
+		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+	})
+}
+
+// timelinePlace is where a timeline was left, for when the user comes back.
+type timelinePlace struct {
+	scroll *ui.ScrollState
+	away   bool // scrolled away from the end, which it follows otherwise
+}
+
+// keepPlace has the timeline start where the last one of its thread was.
+func (a *App) keepPlace(key string, list *ui.ListElement[string, string]) {
+	p := a.places[key]
+	if p != nil && p.away {
+		list.HoldPlace()
+	} else {
+		p = &timelinePlace{scroll: ui.NewScrollState()}
+		a.places[key] = p
+	}
+	list.TrackScroll(p.scroll)
+	ui.Watch(list.AtEnd, func(end, _ bool) { p.away = !end })
+}
+
+// sameItem reports an item no event replaced: each decodes into a Raw of its own.
+func sameItem(a, b state.TurnItem) bool {
+	return a.ID == b.ID && len(a.Raw) == len(b.Raw) && (len(a.Raw) == 0 || &a.Raw[0] == &b.Raw[0])
+}
+
+// turnItem shows an item of the timeline, which may change while its row stays.
+func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
+	text := func() string { return item.Get().Text }
+	switch typ {
 	case "user_message":
-		images := messageImages(it)
-		ui.Row(c).Children(func() {
-			ui.Spacer(c)
-			ui.Column(c).Gap(8).Padding(9, 14).Radius(16).Background(pal(c).message).MaxWidth(560).Children(func() {
-				for _, at := range images {
-					a.messageImage(c, e, at)
-				}
-				if strings.TrimSpace(it.Text) != "" {
-					markdown.View(c, it.Text, &a.md)
-				}
+		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
+		rest := func() string { _, rest := state.Citations(sentText(text())); return rest }
+		ui.Row().Children(func() {
+			ui.Spacer()
+			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
+					func(at chatAttachment) {
+						if at.isImage() {
+							a.picture(e, attachmentRef(e, at))
+						} else {
+							a.sentFile(e, at)
+						}
+					})
+				sentQuotes(quotes)
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
 	case "assistant_message":
-		ui.Column(c).Children(func() {
-			if it.Streaming {
-				markdown.Stream(c, it.Text, &a.md)
-			} else {
-				markdown.View(c, it.Text, &a.md)
-			}
+		ui.Column().Children(func() {
+			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
+			reply.Style(breakLong(text))
+			reply.HighlightText(a.found(item.Peek().ID))
+			a.offerQuote(e, item, reply.Element)
 		})
 	case "error":
-		ui.Text(c, failureText(it.Raw)).Wrap().Selectable().TextColor(t.Danger)
-	case "file_change", "checkpoint":
-		a.turnItemExpanded(c, e, it)
+		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(breakLong(func() string { return failureText(item.Get().Raw) }), style.TextColor(style.Palette.Danger))
+	case "file_change":
+		a.fileChangeTurnItem(e, item)
+	case "checkpoint":
+		a.checkpointTurnItem(e, item)
 	case "proposed_plan":
-		a.planCard(c, e, it)
+		a.planCard(e, item)
+	case "subagent":
+		a.subagentItem(e, item)
+	case "notification", "thread_created", "fork":
+		a.linkedWorkItem(e, typ, item)
+	case "dynamic_tool":
+		a.toolItem(e, typ, item)
 	default:
-		a.workItem(c, e, it)
+		a.workItem(e, typ, item)
 	}
-}
-
-// summary is the collapsed one-line row of a work item.
-func summary(it state.TurnItem) string {
-	s := workLabel(it.Type, it.Title, rawString(it.Raw, "input"), rawString(it.Raw, "prompt"), it.Text)
-	if it.Status != "" && it.Status != "completed" {
-		s += " · " + it.Status
-	}
-	return s
 }
 
 // workLabel names a work item by its type and the first detail that is not blank.
@@ -280,6 +412,7 @@ func workLabel(typ string, details ...string) string {
 		"proposed_plan": "Proposed a plan", "approval_request": "Asked for approval",
 		"user_input_request": "Asked a question", "system_notice": "Notice", "compaction": "Compacted the context",
 		"subagent": "Subagent", "dynamic_tool": "Tool", "checkpoint": "Checkpoint",
+		"notification": "Notification", "thread_created": "Created thread", "fork": "Forked thread",
 		"run_interrupt_request": "Stop requested", "run_interrupt_result": "Stopped",
 	}[typ]
 	if label == "" {
@@ -295,6 +428,9 @@ func firstLine(candidates ...string) string {
 	for _, s := range candidates {
 		if s = strings.TrimSpace(s); s != "" {
 			line, _, _ := strings.Cut(s, "\n")
+			if hasLongWord(line) {
+				line = string([]rune(line)[:300]) + "…"
+			}
 			return line
 		}
 	}
@@ -312,7 +448,7 @@ func failureText(raw json.RawMessage) string {
 	_ = json.Unmarshal(raw, &item)
 	text := firstNonEmpty(strings.TrimSpace(item.Failure.Message), "Error")
 	if at, err := time.Parse(time.RFC3339, item.Failure.ResetAt); err == nil {
-		text += "\nRetry after " + at.Local().Format("Jan 2, 15:04") + "."
+		text += "\nRetry after " + state.DateClock(at.Local()) + "."
 	}
 	return text
 }
@@ -334,24 +470,26 @@ func (a *App) draftKey(e *Env) string {
 	return e.ID() + "/" + a.threadID
 }
 
-func (a *App) send(e *Env, text string, queue bool) {
-	a.sending, a.sendErr = true, ""
+// send sends a message. With away, the user goes on to an empty new thread
+// once the server has it, and stays with the message if that fails.
+func (a *App) send(e *Env, text string, queue, away bool) {
 	key := a.draftKey(e)
-	atts := slices.Clone(a.attachments[key])
+	a.sending[key], a.sendErr = text, ""
+	atts, quotes := slices.Clone(a.attachments[key]), slices.Clone(a.quotes[key])
 	restore := func(err error) {
-		a.sending = false
-		if err == nil {
+		text, ok := a.unsentText(key), a.isSending(key)
+		delete(a.sending, key)
+		switch {
+		case err == nil:
 			a.dropSent(key, atts)
-		}
-		if err != nil {
-			a.sendErr = "Not sent: " + friendly(err)
-			if a.drafts[key] == "" {
-				a.drafts[key] = text
-			}
+			a.dropQuotes(key, quotes)
+		case ok: // else its thread is gone, and the draft with it
+			a.sayNotSent(key, failedUpload("Not sent: ", err))
+			a.putBack(key, text)
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, atts, restore)
+		a.launch(e, text, quotes, atts, away, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -361,34 +499,60 @@ func (a *App) send(e *Env, text string, queue bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": text, "dispatchMode": map[string]any{"type": mode},
+		"text": textToSend(quotes, text, atts), "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
 	}
-	a.dispatchMessage(e, cmd, atts, restore)
+	threadID := a.threadID
+	e.lock()
+	if th, _ := e.summary(threadID); th.Lineage.SideChat {
+		cmd["titleSeed"] = titleFrom(titleText(text, quotes, atts)) // names it after its first message
+	}
+	e.unlock()
+	a.dispatchMessage(e, cmd, atts, func(err error) {
+		restore(err)
+		if err == nil && away && a.page == pageThread && a.envID == e.ID() && a.threadID == threadID {
+			a.newThreadHere()
+		}
+	})
 }
 
-// dispatchMessage uploads the images of a message and sends it, once the
+// isSending reports a message on its way from a draft. Another thread's can go
+// meanwhile.
+func (a *App) isSending(key string) bool { _, ok := a.sending[key]; return ok }
+
+// sayNotSent says why a message failed: at its composer, or in a toast when
+// the user is elsewhere by now.
+func (a *App) sayNotSent(key, why string) {
+	if now, ok := a.composing(); ok && now == key {
+		a.sendErr = why
+	} else if why != "" {
+		a.toast = why
+	}
+}
+
+// dispatchMessage uploads the files of a message and sends it, once the
 // thread runs in the modes the user chose for it.
 func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, done func(error)) {
-	threadID, id := cmd["threadId"].(string), cmd["messageId"].(string)
-	a.afterModeChange(e.ID()+"/"+threadID, func(err error) {
+	threadID := cmd["threadId"].(string)
+	key := e.ID() + "/" + threadID
+	a.afterModeChange(key, func(err error) {
 		if err != nil {
 			done(err)
 			return
 		}
-		later(a, func(ctx context.Context) (json.RawMessage, error) {
-			persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+		laterWithin(a, uploadTime(atts), func(ctx context.Context) (json.RawMessage, error) {
+			uploaded, err := a.uploadAttachments(ctx, e, key, atts)
 			if err != nil {
 				return nil, err
 			}
-			cmd["attachments"] = persisted
+			cmd["attachments"] = uploaded
 			return e.backend.Dispatch(ctx, cmd)
 		}, func(_ json.RawMessage, err error) { done(err) })
 	})
 }
 
-func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
-	e.mu.Lock()
+func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, away bool, done func(error)) {
+	e.lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
 		if e.shell.Projects[i].ID == a.projectID {
@@ -397,7 +561,9 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 	}
 	model, ok := a.currentModel(e, nil)
 	modes, _, _ := a.currentModes(e, nil)
-	e.mu.Unlock()
+	team, leads := a.currentTeam(e, nil)
+	knowsTeams := e.config.HasAgentTeams()
+	e.unlock()
 	strategy, err := a.workspaceStrategy(a.draftKey(e))
 	switch {
 	case project == nil:
@@ -409,20 +575,30 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		done(err)
 		return
 	}
+	named := titleText(text, quotes, atts)
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
-		"title": titleFrom(text), "generateTitle": true, "modelSelection": model,
+		"title": titleFrom(named), "generateTitle": true, "modelSelection": model,
 		"runtimeMode": modes.RuntimeMode, "interactionMode": modes.InteractionMode,
 		"workspaceStrategy": strategy,
 	}
+	if knowsTeams {
+		// The team shown, also when it is the default: that could change on the way.
+		payload["agentTeamId"] = nil
+		if leads {
+			payload["agentTeamId"] = team.ID
+		}
+	}
 	envID, projectID := e.ID(), project.ID
-	later(a, func(ctx context.Context) (string, error) {
-		persisted, err := persistAttachments(ctx, e, threadID, id, atts)
+	draftKey := a.draftKey(e)
+	issues := a.takeDraftIssues(draftKey)
+	laterWithin(a, uploadTime(atts), func(ctx context.Context) (string, error) {
+		uploaded, err := a.uploadAttachments(ctx, e, draftKey, atts)
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": text, "attachments": persisted}
+		payload["initialMessage"] = map[string]any{"messageId": id, "text": textToSend(quotes, text, atts), "attachments": uploaded}
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -439,12 +615,31 @@ func (a *App) launch(e *Env, text string, atts []attachment, done func(error)) {
 		if err == nil {
 			delete(a.models, envID+"/new/"+projectID)
 			delete(a.modes, envID+"/new/"+projectID)
+			delete(a.teams, envID+"/new/"+projectID)
+			a.linkIssues(e, threadID, text, issues)
+		} else {
+			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
+		}
+		if err == nil && away {
+			a.toast = "Started in the background: " + titleFrom(named)
+			return
 		}
 		// Only follow the new thread if the user is still on this new-thread page.
 		if err == nil && a.page == pageNewThread && a.envID == envID && a.projectID == projectID {
 			a.choose(itemID("thread", envID, threadID))
 		}
 	})
+}
+
+// titleText is the part of a message to name its thread after.
+func titleText(text string, quotes []quote, atts []attachment) string {
+	if text == "" && len(quotes) > 0 {
+		return firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
+	if text == "" && len(atts) > 0 {
+		return atts[0].name
+	}
+	return text
 }
 
 func titleFrom(text string) string {

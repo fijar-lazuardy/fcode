@@ -68,3 +68,15 @@ describe("filterSettingsSections", () => {
     expect(filterSettingsSections([{ rows: [] }, ...SECTIONS], "").length).toBe(SECTIONS.length);
   });
 });
+
+it("finds Teams by what a team holds", () => {
+  const sections = [
+    { title: "Agents", rows: [{ id: "SettingsTeams", label: "Teams" }] },
+    { rows: [{ id: "SettingsAbout", label: "About" }] },
+  ];
+  for (const query of ["team", "agent teams", "lead", "subagents"]) {
+    expect(filterSettingsSections(sections, query).flatMap((section) => section.rows)).toEqual([
+      { id: "SettingsTeams", label: "Teams" },
+    ]);
+  }
+});

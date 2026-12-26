@@ -40,15 +40,12 @@ func TestErrorRowShowsWhyItFailed(t *testing.T) {
 			if row.H < 50 {
 				t.Errorf("the reason is %v high, so it does not wrap", row.H)
 			}
-			h.tt.Press(row.X+2, row.Y+5)
-			h.tt.Move(row.X+row.W-2, row.Y+row.H-5)
-			h.tt.Release(row.X+row.W-2, row.Y+row.H-5)
+			h.tt.Drag(ui.Point{X: row.X + 2, Y: row.Y + 5}, ui.Point{X: row.X + row.W - 2, Y: row.Y + row.H - 5})
 			h.tt.Key(ui.Cmd, ui.KeyC)
 			if got := h.tt.Clipboard(); !strings.Contains(got, "pick another model") {
 				t.Errorf("copied %q", got)
 			}
-			h.tt.SetSize(480, 760)
-			h.settle()
+			h.resize(480, 760)
 			h.snapshot("error-" + tc.name + "-narrow")
 			h.withinWindow(480)
 		})

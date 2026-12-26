@@ -11,6 +11,8 @@
       "entry": [
         // CodeRabbit loads its configuration by filename.
         ".coderabbit.config.ts",
+        // Only the workflows in .github/workflows-disabled run this one.
+        ".github/scripts/mirror-play-apk.cjs",
         ".github/scripts/thread-transfer-report.cjs",
         ".github/scripts/pr-limits.cjs",
       ],
@@ -20,6 +22,8 @@
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
       "entry": ["workflow-authoring/fixtures/*.ts"],
+      // An app that agents work on; nothing here imports it.
+      "ignore": ["agent-teams/app/**"],
     },
     "scripts": {
       // Knip loads its preprocessor through a CLI option; native verification and
@@ -39,6 +43,8 @@
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
         "prove-scenario.ts",
+        // Run by release.yml, which is in .github/workflows-disabled for now.
+        "resolve-nightly-release.ts",
         "scenarios/*.ts",
         "setup-worktree.ts",
         "sign-macos.ts",
@@ -88,6 +94,8 @@
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
+        // Kept for notifications from the paired server, which have no screen yet.
+        "src/features/agent-awareness/notificationPermissions.ts!",
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [

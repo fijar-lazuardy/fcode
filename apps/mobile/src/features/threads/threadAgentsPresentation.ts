@@ -73,6 +73,36 @@ export function subagentThreadTarget(
     : { ...target, linked: { viaEnvironmentId: environmentId, label: remote.label } };
 }
 
+/**
+ * One row for each team worker the current turn's list leaves out: its newest task, named as
+ * its first was. Rolled-back runs stay out, as they do there.
+ */
+export function earlierTeamAgents(
+  projection: {
+    readonly runs: ReadonlyArray<{ readonly id: string; readonly status: string }>;
+    readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
+  },
+  current: ReadonlyArray<OrchestrationV2Subagent>,
+  teamChildren: ReadonlyMap<ThreadId, unknown>,
+): ReadonlyArray<OrchestrationV2Subagent> {
+  const rolledBack = new Set(
+    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+  );
+  const listed = new Set(current.map((task) => task.childThreadId));
+  const rows = new Map<ThreadId, OrchestrationV2Subagent>();
+  for (const task of projection.subagents) {
+    const childId = task.childThreadId;
+    if (childId === null || listed.has(childId) || !teamChildren.has(childId)) continue;
+    if (task.runId !== null && rolledBack.has(task.runId)) continue;
+    const first = rows.get(childId);
+    rows.set(
+      childId,
+      first === undefined ? task : { ...task, title: first.title, prompt: first.prompt },
+    );
+  }
+  return [...rows.values()];
+}
+
 function rowTitle(
   subagent: Pick<OrchestrationV2Subagent, "title" | "prompt">,
   resolve: MessageResolver,

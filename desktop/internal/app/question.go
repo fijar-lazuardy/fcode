@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -15,6 +16,7 @@ type question struct {
 	Question    string           `json:"question"`
 	Options     []questionOption `json:"options"`
 	MultiSelect bool             `json:"multiSelect"`
+	Custom      *bool            `json:"allowCustomAnswer"` // nil allows one
 }
 
 type questionOption struct {
@@ -31,101 +33,67 @@ func (o questionOption) resolvedValue() string {
 	return o.Label
 }
 
-type questionDraft struct {
-	selected map[string]map[string]bool // question id → selected option values
-	custom   map[string]string          // question id → custom text
+// questionDraft is an answer in progress, by question id. It outlives its card.
+type questionDraft map[string]*questionAnswer
+
+// questionAnswer is the options picked or the text typed: using one drops the
+// other, except that text wins over options ticked after it.
+type questionAnswer struct {
+	selected *ui.Set[string] // option values
+	custom   *ui.Signal[string]
 }
 
-func (d *questionDraft) isSelected(qID, value string) bool {
-	if d.selected == nil {
-		return false
+func newQuestionDraft(questions []question) questionDraft {
+	d := questionDraft{}
+	for _, q := range questions {
+		d[q.ID] = &questionAnswer{selected: ui.NewSet[string](), custom: ui.NewSignal("")}
 	}
-	return d.selected[qID][value]
+	return d
 }
 
-func (d *questionDraft) toggle(q question, value string) {
-	if d.selected == nil {
-		d.selected = map[string]map[string]bool{}
+func (d questionDraft) clear() {
+	for _, answer := range d {
+		answer.selected.Clear()
+		answer.custom.Set("")
 	}
-	sel := d.selected[q.ID]
-	if sel == nil {
-		sel = map[string]bool{}
-		d.selected[q.ID] = sel
-	}
+}
+
+func (d *questionAnswer) toggle(q question, value string) {
 	if q.MultiSelect {
-		sel[value] = !sel[value]
-		if !sel[value] {
-			delete(sel, value)
-		}
-	} else {
-		for k := range sel {
-			delete(sel, k)
-		}
-		sel[value] = true
-		d.setCustom(q.ID, "")
+		d.selected.Toggle(value)
+		return
 	}
+	d.selected.Replace(value)
+	d.custom.Set("")
 }
 
-func (d *questionDraft) customPtr(qID string) *string {
-	if d.custom == nil {
-		d.custom = map[string]string{}
-	}
-	if _, ok := d.custom[qID]; !ok {
-		d.custom[qID] = ""
-	}
-	v := d.custom[qID]
-	return &v
-}
-
-func (d *questionDraft) setCustom(qID, text string) {
-	if d.custom == nil {
-		d.custom = map[string]string{}
-	}
-	d.custom[qID] = text
-	if text != "" && d.selected != nil {
-		delete(d.selected, qID)
-	}
-}
-
-func (d *questionDraft) customText(qID string) string {
-	if d.custom == nil {
-		return ""
-	}
-	return d.custom[qID]
-}
-
-func (d *questionDraft) answer(q question) any {
-	custom := strings.TrimSpace(d.customText(q.ID))
-	if custom != "" {
+func (d *questionAnswer) answer(q question) any {
+	if custom := strings.TrimSpace(d.custom.Get()); custom != "" {
 		return custom
 	}
-	sel := d.selected[q.ID]
-	if len(sel) == 0 {
-		return nil
-	}
-	if q.MultiSelect {
-		var values []string
-		for _, o := range q.Options {
-			v := o.resolvedValue()
-			if sel[v] {
-				values = append(values, v)
-			}
+	var values []string
+	for _, o := range q.Options {
+		if v := o.resolvedValue(); d.selected.Has(v) {
+			values = append(values, v)
 		}
+	}
+	switch {
+	case len(values) == 0:
+		return nil
+	case q.MultiSelect:
 		return values
 	}
-	for _, o := range q.Options {
-		v := o.resolvedValue()
-		if sel[v] {
-			return v
-		}
-	}
-	return nil
+	return values[0]
 }
 
-func (d *questionDraft) answers(questions []question) map[string]any {
+// answers is nil until every question has one.
+func (d questionDraft) answers(questions []question, hasFiles func(id string) bool) map[string]any {
 	out := map[string]any{}
 	for _, q := range questions {
-		a := d.answer(q)
+		a := d[q.ID].answer(q)
+		if a == nil && hasFiles(q.ID) {
+			a = ""
+		}
 		if a == nil {
 			return nil
 		}
@@ -142,63 +110,64 @@ func parseQuestions(it state.TurnItem) []question {
 	return fields.Questions
 }
 
-func (a *App) questionCard(c *ui.Context, q question, draft *questionDraft) {
-	t := c.Theme()
-	ui.Column(c.Key(q.ID)).Gap(8).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, q.Header).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
+func (a *App) questionCard(requestID string, q question, draft *questionAnswer) {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(q.Header).Style(fontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Text(c, q.Question).Wrap().FontWeight(500)
-		for i, o := range q.Options {
+		ui.Text(q.Question).Style(breakLong(func() string { return q.Question }), s.FontWeight(500))
+		for _, o := range q.Options {
 			v := o.resolvedValue()
-			selected := draft.isSelected(q.ID, v)
-			optionRow(c.Key(i), o, selected, q.MultiSelect, func() {
-				draft.toggle(q, v)
-			})
+			optionRow(o, func() bool { return draft.selected.Has(v) }, q.MultiSelect, func() { draft.toggle(q, v) })
 		}
-		customText := draft.customText(q.ID)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Other:").FontSize(12).TextColor(t.TextMuted)
-			if ui.TextInput(c.Key("custom"), &customText).Placeholder("Type a custom answer…").FontSize(13).Grow(1).Changed() {
-				draft.setCustom(q.ID, customText)
-			}
+		if q.Custom != nil && !*q.Custom {
+			return
+		}
+		key := questionKey(requestID, q.ID)
+		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
+			ui.Text("Other:").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(fontSize(13), s.Grow(1), s.MinWidth(0)).
+					OnChange(func() {
+						if draft.custom.Peek() != "" {
+							draft.selected.Clear()
+						}
+					})
+				iconButton(iconPaperclip, "Attach files to this answer").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
+			})
 		})
+		a.attachmentChips(key)
 	})
 }
 
-func optionRow(c *ui.Context, o questionOption, selected, multi bool, onClick func()) {
-	t := c.Theme()
-	p := pal(c)
-	b := ui.ButtonBase(c).Label(o.Label).Padding(8, 12).Radius(8).Gap(8).AlignItems(ui.Start).Justify(ui.Start)
-	if selected {
-		b.Background(t.SurfaceHover).Border(1, t.Accent)
-	} else if b.Hovered() {
-		b.Background(t.SurfaceHover).Border(1, t.Border)
-	} else {
-		b.Border(1, t.Border)
+func optionRow(o questionOption, selected func() bool, multi bool, onClick func()) {
+	off, on := "○", "●"
+	if multi {
+		off, on = "☐", "☑"
 	}
-	b.Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			indicator := "○"
-			if multi {
-				indicator = "☐"
-			}
-			if selected {
-				indicator = "●"
-				if multi {
-					indicator = "☑"
+	ui.ButtonBase().Label(o.Label).
+		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Start), s.Justify(s.Start), s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				if selected() {
+					return s.Palette.Accent
 				}
-			}
-			ui.Text(c, indicator).FontSize(14).TextColor(t.Accent).MinWidth(18)
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, o.Label).FontWeight(500)
-				if o.Description != "" {
-					ui.Text(c, o.Description).FontSize(12).Wrap().TextColor(p.subtle)
-				}
+				return s.Palette.Border
+			}), lit(selected, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
+		Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+				ui.Text(func() string {
+					if selected() {
+						return on
+					}
+					return off
+				}).Style(fontSize(14), s.TextColor(s.Palette.Accent), s.MinWidth(18))
+				ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+					ui.Text(o.Label).Style(s.FontWeight(500))
+					if o.Description != "" {
+						ui.Text(o.Description).Style(fontSize(12), s.TextColor(pal.subtle))
+					}
+				})
 			})
-		})
-	})
-	if b.Clicked() {
-		onClick()
-	}
+		}).
+		OnClick(onClick)
 }

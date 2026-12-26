@@ -3,7 +3,10 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -34,6 +37,15 @@ func repoThread(t *testing.T) *harness {
 // The window may be as narrow as 480, with the sidebar beside the page.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	preview := func(name string, data []byte) func(*harness) {
+		return func(h *harness) {
+			serveFiles(h, map[string][]byte{name: data})
+			h.click("Show changes panel")
+			h.click("Files")
+			h.click(name)
+			h.settle() // a notebook's plots, decoded once their rows show
+		}
+	}
 	for _, tc := range []struct {
 		name string
 		open func(*harness)
@@ -41,6 +53,21 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"thread", func(*harness) {}},
 		{"changes", press("Show changes panel")},
 		{"files", func(h *harness) { h.click("Show changes panel"); h.click("Files") }},
+		{"file-search", func(h *harness) {
+			h.b.reply["projects.searchContents"] = found(true,
+				line("internal/settlement/"+longFile+".go", 1042, "\t\treturn settle(ctx, ledger, \"a long line that goes on past the row\")", 9, 15),
+				line("a/very/long/folder/name/that/does/not/fit/the/panel/main.go", 7, "settle()", 0, 6))
+			h.click("Show changes panel")
+			h.click("Files")
+			h.typeInto("Search in files", "settle")
+		}},
+		{"file-image", preview("chart.png", plotPNG(900, 500))},
+		{"file-markdown", preview("notes.md", []byte("# Settlement\n\nRuns **nightly**, see `settle.go`.\n\n| Step | Took |\n|---|---|\n| Lock | 2 s |\n| Post | 40 s |\n\n```go\nfunc settle() error { return nil }\n```\n\n- [x] Lock\n- [ ] Post\n"))},
+		{"file-table", preview("data.csv", []byte("id,customer,note,amount,currency,settled\n"+strings.Repeat("1042,Acme Trading Company,\"Paid late, twice\",120.50,EUR,yes\n7,Bo,,3\n", 40)))},
+		{"file-table-broken", preview("broken.csv", []byte("id,note\n1,\"never closed\n2,b\n"))},
+		{"file-notebook", preview("plot.ipynb", sampleNotebook())},
+		{"file-card", preview(longFile+".pdf", []byte("%PDF"))},
+		{"file-card-broken", preview("broken.png", []byte("no image"))},
 		{"attachments", func(h *harness) {
 			for i := range 6 {
 				h.a.attachments[envID+"/t1"] = append(h.a.attachments[envID+"/t1"], attachment{id: i + 1, name: fmt.Sprint(i, "-", longFile)})
@@ -60,9 +87,31 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
+		{"palette", press("Search")},
+		{"find", func(h *harness) {
+			h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "opus"}, items: []any{
+				map[string]any{"id": "u1", "type": "user_message", "text": "Why does the settlement fail?"},
+				map[string]any{"id": "m1", "type": "assistant_message", "text": "The **settle**ment job reads `settlement.go` first.\n\n- Settlement runs at night\n- It locks the ledger"},
+			}})
+			h.find("settlement")
+			h.tt.Key(0, ui.KeyEnter)
+			h.settle()
+		}},
+		{"find-nothing", func(h *harness) { h.find("nowhere") }},
 		{"usage", press("Usage")},
 		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
+		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
+		{"settings-new-threads", func(h *harness) {
+			h.b.opts.OnConfig(json.RawMessage(strings.Replace(longModel, `"settings":{}`, `"settings":{"defaultModelSelection":{"instanceId":"claude","model":"opus"}}`, 1)))
+			h.openSettingsPage("New threads")
+		}},
+		{"settings-new-threads-model", func(h *harness) { h.openSettingsPage("New threads"); h.click("Default model: Automatic") }},
+		{"settings-new-threads-permissions", func(h *harness) {
+			h.b.opts.OnConfig(modeConfig(`"defaultRuntimeMode":"auto-accept-edits","defaultModelSelection":{"instanceId":"gone","model":"`+longFile+`"}`, acme))
+			h.openSettingsPage("New threads")
+			h.click("Default permissions: Auto-accept edits")
+		}},
 		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
@@ -80,20 +129,19 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 	} {
-		for _, width := range []int{1100, 480} {
+		for _, width := range []float32{1100, 480} {
 			t.Run(tc.name, func(t *testing.T) {
 				h := repoThread(t)
-				h.tt.SetSize(width, 760)
-				h.settle()
+				h.resize(width, 760)
 				tc.open(h)
 				name := "narrow-" + tc.name
 				if width == 1100 {
 					name = "wide-" + tc.name
 				}
 				h.snapshot(name)
-				h.withinWindow(float32(width))
+				h.withinWindow(width)
 				if box, ok := h.tt.Find("Message"); ok {
-					h.inOrder(box.X+box.W+4, "Attach images", "Toggle Markdown preview", "Model", "Send")
+					h.inOrder(box.X+box.W+4, "Attach files", "Toggle Markdown preview", "Model", "Send")
 				}
 			})
 		}
@@ -106,22 +154,19 @@ func TestNarrowChangesPanelGivesWayAgain(t *testing.T) {
 	h := repoThread(t)
 	h.thread("t1", threadSnap{items: []any{map[string]any{"id": "m1", "type": "assistant_message", "text": "Hello there"}}})
 	h.click("Show changes panel")
-	h.tt.SetSize(480, 760)
-	h.settle()
+	h.resize(480, 760)
 	if h.tt.HasText("Hello there") || !h.tt.HasText("Working tree") {
 		t.Fatalf("the panel does not take the chat's place: %q", h.tt.Texts())
 	}
 	h.click("Comment on thread.go") // needs the composer, which stays
-	if got := h.a.drafts[envID+"/t1"]; got == "" {
+	if got := h.a.draftText(envID + "/t1"); got == "" {
 		t.Error("no comment was started")
 	}
-	h.tt.SetSize(1100, 760)
-	h.settle()
+	h.resize(1100, 760)
 	if !h.tt.HasText("Hello there") || !h.tt.HasText("Working tree") {
 		t.Errorf("a wide window does not show both: %q", h.tt.Texts())
 	}
-	h.tt.SetSize(480, 760)
-	h.settle()
+	h.resize(480, 760)
 	h.click("Hide changes panel")
 	if !h.tt.HasText("Hello there") || h.tt.HasText("Working tree") {
 		t.Errorf("the chat did not come back: %q", h.tt.Texts())

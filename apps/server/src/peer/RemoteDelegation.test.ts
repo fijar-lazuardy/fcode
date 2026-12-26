@@ -3,6 +3,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AgentTeamId,
   CommandId,
   EventId,
   MessageId,
@@ -1353,6 +1354,53 @@ it.effect("refuses worktree isolation for a task there before launching anything
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain("isolation");
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("launches nothing on the box for a task the lead's team holds back", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const thread = yield* makeBoxThread;
+      const b = yield* serveBox(thread);
+      const offers = yield* SubscriptionRef.make<
+        ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+      >([]);
+      const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+      const a = yield* makeLaptop(database, offers);
+      yield* linkTo(a.links, b, "auto");
+      yield* seedParent(a);
+      const teamId = AgentTeamId.make("team");
+      const member = { modelSelection };
+      yield* a.settings.updateSettings({
+        agentTeams: {
+          [teamId]: {
+            name: "Core",
+            lead: modelSelection,
+            roles: { research: member, implementation: member },
+            flow: "fixed",
+            steps: ["research", "implementation"],
+            planApproval: false,
+            maxParallel: 4,
+            maxReviewRounds: 2,
+          },
+        },
+      });
+      yield* a.orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:team:laptop-parent"),
+        threadId: parentThreadId,
+        agentTeamId: teamId,
+      });
+
+      const result = yield* a.call("delegate_task", {
+        task: "Build it on the box.",
+        role: "implementation",
+        target: { environmentId: box.environmentId },
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("waits for: research");
       expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

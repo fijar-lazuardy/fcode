@@ -22,6 +22,7 @@ export const liveThreadShell = (
     readonly runtimeMode?: RuntimeMode;
     readonly interactionMode?: ProviderInteractionMode;
     readonly activeRunId?: RunId | null;
+    readonly access?: OrchestrationV2ThreadShell["access"];
   } = {},
 ): OrchestrationV2ThreadShell => {
   const providerInstanceId = ProviderInstanceId.make("codex");
@@ -33,6 +34,7 @@ export const liveThreadShell = (
     modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
     runtimeMode: modes.runtimeMode ?? "full-access",
     interactionMode: modes.interactionMode ?? "default",
+    ...(modes.access === undefined ? {} : { access: modes.access }),
     branch: null,
     worktreePath: null,
     createdBy: "user",

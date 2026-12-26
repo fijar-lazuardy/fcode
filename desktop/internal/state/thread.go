@@ -23,7 +23,11 @@ type Thread struct {
 	RuntimeRequests []RuntimeRequest
 	TurnItems       []TurnItem
 	Visible         []Row
+	VisibleRev      uint64 // bumped when Visible changes shape, item type, or ToolShown
+	AgentReqKnown   bool
+	AgentReqCount   int
 	Plans           []Plan // kind proposed_plan only
+	Subagents       []Subagent
 
 	// What the queue above the composer needs; see queue.go.
 	Messages         []UserMessage // role user only
@@ -63,6 +67,7 @@ type projection struct {
 	TurnItems       []TurnItem       `json:"turnItems"`
 	Visible         []Row            `json:"visibleTurnItems"`
 	Plans           []Plan           `json:"plans"`
+	Subagents       []Subagent       `json:"subagents"`
 
 	Messages         []UserMessage     `json:"messages"`
 	ProviderSessions []ProviderSession `json:"providerSessions"`
@@ -96,7 +101,15 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 		t.Sequence = it.SnapshotSequence
 		t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
 		t.TurnItems, t.Visible = p.TurnItems, p.Visible
+		t.VisibleRev++
+		t.AgentReqKnown, t.AgentReqCount = true, 0
+		for i := range t.TurnItems {
+			if isAgentRequestType(t.TurnItems[i].Type) {
+				t.AgentReqCount++
+			}
+		}
 		t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
+		t.Subagents = p.Subagents
 		t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
 		t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
 		t.HasSnapshot = true
@@ -174,6 +187,13 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 			t.Plans = upsert(t.Plans, p, func(o Plan) bool { return o.ID == p.ID })
 		}
 
+	case "subagent.created", "subagent.updated":
+		var sub Subagent
+		if err := json.Unmarshal(payload, &sub); err != nil {
+			return err
+		}
+		t.Subagents = upsert(t.Subagents, sub, func(s Subagent) bool { return s.ID == sub.ID })
+
 	case "turn-item.updated":
 		var item TurnItem
 		if err := json.Unmarshal(payload, &item); err != nil {
@@ -213,15 +233,34 @@ func (t *Thread) applyTurnItem(item TurnItem) {
 		previousType = t.TurnItems[i].Type
 		t.TurnItems[i] = item
 	}
+	if isAgentRequestType(previousType) {
+		t.AgentReqCount--
+	}
+	if isAgentRequestType(item.Type) {
+		t.AgentReqCount++
+	}
 	// Only interrupt requests change another item's visibility.
 	if item.Type == "run_interrupt_request" || previousType == "run_interrupt_request" {
 		t.Visible = t.activeVisible()
+		t.VisibleRev++
 	}
 	if t.visibility()(item) {
-		t.Visible = upsertVisible(t.Visible, item)
+		var changed bool
+		t.Visible, changed = upsertVisible(t.Visible, item)
+		if changed {
+			t.VisibleRev++
+		}
 	} else {
-		t.Visible = removeVisible(t.Visible, item.ID)
+		var changed bool
+		t.Visible, changed = removeVisible(t.Visible, item.ID)
+		if changed {
+			t.VisibleRev++
+		}
 	}
+}
+
+func isAgentRequestType(typ string) bool {
+	return typ == "secret_request" || typ == "link_request"
 }
 
 // A user item retained for a queued run stays hidden until the run leaves the queue.
@@ -232,7 +271,11 @@ func (t *Thread) restoreQueuedUserItems(runID string) {
 			continue
 		}
 		if visible(item) {
-			t.Visible = upsertVisible(t.Visible, item)
+			var changed bool
+			t.Visible, changed = upsertVisible(t.Visible, item)
+			if changed {
+				t.VisibleRev++
+			}
 		}
 	}
 }
@@ -245,6 +288,7 @@ func (t *Thread) activeVisible() []Row {
 			kept = append(kept, row)
 		}
 	}
+	t.VisibleRev++
 	return renumber(kept)
 }
 
@@ -294,7 +338,7 @@ func (t *Thread) visibility() func(TurnItem) bool {
 	}
 }
 
-func upsertVisible(rows []Row, item TurnItem) []Row {
+func upsertVisible(rows []Row, item TurnItem) ([]Row, bool) {
 	index := len(rows) - 1
 	for index >= 0 && rows[index].SourceItemID != item.ID {
 		index--
@@ -303,9 +347,10 @@ func upsertVisible(rows []Row, item TurnItem) []Row {
 	if index >= 0 {
 		prev := rows[index]
 		if prev.Visibility == "local" && prev.SourceThreadID == next.SourceThreadID && prev.Item.Ordinal == item.Ordinal {
+			shapeChanged := prev.Item.Type != item.Type || prev.Item.Shown != item.Shown
 			next.Position = prev.Position
 			rows[index] = next
-			return rows
+			return rows, shapeChanged
 		}
 	}
 	// Insert before the first later local row, as if the old row were removed first.
@@ -329,15 +374,15 @@ func upsertVisible(rows []Row, item TurnItem) []Row {
 	if insertion == len(rows) {
 		updated = append(updated, next)
 	}
-	return renumber(updated)
+	return renumber(updated), true
 }
 
-func removeVisible(rows []Row, itemID string) []Row {
+func removeVisible(rows []Row, itemID string) ([]Row, bool) {
 	i := slices.IndexFunc(rows, func(r Row) bool { return r.SourceItemID == itemID })
 	if i == -1 {
-		return rows
+		return rows, false
 	}
-	return renumber(slices.Delete(rows, i, i+1))
+	return renumber(slices.Delete(rows, i, i+1)), true
 }
 
 func renumber(rows []Row) []Row {

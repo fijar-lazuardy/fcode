@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,8 +34,6 @@ func (w *fakeWin) Update(fn func()) {
 	w.pending = append(w.pending, fn)
 	w.mu.Unlock()
 }
-
-func (w *fakeWin) Invalidate() {}
 
 type sent struct {
 	tag     string
@@ -145,7 +145,10 @@ type harness struct {
 	badges  []int    // every badge count set
 	titles  []string // every window title set
 	link    string   // the pairing link the next start opens with
-	picked  []string // files the image picker returns
+	stale   bool     // skip the comparison with a view made anew, see checkFresh
+	width   float32
+	height  float32
+	picked  []string // files the file picker returns
 }
 
 const envID = "env-1"
@@ -188,10 +191,10 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 			h.notes = append(h.notes, title+": "+body)
 			h.clicks = append(h.clicks, onClick)
 		},
-		Focused:    func() bool { return h.focused },
-		SetBadge:   func(n int) { h.badges = append(h.badges, n) },
-		SetTitle:   func(t string) { h.titles = append(h.titles, t) },
-		PickImages: func() ([]string, error) { return h.picked, nil },
+		Focused:   func() bool { return h.focused },
+		SetBadge:  func(n int) { h.badges = append(h.badges, n) },
+		SetTitle:  func(t string) { h.titles = append(h.titles, t) },
+		PickFiles: func() ([]string, error) { return h.picked, nil },
 	})
 	if h.link != "" {
 		h.a.OpenLink(h.link)
@@ -202,11 +205,22 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 	if creds, _ := h.store.Load(); len(creds) > 0 {
 		h.b.opts.OnState(session.State{Kind: session.Ready})
 	}
-	h.tt = ui.NewTester(h.a.View, 1100, 760)
+	h.width, h.height = 1100, 760
+	h.tt = ui.NewTester(h.a.View, h.width, h.height)
 }
 
-// settle runs what background work handed back, then draws.
+func (h *harness) resize(w, height float32) {
+	h.width, h.height = w, height
+	h.tt.Resize(w, height)
+	h.settle()
+}
+
+// settle runs what background work handed back, then draws. It counts as a
+// change, so tests may set the app's fields directly before it.
 func (h *harness) settle() {
+	h.t.Helper()
+	h.a.changed()
+	h.tt.Frame()
 	for {
 		h.w.mu.Lock()
 		fns := h.w.pending
@@ -220,7 +234,51 @@ func (h *harness) settle() {
 		}
 		h.tt.Frame()
 	}
+	h.checkFresh()
+}
+
+// checkFresh fails when the view, updated change by change, shows something
+// else than one made now from the same state: a value read outside a binding.
+// Set h.stale where the two differ for a good reason, such as a scrolled list.
+func (h *harness) checkFresh() {
+	h.t.Helper()
+	for what, where := range map[string][]string{
+		"signals read outside a binding":   h.tt.Untracked(),
+		"signals written while drawing":    h.tt.OwnedWrites(),
+		"effects that never run again":     h.tt.StaticEffects(),
+		"memos used after their component": h.tt.DisposedMemos(),
+	} {
+		if len(where) > 0 {
+			h.t.Errorf("%s: %q", what, where)
+		}
+	}
+	if h.stale {
+		return
+	}
+	refs := h.a.refs
+	fresh := ui.NewTester(h.a.View, h.width, h.height)
+	fresh.Frame()
+	want := describe(fresh)
+	fresh.Close()
+	h.a.refs = refs
 	h.tt.Frame()
+	got := describe(h.tt)
+	if !slices.Equal(got, want) {
+		h.t.Fatalf("the view is stale:\nshown only: %q\nmissing: %q", without(got, want), without(want, got))
+	}
+}
+
+// describe lists what the window shows and the state of its controls.
+func describe(tt *ui.Tester) []string {
+	out := slices.Clone(tt.Texts())
+	for _, a := range tt.AccessAll() {
+		out = append(out, fmt.Sprintf("%v %q %q disabled=%v checked=%v selected=%v expanded=%v", a.Role, a.Name, a.Value, a.Disabled, a.Checked, a.Selected, a.Expanded))
+	}
+	return out
+}
+
+func without(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(s string) bool { return slices.Contains(b, s) })
 }
 
 func (h *harness) click(label string) {
@@ -287,6 +345,15 @@ func (h *harness) snapshot(name string) {
 
 var project = state.Project{ID: "p1", Title: "App", WorkspaceRoot: "/home/u/app"}
 
+func TestPairingNamesTheServerALinkConnectsTo(t *testing.T) {
+	h := newHarness(t, false, nil)
+	h.a.pair.link.Set("http://pair.example/pair?host=//trusted.example@evil.example#token=t")
+	h.tt.Frame()
+	if !h.tt.HasText("Connects to http://evil.example/") {
+		t.Fatalf("server not named: %q", h.tt.Texts())
+	}
+}
+
 func TestPairingShowsWhyItFailed(t *testing.T) {
 	var gotErr error
 	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {
@@ -295,7 +362,8 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	if !h.tt.HasText("Pair with an fcode server") {
 		t.Fatalf("no pairing screen: %q", h.tt.Texts())
 	}
-	h.a.pair.host, h.a.pair.code = "box:3773", "ABCD1234EFGH"
+	h.a.pair.host.Set("box:3773")
+	h.a.pair.code.Set("ABCD1234EFGH")
 	for _, tc := range []struct {
 		err  error
 		want string
@@ -311,6 +379,12 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 		}
 	}
 	h.snapshot("pair-error")
+	h.click("Code")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if !h.tt.Focused("Code") {
+		t.Error("the code lost the focus, so it cannot be corrected by typing on")
+	}
 
 	gotErr = nil
 	h.click("Pair")
@@ -341,7 +415,7 @@ func TestEnterSendsAndQueuesWhileRunning(t *testing.T) {
 	if mode := cmd["dispatchMode"].(map[string]any)["type"]; mode != "start_immediately" {
 		t.Fatalf("mode %v while idle", mode)
 	}
-	if d := h.a.drafts[envID+"/t1"]; d != "" {
+	if d := h.a.draftText(envID + "/t1"); d != "" {
 		t.Fatalf("draft kept %q after send", d)
 	}
 
@@ -365,8 +439,32 @@ func TestFailedSendKeepsTheDraft(t *testing.T) {
 	h.tt.Type("hello")
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if !h.tt.HasText("Not sent: thread is archived") || h.a.drafts[envID+"/t1"] != "hello" {
-		t.Fatalf("texts %q, draft %q", h.tt.Texts(), h.a.drafts[envID+"/t1"])
+	if !h.tt.HasText("Not sent: thread is archived") || h.a.draftText(envID+"/t1") != "hello" {
+		t.Fatalf("texts %q, draft %q", h.tt.Texts(), h.a.draftText(envID+"/t1"))
+	}
+	h.tt.Type("!")
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "hello!" {
+		t.Fatalf("writing on gives %q", got)
+	}
+}
+
+// The user can write on while a message is on its way; if that fails, neither
+// text may be lost.
+func TestFailedSendKeepsWhatWasWrittenSince(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{})
+	h.b.reply["dispatch"] = func(map[string]any) (any, error) {
+		h.a.post(func() { h.a.draft(envID + "/t1").Set("and this") }) // before the answer is dealt with
+		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "thread is archived"}
+	}
+	h.tt.Type("hello")
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "hello\n\nand this" {
+		t.Fatalf("draft %q", got)
 	}
 }
 
@@ -422,8 +520,8 @@ func TestAddProjectRefusesAKnownFolder(t *testing.T) {
 	h.openAddProject("/home/u/app")
 	h.tt.Type("app")
 	h.settle()
-	if h.a.project.path != "~/app" {
-		t.Fatalf("path %q", h.a.project.path)
+	if h.a.project.path.Peek() != "~/app" {
+		t.Fatalf("path %q", h.a.project.path.Peek())
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
@@ -432,6 +530,9 @@ func TestAddProjectRefusesAKnownFolder(t *testing.T) {
 	}
 	if p := h.b.last("filesystem.browse"); p["partialPath"] != "~/app/" {
 		t.Fatalf("resolved with %v", p)
+	}
+	if !h.tt.Focused("Folder") {
+		t.Error("the folder lost the focus, so it cannot be corrected by typing on")
 	}
 	h.snapshot("add-project-duplicate")
 }
@@ -486,6 +587,7 @@ func TestSuggestionsKeepTheTypedForm(t *testing.T) {
 		}}, nil
 	}
 	h.click("Add project")
+	h.stale = true // suggestions open as the user types, so a new view has none
 	h.tt.Type("co")
 	h.settle()
 	if got := strings.Join(h.a.project.suggestions, ","); got != "~/code/,~/configs/" {

@@ -8,14 +8,79 @@ import (
 
 const SubscribeShellRPC = "orchestration.subscribeShell"
 
+// ShellDelta describes the thread change made by the most recent Apply call.
+type ShellDelta struct {
+	Full             bool
+	PrevAll          []ThreadSummary
+	Prev, Next       ThreadSummary
+	HadPrev, HasNext bool
+}
+
 // Shell is the project and thread list. Ported from
 // packages/client-runtime/src/state/shellReducer.ts applyShellStreamEvents.
 type Shell struct {
 	Sequence     int
+	Rev          uint64 // bumped whenever Projects or Threads change
 	HasSnapshot  bool
 	Synchronized bool
 	Projects     []Project
 	Threads      []ThreadSummary
+	LastDelta    ShellDelta
+
+	threadIdx map[string]int
+	children  map[string][]int // parent thread ID -> indices of unlisted children in Threads
+}
+
+// Thread looks up a thread summary by ID in O(1) once populated by Apply.
+func (s *Shell) Thread(id string) (ThreadSummary, bool) {
+	if i := s.threadIndex(id); i >= 0 {
+		return s.Threads[i], true
+	}
+	return ThreadSummary{}, false
+}
+
+func (s *Shell) threadIndex(id string) int {
+	if s.threadIdx != nil {
+		if i, ok := s.threadIdx[id]; ok && i < len(s.Threads) && s.Threads[i].ID == id {
+			return i
+		}
+		return -1
+	}
+	return slices.IndexFunc(s.Threads, func(e ThreadSummary) bool { return e.ID == id })
+}
+
+func (s *Shell) rebuildThreadIdx() {
+	idx := make(map[string]int, len(s.Threads))
+	for i := range s.Threads {
+		idx[s.Threads[i].ID] = i
+	}
+	s.threadIdx = idx
+}
+
+func (s *Shell) upsertThread(t ThreadSummary) {
+	if i := s.threadIndex(t.ID); i >= 0 {
+		s.Threads[i] = t
+		return
+	}
+	if s.threadIdx == nil {
+		s.rebuildThreadIdx()
+	}
+	s.threadIdx[t.ID] = len(s.Threads)
+	s.Threads = append(s.Threads, t)
+}
+
+func (s *Shell) deleteThread(id string) {
+	i := s.threadIndex(id)
+	if i < 0 {
+		return
+	}
+	s.Threads = slices.Delete(s.Threads, i, i+1)
+	if s.threadIdx != nil {
+		delete(s.threadIdx, id)
+		for j := i; j < len(s.Threads); j++ {
+			s.threadIdx[s.Threads[j].ID] = j
+		}
+	}
 }
 
 // SubscribePayload resumes from the cursor once a snapshot is held. Without
@@ -28,7 +93,7 @@ func (s *Shell) SubscribePayload() any {
 }
 
 // Reset forgets the cursor so the next subscribe asks for a snapshot.
-func (s *Shell) Reset() { s.HasSnapshot, s.Synchronized = false, false }
+func (s *Shell) Reset() { s.HasSnapshot, s.Synchronized = false, false; s.Rev++ }
 
 type shellItem struct {
 	Kind     string `json:"kind"`
@@ -50,6 +115,7 @@ type shellItem struct {
 }
 
 func (s *Shell) Apply(raw json.RawMessage) error {
+	s.LastDelta = ShellDelta{}
 	var it shellItem
 	if err := json.Unmarshal(raw, &it); err != nil {
 		return fmt.Errorf("%w: shell item: %v", ErrResnapshot, err)
@@ -62,6 +128,10 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 		if it.ResolvedRoots != nil && s.HasSnapshot {
 			return nil // we keep no repository identities
 		}
+		var prevAll []ThreadSummary
+		if s.HasSnapshot {
+			prevAll = s.Threads
+		}
 		s.Sequence = it.Snapshot.SnapshotSequence
 		s.Projects = it.Snapshot.Projects
 		threads := it.Snapshot.Threads
@@ -69,7 +139,11 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 			threads = append(threads, it.Snapshot.ArchivedThreads...)
 		}
 		s.Threads = threads
+		s.rebuildThreadIdx()
+		s.markParents()
 		s.HasSnapshot = true
+		s.Rev++
+		s.LastDelta = ShellDelta{Full: prevAll != nil, PrevAll: prevAll}
 		return nil
 	case "synchronized":
 		s.Synchronized = true
@@ -97,16 +171,25 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 		if err := json.Unmarshal(it.Thread, &t); err != nil {
 			return fmt.Errorf("%w: thread: %v", ErrResnapshot, err)
 		}
+		prev, hadPrev := s.Thread(t.ID)
 		switch it.Location {
 		case "active", "archived":
-			s.Threads = upsert(s.Threads, t, func(e ThreadSummary) bool { return e.ID == t.ID })
+			s.upsertThread(t)
 		default:
-			s.Threads = slices.DeleteFunc(s.Threads, func(e ThreadSummary) bool { return e.ID == t.ID })
+			s.deleteThread(t.ID)
 		}
+		s.markParents()
+		next, hasNext := s.Thread(t.ID)
+		s.Sequence = it.Sequence
+		s.Rev++
+		s.LastDelta = ShellDelta{Prev: prev, HadPrev: hadPrev, Next: next, HasNext: hasNext}
+		return nil
 	case "thread.removed":
-		s.Threads = slices.DeleteFunc(s.Threads, func(e ThreadSummary) bool { return e.ID == it.ThreadID })
+		s.deleteThread(it.ThreadID)
 	}
+	s.markParents()
 	s.Sequence = it.Sequence
+	s.Rev++
 	return nil
 }
 

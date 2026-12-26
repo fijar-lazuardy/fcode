@@ -4,7 +4,7 @@ fcode is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). I
 
 fcode runs the coding agents on one machine (the server) and lets your other devices drive them over Tailscale. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent that is installed and signed in on the server.
 
-fcode sends no product telemetry. Besides your agents' own providers, the server only fetches model lists and prices from GitHub. Agent feedback stays on the server.
+fcode sends no product telemetry. Besides your agents' own providers, the server only fetches model lists and prices from GitHub, and, if you set up [phone notifications](docs/user/mobile-notifications.md), sends them through your own Firebase project. Agent feedback stays on the server.
 
 ## Run the fcode server over Tailscale
 
