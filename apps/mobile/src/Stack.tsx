@@ -843,7 +843,9 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ConnectionsNew: createNativeStackScreen({
       screen: ConnectionsNewRouteScreen,
       linking: "connections/new",
-      options: sheetRoute({ detent: 0.55, maxDetent: 0.7 }),
+      // A form sheet opened by the link that starts the app measures a zero-height screen on
+      // Android and lands almost entirely below it.
+      options: sheetRoute({ detent: 0.55, maxDetent: 0.7, android: "card" }),
     }),
     NotFound: createNativeStackScreen({
       screen: NotFoundScreen,
