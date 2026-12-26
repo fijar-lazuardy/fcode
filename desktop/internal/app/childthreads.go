@@ -67,6 +67,9 @@ type childRow struct {
 	id, title string
 	state     childState
 	stop      childStop
+
+	// Of a team's task: what it does, who does it, and what a review found.
+	role, model, outcome, verdictTask string
 }
 
 func cachedThread(e *Env, id string) *state.Thread {
@@ -259,10 +262,49 @@ func (a *App) childRows(e *Env) []childRow {
 	}
 	rows := make([]childRow, len(children))
 	for i, t := range children {
-		rows[i] = childRow{t.ID, childTitle(t), stateOfChild(t, reported[t.ID]), childStopFor(e, a.threadID, t)}
+		rows[i] = childRow{id: t.ID, title: childTitle(t), state: stateOfChild(t, reported[t.ID]), stop: childStopFor(e, a.threadID, t)}
+		teamTask(e, a.loaded(e), t, &rows[i])
 	}
 	slices.SortStableFunc(rows, func(x, y childRow) int { return int(min(x.state, childFailed) - min(y.state, childFailed)) })
 	return rows
+}
+
+// teamTask fills in what a child that is a team's task does. Its role is that
+// of the first task it was given, its verdict the newest one there is.
+func teamTask(e *Env, parent *state.Thread, t state.ThreadSummary, r *childRow) {
+	if parent == nil {
+		return
+	}
+	var sel state.ModelSelection
+	for _, task := range parent.Subagents {
+		if task.Origin != "app_owned" || task.ChildThreadID == nil || *task.ChildThreadID != t.ID {
+			continue
+		}
+		if r.role == "" {
+			if task.Role == "" {
+				return
+			}
+			r.role = task.Role
+		}
+		if task.ModelSelection != nil {
+			sel = *task.ModelSelection
+		}
+		if v := task.ReviewVerdict; v != nil {
+			r.outcome, r.verdictTask = v.Outcome, task.ID
+		}
+	}
+	if r.role == "" {
+		return
+	}
+	var own state.ModelSelection
+	if json.Unmarshal(t.ModelSelection, &own) == nil && own.Model != "" {
+		sel = own
+	}
+	if _, m, ok := e.config.Model(sel); ok {
+		r.model = m.DisplayName()
+	} else {
+		r.model = sel.Model
+	}
 }
 
 // stateOfChild prefers the child's own runs. A provider's own subagent has
@@ -330,6 +372,8 @@ func childSummary(rows []childRow) string {
 	return strings.Join(parts, " · ")
 }
 
+const childListMax float32 = 150
+
 // childList names the threads the page's thread handed work to. It is open
 // while one is live, and a line of text once all are over.
 func (a *App) childList(e *Env) {
@@ -345,16 +389,11 @@ func (a *App) childList(e *Env) {
 		return childIdle
 	}
 	active := func() bool { return lead() <= childWorking }
-	open := live(a, func() bool {
-		if open, chosen := a.childrenOpen[key]; chosen {
-			return open
-		}
-		return active()
-	})
+	open := live(a, func() bool { return a.childListOpen(key, rows.Get()) })
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
 			if active() || open() {
-				return s.Of(s.Background(pal.card), s.BorderColor(s.Palette.Border))
+				return s.Of(s.Background(pal.card()), s.BorderColor(s.Palette.Border))
 			}
 			return s.BorderColor(s.Transparent)
 		})).Children(func() {
@@ -369,7 +408,7 @@ func (a *App) childList(e *Env) {
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
 			ui.Show(open, func() {
-				ui.ScrollView().Style(s.MaxHeight(150)).Children(func() {
+				ui.ScrollView().Style(s.MaxHeight(childListMax)).Children(func() {
 					ui.Column().Style(s.Padding(0, 4, 4, 4)).Children(func() {
 						ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
 					})
@@ -379,23 +418,120 @@ func (a *App) childList(e *Env) {
 	})
 }
 
+func (a *App) childListOpen(key string, rows []childRow) bool {
+	if open, chosen := a.childrenOpen[key]; chosen {
+		return open
+	}
+	return len(rows) > 0 && rows[0].state <= childWorking
+}
+
+// childListHeight is about what childList takes of the page. Called with e locked.
+func (a *App) childListHeight(e *Env) float32 {
+	if a.page != pageThread {
+		return 0
+	}
+	rows := a.childRows(e)
+	switch {
+	case len(rows) == 0:
+		return 0
+	case a.childListOpen(e.ID()+"/"+a.threadID, rows):
+		var h float32
+		for _, r := range rows {
+			h += 28
+			if r.role != "" && a.narrowRows(e) {
+				h += 16
+				if r.state == childDone && verdicts[r.outcome].word != "" {
+					h += 28
+				}
+			}
+		}
+		return 45 + min(childListMax, h)
+	}
+	return 45
+}
+
 func childDot[C s.Color | func() s.Color](color C) {
 	ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(color))
 }
 
+// narrowRows says that a team task's row has no room for its role beside the
+// title, so it goes below. Called with e locked.
+func (a *App) narrowRows(e *Env) bool {
+	if a.refs.window == nil {
+		return false
+	}
+	w := a.refs.window.Size().Get().Width - a.sidebarWidth.Get() - 2
+	if w >= panelMinW+panelMinChatW && a.rightPanelOpen[a.gitPanelKey(e)] {
+		w -= a.rightPanelW.Get() // beside the thread
+	}
+	return w < 560
+}
+
 func (a *App) childRow(e *Env, r childRow) {
 	look := childStates[r.state]
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.ButtonBase().Label(r.title+", "+look.word).
-			Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() {
-				childDot(look.color)
-				ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-				ui.Text(look.word).Style(s.FontSize(12), s.NoWrap(true), s.TextColor(look.color))
-			}).
-			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
-		if r.stop.ok() {
-			a.childStopButton(e, r.title, r.stop, false, nil)
+	word := look.word
+	verdict, judged := verdicts[r.outcome]
+	judged = judged && r.state == childDone
+	label := r.title
+	meta := ""
+	if r.role != "" {
+		meta = roleName(r.role)
+		label += ", " + meta
+		if r.model != "" {
+			meta += " · " + r.model
+			label += ", " + r.model
+		}
+	}
+	if judged {
+		word = "" // the verdict beside the row says it
+	} else {
+		label += ", " + word
+	}
+	below := live(a, func() bool { return meta != "" && a.narrowRows(e) })
+	wide := func() bool { return !below() }
+	status := func() {
+		if word != "" {
+			ui.Text(word).Style(s.FontSize(12), s.NoWrap(true), s.NoShrink(true), s.TextColor(look.color))
+		}
+	}
+	muted := func() {
+		ui.Text(meta).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+	}
+	ui.Column().Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.ButtonBase().Label(label).
+				Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Children(func() {
+					childDot(look.color)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Text(r.title).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
+						ui.Show(below, func() {
+							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+								muted()
+								status()
+							})
+						})
+					})
+					ui.Show(wide, func() {
+						if meta != "" {
+							muted()
+						}
+						status()
+					})
+				}).
+				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
+			if judged {
+				ui.Show(wide, func() { a.verdictButton(e, r, verdict) })
+			}
+			if r.stop.ok() {
+				a.childStopButton(e, r.title, r.stop, false, nil)
+			}
+		})
+		// A narrow list keeps the title's room for the title.
+		if judged {
+			ui.Show(below, func() {
+				ui.Row().Style(s.Padding(0, 8, 4, 23)).Children(func() { a.verdictButton(e, r, verdict) })
+			})
 		}
 	})
 }

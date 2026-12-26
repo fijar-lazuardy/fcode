@@ -5032,6 +5032,25 @@ describe("OpenCodeAdapterV2", () => {
     ),
   );
 
+  it("lets a read-only thread call only T3's reading tools", () => {
+    const readOnly = openCodePermissionRules(
+      runtimePolicy("approval-required", {
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "readOnly" },
+      }),
+    );
+    assert.equal(permissionAction(readOnly, "t3-code_t3_submit_output"), "allow");
+    for (const denied of [
+      "t3-code_delegate_task",
+      "other_t3_submit_output",
+      "t3_submit_output",
+      "edit",
+      "bash",
+    ]) {
+      assert.equal(permissionAction(readOnly, denied), "deny", denied);
+    }
+  });
+
   it("maps runtime modes to safe OpenCode permission rules", () => {
     const approvalRequired = openCodePermissionRules(runtimePolicy("approval-required"));
     assert.equal(permissionAction(approvalRequired, "read"), "allow");

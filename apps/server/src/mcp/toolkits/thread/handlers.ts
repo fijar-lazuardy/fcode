@@ -25,6 +25,7 @@ import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageInt
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
+import { TEAM_PLAN_ONLY_USER_ERROR } from "../../../orchestration-v2/agentTeamBrief.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -78,10 +79,22 @@ const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
   const item = context.projection.turnItems.find(
     (item) => item.type === "user_input_request" && item.requestId === input.requestId,
   );
-  if (request === undefined || item?.type !== "user_input_request")
+  if (request === undefined || item?.type !== "user_input_request") {
+    if (request?.userOnly === true) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: TEAM_PLAN_ONLY_USER_ERROR,
+      });
+    }
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message: "The pending user-input request was not found.",
+    });
+  }
+  if (request.userOnly === true)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: TEAM_PLAN_ONLY_USER_ERROR,
     });
   if (request.status !== "pending")
     return yield* new OrchestratorMcpFailure({
@@ -253,7 +266,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
           return {
             requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+              .filter(
+                (request) =>
+                  request.kind === "user_input" &&
+                  request.status === "pending" &&
+                  request.userOnly !== true,
+              )
               .map((request) => request.id),
           };
         }
@@ -283,7 +301,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
-  t3_submit_output: McpToolAccess.actsAsCaller((input) =>
+  t3_submit_output: McpToolAccess.reportsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();
       if (scope.thread === undefined) return yield* unavailable();

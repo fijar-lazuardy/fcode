@@ -38,7 +38,7 @@ describe("remote", () => {
     expect(
       resolveRemotePairingTarget({
         pairingUrl:
-          "https://app.t3.codes/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%3A44342%2F#token=pairing-token",
+          "https://pair.example.com/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%3A44342%2F#token=pairing-token",
       }),
     ).toEqual({
       credential: "pairing-token",
@@ -112,6 +112,22 @@ describe("remote", () => {
     });
   });
 
+  it("drops user info from the backend urls", () => {
+    for (const input of [
+      { pairingUrl: "https://user:secret@remote.example.com/pair#token=t" },
+      {
+        pairingUrl: "https://pair.example.com/pair?host=%2F%2Ftrusted%40remote.example.com#token=t",
+      },
+      { host: "https://user@remote.example.com", pairingCode: "t" },
+    ]) {
+      expect(resolveRemotePairingTarget(input)).toEqual({
+        credential: "t",
+        httpBaseUrl: "https://remote.example.com/",
+        wsBaseUrl: "wss://remote.example.com/",
+      });
+    }
+  });
+
   it("rejects unsupported direct pairing URL protocols", () => {
     let pairingUrlError: unknown;
     try {
@@ -147,13 +163,15 @@ describe("remote", () => {
   it("round-trips pairing urls through app links on every channel scheme", () => {
     const pairingUrl = "https://vps.example.com/pair#token=ABC123";
     const appLink = buildPairingAppLink(pairingUrl);
-    expect(appLink.startsWith("t3code://pair?")).toBe(true);
+    expect(appLink.startsWith("fcode://pair?")).toBe(true);
     expect(readPairingAppLink(appLink)).toBe(pairingUrl);
-    expect(readPairingAppLink(appLink.replace("t3code:", "t3code-dev:"))).toBe(pairingUrl);
-    expect(readPairingAppLink("t3code://pair")).toBeNull();
+    for (const scheme of ["fcode-dev", "fcode-preview", "t3code", "t3code-dev"]) {
+      expect(readPairingAppLink(appLink.replace("fcode:", `${scheme}:`))).toBe(pairingUrl);
+    }
+    expect(readPairingAppLink("fcode://pair")).toBeNull();
     expect(readPairingAppLink(appLink.replace("//pair?", "//pair/other?"))).toBeNull();
     expect(
-      readPairingAppLink(`t3code://threads?pairingUrl=${encodeURIComponent(pairingUrl)}`),
+      readPairingAppLink(`fcode://threads?pairingUrl=${encodeURIComponent(pairingUrl)}`),
     ).toBeNull();
     expect(
       readPairingAppLink(`https://pair?pairingUrl=${encodeURIComponent(pairingUrl)}`),

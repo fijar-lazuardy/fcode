@@ -23,6 +23,8 @@ import {
   legacyThreadPullRequestKey,
 } from "../sourceControl/threadPullRequests.ts";
 import {
+  type UserInputAttachments,
+  type AgentTeamBrief,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ChatAttachment,
   CommandId,
@@ -32,7 +34,7 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
-  type NodeId,
+  NodeId,
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
@@ -59,6 +61,7 @@ import {
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
+  type OrchestrationV2TeamProgress,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2StoredEvent,
@@ -69,6 +72,7 @@ import {
   repositoryRewindCheckpoint,
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
+  type ProviderApprovalDecision,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
@@ -78,6 +82,7 @@ import {
   type ProviderSessionId,
   RunId,
   RuntimeMode,
+  RuntimeRequestId,
   ThreadLinkedPullRequest,
   ThreadId,
   TurnItemId,
@@ -187,6 +192,7 @@ import {
   applyToProjection,
   emptyProjection,
   threadShellFromProjection,
+  ProjectionStoreThreadNotFoundError,
   ProjectionStoreV2,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
@@ -227,7 +233,51 @@ import {
 } from "./ThreadForkService.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  TEAM_BRIEF_NO_TEAM_MESSAGE,
+  TEAM_PLAN_APPROVAL_QUESTION_ID,
+  TEAM_PLAN_APPROVED_MESSAGE,
+  TEAM_PLAN_APPROVE_OPTION_VALUE,
+  TEAM_PLAN_NO_PLAN_ERROR,
+  TEAM_PLAN_ONLY_USER_ERROR,
+  TEAM_PLAN_REQUEST_CHANGES_OPTION_VALUE,
+  TEAM_PLAN_REWOUND_ERROR,
+  formatTeamBriefForApproval,
+  formatTeamBriefForTask,
+  formatTeamPlanApprovedWithEditsMessage,
+  formatTeamPlanChangesRequestedMessage,
+  hasTeamBriefPlan,
+  hasUsableTeamBrief,
+  isAgentTeamRole,
+  isTeamBriefApproved,
+  latestActiveOrCompletedRunId,
+  normalizeTeamBriefContent,
+  parseTeamPlanApprovalAnswer,
+  teamBriefApprovalRefusal,
+  teamBriefContentEqual,
+  teamBriefRunIds,
+  threadAgentTeam,
+  type NormalizedTeamBriefContent,
+} from "./agentTeamBrief.ts";
+import {
+  AGENT_TEAM_REVIEW_UNFINISHED,
+  agentTeamReviewOutputSchema,
+  agentTeamReviewVerdict,
+  formatAgentTeamReviewVerdict,
+  isAgentTeamReviewRun,
+} from "./agentTeamReview.ts";
+import {
+  currentTeamPiece,
+  TEAM_STEP_SKIP_ONLY_USER_ERROR,
+  loadTeamDelegationRefusal,
+  loadTeamProgress,
+  teamReviewWaitsRefusal,
+  teamStepSkipChange,
+  teamStepSkipRefusal,
+} from "./agentTeamFlow.ts";
+import { UserOnlyRequestAnswerAllowed } from "./UserOnlyRequestAnswer.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -361,6 +411,19 @@ export class OrchestratorRuntimeModeAboveCeilingError extends Schema.TaggedError
   }
 }
 
+export class OrchestratorTeamDelegationRefusedError extends Schema.TaggedError<OrchestratorTeamDelegationRefusedError>()(
+  "OrchestratorTeamDelegationRefusedError",
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export class OrchestratorCommandPreviouslyRejectedError extends Schema.TaggedError<OrchestratorCommandPreviouslyRejectedError>()(
   "OrchestratorCommandPreviouslyRejectedError",
   {
@@ -401,6 +464,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorTeamDelegationRefusedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -476,6 +540,10 @@ export interface OrchestratorV2Shape {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
   }) => Effect.Effect<OrchestrationV2TurnItem | null, OrchestratorV2Error>;
+  /** Where the work of the team a thread leads stands. Reads only. */
+  readonly getTeamProgress: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2TeamProgress, OrchestratorV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
@@ -691,6 +759,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "subagent.stop":
     case "run.interrupt":
     case "run.output.submit":
+    case "team_brief.set":
+    case "team_brief.answer":
+    case "team_step.set_skipped":
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
@@ -792,7 +863,7 @@ const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
-  "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
+  "fcode could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
 function withoutPreparationResult(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>,
@@ -975,18 +1046,31 @@ function delegatedCompletionWakeDetail(
   return taskIds
     .map((taskId) => {
       const task = tasks.find((candidate) => candidate.id === taskId);
+      // Ahead of the reviewer's text and never dropped for its size.
+      const verdict =
+        task?.reviewVerdict !== undefined
+          ? formatAgentTeamReviewVerdict(task.reviewVerdict)
+          : task?.role === "review" &&
+              task.briefRevisionId !== undefined &&
+              task.status !== "completed"
+            ? AGENT_TEAM_REVIEW_UNFINISHED
+            : undefined;
       // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
       const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
       const label = `Delegated task ${taskId}${task?.title == null ? "" : ` (${task.title})`}${thread}${task === undefined ? " reached a terminal state" : ` [${task.status}]`}`;
+      const heading = verdict === undefined ? `${label}:` : `${label}:\n${verdict}\n`;
       if (task?.result != null) {
-        const detail = `${label}:\n${task.result}`;
+        const detail = `${heading}\n${task.result}`;
         const bytes = Buffer.byteLength(detail);
         if (bytes <= remainingBytes) {
           remainingBytes -= bytes;
           return detail;
         }
       }
-      return `${label}. Use task_status with taskId ${taskId} to read the result.`;
+      const readResult = `Use task_status with taskId ${taskId} to read the result.`;
+      if (verdict === undefined) return `${label}. ${readResult}`;
+      remainingBytes -= Buffer.byteLength(heading);
+      return `${heading}\n${readResult}`;
     })
     .join("\n\n");
 }
@@ -4134,6 +4218,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
       interactionMode: command.interactionMode,
+      ...(command.agentTeamId == null ? {} : { agentTeamId: command.agentTeamId }),
       branch: command.branch,
       worktreePath: command.worktreePath,
       activeProviderThreadId: null,
@@ -4493,7 +4578,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
-    const thread = yield* projectionStore.getThread(command.threadId).pipe(
+    let thread = yield* projectionStore.getThread(command.threadId).pipe(
       Effect.mapError(
         (cause) =>
           new OrchestratorProjectionError({
@@ -4797,6 +4882,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           effects,
         );
       }
+      // Cancelling a team plan approval request emits thread.metadata-updated; keep that change.
+      const latestThreadEvent = (yield* Ref.get(events)).findLast(
+        (event) => event.type === "thread.metadata-updated" && event.threadId === command.threadId,
+      );
+      if (latestThreadEvent?.type === "thread.metadata-updated") {
+        thread = latestThreadEvent.payload;
+      }
       for (const run of automaticQueuedRuns) {
         yield* dispatchQueuedRunCancel(
           {
@@ -5051,6 +5143,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    const teamChanged =
+      command.type === "thread.metadata.update" &&
+      command.agentTeamId !== undefined &&
+      command.agentTeamId !== (thread.agentTeamId ?? null);
+    const pendingBriefRequestId =
+      command.type === "thread.archive" || teamChanged
+        ? thread.teamBrief?.pendingApprovalRequestId
+        : undefined;
+    if (pendingBriefRequestId !== undefined) {
+      const pendingRequest = yield* projectionStore
+        .getRuntimeRequest(command.threadId, pendingBriefRequestId)
+        .pipe(mapDispatchError(command));
+      if (pendingRequest?.status === "pending") {
+        yield* dispatchRuntimeRequestRespond(
+          {
+            type: "runtime-request.respond",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: pendingRequest.id,
+            decision: "cancel",
+          },
+          events,
+          effects,
+        );
+        // Cancelling a team plan approval request emits thread.metadata-updated; keep that change.
+        const latestThreadEvent = (yield* Ref.get(events)).findLast(
+          (event) =>
+            event.type === "thread.metadata-updated" && event.threadId === command.threadId,
+        );
+        if (latestThreadEvent?.type === "thread.metadata-updated") {
+          thread = latestThreadEvent.payload;
+        }
+      }
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -5219,6 +5345,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.agentTeamId === undefined ? {} : { agentTeamId: command.agentTeamId }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -10059,6 +10186,774 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  const isTeamBriefApprovalItem = (
+    item: OrchestrationV2TurnItem | undefined,
+  ): item is Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }> =>
+    item?.type === "user_input_request" &&
+    item.questions.length === 1 &&
+    item.questions[0]?.id === TEAM_PLAN_APPROVAL_QUESTION_ID;
+
+  const getPendingTeamBriefRequestContext = Effect.fn(
+    "orchestrationV2.getPendingTeamBriefRequestContext",
+  )(function* (
+    command: OrchestrationV2ServerCommand,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId | undefined,
+  ) {
+    if (requestId === undefined) {
+      return {
+        request: undefined,
+        node: undefined,
+        item: undefined,
+        runRolledBack: false,
+      };
+    }
+    const context = yield* projectionStore
+      .getRuntimeResponseContext(threadId, requestId)
+      .pipe(mapDispatchError(command));
+    const questionRunId = context.item?.runId ?? context.node?.runId ?? null;
+    const questionRun =
+      questionRunId === null
+        ? undefined
+        : yield* projectionStore.getRun(threadId, questionRunId).pipe(mapDispatchError(command));
+    return {
+      request: context.request,
+      node: context.node,
+      item: context.item,
+      runRolledBack: questionRun?.status === "rolled_back",
+    };
+  });
+
+  const cancelPendingTeamBriefRequest = Effect.fn("orchestrationV2.cancelPendingTeamBriefRequest")(
+    function* (input: {
+      readonly command: OrchestrationV2ServerCommand;
+      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly threadId: ThreadId;
+      readonly requestId: RuntimeRequestId;
+      readonly now: DateTime.Utc;
+    }) {
+      const context = yield* projectionStore
+        .getRuntimeResponseContext(input.threadId, input.requestId)
+        .pipe(mapDispatchError(input.command));
+      const runtimeRequest = context.request;
+      if (runtimeRequest === undefined || runtimeRequest.status !== "pending") return;
+      const emitEvent = emit(input.events, input.command);
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: input.threadId,
+        ...(context.node?.runId == null ? {} : { runId: context.node.runId }),
+        nodeId: runtimeRequest.nodeId,
+        occurredAt: input.now,
+        payload: {
+          ...runtimeRequest,
+          status: "cancelled",
+          decision: "cancel",
+          resolvedAt: input.now,
+        },
+      });
+      if (context.node !== undefined) {
+        yield* emitEvent({
+          type: "node.updated",
+          threadId: input.threadId,
+          ...(context.node.runId === null ? {} : { runId: context.node.runId }),
+          nodeId: context.node.id,
+          occurredAt: input.now,
+          payload: { ...context.node, status: "cancelled", completedAt: input.now },
+        });
+      }
+      if (context.item !== undefined) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: input.threadId,
+          ...(context.item.runId === null ? {} : { runId: context.item.runId }),
+          ...(context.item.nodeId === null ? {} : { nodeId: context.item.nodeId }),
+          occurredAt: input.now,
+          payload: {
+            ...context.item,
+            status: "cancelled",
+            completedAt: input.now,
+            updatedAt: input.now,
+          },
+        });
+      }
+    },
+  );
+
+  const openPendingTeamBriefRequest = Effect.fn("orchestrationV2.openPendingTeamBriefRequest")(
+    function* (input: {
+      readonly command: OrchestrationV2ServerCommand;
+      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly thread: OrchestrationV2AppThread;
+      readonly brief: AgentTeamBrief;
+      readonly runId: RunId | null;
+      readonly now: DateTime.Utc;
+    }) {
+      const requestId = RuntimeRequestId.make(`team-brief-approval:${yield* randomUuidV4}`);
+      const nodeId = NodeId.make(`node:${requestId}`);
+      const turnItemId = TurnItemId.make(`turn-item:${requestId}`);
+      const runIdField = input.runId === null ? {} : { runId: input.runId };
+      const emitEvent = emit(input.events, input.command);
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: input.thread.id,
+        ...runIdField,
+        nodeId,
+        occurredAt: input.now,
+        payload: {
+          id: nodeId,
+          threadId: input.thread.id,
+          runId: input.runId,
+          parentNodeId: null,
+          rootNodeId: nodeId,
+          kind: "user_input_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          runtimeRequestId: requestId,
+          checkpointScopeId: null,
+          startedAt: input.now,
+          completedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: input.thread.id,
+        ...runIdField,
+        nodeId,
+        occurredAt: input.now,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          userOnly: true,
+          createdAt: input.now,
+          resolvedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: input.thread.id,
+        ...runIdField,
+        nodeId,
+        occurredAt: input.now,
+        payload: {
+          id: turnItemId,
+          threadId: input.thread.id,
+          runId: input.runId,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "waiting",
+          title: "Team plan approval",
+          startedAt: input.now,
+          completedAt: null,
+          updatedAt: input.now,
+          type: "user_input_request",
+          requestId,
+          responseMode: "message",
+          questions: [
+            {
+              id: TEAM_PLAN_APPROVAL_QUESTION_ID,
+              header: "Plan approval",
+              question: formatTeamBriefForApproval(input.brief),
+              allowCustomAnswer: true,
+              options: [
+                {
+                  value: TEAM_PLAN_APPROVE_OPTION_VALUE,
+                  label: "Approve plan",
+                  description: "Allow the team to start work that changes files.",
+                },
+                {
+                  value: TEAM_PLAN_REQUEST_CHANGES_OPTION_VALUE,
+                  label: "Request changes",
+                  description: "Ask the lead to revise the brief before changing files.",
+                },
+              ],
+            },
+          ],
+        },
+      });
+      return requestId;
+    },
+  );
+
+  const dispatchMessageWake = Effect.fn("orchestrationV2.dispatchMessageWake")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly attachments: ReadonlyArray<ChatAttachment>;
+    /** "mcp" when an agent wrote it in the user's place. */
+    readonly creationSource?: "server" | "mcp";
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+  }) {
+    let dispatchMode: Extract<
+      OrchestrationV2Command,
+      { type: "message.dispatch" }
+    >["dispatchMode"] = {
+      type: "queue_after_active",
+    };
+    const {
+      run: activeRun,
+      providerThread: activeProviderThread,
+      providerTurn: activeProviderTurn,
+    } = yield* projectionStore
+      .getRunningTurnContext(input.threadId)
+      .pipe(mapDispatchError(input.command));
+    if (activeRun && activeProviderTurn && activeProviderThread?.providerSessionId) {
+      const activeSession = yield* providerSessions
+        .get(activeProviderThread.providerSessionId)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestratorDispatchError({
+                commandId: input.command.commandId,
+                commandType: input.command.type,
+                cause,
+              }),
+          ),
+        );
+      if (
+        Option.isSome(activeSession) &&
+        activeSession.value.providerSession.capabilities.turns.supportsActiveSteering
+      ) {
+        dispatchMode = { type: "steer_active", targetRunId: activeRun.id };
+      }
+    }
+    const answer = {
+      type: "message.dispatch" as const,
+      commandId: input.command.commandId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+      text: input.text,
+      attachments: [...input.attachments],
+      createdBy: "user" as const,
+      creationSource: input.creationSource ?? ("server" as const),
+      dispatchMode,
+    };
+    yield* dispatchMessage(answer, input.events, input.effects);
+    return yield* recordSubagentFollowup(answer, input.events).pipe(mapDispatchError(answer));
+  });
+
+  const applyTeamBriefDecision = Effect.fn("orchestrationV2.applyTeamBriefDecision")(
+    function* (input: {
+      readonly command: OrchestrationV2ServerCommand;
+      readonly thread: OrchestrationV2AppThread;
+      readonly brief: AgentTeamBrief;
+      readonly decision: "approve" | "request_changes";
+      readonly feedback: string | undefined;
+      readonly editedBrief?: NormalizedTeamBriefContent | undefined;
+      readonly requestToResolve?:
+        | {
+            readonly request: OrchestrationV2ThreadProjection["runtimeRequests"][number];
+            readonly node: OrchestrationV2ExecutionNode | undefined;
+            readonly item: OrchestrationV2TurnItem | undefined;
+            readonly requestDecision?: ProviderApprovalDecision | undefined;
+            readonly answers: Readonly<Record<string, string | ReadonlyArray<string>>>;
+            readonly attachmentsByQuestionId?: UserInputAttachments | undefined;
+          }
+        | undefined;
+      readonly messageId: MessageId;
+      readonly attachments: ReadonlyArray<ChatAttachment>;
+      readonly now: DateTime.Utc;
+      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    }) {
+      if (input.decision === "approve" && !hasTeamBriefPlan(input.editedBrief ?? input.brief)) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: input.command.commandId,
+          threadId: input.thread.id,
+          reason: TEAM_PLAN_NO_PLAN_ERROR,
+        });
+      }
+      const { runs } = yield* projectionStore
+        .getThreadRecords(input.thread.id, ["runs"])
+        .pipe(mapDispatchError(input.command));
+      const afterRunId = latestActiveOrCompletedRunId(runs);
+      if (input.decision === "approve" && afterRunId === null) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: input.command.commandId,
+          threadId: input.thread.id,
+          reason: TEAM_PLAN_REWOUND_ERROR,
+        });
+      }
+      const trimmedFeedback =
+        input.feedback !== undefined && input.feedback.trim().length > 0
+          ? input.feedback.trim()
+          : undefined;
+      const baseBrief: AgentTeamBrief =
+        input.editedBrief !== undefined
+          ? {
+              revisionId: yield* randomUuidV4,
+              goal: input.editedBrief.goal,
+              doneWhen: [...input.editedBrief.doneWhen],
+              ...(input.editedBrief.limits === undefined
+                ? {}
+                : { limits: input.editedBrief.limits }),
+              ...(input.editedBrief.plan === undefined ? {} : { plan: input.editedBrief.plan }),
+              updatedAt: DateTime.formatIso(input.now),
+            }
+          : (() => {
+              const {
+                pendingApprovalRequestId: _cleared,
+                decision: _previousDecision,
+                ...rest
+              } = input.brief;
+              return rest;
+            })();
+      const teamBrief: AgentTeamBrief = {
+        ...baseBrief,
+        decision: {
+          revisionId: baseBrief.revisionId,
+          status: input.decision === "approve" ? "approved" : "changes_requested",
+          ...(trimmedFeedback === undefined ? {} : { feedback: trimmedFeedback }),
+          decidedAt: DateTime.formatIso(input.now),
+          teamId: input.thread.agentTeamId ?? "",
+          afterRunId,
+        },
+      };
+      const emitEvent = emit(input.events, input.command);
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: input.thread.id,
+        providerInstanceId: input.thread.providerInstanceId,
+        occurredAt: input.now,
+        payload: { ...input.thread, teamBrief, updatedAt: input.now },
+      });
+      const resolved = input.requestToResolve;
+      if (resolved !== undefined) {
+        yield* emitEvent({
+          type: "runtime-request.updated",
+          threadId: input.thread.id,
+          ...(resolved.node?.runId == null ? {} : { runId: resolved.node.runId }),
+          nodeId: resolved.request.nodeId,
+          occurredAt: input.now,
+          payload: {
+            ...resolved.request,
+            status: "resolved",
+            resolvedAt: input.now,
+            ...(resolved.requestDecision === undefined
+              ? {}
+              : { decision: resolved.requestDecision }),
+            answers: resolved.answers,
+          },
+        });
+        if (resolved.node !== undefined) {
+          yield* emitEvent({
+            type: "node.updated",
+            threadId: input.thread.id,
+            ...(resolved.node.runId === null ? {} : { runId: resolved.node.runId }),
+            nodeId: resolved.node.id,
+            occurredAt: input.now,
+            payload: { ...resolved.node, status: "completed", completedAt: input.now },
+          });
+        }
+        if (resolved.item !== undefined) {
+          yield* emitEvent({
+            type: "turn-item.updated",
+            threadId: input.thread.id,
+            ...(resolved.item.runId === null ? {} : { runId: resolved.item.runId }),
+            ...(resolved.item.nodeId === null ? {} : { nodeId: resolved.item.nodeId }),
+            occurredAt: input.now,
+            payload: {
+              ...resolved.item,
+              ...(resolved.item.type === "user_input_request"
+                ? {
+                    questionAnswer: {
+                      requestId: resolved.request.id,
+                      answers: resolved.answers,
+                      attachmentsByQuestionId: resolved.attachmentsByQuestionId ?? {},
+                      questionTextById: Object.fromEntries(
+                        resolved.item.questions.map((question) => [question.id, question.question]),
+                      ),
+                    },
+                  }
+                : {}),
+              status: "completed",
+              completedAt: input.now,
+              updatedAt: input.now,
+            },
+          });
+        }
+      }
+      const wakeText =
+        input.decision === "approve"
+          ? input.editedBrief !== undefined
+            ? formatTeamPlanApprovedWithEditsMessage(teamBrief)
+            : TEAM_PLAN_APPROVED_MESSAGE
+          : formatTeamPlanChangesRequestedMessage(trimmedFeedback);
+      yield* dispatchMessageWake({
+        command: input.command,
+        threadId: input.thread.id,
+        messageId: input.messageId,
+        text: wakeText,
+        attachments: input.attachments,
+        events: input.events,
+        effects: input.effects,
+      });
+    },
+  );
+
+  const dispatchTeamBriefSet = Effect.fn("orchestrationV2.dispatch.teamBriefSet")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "team_brief.set" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, [])
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    const thread = projection.thread;
+    if (thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const team = threadAgentTeam(settings, thread);
+    if (team === undefined) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: TEAM_BRIEF_NO_TEAM_MESSAGE,
+      });
+    }
+    const next = normalizeTeamBriefContent(command);
+    const existing = thread.teamBrief;
+    const pendingContext = yield* getPendingTeamBriefRequestContext(
+      command,
+      command.threadId,
+      existing?.pendingApprovalRequestId,
+    );
+    const existingPendingRequest = pendingContext.request;
+    const hasLivePendingQuestion =
+      existingPendingRequest?.status === "pending" && !pendingContext.runRolledBack;
+    const now = yield* DateTime.now;
+    if (existing != null && teamBriefContentEqual(existing, next)) {
+      if (!team.planApproval || !hasTeamBriefPlan(existing)) {
+        if (!team.planApproval && existingPendingRequest?.status === "pending") {
+          yield* cancelPendingTeamBriefRequest({
+            command,
+            events,
+            threadId: command.threadId,
+            requestId: existingPendingRequest.id,
+            now,
+          });
+          const { pendingApprovalRequestId: _cleared, ...rest } = existing;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.metadata-updated",
+            threadId: command.threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: { ...thread, teamBrief: rest, updatedAt: now },
+          });
+        }
+        return;
+      }
+      const briefRunIds = teamBriefRunIds(existing);
+      const briefRuns =
+        briefRunIds.length === 0
+          ? []
+          : (yield* projectionStore
+              .getThreadRecords(command.threadId, ["runs"], { runIds: briefRunIds })
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+                ),
+              )).runs;
+      if (isTeamBriefApproved(existing, thread.agentTeamId, briefRuns) || hasLivePendingQuestion) {
+        return;
+      }
+      if (existingPendingRequest?.status === "pending") {
+        yield* cancelPendingTeamBriefRequest({
+          command,
+          events,
+          threadId: command.threadId,
+          requestId: existingPendingRequest.id,
+          now,
+        });
+      }
+      const { runs } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"])
+        .pipe(mapDispatchError(command));
+      const pendingApprovalRequestId = yield* openPendingTeamBriefRequest({
+        command,
+        events,
+        thread,
+        brief: existing,
+        runId: latestActiveOrCompletedRunId(runs),
+        now,
+      });
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...thread,
+          teamBrief: { ...existing, pendingApprovalRequestId },
+          updatedAt: now,
+        },
+      });
+      return;
+    }
+    if (existingPendingRequest?.status === "pending") {
+      yield* cancelPendingTeamBriefRequest({
+        command,
+        events,
+        threadId: command.threadId,
+        requestId: existingPendingRequest.id,
+        now,
+      });
+    }
+    const nextBriefBase: AgentTeamBrief = {
+      revisionId: yield* randomUuidV4,
+      goal: next.goal,
+      doneWhen: [...next.doneWhen],
+      ...(next.limits === undefined ? {} : { limits: next.limits }),
+      ...(next.plan === undefined ? {} : { plan: next.plan }),
+      updatedAt: DateTime.formatIso(now),
+    };
+    const pendingApprovalRequestId =
+      team.planApproval && hasTeamBriefPlan(nextBriefBase)
+        ? yield* openPendingTeamBriefRequest({
+            command,
+            events,
+            thread,
+            brief: nextBriefBase,
+            runId: latestActiveOrCompletedRunId(
+              (yield* projectionStore
+                .getThreadRecords(command.threadId, ["runs"])
+                .pipe(mapDispatchError(command))).runs,
+            ),
+            now,
+          })
+        : undefined;
+    const teamBrief: AgentTeamBrief =
+      pendingApprovalRequestId === undefined
+        ? nextBriefBase
+        : { ...nextBriefBase, pendingApprovalRequestId };
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, teamBrief, updatedAt: now },
+    });
+  });
+
+  const dispatchTeamBriefAnswer = Effect.fn("orchestrationV2.dispatch.teamBriefAnswer")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "team_brief.answer" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    if (!(yield* UserOnlyRequestAnswerAllowed)) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: TEAM_PLAN_ONLY_USER_ERROR,
+      });
+    }
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (thread.archivedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is archived.`,
+      });
+    }
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (
+      !resolveProjectProviderInstanceEnabled(settings, thread.projectId, thread.providerInstanceId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The provider for this project is disabled.",
+      });
+    }
+    const brief = thread.teamBrief;
+    if (brief == null) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: "There is no current team brief to answer.",
+      });
+    }
+    if (brief.revisionId !== command.revisionId) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason:
+          "The team brief changed before your answer was submitted. Review the latest brief and try again.",
+      });
+    }
+    const pendingContext = yield* getPendingTeamBriefRequestContext(
+      command,
+      command.threadId,
+      brief.pendingApprovalRequestId,
+    );
+    if (pendingContext.request?.status === "pending" && pendingContext.runRolledBack) {
+      return yield* new OrchestratorTeamDelegationRefusedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: TEAM_PLAN_REWOUND_ERROR,
+      });
+    }
+    const trimmedFeedback =
+      command.feedback !== undefined && command.feedback.trim().length > 0
+        ? command.feedback.trim()
+        : undefined;
+    const now = yield* DateTime.now;
+    const answers = {
+      [TEAM_PLAN_APPROVAL_QUESTION_ID]:
+        command.decision === "approve"
+          ? TEAM_PLAN_APPROVE_OPTION_VALUE
+          : (trimmedFeedback ?? TEAM_PLAN_REQUEST_CHANGES_OPTION_VALUE),
+    };
+    yield* applyTeamBriefDecision({
+      command,
+      thread,
+      brief,
+      decision: command.decision,
+      feedback: trimmedFeedback,
+      editedBrief:
+        command.brief === undefined ? undefined : normalizeTeamBriefContent(command.brief),
+      requestToResolve:
+        pendingContext?.request?.status === "pending"
+          ? {
+              request: pendingContext.request,
+              node: pendingContext.node,
+              item: pendingContext.item,
+              answers,
+            }
+          : undefined,
+      messageId: MessageId.make(`team-brief-answer:${command.commandId}`),
+      attachments: [],
+      now,
+      events,
+      effects,
+    });
+  });
+
+  const dispatchTeamStepSetSkipped = Effect.fn("orchestrationV2.dispatch.teamStepSetSkipped")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "team_step.set_skipped" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      if (!(yield* UserOnlyRequestAnswerAllowed)) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          reason: TEAM_STEP_SKIP_ONLY_USER_ERROR,
+        });
+      }
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (thread.deletedAt !== null || thread.archivedAt !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} is ${thread.deletedAt !== null ? "deleted" : "archived"}.`,
+        });
+      }
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, thread);
+      // Undoing is never refused for the team: a stored skip must always have a way out.
+      const refusal = command.skipped ? teamStepSkipRefusal(team, command.step) : undefined;
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          reason: refusal,
+        });
+      }
+      const stored = thread.teamSkips ?? [];
+      if (!command.skipped && !stored.some((skip) => skip.step === command.step)) return;
+      const history = yield* projectionStore
+        .getTeamHistory(command.threadId)
+        .pipe(mapDispatchError(command));
+      const piece =
+        team === undefined
+          ? undefined
+          : currentTeamPiece(
+              {
+                team,
+                thread,
+                tasks: yield* projectionStore
+                  .getTeamTasks(command.threadId)
+                  .pipe(mapDispatchError(command)),
+              },
+              history,
+            );
+      const change = teamStepSkipChange(
+        { thread, piece, step: command.step, skipped: command.skipped },
+        history,
+      );
+      if (change === undefined) return;
+      const now = yield* DateTime.now;
+      let teamSkips = change.kept;
+      if (change.add) {
+        teamSkips = [
+          ...teamSkips,
+          {
+            step: command.step,
+            teamId: thread.agentTeamId ?? "",
+            afterRunId: latestActiveOrCompletedRunId(
+              (yield* projectionStore
+                .getThreadRecords(command.threadId, ["runs"])
+                .pipe(mapDispatchError(command))).runs,
+            ),
+            skippedAt: DateTime.formatIso(now),
+          },
+        ];
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, teamSkips, updatedAt: now },
+      });
+    },
+  );
+
   const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
@@ -10107,6 +11002,144 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, parentProjection.thread);
+      let teamBrief: AgentTeamBrief | undefined;
+      if (team !== undefined) {
+        if (team.planApproval && command.access !== "read-only") {
+          const brief = parentProjection.thread.teamBrief;
+          const briefRunIds = teamBriefRunIds(brief);
+          const briefRuns =
+            briefRunIds.length === 0
+              ? []
+              : (yield* projectionStore
+                  .getThreadRecords(command.parentThreadId, ["runs"], { runIds: briefRunIds })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestratorProjectionError({
+                          threadId: command.parentThreadId,
+                          cause,
+                        }),
+                    ),
+                  )).runs;
+          const pendingContext =
+            brief?.pendingApprovalRequestId === undefined
+              ? undefined
+              : yield* getPendingTeamBriefRequestContext(
+                  command,
+                  command.parentThreadId,
+                  brief.pendingApprovalRequestId,
+                );
+          const pendingQuestionStillOpen =
+            pendingContext === undefined
+              ? undefined
+              : pendingContext.request?.status === "pending" && !pendingContext.runRolledBack;
+          const refusal = teamBriefApprovalRefusal(
+            brief,
+            parentProjection.thread.agentTeamId,
+            briefRuns,
+            pendingQuestionStillOpen,
+          );
+          if (refusal !== undefined) {
+            return yield* new OrchestratorTeamDelegationRefusedError({
+              commandId: command.commandId,
+              threadId: command.parentThreadId,
+              reason: refusal,
+            });
+          }
+        }
+        const teamRole = isAgentTeamRole(command.role);
+        if (teamRole) {
+          if (!hasUsableTeamBrief(parentProjection.thread.teamBrief)) {
+            return yield* new OrchestratorTeamDelegationRefusedError({
+              commandId: command.commandId,
+              threadId: command.parentThreadId,
+              reason: `Record the team brief before delegating to the "${command.role}" role. Call team_brief with a goal and at least one doneWhen check first.`,
+            });
+          }
+          teamBrief = parentProjection.thread.teamBrief;
+        }
+        const tasks = yield* projectionStore
+          .getTeamTasks(command.parentThreadId)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+            ),
+          );
+        const flowRefusal = yield* loadTeamDelegationRefusal(
+          {
+            team,
+            thread: parentProjection.thread,
+            tasks,
+            role: command.role,
+            writable: command.access !== "read-only",
+          },
+          projectionStore.getTeamHistory(command.parentThreadId),
+        ).pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+          ),
+        );
+        if (flowRefusal !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: flowRefusal,
+          });
+        }
+        // A follow-up is a second row for the same child, and a deleted child never settles its row.
+        const runningChildren = new Set<ThreadId>();
+        let writer: { readonly id: NodeId; readonly title: string } | undefined;
+        for (const subagent of tasks) {
+          const { childThreadId } = subagent;
+          if (
+            childThreadId === null ||
+            runningChildren.has(childThreadId) ||
+            !isOrchestrationV2WorkActive(subagent.status)
+          ) {
+            continue;
+          }
+          const child = yield* projectionStore
+            .findThread(childThreadId)
+            .pipe(
+              Effect.mapError(
+                (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+              ),
+            );
+          if (child === null || child.deletedAt !== null) continue;
+          runningChildren.add(childThreadId);
+          if (child.access !== "read-only") writer ??= { id: subagent.id, title: child.title };
+        }
+        if (runningChildren.size >= team.maxParallel) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: `This team allows at most ${team.maxParallel} running children at once (${runningChildren.size} currently running). Wait for a child to finish or cancel one before delegating another.`,
+          });
+        }
+        if (command.access !== "read-only" && writer !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: `Only one child that can write may run at a time for this team (currently running: "${writer.title}", task ${writer.id}). Wait for it to finish or cancel it before starting another.`,
+          });
+        }
+        if (command.role === "review" && writer !== undefined) {
+          return yield* new OrchestratorTeamDelegationRefusedError({
+            commandId: command.commandId,
+            threadId: command.parentThreadId,
+            reason: teamReviewWaitsRefusal(writer),
+          });
+        }
+      }
+
+      const taskText =
+        teamBrief === undefined
+          ? command.task
+          : `${formatTeamBriefForTask(teamBrief)}\n\n${command.task}`;
+
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -10152,6 +11185,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
+        ...(command.access === undefined ? {} : { access: command.access }),
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
       };
       const task: OrchestrationV2Subagent = {
@@ -10166,8 +11200,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId,
         nativeTaskRef: null,
-        prompt: command.task,
+        prompt: taskText,
         title: command.title ?? null,
+        ...(command.role === undefined ? {} : { role: command.role }),
+        ...(teamBrief === undefined ? {} : { briefRevisionId: teamBrief.revisionId }),
+        access: command.access === "read-only" ? "read-only" : "write",
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -10216,7 +11253,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,
         childThreadId,
-        prompt: command.task,
+        prompt: taskText,
         result: null,
       };
       const emitEvent = emit(events, command);
@@ -10268,9 +11305,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: childThreadId,
         senderThreadId: command.parentThreadId,
         messageId: childMessageId,
-        text: command.task,
+        text: taskText,
         attachments: [],
         modelSelection: command.modelSelection,
+        ...(command.role === "review" && teamBrief !== undefined
+          ? { outputSchema: agentTeamReviewOutputSchema(teamBrief.doneWhen) }
+          : {}),
         dispatchMode:
           command.workspaceStrategy === undefined
             ? { type: "start_immediately" }
@@ -10423,6 +11463,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const owner = followUpOwnerRun(parent.runs);
     if (owner === null || owner.rootNodeId === null) return;
+    // The lead's own message to a finished writer is another round of work. The user's never is.
+    if (
+      command.createdBy !== "user" &&
+      command.notification === undefined &&
+      command.senderThreadId === parentThreadId &&
+      child.access !== "read-only"
+    ) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const team = threadAgentTeam(settings, parent.thread);
+      const refusal =
+        team === undefined
+          ? undefined
+          : yield* loadTeamDelegationRefusal(
+              {
+                team,
+                thread: parent.thread,
+                tasks: yield* projectionStore
+                  .getTeamTasks(parentThreadId)
+                  .pipe(mapDispatchError(command)),
+                role: original.role,
+                writable: true,
+              },
+              projectionStore.getTeamHistory(parentThreadId),
+            ).pipe(mapDispatchError(command));
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: parentThreadId,
+          reason: refusal,
+        });
+      }
+    }
     const ownerRecords = yield* projectionStore
       .getRunProviderRecords(parentThreadId, owner.id, owner.rootNodeId)
       .pipe(mapDispatchError(command));
@@ -10431,7 +11503,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const task: OrchestrationV2Subagent = {
       ...original,
-      createdBy: command.createdBy,
+      // Neither the lead nor the user asked for work that goes on by itself.
+      createdBy:
+        command.notification !== undefined || command.usageLimitContinuationOfRunId !== undefined
+          ? "system"
+          : command.createdBy,
       driver: adapter.driver,
       id: taskId,
       runId: owner.id,
@@ -10447,6 +11523,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       status: run.status === "queued" ? (run.queueHeld === true ? "idle" : "pending") : "running",
       progress: undefined,
       cancelledRunId: undefined,
+      // A follow-up is a conversation: only a delegated review is asked for a verdict.
+      briefRevisionId: undefined,
+      reviewVerdict: undefined,
       result: null,
       startedAt: now,
       completedAt: null,
@@ -10578,6 +11657,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is stopping.`,
       });
     }
+    // A follow-up is already running there, so refusing to record it would only hide it.
+    const settings = followsUp ? undefined : yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const team =
+      settings === undefined ? undefined : threadAgentTeam(settings, parentProjection.thread);
+    if (team !== undefined) {
+      const refusal = yield* loadTeamDelegationRefusal(
+        {
+          team,
+          thread: parentProjection.thread,
+          tasks: yield* projectionStore
+            .getTeamTasks(command.parentThreadId)
+            .pipe(mapDispatchError(command)),
+          role: command.role,
+          writable: true,
+        },
+        projectionStore.getTeamHistory(command.parentThreadId),
+      ).pipe(mapDispatchError(command));
+      if (refusal !== undefined) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.parentThreadId,
+          reason: refusal,
+        });
+      }
+    }
     const now = yield* DateTime.now;
     const taskNodeId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
@@ -10637,6 +11741,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
+        ...(command.role === undefined ? {} : { role: command.role }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -11615,6 +12720,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (
+        runtimeRequest.userOnly === true &&
+        command.decision !== "cancel" &&
+        !(yield* UserOnlyRequestAnswerAllowed)
+      ) {
+        return yield* new OrchestratorTeamDelegationRefusedError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          reason: TEAM_PLAN_ONLY_USER_ERROR,
+        });
+      }
+      if (
         command.feedback !== undefined &&
         (runtimeRequest.responseCapability.type !== "live" ||
           !runtimeRequest.responseCapability.supportsFeedback ||
@@ -11659,14 +12775,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       let answers = command.answers;
+      let decodedUserInputAnswers: Readonly<Record<string, string | ReadonlyArray<string>>> = {};
       if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
-        answers = Object.fromEntries(
+        decodedUserInputAnswers = Object.fromEntries(
           Object.entries(decoded).map(([questionId, answer]) => [
             questionId,
             typeof answer === "object" && "answers" in answer ? answer.answers : answer,
           ]),
         );
+        answers = decodedUserInputAnswers;
       }
 
       const approvalTurnItem = context.item;
@@ -11689,6 +12807,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const thread = yield* projectionStore
           .getThread(command.threadId)
           .pipe(mapDispatchError(command));
+        if (thread.deletedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Thread ${command.threadId} is deleted.`,
+          });
+        }
+        if (thread.archivedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Thread ${command.threadId} is archived.`,
+          });
+        }
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         if (
           !resolveProjectProviderInstanceEnabled(
@@ -11751,6 +12883,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "Enter an answer before sending.",
           });
         }
+        if (isTeamBriefApprovalItem(approvalTurnItem)) {
+          const brief = thread.teamBrief;
+          if (brief == null || brief.pendingApprovalRequestId !== command.requestId) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "This plan approval question is no longer current.",
+            });
+          }
+          const questionRunId = approvalTurnItem.runId ?? context.node?.runId ?? null;
+          if (questionRunId !== null) {
+            const questionRun = yield* projectionStore
+              .getRun(command.threadId, questionRunId)
+              .pipe(mapDispatchError(command));
+            if (questionRun?.status === "rolled_back") {
+              return yield* new OrchestratorTeamDelegationRefusedError({
+                commandId: command.commandId,
+                threadId: command.threadId,
+                reason: TEAM_PLAN_REWOUND_ERROR,
+              });
+            }
+          }
+          const parsed = parseTeamPlanApprovalAnswer(
+            decodedUserInputAnswers[TEAM_PLAN_APPROVAL_QUESTION_ID],
+          );
+          const now = yield* DateTime.now;
+          return yield* applyTeamBriefDecision({
+            command,
+            thread,
+            brief,
+            decision: parsed.decision,
+            feedback: parsed.feedback,
+            requestToResolve: {
+              request: runtimeRequest,
+              node: context.node,
+              item: approvalTurnItem,
+              ...(command.decision === undefined ? {} : { requestDecision: command.decision }),
+              answers: decodedUserInputAnswers,
+              ...(command.attachmentsByQuestionId === undefined
+                ? {}
+                : { attachmentsByQuestionId: command.attachmentsByQuestionId }),
+            },
+            messageId: MessageId.make(`async-answer:${command.requestId}`),
+            attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
+            now,
+            events,
+            effects,
+          });
+        }
       }
 
       const now = yield* DateTime.now;
@@ -11761,6 +12942,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
+        ...(answers !== undefined && (yield* UserOnlyRequestAnswerAllowed)
+          ? { answeredByUser: true }
+          : {}),
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
@@ -11898,53 +13082,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (runtimeRequest.responseCapability.type === "message") {
-        if (resolvedNodeStatus === "cancelled") return;
-        let dispatchMode: Extract<
-          OrchestrationV2Command,
-          { type: "message.dispatch" }
-        >["dispatchMode"] = {
-          type: "queue_after_active",
-        };
-        const {
-          run: activeRun,
-          providerThread: activeProviderThread,
-          providerTurn: activeProviderTurn,
-        } = yield* projectionStore
-          .getRunningTurnContext(command.threadId)
-          .pipe(mapDispatchError(command));
-        if (activeRun && activeProviderTurn && activeProviderThread?.providerSessionId) {
-          const activeSession = yield* providerSessions
-            .get(activeProviderThread.providerSessionId)
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause,
-                  }),
-              ),
-            );
-          if (
-            Option.isSome(activeSession) &&
-            activeSession.value.providerSession.capabilities.turns.supportsActiveSteering
-          ) {
-            dispatchMode = { type: "steer_active", targetRunId: activeRun.id };
+        if (isTeamBriefApprovalItem(approvalTurnItem)) {
+          const thread = yield* projectionStore
+            .getThread(command.threadId)
+            .pipe(mapDispatchError(command));
+          if (resolvedNodeStatus === "cancelled") {
+            if (thread.teamBrief?.pendingApprovalRequestId === command.requestId) {
+              const { pendingApprovalRequestId: _cleared, ...rest } = thread.teamBrief;
+              yield* emitEvent({
+                type: "thread.metadata-updated",
+                threadId: command.threadId,
+                providerInstanceId: thread.providerInstanceId,
+                occurredAt: now,
+                payload: { ...thread, teamBrief: rest, updatedAt: now },
+              });
+            }
+            return;
           }
         }
-        const answer = {
-          type: "message.dispatch" as const,
-          commandId: command.commandId,
+        if (resolvedNodeStatus === "cancelled") return;
+        return yield* dispatchMessageWake({
+          command,
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
-          createdBy: "user" as const,
-          creationSource: "server" as const,
-          dispatchMode,
-        };
-        yield* dispatchMessage(answer, events, effects);
-        return yield* recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));
+          // Only the user's own answer counts as the user stepping in on a team's work.
+          creationSource: (yield* UserOnlyRequestAnswerAllowed) ? "server" : "mcp",
+          events,
+          effects,
+        });
       }
       if (providerSessionId === null) return;
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
@@ -12521,7 +13688,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // The service picks the active run, but the run can end before this command is its turn. A
     // turn that completed without its result still owes it, and a later turn may give it.
-    const owes = run.status === "completed" && run.output === undefined;
+    // A reviewer may also correct a verdict it gave too early.
+    const owes =
+      run.status === "completed" && (run.output === undefined || isAgentTeamReviewRun(run));
     if (!isActiveRun(run) && !owes) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -15562,8 +16731,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const parentTurnItem = parentTask.turnItems.find(
         (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
       );
+      // All runs: a submission can be in an older one than `childControls` holds.
+      const reviewVerdict =
+        terminalStatus === "completed" && task.role === "review"
+          ? agentTeamReviewVerdict(
+              task,
+              (yield* projectionStore.getThreadRecords(childThreadId, ["runs"])).runs,
+            )
+          : undefined;
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
+        ...(reviewVerdict === undefined ? {} : { reviewVerdict }),
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
         result: result.text,
@@ -16246,7 +17424,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
-        yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
+        yield* recordSubagentFollowup(dispatched, events).pipe(
+          // A team's round limit refuses the send itself, and a retry may pass later.
+          Effect.mapError((cause) =>
+            cause._tag === "OrchestratorTeamDelegationRefusedError"
+              ? cause
+              : new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause,
+                }),
+          ),
+        );
         break;
       }
       case "notification.delivery.accept":
@@ -16409,6 +17598,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
+        break;
+      case "team_brief.set":
+        yield* dispatchTeamBriefSet(command, events);
+        break;
+      case "team_brief.answer":
+        yield* dispatchTeamBriefAnswer(command, events, effects);
+        break;
+      case "team_step.set_skipped":
+        yield* dispatchTeamStepSetSkipped(command, events);
         break;
       case "checkpoint.rollback":
         yield* dispatchCheckpointRollback(command, events, effects);
@@ -16600,6 +17798,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "subagent.stop" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
+          // An unchanged team brief emits no event and leaves the current revision intact.
+          command.type === "team_brief.set" ||
+          // Skipping twice, or undoing no skip, changes nothing.
+          command.type === "team_step.set_skipped" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -16613,7 +17815,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes the user can change; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorTeamDelegationRefusedError"
           ) {
             return yield* cause;
           }
@@ -17505,6 +18708,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .getTranscriptByteFloor(threadId, limit)
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
+    ),
+    getTeamProgress: Effect.fn("OrchestratorV2.getTeamProgress")(
+      function* (threadId) {
+        const thread = yield* projectionStore.getThread(threadId);
+        if (thread.deletedAt !== null) {
+          return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+        }
+        const team =
+          thread.agentTeamId == null
+            ? undefined
+            : threadAgentTeam(yield* serverSettings.getSettings.pipe(Effect.orDie), thread);
+        if (team === undefined) return { steps: [], rounds: null };
+        const tasks = yield* projectionStore.getTeamTasks(threadId);
+        const deletedChildren = new Set<ThreadId>();
+        for (const task of team.flow === "fixed" ? tasks : []) {
+          if (task.childThreadId === null || !isOrchestrationV2WorkActive(task.status)) continue;
+          const child = yield* projectionStore.findThread(task.childThreadId);
+          if (child === null || child.deletedAt !== null) deletedChildren.add(task.childThreadId);
+        }
+        return yield* loadTeamProgress(
+          { team, thread, tasks, archived: thread.archivedAt !== null, deletedChildren },
+          projectionStore.getTeamHistory(threadId),
+        );
+      },
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+        ),
     ),
     getTurnItem: Effect.fn("OrchestratorV2.getTurnItem")(function (input) {
       return projectionStore

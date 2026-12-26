@@ -61,6 +61,9 @@ func (a *App) projectOverridesSection(e *Env, id string, off func() bool) {
 	card().Children(func() {
 		a.projectModelRow(e, id, off)
 		divided(func() { a.projectModeRow(e, id, off) })
+		ui.Show(live(a, func() bool { return len(e.config.AgentTeams()) > 0 }), func() {
+			divided(func() { a.projectTeamRow(e, id, off) })
+		})
 	})
 	failure(&pg.defaultsErr)
 

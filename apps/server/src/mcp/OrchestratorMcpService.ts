@@ -1,4 +1,7 @@
 import {
+  type AgentTeam,
+  type ProviderDriverKind,
+  AgentTeamRole,
   CommandId,
   type RunId,
   idleCompactionOf,
@@ -23,6 +26,8 @@ import {
   type OrchestratorMcpCreatedThread,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpTeamBriefInput,
+  type OrchestratorMcpTeamBriefResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
@@ -136,7 +141,17 @@ import {
   resolveRuntimeMode,
   runtimeModeRank,
   taskPrompt,
+  taskTitle,
 } from "./delegatedTaskModes.ts";
+import {
+  hasTeamBriefPlan,
+  isTeamBriefApproved,
+  teamBriefApprovalRefusal,
+  teamBriefRunIds,
+  threadAgentTeam,
+} from "../orchestration-v2/agentTeamBrief.ts";
+import { agentTeamReviewVerdict } from "../orchestration-v2/agentTeamReview.ts";
+import { assignDelegatedTask, teamRoleAccess } from "./delegatedTaskTeam.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -169,6 +184,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly driver: ProviderDriverKind;
 }
 
 type TerminalTaskStatus = Extract<
@@ -181,6 +197,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
+  readonly teamBrief: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpTeamBriefInput,
+  ) => Effect.Effect<OrchestratorMcpTeamBriefResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
@@ -1834,6 +1854,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      driver: provider.driver,
     };
   });
 
@@ -1986,6 +2007,17 @@ const make = Effect.gen(function* () {
         : taskResultRun !== undefined && isTerminalTaskStatus(status)
           ? resultText(taskResultRun)
           : null;
+    // This can be read just before the task settles, and reading it ends the lead's wait.
+    const reviewVerdict =
+      task.reviewVerdict ??
+      (task.role === "review" && status === "completed"
+        ? agentTeamReviewVerdict(
+            task,
+            (yield* threadManagement
+              .getThreadRecords(task.childThreadId, ["runs"])
+              .pipe(Effect.mapError(threadManagementFailure))).runs,
+          )
+        : undefined);
     const resultTransfers = childControls.contextTransfers.filter(
       (transfer) =>
         transfer.type === "subagent_result" &&
@@ -2037,6 +2069,7 @@ const make = Effect.gen(function* () {
       options: modelSelection.options ?? [],
       summary: derivedResult,
       resultContextTransferId,
+      ...(reviewVerdict === undefined ? {} : { reviewVerdict }),
       latestTerminalRunId: terminalRun?.id ?? null,
       latestTerminalStatus:
         terminalStatus !== null && isTerminalTaskStatus(terminalStatus) ? terminalStatus : null,
@@ -2834,6 +2867,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
       const inherited = parent?.thread.modelSelection;
+      const team = parent === undefined ? undefined : threadAgentTeam(settings, parent.thread);
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
         parentThreadId: parent?.thread.id ?? null,
@@ -2849,6 +2883,27 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(team === undefined
+          ? {}
+          : {
+              team: {
+                name: team.name,
+                flow: team.flow,
+                roles: AgentTeamRole.literals.flatMap((role) => {
+                  const member = team.roles[role];
+                  return member === undefined
+                    ? []
+                    : [
+                        {
+                          role,
+                          providerInstanceId: member.modelSelection.instanceId,
+                          model: member.modelSelection.model,
+                          access: teamRoleAccess(role) ?? ("write" as const),
+                        },
+                      ];
+                }),
+              },
+            }),
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const enabledForCaller =
@@ -2910,6 +2965,73 @@ const make = Effect.gen(function* () {
         },
       };
     }),
+    teamBrief: Effect.fn("OrchestratorMcpService.teamBrief")(function* (callerScope, input) {
+      const { scope, parent } = yield* loadThreadCaller(callerScope, "team_brief");
+      const key = yield* requestKey(input.clientRequestId);
+      const commandId = stableCommandId({
+        scope,
+        requestKey: key,
+        operation: "team-brief",
+      });
+      const result = yield* threadManagement
+        .dispatch({
+          type: "team_brief.set",
+          commandId,
+          threadId: scope.thread.threadId,
+          goal: input.goal,
+          doneWhen: input.doneWhen,
+          ...(input.limits === undefined ? {} : { limits: input.limits }),
+          ...(input.plan === undefined ? {} : { plan: input.plan }),
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "OrchestratorTeamDelegationRefusedError"
+              ? failure("invalid_request", error.message)
+              : error._tag === "ThreadManagementProviderInstanceDisabledError"
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to record team brief: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+          ),
+        );
+      const briefEvent = result.storedEvents.find(
+        (stored) =>
+          stored.event.type === "thread.metadata-updated" && stored.event.payload.teamBrief != null,
+      );
+      const changed =
+        briefEvent?.event.type === "thread.metadata-updated" &&
+        briefEvent.event.payload.teamBrief != null;
+      const brief = changed
+        ? briefEvent.event.payload.teamBrief
+        : (yield* loadThreadRecords(scope.thread.threadId, [])).thread.teamBrief;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const team = threadAgentTeam(settings, parent.thread);
+      const prefix = changed ? "Team brief recorded." : "Team brief unchanged.";
+      let message: string;
+      if (team?.planApproval !== true) {
+        message = `${prefix} Team roles can now run.`;
+      } else if (!hasTeamBriefPlan(brief)) {
+        message = `${prefix} Read-only roles can run now. Work that changes files needs a plan in team_brief and the user's approval.`;
+      } else {
+        const briefRunIds = teamBriefRunIds(brief);
+        const briefRuns =
+          briefRunIds.length === 0
+            ? []
+            : (yield* loadThreadRecords(scope.thread.threadId, ["runs"], { runIds: briefRunIds }))
+                .runs;
+        message = isTeamBriefApproved(brief, parent.thread.agentTeamId, briefRuns)
+          ? `${prefix} The plan is approved, so work can continue.`
+          : `${prefix} The user was asked to approve the plan. End your turn and wait for the user's response before handing out work that changes files. Read-only roles can still run.`;
+      }
+      return {
+        revisionId: brief?.revisionId ?? "",
+        changed,
+        message,
+      };
+    }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const environmentId =
         input.target === undefined
@@ -2918,11 +3040,56 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        );
+        let team: AgentTeam | undefined;
+        if (Object.keys(settings.agentTeams).length > 0) {
+          const { thread } = yield* loadThreadRecords(scope.thread.threadId, []);
+          team = threadAgentTeam(settings, thread);
+          if (team?.planApproval === true) {
+            const brief = thread.teamBrief;
+            let refusal: string | undefined;
+            if (brief?.pendingApprovalRequestId !== undefined) {
+              const { runs, runtimeRequests, nodes } = yield* loadThreadRecords(
+                scope.thread.threadId,
+                ["runs", "runtimeRequests", "nodes"],
+              );
+              const request = runtimeRequests.find(
+                (entry) => entry.id === brief.pendingApprovalRequestId,
+              );
+              const node =
+                request === undefined
+                  ? undefined
+                  : nodes.find((entry) => entry.id === request.nodeId);
+              const pendingOpen =
+                request?.status === "pending" &&
+                !(
+                  node?.runId != null &&
+                  runs.some((run) => run.id === node.runId && run.status === "rolled_back")
+                );
+              refusal = teamBriefApprovalRefusal(brief, thread.agentTeamId, runs, pendingOpen);
+            } else {
+              const briefRunIds = teamBriefRunIds(brief);
+              const briefRuns =
+                briefRunIds.length === 0
+                  ? []
+                  : (yield* loadThreadRecords(scope.thread.threadId, ["runs"], {
+                      runIds: briefRunIds,
+                    })).runs;
+              refusal = teamBriefApprovalRefusal(brief, thread.agentTeamId, briefRuns);
+            }
+            if (refusal !== undefined) {
+              return yield* failure("invalid_request", refusal);
+            }
+          }
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
-          target: { ...input.target, environmentId },
-        });
+        const { taskId } = yield* remoteDelegation.delegate(
+          scope,
+          { ...input, target: { ...input.target, environmentId } },
+          team,
+        );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
@@ -2958,9 +3125,13 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const assignment = assignDelegatedTask(threadAgentTeam(settings, parent.thread), input);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: assignment.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3043,11 +3214,13 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
-              ...(input.title === undefined ? {} : { title: input.title }),
+              task: taskPrompt(input, { ...assignment, driver: target.driver }),
+              title: input.title ?? taskTitle(input.task),
+              ...(input.role === undefined ? {} : { role: input.role }),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
+              ...(assignment.access === undefined ? {} : { access: assignment.access }),
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
@@ -3058,10 +3231,12 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
+                  : error._tag === "OrchestratorTeamDelegationRefusedError"
+                    ? failure("invalid_request", error.message)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
               ),
             );
           const taskEvent = result.storedEvents.find(
@@ -3784,10 +3959,12 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             isThreadManagementError(error)
               ? threadManagementFailure(error)
-              : failure(
-                  "orchestration_error",
-                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                ),
+              : error._tag === "OrchestratorTeamDelegationRefusedError"
+                ? failure("invalid_request", error.message)
+                : failure(
+                    "orchestration_error",
+                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
           ),
         );
       return {

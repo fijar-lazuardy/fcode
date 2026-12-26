@@ -58,6 +58,17 @@ describe("WebSocket RPC contracts", () => {
       ),
     ).toBe(true);
     expect(
+      Exit.isFailure(
+        decode({
+          type: "team_brief.answer",
+          commandId: "forged-brief-answer",
+          threadId: "thread-1",
+          revisionId: "rev-1",
+          decision: "approve",
+        }),
+      ),
+    ).toBe(true);
+    expect(
       Exit.isSuccess(
         decode({
           type: "checkpoint.rollback",

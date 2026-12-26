@@ -128,7 +128,7 @@ func TestDraftRanges(t *testing.T) {
 		if r.Weight != 0 {
 			bold[s] = true
 		}
-		if r.Color == pal.subtle {
+		if r.Color == pal.subtle() {
 			muted[s] = true
 		}
 	}

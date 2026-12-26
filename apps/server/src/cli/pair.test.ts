@@ -296,10 +296,7 @@ describe("t3 pair", () => {
         const token = /#token=([A-Z2-9]+)/.exec(output)?.[1];
         assert.isString(token);
         assert.include(output, `App link: ${buildPairingAppLink(`${origin}/pair#token=${token}`)}`);
-        assert.include(
-          output,
-          `Desktop link: fcode://pair?pairingUrl=${encodeURIComponent(`${origin}/pair#token=${token}`)}`,
-        );
+        assert.notInclude(output, "Desktop link:");
 
         const listed = yield* captureStdout(
           runCli(["auth", "pairing", "list", "--base-dir", baseDir, "--json"]),
@@ -309,7 +306,7 @@ describe("t3 pair", () => {
           readonly scopes: ReadonlyArray<string>;
         }>;
         assert.equal(credentials.length, 1);
-        assert.equal(credentials[0]?.label, "t3 pair");
+        assert.equal(credentials[0]?.label, "fcode pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

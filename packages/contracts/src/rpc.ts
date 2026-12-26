@@ -281,6 +281,8 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
   OrchestrationV2GetNativeChildWorkError,
+  OrchestrationV2AnswerTeamBriefError,
+  OrchestrationV2SetTeamStepSkippedError,
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2DispatchCommandError,
@@ -2227,6 +2229,27 @@ const WsOrchestrationV2ForceStopThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2ForceStopThreadError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2AnswerTeamBriefRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.answerTeamBrief, {
+  payload: OrchestrationV2RpcSchemas.answerTeamBrief.input,
+  success: OrchestrationV2RpcSchemas.answerTeamBrief.output,
+  error: Schema.Union([OrchestrationV2AnswerTeamBriefError, EnvironmentAuthorizationError]),
+});
+
+const WsOrchestrationV2SetTeamStepSkippedRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped,
+  {
+    payload: OrchestrationV2RpcSchemas.setTeamStepSkipped.input,
+    success: OrchestrationV2RpcSchemas.setTeamStepSkipped.output,
+    error: Schema.Union([OrchestrationV2SetTeamStepSkippedError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2GetTeamProgressRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTeamProgress, {
+  payload: OrchestrationV2RpcSchemas.getTeamProgress.input,
+  success: OrchestrationV2RpcSchemas.getTeamProgress.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
   {
@@ -2717,6 +2740,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
+  WsOrchestrationV2AnswerTeamBriefRpc,
+  WsOrchestrationV2SetTeamStepSkippedRpc,
+  WsOrchestrationV2GetTeamProgressRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

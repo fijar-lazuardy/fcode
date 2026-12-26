@@ -409,6 +409,7 @@ export function squashAtomCommandFailure(result: {
   return typeof squashed === "string" ? new Error(squashed) : squashed;
 }
 
+/** @public */
 export async function settleAsyncResult<A, E>(
   execute: () => Promise<Exit.Exit<A, E>>,
 ): Promise<SettledAsyncResult<A, E>> {

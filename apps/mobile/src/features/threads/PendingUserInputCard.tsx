@@ -9,18 +9,9 @@ import {
 } from "@t3tools/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { Plural, T, useGT, Var } from "gt-react-native";
-import { useRef } from "react";
-import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  type DerivedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
@@ -37,20 +28,13 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "../../lib/threadActivity";
+import { CollapsibleRequestCard, type CollapsibleRequestCardProps } from "./CollapsibleRequestCard";
 
-export interface PendingUserInputCardProps {
+export interface PendingUserInputCardProps extends CollapsibleRequestCardProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly workspaceRoot: string | null;
-  readonly canOperateThread: boolean;
   readonly pendingUserInput: PendingUserInput;
-  readonly maxHeight: DerivedValue<number>;
-  readonly collapsed: boolean;
-  readonly onToggleCollapsed: () => void;
-  readonly onStopThread?: () => void;
-  readonly cardProgress: SharedValue<number>;
-  readonly cardCoverage: SharedValue<number>;
-  readonly onLayout?: (event: LayoutChangeEvent) => void;
   readonly onInputFocusChange?: (focused: boolean) => void;
   readonly drafts: Record<string, PendingUserInputDraftAnswer>;
   readonly answers: Record<string, string | ReadonlyArray<string>> | null;
@@ -77,7 +61,7 @@ function proseDirectionStyle(text: string, setDirection: TextDirection | undefin
   } as const;
 }
 
-function QuestionText(props: {
+export function QuestionText(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -137,135 +121,56 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       .join(" "),
   );
 
-  const { cardCoverage, cardProgress, maxHeight } = props;
-  const barHeightRef = useRef(0);
-  const cardHeightRef = useRef(0);
-  const cardHeight = useSharedValue(0);
-  const notifyCoverage = () => {
-    // The card resizes with the keyboard every frame, so easing each sample would leave the
-    // feed inset and floating controls trailing it.
-    cardCoverage.set(Math.max(0, cardHeightRef.current - barHeightRef.current));
-  };
-  const handleBarLayout = (event: LayoutChangeEvent) => {
-    barHeightRef.current = event.nativeEvent.layout.height;
-    notifyCoverage();
-  };
-  const handleCardLayout = (event: LayoutChangeEvent) => {
-    cardHeightRef.current = event.nativeEvent.layout.height;
-    cardHeight.set(event.nativeEvent.layout.height);
-    notifyCoverage();
-  };
-  const cardAnimatedStyle = useAnimatedStyle(() => {
-    const progress = cardProgress.value;
-    const travel = Platform.OS === "android" ? cardCoverage.value : cardHeight.value;
-    return {
-      maxHeight: maxHeight.value,
-      opacity:
-        Platform.OS === "android"
-          ? Math.min(1, (progress * cardHeight.value) / Math.max(1, cardHeight.value - travel))
-          : 1,
-      transform: [{ translateY: (1 - progress) * travel }],
-    };
-  });
-  // Android hit-tests inside the parent; its height is also the space the card takes below the feed.
-  const androidBoundsStyle = useAnimatedStyle(() => ({
-    paddingTop: cardCoverage.value * cardProgress.value,
-  }));
-  const overlayHeightStyle = useAnimatedStyle(() => ({ height: maxHeight.value }));
-
-  const stopButton = props.onStopThread ? (
-    <ControlPill
-      accessibilityLabel={gt("Stop", { $context: "verb, stops the thread" })}
-      icon="stop.fill"
-      variant="danger"
-      className="h-9 w-9"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
-    />
-  ) : null;
-  const bar = (
-    <View
-      onLayout={handleBarLayout}
-      pointerEvents={props.collapsed ? "auto" : "none"}
-      accessibilityElementsHidden={!props.collapsed}
-      importantForAccessibility={props.collapsed ? "auto" : "no-hide-descendants"}
-      className="flex-row items-center gap-2 rounded-full border border-border bg-card-alt py-1.5 pl-4 pr-1.5"
+  return (
+    <CollapsibleRequestCard
+      canOperateThread={props.canOperateThread}
+      maxHeight={props.maxHeight}
+      collapsed={props.collapsed}
+      onToggleCollapsed={props.onToggleCollapsed}
+      onStopThread={props.onStopThread}
+      cardProgress={props.cardProgress}
+      cardCoverage={props.cardCoverage}
+      onLayout={props.onLayout}
+      expandLabel={gt(
+        "{count, plural, one {Expand user input, {count} question} other {Expand user input, {count} questions}}",
+        { count: questionCount },
+      )}
+      collapseLabel={gt("Collapse user input")}
+      barContent={
+        <>
+          <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
+            <T>User input needed</T>
+          </Text>
+          <Text className="font-sans text-xs text-foreground-muted">
+            <T>
+              <Plural
+                n={questionCount}
+                one={
+                  <>
+                    <Var>{questionCount}</Var> question
+                  </>
+                }
+                other={
+                  <>
+                    <Var>{questionCount}</Var> questions
+                  </>
+                }
+              />
+            </T>
+          </Text>
+        </>
+      }
+      headerContent={
+        <>
+          <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
+            <T>User input needed</T>
+          </Text>
+          <Text className="font-t3-bold text-lg text-foreground">
+            <T>Fill in the pending answers</T>
+          </Text>
+        </>
+      }
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt(
-          "{count, plural, one {Expand user input, {count} question} other {Expand user input, {count} questions}}",
-          { count: questionCount },
-        )}
-        onPress={props.onToggleCollapsed}
-        className="min-h-10 flex-1 flex-row items-center gap-2 active:opacity-70"
-      >
-        <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-          <T>User input needed</T>
-        </Text>
-        <Text className="font-sans text-xs text-foreground-muted">
-          <T>
-            <Plural
-              n={questionCount}
-              one={
-                <>
-                  <Var>{questionCount}</Var> question
-                </>
-              }
-              other={
-                <>
-                  <Var>{questionCount}</Var> questions
-                </>
-              }
-            />
-          </T>
-        </Text>
-        <View className="flex-1" />
-        <SymbolView
-          name="chevron.up"
-          size={12}
-          tintColorClassName={"accent-icon-subtle"}
-          type="monochrome"
-        />
-      </Pressable>
-      {stopButton}
-    </View>
-  );
-  const card = (
-    <Animated.View
-      onLayout={handleCardLayout}
-      pointerEvents={props.collapsed ? "none" : "auto"}
-      accessibilityElementsHidden={props.collapsed}
-      importantForAccessibility={props.collapsed ? "no-hide-descendants" : "auto"}
-      className="overflow-hidden gap-2.5 rounded-[20px] border border-border bg-card-alt p-4"
-      style={cardAnimatedStyle}
-    >
-      <View className="flex-row items-start gap-2">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Collapse user input")}
-          onPress={props.onToggleCollapsed}
-          className="flex-1 flex-row items-start gap-2"
-        >
-          <View className="flex-1 gap-2.5">
-            <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-              <T>User input needed</T>
-            </Text>
-            <Text className="font-t3-bold text-lg text-foreground">
-              <T>Fill in the pending answers</T>
-            </Text>
-          </View>
-          <View className="h-8 w-8 items-center justify-center rounded-full bg-subtle-strong">
-            <SymbolView
-              name="chevron.down"
-              size={13}
-              tintColorClassName={"accent-icon-subtle"}
-              type="monochrome"
-            />
-          </View>
-        </Pressable>
-        {stopButton}
-      </View>
       <ScrollView
         bounces={false}
         className="min-h-0"
@@ -399,22 +304,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           <T>This connection cannot submit answers.</T>
         </Text>
       ) : null}
-    </Animated.View>
-  );
-  return (
-    <Animated.View
-      className="relative"
-      style={Platform.OS === "android" ? androidBoundsStyle : undefined}
-      onLayout={props.onLayout}
-    >
-      {bar}
-      <Animated.View
-        pointerEvents={props.collapsed ? "none" : "box-none"}
-        className="absolute inset-x-0 bottom-0 justify-end overflow-hidden"
-        style={overlayHeightStyle}
-      >
-        {card}
-      </Animated.View>
-    </Animated.View>
+    </CollapsibleRequestCard>
   );
 }

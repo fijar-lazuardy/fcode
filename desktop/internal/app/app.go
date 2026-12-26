@@ -126,30 +126,37 @@ type App struct {
 	modes           map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
 	modeChanges     map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
 	permissions     *ui.Signal[bool]                         // the permissions menu is open
-	planOpen        map[string]bool                          // long plans shown whole, by env/item id
-	noticesSeen     map[string]string                        // the notice dismissed of each kind, by pageNotice.kind
-	bannerOpen      string                                   // the banner message shown whole
-	implementing    map[string]bool                          // plan ids sent to be implemented
-	modelCommands   map[string]string                        // command id of the last model pick, per draft key
-	modelSeqs       map[string]int                           // the thread's stream has that pick from here on; 0 until the server answers
-	workspaces      map[string]*workspaceChoice              // where a new thread runs, per draft key
-	attachments     map[string][]attachment                  // files per draft key
-	uploads         map[string]uploading                     // files on their way, by draft key
-	images          map[string]*imageState                   // decoded chat images, by env/attachment id
-	openWork        map[string]*openWork                     // timeline work rows the user opened, by env/thread/item id
-	places          map[string]*timelinePlace                // where each timeline was scrolled to, by env/thread id
-	filesOver       *ui.Signal[bool]                         // files are dragged over the window
-	showPreview     bool                                     // render the draft as Markdown below the composer
-	gitPanels       map[string]*gitPanel                     // git operations state per thread workspace
-	prPanels        map[string]*prPanel                      // pull request browser state per project
-	issuePanels     map[string]*issuePanel                   // issue browser state per project
-	draftIssues     map[string][]*issueDetail                // issues a new thread is to be linked to, per draft key; not saved
-	issueTrackerUI  map[string]*itSettings                   // issue-tracker connect/bind state per env
-	rightPanelOpen  map[string]bool                          // changes panel open per thread (gitPanelKey)
-	rightPanelW     *ui.Signal[float32]                      // changes panel width the user chose
-	rename          threadEdit                               // sidebar title being edited
-	confirmDelete   []string                                 // sidebar item ids of the threads the delete dialog asks about
-	deleting        *ui.Signal[bool]                         // the delete dialog is open
+	teams           map[string]string                        // team picked for a new thread, per draft key; "" is none
+	teamMenu        *ui.Signal[bool]
+	planOpen        map[string]bool             // long plans shown whole, by env/item id
+	briefDrafts     map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
+	teamWatches     map[string]*teamWatch       // where a team's work stands, by env/thread id
+	teamWatched     string                      // the env/thread id that was last open
+	verdictsOpen    map[string]*ui.Signal[bool] // a review's checks shown, by env/child id
+	planAnswers     map[string]bool             // runtime request ids answered from a plan's card
+	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
+	bannerOpen      string                      // the banner message shown whole
+	implementing    map[string]bool             // plan ids sent to be implemented
+	modelCommands   map[string]string           // command id of the last model pick, per draft key
+	modelSeqs       map[string]int              // the thread's stream has that pick from here on; 0 until the server answers
+	workspaces      map[string]*workspaceChoice // where a new thread runs, per draft key
+	attachments     map[string][]attachment     // files per draft key
+	uploads         map[string]uploading        // files on their way, by draft key
+	images          map[string]*imageState      // decoded chat images, by env/attachment id
+	openWork        map[string]*openWork        // timeline work rows the user opened, by env/thread/item id
+	places          map[string]*timelinePlace   // where each timeline was scrolled to, by env/thread id
+	filesOver       *ui.Signal[bool]            // files are dragged over the window
+	showPreview     bool                        // render the draft as Markdown below the composer
+	gitPanels       map[string]*gitPanel        // git operations state per thread workspace
+	prPanels        map[string]*prPanel         // pull request browser state per project
+	issuePanels     map[string]*issuePanel      // issue browser state per project
+	draftIssues     map[string][]*issueDetail   // issues a new thread is to be linked to, per draft key; not saved
+	issueTrackerUI  map[string]*itSettings      // issue-tracker connect/bind state per env
+	rightPanelOpen  map[string]bool             // changes panel open per thread (gitPanelKey)
+	rightPanelW     *ui.Signal[float32]         // changes panel width the user chose
+	rename          threadEdit                  // sidebar title being edited
+	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
+	deleting        *ui.Signal[bool]            // the delete dialog is open
 	snoozing        snoozeForm
 	showArchived    bool
 	picks           threadPicks
@@ -165,12 +172,13 @@ type App struct {
 	picker          pickerState
 	mention         mentionState
 	prefs           prefs
+	palette         *ui.Signal[string]
 	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
 	projectIcons    map[string]*projectPicture // by projectPictureKey
 	badge           int
 	title           string // last window title set
 	nextAttachment  int
-	startLink       string // the pairing link the app was started with
+	startLink       string // the link the app was started with
 
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.
@@ -223,6 +231,8 @@ func New(opts Options) *App {
 		find:            findState{query: ui.NewSignal("")},
 		drafts:          map[string]*ui.Signal[string]{},
 		permissions:     ui.NewSignal(false),
+		teams:           map[string]string{},
+		teamMenu:        ui.NewSignal(false),
 		commands:        newCommandPalette(),
 		picker:          pickerState{open: ui.NewSignal(false), query: ui.NewSignal("")},
 		mention:         mentionState{open: ui.NewSignal(false)},
@@ -247,6 +257,10 @@ func New(opts Options) *App {
 		modes:           map[string]state.Modes{},
 		modeChanges:     map[string]*modeChange{},
 		planOpen:        map[string]bool{},
+		briefDrafts:     map[string]*briefDraft{},
+		teamWatches:     map[string]*teamWatch{},
+		verdictsOpen:    map[string]*ui.Signal[bool]{},
+		planAnswers:     map[string]bool{},
 		noticesSeen:     map[string]string{},
 		childrenOpen:    map[string]bool{},
 		sides:           sideChats{fresh: map[string]bool{}},
@@ -271,6 +285,8 @@ func New(opts Options) *App {
 		usage:           newUsagePage(),
 		prefs:           loadPrefs(opts.PrefsPath),
 	}
+	a.palette = ui.NewSignal(a.prefs.Palette)
+	activePalette.Set(a.prefs.Palette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
@@ -358,7 +374,8 @@ func (a *App) View() {
 	a.refs.window = c
 	ui.Effect(func() {
 		p := c.Preferences() // the desktop's text scale
-		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p)), fcodeTheme(ui.DarkTheme().WithPreferences(p)))
+		pal := paletteByID(a.palette.Get())
+		c.SetThemes(fcodeTheme(ui.LightTheme().WithPreferences(p), pal), fcodeTheme(ui.DarkTheme().WithPreferences(p), pal))
 	})
 	a.display(c)
 	var tick func()

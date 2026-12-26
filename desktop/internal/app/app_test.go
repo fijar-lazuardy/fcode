@@ -345,6 +345,15 @@ func (h *harness) snapshot(name string) {
 
 var project = state.Project{ID: "p1", Title: "App", WorkspaceRoot: "/home/u/app"}
 
+func TestPairingNamesTheServerALinkConnectsTo(t *testing.T) {
+	h := newHarness(t, false, nil)
+	h.a.pair.link.Set("http://pair.example/pair?host=//trusted.example@evil.example#token=t")
+	h.tt.Frame()
+	if !h.tt.HasText("Connects to http://evil.example/") {
+		t.Fatalf("server not named: %q", h.tt.Texts())
+	}
+}
+
 func TestPairingShowsWhyItFailed(t *testing.T) {
 	var gotErr error
 	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {

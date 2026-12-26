@@ -5,6 +5,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  EventId,
   MessageId,
   GitCommandError,
   type ModelSelection,
@@ -18,6 +19,7 @@ import {
   type OrchestrationV2TurnItem,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -418,6 +420,56 @@ it.effect(
         validEvent.turnItem,
       ]);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps who answered a question when the provider confirms the answer", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    const { threadId } = threadEvent;
+    const providerInstanceId = ProviderInstanceId.make("pi");
+    const providerSessionId = ProviderSessionId.make(`${threadId}:session`);
+    const runtimeRequest = {
+      id: RuntimeRequestId.make(`${threadId}:answered`),
+      nodeId: NodeId.make(`${threadId}:node`),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "resolved",
+      responseCapability: { type: "live", providerSessionId },
+      createdAt: now,
+      resolvedAt: now,
+      answers: { a: "yes" },
+    } satisfies OrchestrationV2RuntimeRequest;
+    yield* eventSink.write({
+      events: [
+        threadEvent,
+        {
+          id: EventId.make(`${threadId}:answered`),
+          type: "runtime-request.updated",
+          threadId,
+          nodeId: runtimeRequest.nodeId,
+          occurredAt: now,
+          payload: { ...runtimeRequest, answeredByUser: true },
+        },
+      ],
+    });
+    yield* ingestor.ingestNormalized({
+      providerSessionId,
+      providerInstanceId,
+      threadId,
+      event: {
+        type: "runtime_request.updated",
+        driver: ProviderDriverKind.make("pi"),
+        runtimeRequest,
+      },
+    });
+    const stored = yield* projectionStore.getRuntimeRequest(threadId, runtimeRequest.id);
+    assert.isTrue(stored?.answeredByUser);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 layer("ProviderEventIngestorV2", (it) => {

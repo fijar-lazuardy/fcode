@@ -401,7 +401,7 @@ func (a *App) sideRow(r sideRow) {
 func (a *App) threadGroup(r sideRow) {
 	count := live(a, func() string { return strconv.Itoa(a.sidebarData().groups[r.group].count) })
 	ui.ButtonBase().Label(r.label).
-		Style(style.Padding(3, 10, 3, 10), style.Margin(4, 0, 1, 0), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(pal.sidebarHover))).
+		Style(style.Padding(3, 10, 3, 10), style.Margin(4, 0, 1, 0), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
 		Children(func() {
 			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted),
 				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
@@ -461,7 +461,7 @@ func (a *App) projectHeader(e *Env, projectID string) {
 	status := ui.NewMemoFunc(live(a, func() threadShown { return a.hiddenStatus(e, projectID) }), sameThreadShown)
 	row.Children(func() {
 		ui.ButtonBase().Label(title).Expanded(func() bool { return !collapsed() }).
-			Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(4, 6, 4, 10), style.Radius(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(pal.sidebarHover))).
+			Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(4, 6, 4, 10), style.Radius(6), style.Align(style.Center), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
 			Children(func() {
 				a.projectIcon(e, projectID)
 				name()

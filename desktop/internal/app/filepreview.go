@@ -123,14 +123,21 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 	gp.fileView.Loading = true
 	gp.fileView.dropped = false
 
+	p := paletteByID(a.prefs.Palette)
 	later(a, func(ctx context.Context) (openFile, error) {
-		return a.readOpenFile(ctx, e, cwd, path)
+		return a.readOpenFile(ctx, e, cwd, path, p)
 	}, func(f openFile, err error) {
 		if seq != gp.fileViewSeq {
 			if f.Preview != nil {
 				f.Preview.pdf.close(a)
 			}
 			return // another file was opened meanwhile
+		}
+		if err == nil && f.Preview != nil && f.Preview.kind == showsMermaid && f.Preview.diagram.raw != "" && a.prefs.Palette != p.id {
+			text := themedDiagramFor(f.Preview.diagram.raw, paletteByID(a.prefs.Palette))
+			if svg, parseErr := ui.ParseSVG([]byte(text)); parseErr == nil {
+				f.Preview.diagram.svg, f.Preview.diagram.text = svg, text
+			}
 		}
 		if gp.fileView.Preview != nil && gp.fileView.Preview != f.Preview {
 			gp.fileView.Preview.pdf.close(a)
@@ -158,7 +165,7 @@ func (a *App) syncPreviews(e *Env, shown *gitPanel) {
 }
 
 // readOpenFile reads a file and makes its preview, off the main thread.
-func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string) (openFile, error) {
+func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string, p colorPalette) (openFile, error) {
 	ext := fileExt(path)
 	if rasterImages[ext] {
 		data, err := a.fetchAsset(ctx, e, workspaceFile(cwd, path))
@@ -217,7 +224,7 @@ func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string) (openF
 	case ".svg":
 		f.Preview = svgPreview(f.Contents, f.Truncated)
 	case ".mmd", ".mermaid":
-		f.Preview = mermaidFilePreview(&a.diagrams.engine, f.Contents, f.Truncated)
+		f.Preview = mermaidFilePreview(&a.diagrams.engine, f.Contents, f.Truncated, p)
 	case ".md", ".markdown", ".mdown", ".mkd":
 		f.Preview = &filePreview{kind: showsMarkdown, text: f.Contents}
 		if len(f.Contents) > maxMarkdownBytes {

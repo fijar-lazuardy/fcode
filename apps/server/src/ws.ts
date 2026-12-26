@@ -62,6 +62,8 @@ import {
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
+  OrchestrationV2AnswerTeamBriefError,
+  OrchestrationV2SetTeamStepSkippedError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
@@ -181,6 +183,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
+import { UserOnlyRequestAnswerAllowed } from "./orchestration-v2/UserOnlyRequestAnswer.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
@@ -1977,7 +1980,10 @@ export const layerWsRpc = (
                             currentSession.scopes.includes(AuthProvidersManageScope),
                         },
                       )
-                  ).pipe(Effect.provide(intakeContext)),
+                  ).pipe(
+                    Effect.provide(intakeContext),
+                    Effect.provideService(UserOnlyRequestAnswerAllowed, true),
+                  ),
                 )
                 .pipe(
                   Effect.map((result) => ({ sequence: result.sequence })),
@@ -1998,6 +2004,93 @@ export const layerWsRpc = (
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
           threadManagement.forceStopThread(input),
+        [ORCHESTRATION_V2_WS_METHODS.answerTeamBrief]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.thread_id": input.threadId,
+          }).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const commandId = yield* serverCommandId("team-brief-answer");
+                const result = yield* startup.enqueueCommand(
+                  threadManagement
+                    .dispatch({
+                      type: "team_brief.answer",
+                      commandId,
+                      threadId: input.threadId,
+                      revisionId: input.revisionId,
+                      decision: input.decision,
+                      ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+                      ...(input.brief === undefined ? {} : { brief: input.brief }),
+                    })
+                    .pipe(
+                      Effect.provide(intakeContext),
+                      Effect.provideService(UserOnlyRequestAnswerAllowed, true),
+                    ),
+                );
+                const briefEvent = result.storedEvents.find(
+                  (stored) =>
+                    stored.event.type === "thread.metadata-updated" &&
+                    stored.event.payload.teamBrief != null,
+                );
+                const revisionId =
+                  briefEvent?.event.type === "thread.metadata-updated"
+                    ? (briefEvent.event.payload.teamBrief?.revisionId ?? input.revisionId)
+                    : input.revisionId;
+                return { revisionId, sequence: result.sequence };
+              }).pipe(
+                Effect.mapError((cause) => {
+                  const detail = userFacingDispatchErrorMessage(cause);
+                  return new OrchestrationV2AnswerTeamBriefError({
+                    threadId: input.threadId,
+                    message: detail ?? "Failed to answer team brief",
+                    cause,
+                  });
+                }),
+              ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.thread_id": input.threadId,
+          }).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const commandId = yield* serverCommandId("team-step-skip");
+                const result = yield* startup.enqueueCommand(
+                  threadManagement
+                    .dispatch({
+                      type: "team_step.set_skipped",
+                      commandId,
+                      threadId: input.threadId,
+                      step: input.step,
+                      skipped: input.skipped,
+                    })
+                    .pipe(Effect.provideService(UserOnlyRequestAnswerAllowed, true)),
+                );
+                return { sequence: result.sequence };
+              }).pipe(
+                Effect.mapError((cause) => {
+                  const detail = userFacingDispatchErrorMessage(cause);
+                  return new OrchestrationV2SetTeamStepSkippedError({
+                    threadId: input.threadId,
+                    message: detail ?? "Failed to change the team step",
+                    cause,
+                  });
+                }),
+              ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.getTeamProgress]: (input) =>
+          threadManagement.getTeamProgress(input.threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetThreadProjectionError({
+                  threadId: input.threadId,
+                  message: "Failed to load team progress",
+                  cause,
+                }),
+            ),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
@@ -2161,6 +2254,9 @@ export const layerWsRpc = (
                           modelSelection: input.modelSelection,
                           runtimeMode: input.runtimeMode,
                           interactionMode: input.interactionMode,
+                          ...(input.agentTeamId === undefined
+                            ? {}
+                            : { agentTeamId: input.agentTeamId }),
                           workspaceStrategy: input.workspaceStrategy,
                           ...(input.initialMessage === undefined
                             ? {}

@@ -43,20 +43,21 @@ type Env struct {
 	redraw  func()
 	onShell func(notes []notice) // after a change to notices or pending requests
 
-	held    int // times the main thread holds mu; its own
-	mu      sync.Mutex
-	conn    session.State
-	shell   state.Shell
-	config  state.Config
-	threads map[string]*threadEntry
-	opened  []string                // thread ids, least recently opened first
-	asking  map[string]*threadEntry // threads below the open one with a request, see watchAsking
-	access  accessState
-	tasks   tasksState
-	runs    runsState
-	dev     devServers
-	upkeep  upkeep
-	pending int // threads waiting on the user
+	held     int // times the main thread holds mu; its own
+	mu       sync.Mutex
+	conn     session.State
+	connects int // how often it was connected, as a short break may go unseen
+	shell    state.Shell
+	config   state.Config
+	threads  map[string]*threadEntry
+	opened   []string                // thread ids, least recently opened first
+	asking   map[string]*threadEntry // threads below the open one with a request, see watchAsking
+	access   accessState
+	tasks    tasksState
+	runs     runsState
+	dev      devServers
+	upkeep   upkeep
+	pending  int // threads waiting on the user
 
 	forwards []openForward // web pages open to this computer; main thread only
 
@@ -84,6 +85,9 @@ func startEnv(cred auth.Credential, makeBackend backendFactory, redraw func(), o
 		OnState: func(s session.State) {
 			e.mu.Lock()
 			e.conn = s
+			if s.Kind == session.Ready {
+				e.connects++
+			}
 			e.mu.Unlock()
 			e.redraw()
 		},

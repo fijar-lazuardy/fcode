@@ -547,3 +547,40 @@ func TestWorkflowClaudeSubagentCallsStopWorkflow(t *testing.T) {
 		t.Fatalf("stopWorkflow call = %v", call)
 	}
 }
+
+func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
+	var kids []state.ThreadSummary
+	for i := range 7 {
+		kids = append(kids, childOf("t1", fmt.Sprintf("c%d", i), fmt.Sprintf("Job %d", i), "completed", nil))
+	}
+	h := withChildren(t, kids...)
+	long := strings.Repeat("- One more thing to know before you answer\n", 60)
+	h.thread("t1", threadSnap{runs: running, requests: []map[string]any{{"id": "q1", "kind": "user_input", "status": "pending"}},
+		items: []any{map[string]any{"id": "i9", "type": "user_input_request", "requestId": "q1", "questions": []any{
+			map[string]any{"id": "a", "header": "Plan", "question": long, "options": []any{map[string]any{"label": "Go ahead"}, map[string]any{"label": "Wait"}}}}}}})
+	inReach := func(what string) {
+		t.Helper()
+		for _, label := range []string{"Submit", "Dismiss", "Attach files"} {
+			if r := h.control(label).Bounds; r.Y < 48 || r.Y+r.H > h.height || r.X+r.W > h.width {
+				t.Errorf("%s: %q at %+v", what, label, r)
+			}
+		}
+	}
+	inReach("list folded")
+	h.resize(480, 600)
+	inReach("small window")
+	h.resize(1100, 760)
+	h.click("7 child threads · 7 done")
+	inReach("list open")
+	h.snapshot("question-long")
+
+	r := h.control("Submit").Bounds
+	h.tt.Wheel(ui.Point{X: r.X + 100, Y: r.Y - 40}, 0, 5000, true, 0)
+	h.settle()
+	h.snapshot("question-long-end")
+	h.click("Go ahead")
+	h.click("Submit")
+	if got := h.b.last("dispatch"); fmt.Sprint(got["answers"]) != "map[a:Go ahead]" {
+		t.Fatalf("answered %v", got)
+	}
+}

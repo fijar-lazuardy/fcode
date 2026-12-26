@@ -68,7 +68,7 @@ The window reopens at the size it had when you closed it, maximized or in full s
 
 Cmd/Ctrl and plus, minus or 0 make everything in the window larger, smaller, or its normal size, from 75% to 200%. A window too small for the zoom you chose shows as much of it as leaves room to work, and the rest once you make the window larger.
 
-**Settings → Appearance** has the zoom too, and lets you choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
+**Settings → Appearance** lets you pick a color palette (including **High Contrast** and T3's built-in palettes, also in Cmd/Ctrl+K), change the zoom, choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
 
 ## Command palette
 
@@ -85,6 +85,16 @@ Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter
 Press Cmd/Ctrl+Shift+F in a thread, or type above the file tree in the **Files** tab of the changes panel, to search the text of the files in the folder the thread works in. Results come as you type, by file. The arrow keys and Enter, or a click, open a file at the line, and the back button returns to the results. You can match case, whole words or a regular expression. Files that Git ignores are not searched. Clear the field to have the file tree back.
 
 At most 500 lines are listed, and the panel says when there are more. A single file lists its first 100.
+
+## Agent teams
+
+A team is a lead, which you talk to, and the models it hands work to: research, planning, implementation, review, and an advisor for hard decisions. Each can be any model of any provider your server has signed in, so Claude can lead while Gemini writes the code. Only implementation can change files.
+
+Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
+
+A team whose **Flow** is **Fixed** follows its steps in order, and the thread shows where it stands above the message box: click a step that is not done to skip it, and again to take that back. **Fix rounds after a failed review** says how often the lead may try to fix things before it waits for your reply. Each subagent in the list shows its role and model, and a finished review its verdict: click it for the reviewer's answer to each check.
+
+Before its team changes files, the lead shows you its plan: **Approve plan**, **Request changes**, or **Edit** it and approve your own version. **Thread details** shows the goal and where the approval stands. To let a team start without asking, turn off **Ask me before changing files** under **Settings → Teams**.
 
 ## Subagent threads
 

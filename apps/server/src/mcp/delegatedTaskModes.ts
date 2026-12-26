@@ -4,10 +4,14 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
+  type ProviderDriverKind,
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { subagentThreadTitle } from "@t3tools/provider-core/server/subagentProjection";
 import * as Effect from "effect/Effect";
+
+import type { TeamAssignment } from "./delegatedTaskTeam.ts";
 
 /** How much a runtime mode allows, narrowest first. */
 export function runtimeModeRank(mode: RuntimeMode): number {
@@ -87,9 +91,36 @@ export function resolveInteractionMode(
     : Effect.succeed(resolved);
 }
 
+/** Names a task by its own first line, not by the role text `taskPrompt` puts before it. */
+export const taskTitle = (task: string): string =>
+  subagentThreadTitle({
+    parentTitle: "Delegated task",
+    prompt: task.trim().split("\n", 1)[0] ?? "",
+    ordinal: 1,
+  });
+
 /** The task as its child receives it, with the role the caller asked for. */
-export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  return input.role === undefined || input.role === "general"
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+export function taskPrompt(
+  input: OrchestratorMcpDelegateTaskInput,
+  assignment?: Pick<TeamAssignment, "access" | "instructions"> & {
+    readonly driver: ProviderDriverKind;
+  },
+): string {
+  return [
+    input.role === undefined || input.role === "general"
+      ? undefined
+      : `Act as the ${input.role} sub-agent for this task.`,
+    assignment?.access === "read-only"
+      ? "You have read-only access: change nothing, and give your findings as your answer."
+      : undefined,
+    // Codex reads through its shell, in a sandbox. Elsewhere commands are refused, and Gemini then
+    // ends its turn without an answer.
+    assignment?.access === "read-only" && assignment.driver !== "codex"
+      ? "Use your tools for reading and searching files. Shell commands are refused, so do not try them. If you need the output of one, say which."
+      : undefined,
+    assignment?.instructions,
+    input.task,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }

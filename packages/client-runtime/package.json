@@ -147,10 +147,6 @@
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
     },
-    "./connect-device-notices": {
-      "types": "./src/connectDeviceNotices.ts",
-      "default": "./src/connectDeviceNotices.ts"
-    },
     "./environment": {
       "types": "./src/environment/index.ts",
       "default": "./src/environment/index.ts"
@@ -212,8 +208,8 @@
       "default": "./src/t3ToolSummary.ts"
     },
     "./relay": {
-      "types": "./src/relay/index.ts",
-      "default": "./src/relay/index.ts"
+      "types": "./src/relay/errorPresentation.ts",
+      "default": "./src/relay/errorPresentation.ts"
     },
     "./state/auth": {
       "types": "./src/state/auth.ts",
@@ -319,10 +315,6 @@
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"
     },
-    "./state/connectMcpApproval": {
-      "types": "./src/state/connectMcpApproval.ts",
-      "default": "./src/state/connectMcpApproval.ts"
-    },
     "./state/peerPairingCode": {
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
@@ -350,10 +342,6 @@
     "./state/project-grouping": {
       "types": "./src/state/projectGrouping.ts",
       "default": "./src/state/projectGrouping.ts"
-    },
-    "./state/relay": {
-      "types": "./src/state/relayDiscovery.ts",
-      "default": "./src/state/relayDiscovery.ts"
     },
     "./state/review": {
       "types": "./src/state/review.ts",
@@ -470,6 +458,10 @@
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"
+    },
+    "./state/agent-teams": {
+      "types": "./src/state/agentTeams.ts",
+      "default": "./src/state/agentTeams.ts"
     },
     "./state/thread-undo": {
       "types": "./src/state/threadUndo.ts",

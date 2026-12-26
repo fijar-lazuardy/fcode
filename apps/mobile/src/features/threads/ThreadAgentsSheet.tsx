@@ -3,6 +3,7 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import type { TeamChildTask } from "@t3tools/client-runtime/state/agent-teams";
 import type { ThreadTurnSubagents } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   isOrchestrationV2WorkActive,
@@ -24,12 +25,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppText as Text } from "../../components/ui/AppText";
 import { environmentThreadDetails } from "../../state/threads";
-import { SubagentRow } from "./SubagentRow";
+import { teamChildrenAtom } from "../../state/team-progress";
+import { isJudged, SubagentRow } from "./SubagentRow";
+import { TeamVerdict } from "./TeamVerdict";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { SubagentStopButton } from "./SubagentStopButton";
 import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
+import {
+  earlierTeamAgents,
+  resolveSubagentRowPresentation,
+  subagentThreadTarget,
+  type SubagentThreadTarget,
+} from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -59,6 +67,13 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
   const messages = useMessages();
   const turn = useThreadTurnSubagents(target);
   const subagents = turn?.subagents ?? [];
+  const teamChildren = useAtomValue(teamChildrenAtom(target));
+  // The team's workers from earlier turns, as far back as the open thread holds them.
+  const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(target));
+  const earlier = useMemo(
+    () => (thread === null ? [] : earlierTeamAgents(thread.projection, subagents, teamChildren)),
+    [subagents, teamChildren, thread],
+  );
   const hasLiveAgent = (turn?.liveCount ?? 0) > 0;
   const workflowGroups = useMemo(
     () =>
@@ -113,6 +128,11 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
           return group === undefined ? (
             <View key={subagent.id} className="border-b border-border">
               <AgentRow
+                team={
+                  subagent.childThreadId === null
+                    ? undefined
+                    : teamChildren.get(subagent.childThreadId)
+                }
                 subagent={subagent}
                 environmentId={target.environmentId}
                 tickSeconds={hasLiveAgent}
@@ -132,6 +152,27 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
           );
         })
       )}
+      {earlier.length > 0 ? (
+        <>
+          <Text
+            accessibilityRole="header"
+            className="pt-5 font-t3-medium text-xs text-foreground-muted"
+          >
+            <T>Earlier team agents</T>
+          </Text>
+          {earlier.map((subagent) => (
+            <View key={subagent.id} className="border-b border-border">
+              <AgentRow
+                team={teamChildren.get(subagent.childThreadId!)}
+                subagent={subagent}
+                environmentId={target.environmentId}
+                tickSeconds={false}
+                onOpen={openChildThread}
+              />
+            </View>
+          ))}
+        </>
+      ) : null}
     </ScrollView>
   );
 
@@ -148,9 +189,11 @@ function AgentRow(props: {
   readonly subagent: OrchestrationV2Subagent;
   readonly tickSeconds: boolean;
   readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
+  readonly team: TeamChildTask | undefined;
 }) {
-  const { subagent } = props;
+  const { subagent, team } = props;
   const gt = useGT();
+  const messages = useMessages();
   const reach = useLinkedThreadReach(props.environmentId, [subagent]);
   const target = subagentThreadTarget(
     subagent,
@@ -165,6 +208,7 @@ function AgentRow(props: {
         environmentId={props.environmentId}
         subagent={subagent}
         canOpenRemote={target !== null}
+        team={team}
         elapsed={<AgentElapsed subagent={subagent} tickSeconds={props.tickSeconds} />}
       />
     </View>
@@ -197,9 +241,20 @@ function AgentRow(props: {
     );
 
   return (
-    <View className="flex-row items-center">
-      {content}
-      <SubagentStopButton environmentId={props.environmentId} subagent={subagent} />
+    <View>
+      <View className="flex-row items-center">
+        {content}
+        <SubagentStopButton environmentId={props.environmentId} subagent={subagent} />
+      </View>
+      {isJudged(subagent, team) ? (
+        <View className="pb-3 pl-5">
+          <TeamVerdict
+            key={team?.verdictTaskId}
+            title={resolveSubagentRowPresentation(subagent, false, messages).title}
+            verdict={team!.verdict!}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

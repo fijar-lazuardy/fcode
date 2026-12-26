@@ -2,6 +2,7 @@ import { deriveProviderInstanceConfigMap } from "./provider/ProviderInstanceRegi
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AgentTeamId,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   type ManagedPolicyDocument,
@@ -289,6 +290,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(persisted.projectSettingsOverrides, {
         [projectId]: { defaultAutoPull: false, addedByNewerServer: 3 },
       });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("saves agent teams and a project that opts out of the default one", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const projectId = ProjectId.make("project-a");
+      const teamId = AgentTeamId.make("mixed");
+      const model = (instanceId: string) => ({
+        instanceId: ProviderInstanceId.make(instanceId),
+        model: "model",
+        options: [{ id: "effort", value: "high" }],
+      });
+      const saved = yield* service.updateSettings({
+        agentTeams: {
+          [teamId]: {
+            name: "Mixed",
+            lead: model("claudeAgent"),
+            roles: { review: { modelSelection: model("codex"), instructions: "Be strict." } },
+            flow: "fixed",
+            steps: ["implementation", "review"],
+            planApproval: true,
+            maxParallel: 4,
+            maxReviewRounds: 2,
+          },
+        },
+        defaultAgentTeamId: teamId,
+        projectSettingsOverrides: { [projectId]: { defaultAgentTeamId: null } },
+      });
+
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const reread = yield* decodeServerSettingsJson(yield* fs.readFileString(settingsPath));
+      assert.equal(reread.agentTeams[teamId]?.name, "Mixed");
+      assert.deepEqual(reread.agentTeams, saved.agentTeams);
+      assert.equal(reread.defaultAgentTeamId, teamId);
+      assert.deepEqual(reread.projectSettingsOverrides[projectId], { defaultAgentTeamId: null });
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

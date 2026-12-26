@@ -74,7 +74,7 @@ func (a *App) composer(e *Env) {
 			if a.filesOver.Get() {
 				return style.Palette.Accent
 			}
-			return pal.input
+			return pal.input()
 		})).Children(func() {
 			a.draftQuotes(key)
 			a.attachmentChips(key)
@@ -122,6 +122,7 @@ func (a *App) composer(e *Env) {
 				a.stashButton(key)
 				toggleIconButton(iconEye, "Toggle Markdown preview", preview).
 					OnClick(a.do(func() { a.showPreview = !a.showPreview }))
+				a.teamButton(e)
 				a.permissionButton(e)
 				a.planToggle(e)
 				ui.Row().Style(style.Gap(6), style.Grow(1), style.Justify(style.End), style.Align(style.Center)).Children(func() {
@@ -204,6 +205,7 @@ func (a *App) reconcileComposer() {
 	}
 	if !a.modesOffered(e) {
 		a.permissions.Set(false)
+		a.teamMenu.Set(false)
 	}
 	if m := &a.mention; m.index >= len(a.menuItems(e)) {
 		m.index = 0

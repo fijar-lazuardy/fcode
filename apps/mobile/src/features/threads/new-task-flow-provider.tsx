@@ -1,3 +1,6 @@
+import type { AgentTeamEntry } from "@t3tools/client-runtime/state/agent-teams";
+import { supportsAgentTeams } from "@t3tools/client-runtime/state/agent-teams";
+import { newTaskAgentTeam } from "../../lib/agentTeams";
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
@@ -8,6 +11,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import React, { useRef, useState } from "react";
 
 import type {
+  AgentTeamId,
   EnvironmentId,
   ModelSelection,
   ProviderOptionSelection,
@@ -173,6 +177,10 @@ type NewTaskFlowContextValue = {
   readonly availableBranches: ReadonlyArray<VcsRef>;
   readonly currentCheckoutBranchName: string | null;
   readonly runtimeMode: RuntimeMode;
+  /** The team the task will lead; null for none or a server without teams. */
+  readonly agentTeam: AgentTeamEntry | null;
+  /** Picking a team also drops the model pick, so its lead applies. */
+  readonly setAgentTeam: (teamId: AgentTeamId | null) => void;
   readonly expandedProvider: string | null;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -472,15 +480,22 @@ export function NewTaskFlowProvider(
     storedStickyModelSelection,
     selectedProject?.id ?? null,
   );
+  const agentTeam = newTaskAgentTeam(
+    selectedEnvironmentServerConfig,
+    selectedProject?.id ?? null,
+    selectedProjectDraft.agentTeamId,
+  );
+  // The user's own pick, else the team's lead, else the usual defaults.
+  const chosenModelSelection = draftModelSelection ?? agentTeam?.team.lead ?? null;
   const modelOptions = buildModelOptions(
     selectedEnvironmentServerConfig,
-    draftModelSelection ?? projectDefaultModelSelection ?? stickyModelSelection,
+    chosenModelSelection ?? projectDefaultModelSelection ?? stickyModelSelection,
     undefined,
     selectedProject?.id ?? null,
   );
 
   const selectedDefaultModel = resolveNewTaskModelSelection({
-    draftSelection: draftModelSelection,
+    draftSelection: chosenModelSelection,
     projectDefaultSelection: projectDefaultModelSelection,
     stickySelection: stickyModelSelection,
     modelOptions,
@@ -488,7 +503,7 @@ export function NewTaskFlowProvider(
   const selectedModel = resolveNewThreadModelSelection({
     defaultSelection: selectedDefaultModel,
     explicitSelection:
-      draftModelSelection ?? (projectDefaultModelSelection ? null : stickyModelSelection),
+      chosenModelSelection ?? (projectDefaultModelSelection ? null : stickyModelSelection),
     fallbackSelection: selectedEnvironmentServerConfig?.settings.fallbackModelSelection ?? null,
     providers: selectedEnvironmentServerConfig?.providers ?? [],
     ...(selectedEnvironmentServerConfig
@@ -764,6 +779,15 @@ export function NewTaskFlowProvider(
     refreshBranches();
   };
 
+  const setAgentTeam = (teamId: AgentTeamId | null) => {
+    if (selectedProjectDraftKey) {
+      updateComposerDraftSettings(selectedProjectDraftKey, {
+        agentTeamId: teamId,
+        ...(teamId === null ? {} : { modelSelection: undefined }),
+      });
+    }
+  };
+
   const setRuntimeMode = (value: RuntimeMode) => {
     if (selectedProjectDraftKey) {
       updateComposerDraftSettings(selectedProjectDraftKey, { runtimeMode: value });
@@ -828,6 +852,16 @@ export function NewTaskFlowProvider(
         managedPolicy,
       ),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      ...(selectedEnvironmentServerConfig && supportsAgentTeams(selectedEnvironmentServerConfig)
+        ? {
+            agentTeamId:
+              newTaskAgentTeam(
+                selectedEnvironmentServerConfig,
+                selectedProject.id,
+                draft.agentTeamId,
+              )?.id ?? null,
+          }
+        : {}),
       creation: {
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
@@ -941,6 +975,8 @@ export function NewTaskFlowProvider(
     availableBranches,
     currentCheckoutBranchName,
     runtimeMode,
+    agentTeam,
+    setAgentTeam,
     expandedProvider,
     environments,
     selectedProject,

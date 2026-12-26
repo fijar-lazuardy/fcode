@@ -140,6 +140,11 @@ func (a *App) requestCards(e *Env) {
 func (a *App) answerCard(e *Env, p pendingRequest) {
 	busy := live(a, func() bool { return a.responding[p.id] })
 	switch {
+	case p.kind == "user_input" && len(p.questions) == 1 && p.questions[0].ID == teamPlanQuestion:
+		// The brief may arrive after the request, or not at all from an older server.
+		ui.Show(live(a, func() bool { return a.asksForPlan(e, p) }),
+			func() { a.teamPlanCard(e, p, busy) }, func() { a.userInputCard(e, p, busy) })
+		return
 	case p.kind == "user_input" && len(p.questions) > 0:
 		a.userInputCard(e, p, busy)
 		return
@@ -183,15 +188,43 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 }
 
 func requestCard(p pendingRequest, gap float32, children func()) {
+	titledCard(p, approvalHeadings[p.kind], gap, children)
+}
+
+func titledCard(p pendingRequest, heading string, gap float32, children func()) {
 	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
 		if p.from != "" {
 			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
-			ui.Text(approvalHeadings[p.kind]).Style(style.FontWeight(600))
+			ui.Text(heading).Style(style.FontWeight(600))
 		})
 		children()
+	})
+}
+
+// cardScroll holds the text of a card, however long. The card's buttons go
+// below it, so they stay in reach. rest is about what the rest of the card, the
+// header and the message box take of the window.
+func (a *App) cardScroll(e *Env, rest, gap float32, children func()) {
+	size := ui.Current().Size()
+	list := live(a, func() float32 { return a.childListHeight(e) })
+	room := live(a, func() float32 { return a.roomAboveCards(e, size.Get().Height) })
+	steps := a.refs.steps
+	ui.ScrollView().Style(style.MaxHeight(func() float32 {
+		h := size.Get().Height
+		var line float32
+		if steps != nil {
+			line = steps.Get().Height
+		}
+		taken := rest
+		if room() < anyRoom { // a narrow window wraps the card and the message box
+			taken = max(rest, 360)
+		}
+		return max(80, min(h*0.6, h-taken-min(room(), list()+line)))
+	})).Children(func() {
+		ui.Column().Style(style.Gap(gap)).Children(children)
 	})
 }
 
@@ -209,9 +242,11 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 		a.questionDrafts[p.id] = draft
 	}
 	requestCard(p, 12, func() {
-		for _, q := range p.questions {
-			a.questionCard(p.id, q, draft[q.ID])
-		}
+		a.cardScroll(e, 320, 12, func() {
+			for _, q := range p.questions {
+				a.questionCard(p.id, q, draft[q.ID])
+			}
+		})
 		a.uploadRow(questionKey(p.id, ""))
 		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -264,6 +299,9 @@ func (a *App) currentModel(e *Env, th *state.Thread) (state.ModelSelection, bool
 		for _, p := range e.shell.Projects {
 			if p.ID == a.projectID {
 				server, ok = e.config.NewThreadModel(p)
+				if team, leads := a.currentTeam(e, nil); leads {
+					server, ok = team.Lead, true
+				}
 			}
 		}
 	}

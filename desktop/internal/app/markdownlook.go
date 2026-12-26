@@ -53,7 +53,7 @@ func lineRanges(l textLine) []ui.TextRange {
 		r.End = r.Start + utf8.RuneCountInString(text[from:to])
 		out = append(out, r)
 	}
-	muted := ui.TextRange{Color: pal.subtle}
+	muted := ui.TextRange{Color: pal.subtle()}
 	it := parseItem(text)
 	switch mark := headingMark.FindString(text); {
 	case mark != "":
@@ -88,7 +88,7 @@ func lineRanges(l textLine) []ui.TextRange {
 
 func codeRanges(lines []textLine, b codeBlock) []ui.TextRange {
 	fence := func(i int) ui.TextRange {
-		return ui.TextRange{Start: lines[i].start, End: lines[i].end(), Color: pal.subtle}
+		return ui.TextRange{Start: lines[i].start, End: lines[i].end(), Color: pal.subtle()}
 	}
 	out := []ui.TextRange{fence(b.first)}
 	if b.closed {

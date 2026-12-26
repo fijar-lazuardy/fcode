@@ -224,6 +224,106 @@ it.effect("an answered question reports already answered instead of not found", 
   );
 });
 
+it.effect("hides userOnly requests from list and refuses read and respond", () => {
+  const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+  const userOnlyId = RuntimeRequestId.make("user-only-question");
+  const normalId = RuntimeRequestId.make("normal-question");
+  const projection = McpToolAccessTestkit.idleThreadProjection(shell);
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_pending_request", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const listed = yield* call({ action: "list" });
+    expect(listed.structuredContent).toEqual({ requestIds: [normalId] });
+
+    expect(declaredFailure(yield* call({ action: "read", requestId: userOnlyId }))).toMatchObject({
+      code: "invalid_request",
+      message: "Only the user can answer this request.",
+    });
+    expect(
+      declaredFailure(
+        yield* call({
+          action: "respond",
+          requestId: userOnlyId,
+          answers: { team_plan_approval: "approve_plan" },
+        }),
+      ),
+    ).toMatchObject({
+      code: "invalid_request",
+      message: "Only the user can answer this request.",
+    });
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(shell),
+            getProjectThreadRecords: () =>
+              Effect.succeed({
+                ...projection,
+                runtimeRequests: [
+                  {
+                    id: userOnlyId,
+                    nodeId: NodeId.make("node:user-only"),
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    kind: "user_input",
+                    status: "pending",
+                    responseCapability: { type: "message" },
+                    userOnly: true,
+                    createdAt: shell.createdAt,
+                    resolvedAt: null,
+                  },
+                  {
+                    id: normalId,
+                    nodeId: NodeId.make("node:normal"),
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    kind: "user_input",
+                    status: "pending",
+                    responseCapability: { type: "message" },
+                    createdAt: shell.createdAt,
+                    resolvedAt: null,
+                  },
+                ],
+                turnItems: [
+                  {
+                    id: TurnItemId.make("item:user-only"),
+                    threadId,
+                    runId: null,
+                    nodeId: NodeId.make("node:user-only"),
+                    providerThreadId: null,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 0,
+                    status: "waiting",
+                    title: "Team plan approval",
+                    startedAt: shell.createdAt,
+                    completedAt: null,
+                    updatedAt: shell.updatedAt,
+                    type: "user_input_request",
+                    requestId: userOnlyId,
+                    questions: [],
+                  },
+                ],
+              }),
+            dispatch: () => Effect.die("userOnly request must not dispatch"),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("a pending question read keeps option previews", () => {
   const shell = McpToolAccessTestkit.liveThreadShell(threadId);
   const requestId = RuntimeRequestId.make("previewed-question");
