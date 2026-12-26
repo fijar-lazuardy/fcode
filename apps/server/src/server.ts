@@ -11,6 +11,7 @@ import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 import * as FcmClient from "./notifications/FcmClient.ts";
 import * as PhoneNotificationReactor from "./notifications/PhoneNotificationReactor.ts";
+import * as PhoneApprovalAnswers from "./notifications/PhoneApprovalAnswers.ts";
 import * as PhoneNotifications from "./notifications/PhoneNotifications.ts";
 // Effect wraps this raw Node HTTP server after its startup and write-error guards attach.
 // @effect-diagnostics nodeBuiltinImport:off
@@ -174,6 +175,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as PhoneNotificationHttp from "./notifications/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -830,6 +832,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
+    PhoneNotificationHttp.layer.pipe(
+      Layer.provide(PhoneApprovalAnswers.layer),
+      Layer.provide(ProjectionStoreV2.layer),
+    ),
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

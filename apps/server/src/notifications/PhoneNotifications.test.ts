@@ -1,13 +1,20 @@
-// @effect-diagnostics nodeBuiltinImport:off - generates a throwaway key.
+// @effect-diagnostics nodeBuiltinImport:off - generates a throwaway key and opens sealed text.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  PhoneNotificationSealed,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -44,6 +51,8 @@ function layerTest(input: {
   readonly sent: Array<Sent>;
   /** Sessions still signed in, and when each expires relative to now in hours. */
   readonly sessions: Map<AuthSessionId, number>;
+  /** Sessions that may only read; the rest may also operate. */
+  readonly readOnly?: ReadonlySet<AuthSessionId>;
   readonly failing?: Map<string, FcmClient.FcmError["reason"]>;
   /** Runs once the active sessions are read. */
   readonly afterList?: () => Effect.Effect<void>;
@@ -62,6 +71,9 @@ function layerTest(input: {
                 Array.from(input.sessions, ([sessionId, hours]) => ({
                   sessionId,
                   expiresAt: DateTime.add(now, { hours }),
+                  scopes: input.readOnly?.has(sessionId)
+                    ? ["orchestration:read"]
+                    : ["orchestration:read", "orchestration:operate"],
                 })) as never,
             ).pipe(Effect.tap(() => input.afterList?.() ?? Effect.void)),
         }),
@@ -87,6 +99,25 @@ function layerTest(input: {
       ),
     ),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer)),
+  );
+}
+
+const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+
+const decodeSealed = Schema.decodeUnknownSync(Schema.fromJsonString(PhoneNotificationSealed));
+const phoneKey = NodeCrypto.randomBytes(32);
+
+function unseal(data: Sent["data"]) {
+  const bytes = Buffer.from(data.sealed!, "base64");
+  const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", phoneKey, bytes.subarray(0, 12));
+  decipher.setAAD(
+    Buffer.from(
+      JSON.stringify([data.kind, data.environmentId, data.threadId, data.alertId, data.sentAt]),
+    ),
+  );
+  decipher.setAuthTag(bytes.subarray(-16));
+  return decodeSealed(
+    Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString(),
   );
 }
 
@@ -124,7 +155,8 @@ it.effect("sends each signed-in phone only the ids, under its newest pairing", (
           kind: "finished",
           environmentId: EnvironmentId.make("environment:one"),
           threadId: alert.threadId,
-          alertId: "run:1",
+          // SHA-256 of "run:1": ids can carry provider text.
+          alertId: sha256("run:1"),
           sentAt: "0",
         },
       ],
@@ -133,6 +165,95 @@ it.effect("sends each signed-in phone only the ids, under its newest pairing", (
     yield* service.deliver(alert);
     assert.strictEqual(sent.length, 1);
   }).pipe(Effect.provide(layerTest({ sent, sessions })));
+});
+
+const approval = {
+  kind: "approval" as const,
+  threadId: ThreadId.make("thread:one"),
+  alertId: "mcp-elicitation:private-server",
+};
+const details = {
+  title: "Private title",
+  project: "private-project",
+  detail: "git push origin private-branch",
+  approval: {
+    threadId: ThreadId.make("thread:one"),
+    requestId: RuntimeRequestId.make("request:one"),
+    fingerprint: "fingerprint",
+  },
+};
+
+it.effect("shows Google ids only, and seals the rest for a phone with a key", () => {
+  const sent: Array<Sent> = [];
+  const third = AuthSessionId.make("session-third");
+  const sessions = new Map([
+    [first, 1],
+    [second, 1],
+    [third, 1],
+  ]);
+  let reads = 0;
+  const read = Effect.sync(() => (reads++, details));
+  return Effect.gen(function* () {
+    const service = yield* PhoneNotifications.PhoneNotifications;
+    yield* setKey;
+    yield* service.register(first, { token: "old app", kinds: all });
+    yield* service.deliver({ ...approval, details: read });
+    // Nothing is read when no phone could be shown it.
+    assert.strictEqual(reads, 0);
+
+    const key = phoneKey.toString("base64url");
+    yield* service.register(second, { token: "new app", kinds: all, key });
+    yield* service.register(third, { token: "read only", kinds: all, key });
+    sent.length = 0;
+    yield* service.deliver({ ...approval, details: read });
+    assert.strictEqual(reads, 1);
+
+    const byToken = new Map(sent.map((message) => [message.token, message.data]));
+    const plain = {
+      kind: "approval" as const,
+      environmentId: EnvironmentId.make("environment:one"),
+      threadId: approval.threadId,
+      alertId: sha256(approval.alertId),
+      sentAt: "0",
+    };
+    assert.deepStrictEqual(byToken.get("old app"), plain);
+    for (const token of ["new app", "read only"]) {
+      const { sealed, ...readable } = byToken.get(token)!;
+      assert.deepStrictEqual(readable, plain);
+      assert.isString(sealed);
+    }
+
+    const { answer, ...shown } = unseal(byToken.get("new app")!);
+    assert.deepStrictEqual(shown, {
+      v: 1,
+      title: "Private title",
+      project: "private-project",
+      detail: "git push origin private-branch",
+    });
+    assert.strictEqual(answer?.expiresAt, 4 * 60 * 60 * 1000);
+    assert.notStrictEqual(answer?.allow, answer?.decline);
+    assert.isUndefined(unseal(byToken.get("read only")!).answer);
+    const readable = JSON.stringify(sent.map((message) => ({ ...message.data, sealed: "" })));
+    for (const secret of ["private", "Private", answer!.allow, answer!.decline]) {
+      assert.notInclude(readable, secret);
+    }
+
+    assert.strictEqual((yield* service.findAnswerGrant(answer!.allow))?.decision, "accept");
+    assert.strictEqual((yield* service.findAnswerGrant(answer!.decline))?.decision, "decline");
+    yield* service.unregister(second);
+    assert.isUndefined(yield* service.findAnswerGrant(answer!.allow));
+    // Registering again does not bring back what unregistering dropped.
+    yield* service.register(second, { token: "new app", kinds: all, key });
+    assert.isUndefined(yield* service.findAnswerGrant(answer!.allow));
+
+    // Details that cannot be read still leave the alert.
+    sent.length = 0;
+    yield* service.deliver({ ...approval, details: Effect.fail({ _tag: "Unreadable" }) });
+    assert.deepStrictEqual(
+      sent.map((message) => message.data),
+      [plain, plain, plain],
+    );
+  }).pipe(Effect.provide(layerTest({ sent, sessions, readOnly: new Set([third]) })));
 });
 
 it.effect("drops expired, revoked and unregistered devices", () => {

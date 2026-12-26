@@ -3,6 +3,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
   type RunId,
+  type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { subagentAwaitsUser, turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
@@ -22,7 +23,9 @@ import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import { readAlertDetails } from "./alertContent.ts";
 import * as PhoneNotifications from "./PhoneNotifications.ts";
 
 const COALESCE = "2 seconds";
@@ -43,6 +46,7 @@ export class PhoneNotificationReactor extends Context.Service<
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
   const notifications = yield* PhoneNotifications.PhoneNotifications;
   // Nothing from before this start is news, such as a question restored as pending.
   const since = yield* DateTime.now;
@@ -59,7 +63,22 @@ const make = Effect.gen(function* () {
     notifications.deliver(alert).pipe(Effect.ensuring(Effect.sync(() => queued--))),
   );
 
-  const tell = Effect.fnUntraced(function* (alert: PhoneNotifications.PhoneAlert) {
+  const tell = Effect.fnUntraced(function* (
+    event: Omit<PhoneNotifications.PhoneAlert, "details">,
+    request?: { readonly threadId: ThreadId; readonly requestId: RuntimeRequestId },
+  ) {
+    const alert: PhoneNotifications.PhoneAlert = {
+      ...event,
+      details: readAlertDetails({
+        kind: event.kind,
+        threadId: event.threadId,
+        requestThreadId: request?.threadId ?? event.threadId,
+        ...(request === undefined ? {} : { requestId: request.requestId }),
+      }).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.provideService(ProjectStore.ProjectStoreV2, projects),
+      ),
+    };
     if (told.has(alert.alertId)) return;
     told.add(alert.alertId);
     if (told.size > MAX_REMEMBERED_ALERTS) told.delete(told.values().next().value!);
@@ -97,11 +116,14 @@ const make = Effect.gen(function* () {
       const asksUser =
         listed || shell.lineage.relationshipToParent !== "subagent" || subagentAwaitsUser(shell);
       if (asksUser) {
-        yield* tell({
-          kind: request.kind === "user_input" ? "question" : "approval",
-          threadId: listed ? shell.id : yield* listedAncestor(shell),
-          alertId: request.id,
-        });
+        yield* tell(
+          {
+            kind: request.kind === "user_input" ? "question" : "approval",
+            threadId: listed ? shell.id : yield* listedAncestor(shell),
+            alertId: request.id,
+          },
+          { threadId: shell.id, requestId: request.id },
+        );
       }
     }
 

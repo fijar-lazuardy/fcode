@@ -1,11 +1,17 @@
+// @effect-diagnostics nodeBuiltinImport:off - answer tokens are random bytes.
+import * as NodeCrypto from "node:crypto";
+
 import {
+  AuthOrchestrationOperateScope,
   AuthSessionId,
   PhoneNotificationError,
   PhoneNotificationKinds,
   PhoneNotificationTestError,
+  type PhoneNotificationAnswerResult,
   type PhoneNotificationData,
   type PhoneNotificationRegisterInput,
   type PhoneNotificationStatus,
+  type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -21,7 +27,9 @@ import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { type PhoneAlertDetails, sha256 } from "./alertContent.ts";
 import * as FcmClient from "./FcmClient.ts";
+import { seal, sealedPlaintext } from "./sealedContent.ts";
 import { parseServiceAccount, SERVICE_ACCOUNT_SECRET } from "./serviceAccount.ts";
 
 export const DEVICES_SECRET = "phone-notification-devices";
@@ -30,6 +38,7 @@ const Device = Schema.Struct({
   sessionId: AuthSessionId,
   token: Schema.String,
   kinds: PhoneNotificationKinds,
+  key: Schema.optionalKey(Schema.String),
 });
 type Device = typeof Device.Type;
 const DevicesJson = Schema.fromJsonString(Schema.Array(Device));
@@ -40,7 +49,24 @@ export interface PhoneAlert {
   readonly kind: Exclude<PhoneNotificationData["kind"], "test">;
   readonly threadId: ThreadId;
   readonly alertId: string;
+  /** Read only when a phone with a key is about to be told. */
+  readonly details?: Effect.Effect<PhoneAlertDetails | null, { readonly _tag: string }>;
 }
+
+/** One button of one notification. Kept in memory: a restart expires pending approvals anyway. */
+export interface AnswerGrant {
+  readonly tokenHash: string;
+  readonly sessionId: AuthSessionId;
+  readonly threadId: ThreadId;
+  readonly requestId: RuntimeRequestId;
+  readonly fingerprint: string;
+  readonly decision: "accept" | "decline";
+  readonly expiresAt: number;
+  /** Shared by the two buttons: the token that was used, and what became of it. */
+  readonly pair: { usedBy: string | null; result: PhoneNotificationAnswerResult | null };
+}
+
+const MAX_ANSWER_GRANTS = 2000;
 
 const HOUR_SECONDS = 60 * 60;
 const ttlSeconds = (kind: PhoneNotificationData["kind"]) =>
@@ -67,6 +93,10 @@ export class PhoneNotifications extends Context.Service<
     /** Whether a key is set and a device is registered, so an alert could go anywhere. */
     readonly canDeliver: Effect.Effect<boolean>;
     readonly deliver: (alert: PhoneAlert) => Effect.Effect<void>;
+    /** Undefined when the token is unknown or expired, or its phone is no longer registered. */
+    readonly findAnswerGrant: (
+      token: string,
+    ) => Effect.Effect<AnswerGrant | undefined, ServerSecretStore.SecretStoreError>;
   }
 >()("t3/notifications/PhoneNotifications") {}
 
@@ -78,6 +108,8 @@ const make = Effect.gen(function* () {
   const fcm = yield* FcmClient.FcmClient;
   const random = yield* SecureRandom.SecureRandom;
   const writing = yield* Semaphore.make(1);
+  /** By token hash, oldest first. */
+  const grants = new Map<string, AnswerGrant>();
 
   const readSecret = (name: string) =>
     secrets.get(name).pipe(Effect.map(Option.map((bytes) => new TextDecoder().decode(bytes))));
@@ -113,10 +145,18 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const dropGrants = (sessionIds: ReadonlySet<AuthSessionId>) => {
+    for (const [hash, grant] of grants) {
+      if (sessionIds.has(grant.sessionId)) grants.delete(hash);
+    }
+  };
+
   const remove = (matches: (device: Device) => boolean) =>
-    updateDevices((devices) =>
-      devices.some(matches) ? devices.filter((device) => !matches(device)) : devices,
-    );
+    updateDevices((devices) => {
+      if (!devices.some(matches)) return devices;
+      dropGrants(new Set(devices.filter(matches).map((device) => device.sessionId)));
+      return devices.filter((device) => !matches(device));
+    });
 
   const asError =
     (operation: PhoneNotificationError["operation"]) =>
@@ -128,24 +168,72 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => new PhoneNotificationError({ operation })),
       );
 
+  const mintAnswer = (
+    sessionId: AuthSessionId,
+    approval: NonNullable<PhoneAlertDetails["approval"]>,
+    now: number,
+  ) => {
+    const expiresAt = now + ttlSeconds("approval") * 1000;
+    const pair: AnswerGrant["pair"] = { usedBy: null, result: null };
+    const mint = (decision: AnswerGrant["decision"]) => {
+      const token = NodeCrypto.randomBytes(32).toString("base64url");
+      const tokenHash = sha256(token);
+      grants.set(tokenHash, { ...approval, tokenHash, sessionId, decision, expiresAt, pair });
+      return token;
+    };
+    const answer = { allow: mint("accept"), decline: mint("decline"), expiresAt };
+    // All live equally long, so the oldest entries are the expired ones.
+    for (const hash of grants.keys()) {
+      if (grants.size <= MAX_ANSWER_GRANTS) break;
+      grants.delete(hash);
+    }
+    return answer;
+  };
+
   const post = Effect.fnUntraced(function* (
     account: Parameters<FcmClient.FcmClient["Service"]["send"]>[0]["account"],
     device: Device,
     alert: Pick<PhoneNotificationData, "kind" | "threadId" | "alertId">,
+    content?: { readonly details: PhoneAlertDetails; readonly mayAnswer: boolean },
   ) {
-    const now = yield* DateTime.now;
+    const now = (yield* DateTime.now).epochMilliseconds;
+    const data: PhoneNotificationData = {
+      kind: alert.kind,
+      environmentId,
+      ...(alert.threadId === undefined ? {} : { threadId: alert.threadId }),
+      alertId: sha256(alert.alertId),
+      sentAt: String(now),
+    };
+    let sealed: string | undefined;
+    if (device.key !== undefined && content !== undefined) {
+      const { approval, ...shown } = content.details;
+      const key = device.key;
+      sealed = yield* Effect.try({
+        try: () =>
+          seal({
+            key,
+            data,
+            plaintext: sealedPlaintext({
+              ...shown,
+              answer:
+                approval !== undefined && content.mayAnswer
+                  ? mintAnswer(device.sessionId, approval, now)
+                  : undefined,
+            }),
+          }),
+        catch: () => null,
+      }).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("notification details not sealed").pipe(Effect.as(undefined)),
+        ),
+      );
+    }
     yield* fcm
       .send({
         account,
         token: device.token,
         ttlSeconds: ttlSeconds(alert.kind),
-        data: {
-          kind: alert.kind,
-          environmentId,
-          ...(alert.threadId === undefined ? {} : { threadId: alert.threadId }),
-          alertId: alert.alertId,
-          sentAt: String(now.epochMilliseconds),
-        },
+        data: sealed === undefined ? data : { ...data, sealed },
       })
       .pipe(
         Effect.tapError((error) =>
@@ -174,12 +262,21 @@ const make = Effect.gen(function* () {
 
   const register: PhoneNotifications["Service"]["register"] = Effect.fn(
     "PhoneNotifications.register",
-  )(function* (sessionId, { token, kinds }) {
+  )(function* (sessionId, { token, kinds, key }) {
     // A token is one app install, so an earlier pairing of the same phone lets go of it.
-    yield* updateDevices((devices) => [
-      ...devices.filter((row) => row.sessionId !== sessionId && row.token !== token),
-      { sessionId, token, kinds },
-    ]);
+    yield* updateDevices((devices) => {
+      dropGrants(
+        new Set(
+          devices
+            .filter((row) => row.token === token && row.sessionId !== sessionId)
+            .map((row) => row.sessionId),
+        ),
+      );
+      return [
+        ...devices.filter((row) => row.sessionId !== sessionId && row.token !== token),
+        { sessionId, token, kinds, ...(key === undefined ? {} : { key }) },
+      ];
+    });
   }, asError("register"));
 
   const unregister: PhoneNotifications["Service"]["unregister"] = Effect.fn(
@@ -225,20 +322,45 @@ const make = Effect.gen(function* () {
       if (account === undefined || devices.length === 0) return;
       const now = yield* DateTime.now;
       // `listActive` keeps an expired session while its socket is open.
-      const active = new Set(
+      const active = new Map(
         (yield* sessions.listActive())
           .filter((session) => DateTime.isGreaterThan(session.expiresAt, now))
-          .map((session) => session.sessionId),
+          .map((session) => [session.sessionId, session.scopes]),
       );
       // Only rows read before the sessions: a phone that registered since is not stale.
       const stale = new Set(
         devices.filter((row) => !active.has(row.sessionId)).map((row) => row.sessionId),
       );
       yield* remove((row) => stale.has(row.sessionId));
+      const targets = devices.filter(
+        (row) => active.has(row.sessionId) && wants(row.kinds, alert.kind),
+      );
+      // No phone to seal for, nothing to read. A failed read still sends the plain alert.
+      const details =
+        alert.details === undefined || !targets.some((device) => device.key !== undefined)
+          ? null
+          : yield* alert.details.pipe(
+              Effect.catchCause(() =>
+                Effect.logWarning("notification details not read", {
+                  threadId: alert.threadId,
+                }).pipe(Effect.as(null)),
+              ),
+            );
       yield* Effect.forEach(
-        devices.filter((row) => active.has(row.sessionId) && wants(row.kinds, alert.kind)),
+        targets,
         (device) =>
-          post(account, device, alert).pipe(
+          post(
+            account,
+            device,
+            alert,
+            details === null
+              ? undefined
+              : {
+                  details,
+                  mayAnswer:
+                    active.get(device.sessionId)?.includes(AuthOrchestrationOperateScope) === true,
+                },
+          ).pipe(
             Effect.catchTags({
               FcmError: (error) =>
                 Effect.logWarning("notification not sent", {
@@ -258,10 +380,22 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const findAnswerGrant: PhoneNotifications["Service"]["findAnswerGrant"] = Effect.fn(
+    "PhoneNotifications.findAnswerGrant",
+  )(function* (token) {
+    const grant = grants.get(sha256(token));
+    if (grant === undefined || grant.expiresAt <= (yield* DateTime.now).epochMilliseconds) {
+      return undefined;
+    }
+    const devices = yield* readDevices;
+    return devices.some((row) => row.sessionId === grant.sessionId) ? grant : undefined;
+  });
+
   yield* sessions.streamChanges.pipe(
     Stream.runForEach((change) =>
       change.type === "clientRemoved"
-        ? remove((row) => row.sessionId === change.sessionId).pipe(
+        ? Effect.sync(() => dropGrants(new Set([change.sessionId]))).pipe(
+            Effect.andThen(remove((row) => row.sessionId === change.sessionId)),
             Effect.catch((error) =>
               Effect.logWarning("notification storage failed", { error: error._tag }),
             ),
@@ -278,6 +412,7 @@ const make = Effect.gen(function* () {
     sendTest,
     canDeliver,
     deliver,
+    findAnswerGrant,
   });
 });
 
