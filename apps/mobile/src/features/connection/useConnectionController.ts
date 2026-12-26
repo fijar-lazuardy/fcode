@@ -5,6 +5,7 @@ import {
   connectPairingUrl as connectPairingUrlAtom,
   updateBearerConnection,
 } from "../../connection/onboarding";
+import { removeEnvironmentWithPhoneNotifications } from "../agent-awareness/phoneNotifications";
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -26,7 +27,9 @@ export function useConnectionController() {
       ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }),
     });
   const removeEnvironment = (environmentId: EnvironmentId) =>
-    removeEnvironmentMutation(environmentId);
+    removeEnvironmentWithPhoneNotifications(environmentId, () =>
+      removeEnvironmentMutation(environmentId),
+    );
   const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     setEnvironmentEnabledMutation({ environmentId, enabled });
   const updateEnvironment = (

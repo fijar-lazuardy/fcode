@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - config time, before any Effect runtime.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import type { ExpoConfig } from "expo/config";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -92,6 +96,40 @@ const variant = VARIANT_CONFIG[APP_VARIANT];
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
+
+/**
+ * The Firebase file that lets this variant receive notifications, or undefined without one. It
+ * holds the project's ids, so none of it is ever printed.
+ */
+function androidGoogleServicesFile(packageName: string): string | undefined {
+  const override = repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE?.trim();
+  const file = NodePath.resolve(__dirname, override || "google-services.json");
+  if (!override && !NodeFS.existsSync(file)) return undefined;
+  let problem = "cannot be read as a Firebase file";
+  try {
+    const services = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
+      readonly client?: ReadonlyArray<{
+        readonly client_info?: {
+          readonly android_client_info?: { readonly package_name?: string };
+        };
+      }>;
+    };
+    if (
+      services.client?.some(
+        (client) => client.client_info?.android_client_info?.package_name === packageName,
+      )
+    ) {
+      return file;
+    }
+    problem = `has no Android app ${packageName}`;
+  } catch {
+    // The parser's message would quote the file.
+  }
+  console.warn(`Building without notifications: ${file} ${problem}.`);
+  return undefined;
+}
+
+const googleServicesFile = androidGoogleServicesFile(variant.androidPackage);
 
 const dmSansFonts = {
   regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
@@ -236,6 +274,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
       backgroundColor: variant.assets.androidAdaptiveBackgroundColor,
       foregroundImage: androidAdaptiveForeground,
@@ -371,6 +410,7 @@ const config: ExpoConfig = {
     ...(!isIosPersonalTeamBuild ? [widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidNoTelemetryTransport.cjs",
+    "./plugins/withAndroidPhoneNotifications.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",

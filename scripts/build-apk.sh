@@ -56,6 +56,13 @@ if $install; then
   "$adb" get-state >/dev/null || die "--install needs exactly one connected device (or set ANDROID_SERIAL)"
 fi
 
+mkdir -p "$repo/release"
+# Two builds share the generated android/ folder, and the second would delete it under the first.
+if command -v flock >/dev/null; then
+  exec 9>"$repo/release/.build-apk.lock"
+  flock -n 9 || die "another APK build is running in this checkout; wait for it to finish"
+fi
+
 export APP_VARIANT="$variant" NODE_ENV=production EXPO_NO_GIT_STATUS=1
 
 # android/ is generated and ignored by git. A clean one keeps the ids and icons of another
@@ -63,11 +70,17 @@ export APP_VARIANT="$variant" NODE_ENV=production EXPO_NO_GIT_STATUS=1
 cd "$mobile"
 vp exec expo prebuild --clean --platform android --no-install
 
+# app.config.ts hands the file to the build only when it lists this variant's package.
+if [ -f android/app/google-services.json ]; then
+  echo "build-apk: notifications included"
+else
+  echo "build-apk: notifications not included, no google-services.json for $variant (see docs/user/mobile-notifications.md)"
+fi
+
 cd "$mobile/android"
 ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abi" \
-  -x lintVitalAnalyzeRelease -x lintVitalRelease
+  -x lintVitalAnalyzeRelease -x lintVitalRelease 9>&-
 
-mkdir -p "$repo/release"
 apk="$repo/release/fcode-$variant-$abi-$(git -C "$repo" rev-parse --short HEAD).apk"
 cp app/build/outputs/apk/release/app-release.apk "$apk"
 echo "Built $apk ($(du -h "$apk" | cut -f1))"

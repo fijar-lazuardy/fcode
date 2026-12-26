@@ -37,6 +37,10 @@ import {
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
 import {
+  installPhoneNotifications,
+  refreshPhoneNotifications,
+} from "./features/agent-awareness/phoneNotifications";
+import {
   installAppShortcuts,
   republishAppShortcuts,
   recordAppShortcutNavigationState,
@@ -213,6 +217,7 @@ const appServiceDisposers = [
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
+  installPhoneNotifications(),
   installAppShortcuts(linkToAppPath),
   installShowcaseCapture(rootPathnameFromState),
 ];
@@ -260,11 +265,12 @@ function QuickActionsLanguage() {
   const locale = useLocale();
   // Shortcuts published before the catalog loaded are English.
   const publishedLocale = useRef(DEFAULT_LOCALE);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the launcher keeps quick action titles from the last publish, so a language switch republishes them
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the launcher and the notification service keep titles from the last publish, so a language switch republishes them
   useEffect(() => {
     if (Platform.OS !== "android" || publishedLocale.current === locale) return;
     publishedLocale.current = locale;
     republishAppShortcuts();
+    refreshPhoneNotifications();
   }, [locale]);
   return null;
 }

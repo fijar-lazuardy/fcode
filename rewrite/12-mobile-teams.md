@@ -22,19 +22,33 @@ The server PC must be on and reachable over Tailscale. Agents never run on the p
 The phone app is revamped in place in `apps/mobile` into a pure fcode client, then gets teams. Each
 stage ends in a commit with its checks passing.
 
-| Stage | Work                                                                                            | State                  |
-| ----- | ----------------------------------------------------------------------------------------------- | ---------------------- |
-| 1     | Untangle pairing from T3 Connect                                                                | done                   |
-| 2     | Remove sign-in, T3 Connect and push                                                             | done                   |
-| 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                        | done                   |
-| 4     | fcode names, app ids and links                                                                  | done                   |
-| 5     | Icons                                                                                           | done                   |
-| 6     | Teams groundwork                                                                                | done                   |
-| 7     | Team picker                                                                                     | done                   |
-| 8     | Brief card                                                                                      | done                   |
-| 9     | Steps, verdicts and child rows                                                                  | done                   |
-| 10    | Teams settings                                                                                  | done                   |
-| 11    | Notifications from the own server (Android background service, no push service; off by default) | postponed (2026-12-26) |
+| Stage | Work                                                                                         | State              |
+| ----- | -------------------------------------------------------------------------------------------- | ------------------ |
+| 1     | Untangle pairing from T3 Connect                                                             | done               |
+| 2     | Remove sign-in, T3 Connect and push                                                          | done               |
+| 3     | Remove trackers, OTA updates and Diagnostics; legal pages; release check                     | done               |
+| 4     | fcode names, app ids and links                                                               | done               |
+| 5     | Icons                                                                                        | done               |
+| 6     | Teams groundwork                                                                             | done               |
+| 7     | Team picker                                                                                  | done               |
+| 8     | Brief card                                                                                   | done               |
+| 9     | Steps, verdicts and child rows                                                               | done               |
+| 10    | Teams settings                                                                               | done               |
+| 11    | Notifications from the own server through Firebase Cloud Messaging (Android; off by default) | built (2026-12-26) |
+
+Stage 11 (2026-12-26): the user chose Firebase instead of the planned direct connection, which would
+have kept an Android background service alive. The server sends data-only messages with a service
+account key from the user's own project (`fcode notifications set-key`), the app is built with that
+project's `google-services.json`, and nothing else of Firebase is added. Setup is in
+[mobile notifications](../docs/user/mobile-notifications.md). Delivery was checked with a real
+Firebase project on an Android 16 emulator, not yet on a phone.
+
+Notification details (2026-12-26): a notification names the thread and project and shows the command
+or question, and an approval can be allowed once or declined from it. The title, project, text and
+one-use answer tokens travel sealed with AES-256-GCM under a key the phone made and registered with
+its own server, so Google reads only the kind, the server and thread ids, a hash as the alert id and
+the time. Android only. A press is sent once, straight to the server's HTTP address, with no later
+retry. Covered by tests; checked on an Android 16 emulator, not yet on a phone.
 
 Thread links (2026-12-26): a copied link is `fcode://threads/<environment>/<thread>`. Links to
 T3's web app are ordinary web links now, and nothing in the product points there.
