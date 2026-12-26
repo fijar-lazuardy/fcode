@@ -121,9 +121,11 @@ const make = Effect.gen(function* () {
       held.delete(threadId);
       return;
     }
+    // A failure is news at once, whatever still runs beside it.
     if (
-      backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []) ||
-      monitorHoldsWakeCompletion(shell)
+      shell.status === "completed" &&
+      (backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []) ||
+        monitorHoldsWakeCompletion(shell))
     ) {
       held.set(threadId, runId);
       return;
@@ -194,7 +196,11 @@ const make = Effect.gen(function* () {
       }
       if (!relevant) return;
       // A look already due takes this in without asking again.
-      if (!due.has(event.threadId) && !(yield* notifications.canDeliver)) return;
+      if (!due.has(event.threadId) && !(yield* notifications.canDeliver)) {
+        // Otherwise turning notifications back on would tell of runs that ended long ago.
+        held.clear();
+        return;
+      }
       yield* schedule(event.threadId, endedRun);
     },
   );

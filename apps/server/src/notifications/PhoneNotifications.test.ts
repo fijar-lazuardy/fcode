@@ -45,6 +45,8 @@ function layerTest(input: {
   /** Sessions still signed in, and when each expires relative to now in hours. */
   readonly sessions: Map<AuthSessionId, number>;
   readonly failing?: Map<string, FcmClient.FcmError["reason"]>;
+  /** Runs once the active sessions are read. */
+  readonly afterList?: () => Effect.Effect<void>;
 }) {
   return PhoneNotifications.layer.pipe(
     Layer.provide(
@@ -61,7 +63,7 @@ function layerTest(input: {
                   sessionId,
                   expiresAt: DateTime.add(now, { hours }),
                 })) as never,
-            ),
+            ).pipe(Effect.tap(() => input.afterList?.() ?? Effect.void)),
         }),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:one")),
@@ -153,6 +155,22 @@ it.effect("drops expired, revoked and unregistered devices", () => {
     assert.strictEqual(sent.length, 1);
     assert.isNull((yield* service.status(first)).device);
   }).pipe(Effect.provide(layerTest({ sent, sessions, failing })));
+});
+
+it.effect("keeps a phone that registers while an alert goes out", () => {
+  const sent: Array<Sent> = [];
+  const sessions = new Map([[first, 1]]);
+  let afterList = Effect.void;
+  return Effect.gen(function* () {
+    const service = yield* PhoneNotifications.PhoneNotifications;
+    yield* setKey;
+    yield* service.register(first, { token: "phone", kinds: all });
+    afterList = service.register(second, { token: "new phone", kinds: all }).pipe(Effect.orDie);
+    yield* service.deliver(alert);
+    assert.deepStrictEqual((yield* service.status(second)).device, all);
+  }).pipe(
+    Effect.provide(layerTest({ sent, sessions, afterList: () => Effect.suspend(() => afterList) })),
+  );
 });
 
 it.effect("says why a test notification could not be sent", () => {

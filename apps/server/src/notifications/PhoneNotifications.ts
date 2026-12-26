@@ -230,7 +230,11 @@ const make = Effect.gen(function* () {
           .filter((session) => DateTime.isGreaterThan(session.expiresAt, now))
           .map((session) => session.sessionId),
       );
-      yield* remove((row) => !active.has(row.sessionId));
+      // Only rows read before the sessions: a phone that registered since is not stale.
+      const stale = new Set(
+        devices.filter((row) => !active.has(row.sessionId)).map((row) => row.sessionId),
+      );
+      yield* remove((row) => stale.has(row.sessionId));
       yield* Effect.forEach(
         devices.filter((row) => active.has(row.sessionId) && wants(row.kinds, alert.kind)),
         (device) =>

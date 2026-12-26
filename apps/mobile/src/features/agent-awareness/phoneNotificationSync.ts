@@ -65,6 +65,7 @@ const kindsOf = ({ needsYou, finished, failed }: PhoneNotificationPreferences) =
 export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
   let token: string | null = null;
   let tokenDeleteFailed = false;
+  let renewing = false;
   /** What each connected server was last asked to hold. */
   const asked = new Map<string, { readonly key: string; ok: boolean }>();
   const removing = new Set<string>();
@@ -128,6 +129,12 @@ export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
       ...current,
       servers: current.servers.filter((id) => paired.has(id)),
     }));
+    if (renewing) {
+      renewing = false;
+      await deps.deleteToken().catch(() => undefined);
+      token = null;
+      asked.clear();
+    }
     const active = preferences.enabled && (await deps.allowed());
     for (const server of servers) {
       const { environmentId } = server;
@@ -182,15 +189,19 @@ export function createPhoneNotificationSync(deps: PhoneNotificationSyncDeps) {
     },
     tokenChanged: (next: string): void => {
       if (next === token) return;
+      if (!deps.preferences()?.enabled) {
+        // Possibly one already deleted, so turning on asks Firebase again.
+        token = null;
+        return;
+      }
       token = next;
       void sync();
     },
     /** For a token Google no longer accepts. */
-    renewToken: async (): Promise<void> => {
-      await deps.deleteToken().catch(() => undefined);
-      token = null;
-      asked.clear();
-      await sync();
+    renewToken: (): Promise<void> => {
+      // Done inside the run, so no registration under way can use the token being deleted.
+      renewing = true;
+      return sync();
     },
     /** Registers with one server again, for one that lost this phone's registration. */
     registerAgain: (environmentId: string): Promise<void> => {

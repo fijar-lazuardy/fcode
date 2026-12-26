@@ -37,12 +37,15 @@ const adapter = {
   openSession: () => Effect.die("No provider process needed for notifications"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-const layerTest = (alerts: Array<PhoneNotifications.PhoneAlert>) => {
+const layerTest = (
+  alerts: Array<PhoneNotifications.PhoneAlert>,
+  canDeliver: () => boolean = () => true,
+) => {
   const layerDatabase = SqlitePersistence.layerMemory;
   return PhoneNotificationReactor.layer.pipe(
     Layer.provide(
       Layer.mock(PhoneNotifications.PhoneNotifications)({
-        canDeliver: Effect.succeed(true),
+        canDeliver: Effect.sync(canDeliver),
         deliver: (alert) => Effect.sync(() => void alerts.push(alert)),
       }),
     ),
@@ -163,6 +166,42 @@ const ask = Effect.fn(function* (
   });
 });
 
+/** Hands a task to a worker thread and returns the worker's run. */
+const delegate = Effect.fn(function* (run: OrchestrationV2Run) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make(nextId("command")),
+    parentThreadId: run.threadId,
+    parentRunId: run.id,
+    parentNodeId: run.rootNodeId!,
+    task: "Research",
+    completionWake: "settled_only",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  const child = (yield* projections.getThreadProjection(run.threadId)).subagents[0]!.childThreadId!;
+  return (yield* projections.getThreadRecords(child, ["runs"])).runs[0]!;
+});
+
+/** Settles the worker's card in its parent. */
+const workerDone = Effect.fn(function* (parent: ThreadId) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const item = (yield* projections.getThreadProjection(parent)).turnItems.find(
+    (candidate) => candidate.type === "subagent",
+  )!;
+  const now = yield* DateTime.now;
+  yield* happen({
+    type: "turn-item.updated",
+    threadId: parent,
+    payload: { ...item, status: "completed", completedAt: now, updatedAt: now },
+  });
+});
+
 const told = (alerts: Array<PhoneNotifications.PhoneAlert>) =>
   alerts.splice(0).map((alert) => [alert.kind, alert.threadId, alert.alertId]);
 
@@ -206,26 +245,9 @@ it.effect("gives one notice for a turn with a queued follow-up", () => {
 it.effect("waits for delegated workers, and asks under the parent for a worker", () => {
   const alerts: Array<PhoneNotifications.PhoneAlert> = [];
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
     const parent = yield* createThread("thread:lead");
     const run = yield* send(parent, "start_immediately");
-    yield* orchestrator.dispatch({
-      type: "delegated_task.request",
-      commandId: CommandId.make(nextId("command")),
-      parentThreadId: parent,
-      parentRunId: run.id,
-      parentNodeId: run.rootNodeId!,
-      task: "Research",
-      completionWake: "settled_only",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdBy: "agent",
-      creationSource: "mcp",
-    });
-    const child = (yield* projections.getThreadProjection(parent)).subagents[0]!.childThreadId!;
-    const childRun = (yield* projections.getThreadRecords(child, ["runs"])).runs[0]!;
+    const childRun = yield* delegate(run);
 
     yield* ask(childRun, "request:child", "command", "pending");
     yield* settle;
@@ -238,18 +260,42 @@ it.effect("waits for delegated workers, and asks under the parent for a worker",
     assert.deepStrictEqual(told(alerts), []);
 
     yield* end(childRun, "completed");
-    const item = (yield* projections.getThreadProjection(parent)).turnItems.find(
-      (candidate) => candidate.type === "subagent",
-    )!;
-    const now = yield* DateTime.now;
-    yield* happen({
-      type: "turn-item.updated",
-      threadId: parent,
-      payload: { ...item, status: "completed", completedAt: now, updatedAt: now },
-    });
+    yield* workerDone(parent);
     yield* settle;
     assert.deepStrictEqual(told(alerts), [["finished", parent, run.id]]);
   }).pipe(Effect.provide(layerTest(alerts)));
+});
+
+it.effect("tells a failure at once, even with a worker still running", () => {
+  const alerts: Array<PhoneNotifications.PhoneAlert> = [];
+  return Effect.gen(function* () {
+    const parent = yield* createThread("thread:lead-failed");
+    const run = yield* send(parent, "start_immediately");
+    yield* delegate(run);
+    yield* end(run, "failed");
+    yield* settle;
+    assert.deepStrictEqual(told(alerts), [["failed", parent, run.id]]);
+  }).pipe(Effect.provide(layerTest(alerts)));
+});
+
+it.effect("forgets a waiting notice when notifications are off as its work ends", () => {
+  const alerts: Array<PhoneNotifications.PhoneAlert> = [];
+  let on = true;
+  return Effect.gen(function* () {
+    const parent = yield* createThread("thread:lead-off");
+    const run = yield* send(parent, "start_immediately");
+    const childRun = yield* delegate(run);
+    yield* end(run, "completed");
+    yield* settle;
+    on = false;
+    yield* end(childRun, "completed");
+    yield* workerDone(parent);
+    yield* settle;
+    on = true;
+    yield* workerDone(parent);
+    yield* settle;
+    assert.deepStrictEqual(told(alerts), []);
+  }).pipe(Effect.provide(layerTest(alerts, () => on)));
 });
 
 it.effect("tells a request once, and nothing answered in time or older than this start", () => {

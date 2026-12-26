@@ -26,6 +26,7 @@ function harness(initial: Partial<PhoneNotificationPreferences> = {}) {
     allowed: true,
     reachable: true,
     token: "token-1",
+    onRegister: () => {},
   };
   const sync = createPhoneNotificationSync({
     preferences: () => state.preferences,
@@ -44,6 +45,7 @@ function harness(initial: Partial<PhoneNotificationPreferences> = {}) {
     tokenFailed: () => {},
     register: async (id, input) => {
       calls.push(`register ${id} ${input.token} finished=${input.kinds.finished}`);
+      state.onRegister();
       return state.reachable;
     },
     unregister: async (id) => {
@@ -154,6 +156,30 @@ describe("phone notification sync", () => {
     expect(took()).toEqual([]);
     expect(state.preferences.servers).toEqual(["b"]);
     expect(native.at(-1)?.environments).toEqual({ b: "" });
+  });
+
+  it("deletes a refused token only between registrations, then registers a new one", async () => {
+    const { sync, state, took } = harness({ enabled: true });
+    let renewed: Promise<void> | undefined;
+    state.onRegister = () => {
+      state.onRegister = () => {};
+      state.token = "token-2";
+      renewed = sync.renewToken();
+      // The registration under way must finish before its token goes.
+      expect(took()).toEqual(["token", "register a token-1 finished=true"]);
+    };
+    await sync.sync();
+    await renewed;
+    expect(took()).toEqual(["delete token", "token", "register a token-2 finished=true"]);
+  });
+
+  it("asks Firebase again after being off, whatever token was reported meanwhile", async () => {
+    const { sync, state, took } = harness();
+    await sync.sync();
+    sync.tokenChanged("deleted-token");
+    state.preferences = { ...state.preferences, enabled: true };
+    await sync.sync();
+    expect(took()).toEqual(["token", "register a token-1 finished=true"]);
   });
 
   it("does not let a switched-off server notify", async () => {
