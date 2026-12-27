@@ -99,6 +99,13 @@ func (i Instance) Setting(key string) string {
 	return text
 }
 
+// Switch is an on/off setting of the instance's config, false when it is not set.
+func (i Instance) Switch(key string) bool {
+	var on bool
+	_ = json.Unmarshal(i.config[key], &on)
+	return on
+}
+
 // SettingPlain returns a config string unless it is the server's redacted secret placeholder.
 func (i Instance) SettingPlain(key string) string {
 	if text := i.Setting(key); text != SecretRedacted {

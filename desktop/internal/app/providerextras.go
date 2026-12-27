@@ -97,6 +97,7 @@ func (a *App) providerDriverOptions(e *Env, id, driver string, stops func(string
 		a.providerConfigSecret(e, id, driver, "apiKey", "API key", "Gemini or Vertex AI express key. Stored on the server.", "Optional", stops)
 		text("gcpProject", "GCP project", "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.", "my-project-id")
 		text("gcpLocation", "GCP location", "Region for Gemini Enterprise or Agent Platform.", "us-central1")
+		a.providerConfigSwitch(e, id, driver, "showUsageLimits", "Show usage limits", "Uses your Google sign-in outside Google's own app, which may break Google's terms and could get your Antigravity access suspended.", stops)
 	case "opencode":
 		text("serverUrl", "Server URL", "Leave empty to let the server spawn OpenCode when needed.", "http://127.0.0.1:4096")
 		a.providerConfigSecret(e, id, driver, "serverPassword", "Server password", "Stored on the server.", "Optional", stops)
@@ -165,6 +166,26 @@ func (a *App) providerConfigChoice(e *Env, id, driver, name, title, detail strin
 				})
 			})
 		}, ui.Placement{Align: s.End, Offset: 6})
+	})
+}
+
+// providerConfigSwitch is a config switch that is off unless set.
+func (a *App) providerConfigSwitch(e *Env, id, driver, name, title, detail string, stops func(string) func() string) {
+	r := a.providerSetting(e, id, name, title)
+	r.detail = stops(detail)
+	r.fixed = func(p *state.ManagedPolicy) bool { return p.LocksInstance(driver, "config."+name) }
+	current := live(a, func() bool { return e.config.Instance(id).Switch(name) })
+	a.settingRow(r, func() {
+		a.followSwitch(current, func() string { return title }, a.settingOff(r), func(on bool, back func()) {
+			var val any
+			if on {
+				val = true
+			}
+			r.send = func(_ map[string]any, done func(error)) {
+				a.editInstance(e, id, nil, map[string]any{name: val}, done)
+			}
+			a.saveSetting(r, nil, func(error) { back() })
+		})
 	})
 }
 

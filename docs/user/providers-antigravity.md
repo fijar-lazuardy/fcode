@@ -152,11 +152,20 @@ Use Stop to interrupt a running goal, then ask Antigravity to stop pursuing it
 before starting more work. Ordinary follow-ups wait until the running turn ends.
 T3 does not support Antigravity goal status, pause, resume, or clear commands.
 
-## Check access and troubleshoot
+## Usage limits
 
-Open **Usage > Limits** to see the remaining Gemini and shared Claude/GPT allowances
-for Google sign-ins. Each group has separate five-hour and weekly limits and reset
-times. Limits refresh with provider status and include usage outside fcode.
+Limits are off by default. To read them, T3 Code uses your Google sign-in outside
+Google's own app, which may break Google's terms and could get your Antigravity
+access suspended.
+
+To opt in, turn on **Show usage limits** for the instance in **Settings > Providers**,
+on desktop or mobile. **Usage > Limits** then shows the remaining Gemini and shared
+Claude/GPT allowances for Google sign-ins. Each group has separate five-hour and
+weekly limits and reset times. Limits refresh with provider status and include usage
+outside T3 Code. Turn the switch off to stop reading limits and remove them.
+Changing it stops the instance's sessions.
+
+## Check access and troubleshoot
 
 A server restart keeps your Google sign-in. The provider shows the saved account
 until a session, a refresh, or a sign-out reports something new.

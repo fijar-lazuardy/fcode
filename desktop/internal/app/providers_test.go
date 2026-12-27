@@ -494,3 +494,29 @@ func TestAcpRegistryBrowsePrepareAndCreate(t *testing.T) {
 		t.Fatal("ACP browser stayed open after installing")
 	}
 }
+
+func TestAntigravityUsageLimitsAreTurnedOnAndOff(t *testing.T) {
+	const instance = `"antigravity":{"driver":"antigravity","enabled":true}`
+	const on = `"antigravity":{"driver":"antigravity","enabled":true,"config":{"showUsageLimits":true}}`
+	h := openProviders(t, `{"type":"snapshot","config":{"providers":[
+		{"instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[]}
+	],"settings":{"providerInstances":{`+instance+`}}}}`)
+	h.replySettings(`"providerInstances":{` + instance + `}`)
+	h.openProvider("Antigravity")
+	h.shows("could get your Antigravity access suspended")
+	if h.checked("Show usage limits") {
+		t.Fatal("on without being asked")
+	}
+	h.replySettings(`"providerInstances":{` + on + `}`)
+	h.click("Show usage limits")
+	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"showUsageLimits":true}}}`)
+	if !h.checked("Show usage limits") {
+		t.Fatal("still off")
+	}
+	h.replySettings(`"providerInstances":{` + instance + `}`)
+	h.click("Show usage limits")
+	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true}}`)
+	if h.checked("Show usage limits") {
+		t.Fatal("still on")
+	}
+}
