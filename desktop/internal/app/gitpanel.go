@@ -1022,9 +1022,13 @@ func (a *App) openOnServer(e *Env, cwd, rel string) {
 	if editor == "" {
 		return
 	}
+	path := rel
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cwd, rel)
+	}
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		return e.backend.Call(ctx, "shell.openInEditor", map[string]any{
-			"cwd":         filepath.Join(cwd, rel),
+			"cwd":         path,
 			"editor":      editor,
 			"position":    map[string]any{},
 			"projectRoot": cwd,

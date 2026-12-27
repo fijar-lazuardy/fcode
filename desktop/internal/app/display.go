@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -74,7 +75,9 @@ func (a *App) display(c *ui.Context) {
 // change in Settings, which no thread, diff or file shows beside.
 func (a *App) applyDisplay() {
 	state.TwelveHour = a.prefs.Clock == clock12 || a.prefs.Clock == "" && a.systemHours == 12
-	a.md.WrapCode, a.replyMD.WrapCode = !a.prefs.NoWrap, !a.prefs.NoWrap
+	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
+		md.WrapCode = !a.prefs.NoWrap
+	}
 }
 
 func (a *App) setZoom(percent int) {

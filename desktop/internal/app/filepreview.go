@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -29,16 +30,31 @@ const (
 	maxCellRunes     = 200 // of a table's cell; the source has the rest
 )
 
+// fileSource says where the viewer's file is: in or beside a workspace, or sent
+// with a message.
+type fileSource struct {
+	cwd      string
+	Path     string         // relative to cwd if below it; the name of an attached one
+	attached chatAttachment // with an ID if it was sent with a message
+}
+
+// resource is the file as an asset to download.
+func (src fileSource) resource() map[string]any {
+	if src.attached.ID != "" {
+		return src.attached.resource()
+	}
+	return workspaceFile(src.cwd, src.Path)
+}
+
 // openFile is the file the panel's viewer shows.
 type openFile struct {
-	Path      string // workspace-relative
+	fileSource
 	Contents  string // its text; "" when it has none to show
 	Truncated bool
 	Loading   bool // also while it is read again, what it showed staying
 	Err       string
 	Preview   *filePreview // nil for plain source
-	cwd       string
-	dropped   bool // Preview went as the panel left the view
+	dropped   bool         // Preview went as the panel left the view
 }
 
 type previewKind string
@@ -107,25 +123,32 @@ func (a *App) closeFile(gp *gitPanel) {
 	gp.fileSpot = nil
 }
 
-// loadFileViewer reads a file for the viewer. It replaces a load still
-// running. Reading the open file again keeps what shows until the reply.
+// loadFileViewer reads a file of the server's machine for the viewer.
 func (a *App) loadFileViewer(e *Env, cwd, path string) {
+	a.loadViewer(e, fileSource{cwd: cwd, Path: path})
+}
+
+// loadViewer reads a file for the viewer. It replaces a load still running.
+// Reading the open file again keeps what shows until the reply.
+func (a *App) loadViewer(e *Env, src fileSource) {
 	gp := a.getGitPanel(e)
 	gp.fileViewSeq++
 	seq := gp.fileViewSeq
-	if gp.fileView.Path != path {
-		gp.fileView = openFile{Path: path}
+	if gp.fileView.fileSource != src {
+		if gp.fileView.Preview != nil {
+			gp.fileView.Preview.pdf.close(a)
+		}
+		gp.fileView = openFile{fileSource: src}
 		gp.fileSpot = nil
 		gp.previewIdx.Set(0)
 		gp.previewScroll = ui.NewScrollState()
 	}
-	gp.fileView.cwd = cwd
 	gp.fileView.Loading = true
 	gp.fileView.dropped = false
 
 	p := paletteByID(a.prefs.Palette)
 	later(a, func(ctx context.Context) (openFile, error) {
-		return a.readOpenFile(ctx, e, cwd, path, p)
+		return a.readOpenFile(ctx, e, src, p)
 	}, func(f openFile, err error) {
 		if seq != gp.fileViewSeq {
 			if f.Preview != nil {
@@ -142,9 +165,12 @@ func (a *App) loadFileViewer(e *Env, cwd, path string) {
 		if gp.fileView.Preview != nil && gp.fileView.Preview != f.Preview {
 			gp.fileView.Preview.pdf.close(a)
 		}
-		f.Path, f.cwd, f.Err = path, cwd, friendly(err)
-		if failureOf(err) == "operation_failed" {
+		f.fileSource, f.Err = src, friendly(err)
+		switch failureOf(err) {
+		case "operation_failed":
 			f.Err = "This file can't be read. It may have been moved or deleted."
+		case "path_not_file":
+			f.Err = "This is a folder, not a file."
 		}
 		gp.fileView = f
 	})
@@ -160,63 +186,58 @@ func (a *App) syncPreviews(e *Env, shown *gitPanel) {
 		}
 	}
 	if shown != nil && shown.fileView.dropped {
-		a.loadFileViewer(e, shown.fileView.cwd, shown.fileView.Path)
+		a.loadViewer(e, shown.fileView.fileSource)
 	}
 }
 
 // readOpenFile reads a file and makes its preview, off the main thread.
-func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string, p colorPalette) (openFile, error) {
-	ext := fileExt(path)
+func (a *App) readOpenFile(ctx context.Context, e *Env, src fileSource, p colorPalette) (openFile, error) {
+	ext := fileExt(src.Path)
 	if rasterImages[ext] {
-		data, err := a.fetchAsset(ctx, e, workspaceFile(cwd, path))
+		data, err := a.fetchAsset(ctx, e, src.resource())
 		if errors.Is(err, errAssetTooLarge) {
-			return a.fileCard(ctx, e, cwd, path, "Too large to show here.")
+			return a.fileCard(ctx, e, src, "Too large to show here.")
 		}
 		if err != nil {
 			return openFile{}, err
 		}
 		p, err := imagePreview(data)
 		if err != nil {
-			return a.fileCard(ctx, e, cwd, path, imageFailure(err))
+			return a.fileCard(ctx, e, src, imageFailure(err))
 		}
 		return openFile{Preview: p}, nil
 	}
 	if ext == ".pdf" {
-		return a.openPDFPreview(ctx, e, cwd, path)
+		return a.openPDFPreview(ctx, e, src)
 	}
 	if ext == ".docx" || ext == ".xlsx" {
-		data, err := a.fetchAsset(ctx, e, workspaceFile(cwd, path))
+		data, err := a.fetchAsset(ctx, e, src.resource())
 		if errors.Is(err, errAssetTooLarge) {
-			return a.fileCard(ctx, e, cwd, path, "Too large to show here.")
+			return a.fileCard(ctx, e, src, "Too large to show here.")
 		}
 		if err != nil {
 			return openFile{}, err
 		}
 		p, err := officePreview(ext, data)
 		if err != nil {
-			return a.fileCard(ctx, e, cwd, path, err.Error())
+			return a.fileCard(ctx, e, src, err.Error())
 		}
 		return openFile{Preview: p}, nil
 	}
 	if cardTypes[ext] != "" {
-		return a.fileCard(ctx, e, cwd, path, "")
+		return a.fileCard(ctx, e, src, "")
 	}
 
-	var res struct {
-		Contents  string `json:"contents"`
-		Truncated bool   `json:"truncated"`
+	f, err := a.readText(ctx, e, src)
+	if isBinaryFile(err) || errors.Is(err, errNotText) {
+		return a.fileCard(ctx, e, src, "")
 	}
-	raw, err := e.backend.Call(ctx, "projects.readFile", map[string]any{"cwd": cwd, "relativePath": path})
-	if isBinaryFile(err) {
-		return a.fileCard(ctx, e, cwd, path, "")
-	}
-	if err == nil {
-		err = json.Unmarshal(raw, &res)
+	if errors.Is(err, errAssetTooLarge) {
+		return a.fileCard(ctx, e, src, "Too large to show here.")
 	}
 	if err != nil {
 		return openFile{}, err
 	}
-	f := openFile{Contents: res.Contents, Truncated: res.Truncated}
 	if f.Contents == "" {
 		return f, nil
 	}
@@ -237,7 +258,7 @@ func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string, p colo
 	case ".ipynb":
 		data := []byte(f.Contents)
 		if f.Truncated { // plots soon make one larger than readFile returns
-			data, err = a.fetchAsset(ctx, e, workspaceFile(cwd, path))
+			data, err = a.fetchAsset(ctx, e, src.resource())
 		}
 		switch {
 		case errors.Is(err, errAssetTooLarge):
@@ -249,6 +270,42 @@ func (a *App) readOpenFile(ctx context.Context, e *Env, cwd, path string, p colo
 		}
 	}
 	return f, nil
+}
+
+var errNotText = errors.New("the file is not text")
+
+// maxTextBytes is how much of a text file shows, as projects.readFile has it.
+const maxTextBytes = 1 << 20
+
+// readText reads a text file, or the start of a long one.
+func (a *App) readText(ctx context.Context, e *Env, src fileSource) (openFile, error) {
+	if src.attached.ID != "" {
+		data, err := a.fetchAsset(ctx, e, src.resource())
+		if err != nil {
+			return openFile{}, err
+		}
+		cut := len(data) > maxTextBytes
+		if cut {
+			end := maxTextBytes
+			for end > maxTextBytes-utf8.UTFMax && !utf8.RuneStart(data[end]) {
+				end--
+			}
+			data = data[:end]
+		}
+		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			return openFile{}, errNotText
+		}
+		return openFile{Contents: string(data), Truncated: cut}, nil
+	}
+	var res struct {
+		Contents  string `json:"contents"`
+		Truncated bool   `json:"truncated"`
+	}
+	raw, err := e.backend.Call(ctx, "projects.readFile", map[string]any{"cwd": src.cwd, "relativePath": src.Path})
+	if err == nil {
+		err = json.Unmarshal(raw, &res)
+	}
+	return openFile{Contents: res.Contents, Truncated: res.Truncated}, err
 }
 
 // workspaceFile is the asset of any file below cwd. As an attachment the
@@ -272,17 +329,25 @@ func failureOf(err error) string {
 }
 
 // fileCard describes a file there is no preview of.
-func (a *App) fileCard(ctx context.Context, e *Env, cwd, path, note string) (openFile, error) {
+func (a *App) fileCard(ctx context.Context, e *Env, src fileSource, note string) (openFile, error) {
+	path := src.Path
 	info := firstNonEmpty(cardTypes[fileExt(path)], "Binary file")
 	if rasterImages[fileExt(path)] {
 		info = "Image"
+	}
+	if src.attached.ID != "" {
+		info += " · " + byteSize(src.attached.SizeBytes)
+		return openFile{Preview: &filePreview{kind: showsCard, info: info, note: note}}, nil
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(src.cwd, path)
 	}
 	var res struct {
 		Entries []*struct {
 			ByteLength *int64 `json:"byteLength"`
 		} `json:"entries"`
 	}
-	raw, err := e.backend.Call(ctx, "filesystem.getMetadata", map[string]any{"paths": []string{filepath.Join(cwd, path)}})
+	raw, err := e.backend.Call(ctx, "filesystem.getMetadata", map[string]any{"paths": []string{path}})
 	if err == nil && json.Unmarshal(raw, &res) == nil && len(res.Entries) == 1 {
 		switch entry := res.Entries[0]; {
 		case entry == nil:
@@ -493,7 +558,8 @@ func (a *App) previewBar(gp *gitPanel) {
 }
 
 // previewBody shows the open file's preview of a kind.
-func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKind) {
+func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind) {
+	path := src.Path
 	// By the pointer, so a change elsewhere does not compare a table's rows.
 	p := ui.NewMemoFunc(live(a, func() *filePreview {
 		if gp.fileView.Preview == nil {
@@ -514,7 +580,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 	case showsMarkdown:
 		fill(ui.ScrollView()).TrackScroll(gp.previewScroll).Children(func() {
 			ui.Column().Style(s.Padding(14, 16)).Children(func() {
-				markdown.View(func() string { return p.Get().text }, &a.md)
+				markdown.View(func() string { return p.Get().text }, &a.previewMD)
 			})
 		})
 	case showsTable:
@@ -567,7 +633,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 		})
 	case showsPDF:
 		ui.DynamicOn(p.Get, func(cur *filePreview) {
-			a.pdfPreviewBody(e, gp, cwd, path, cur)
+			a.pdfPreviewBody(e, gp, src, cur)
 		})
 	case showsMermaid:
 		ui.DynamicOn(p.Get, func(cur *filePreview) {
@@ -590,7 +656,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, cwd, path string, kind previewKi
 				ui.Show(func() bool { return p.Get().note != "" }, func() {
 					ui.Text(func() string { return p.Get().note }).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
 				})
-				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, workspaceFile(cwd, path)) }))
+				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
 			})
 		})
 	}

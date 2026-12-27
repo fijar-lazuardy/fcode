@@ -30,7 +30,7 @@ func (a *App) changesPanel(e *Env, cwd string) {
 					a.refreshChanges(e, cwd)
 				case gp.viewIdx.Peek() == outputView: // it streams
 				case gp.fileView.Path != "":
-					a.loadFileViewer(e, cwd, gp.fileView.Path)
+					a.loadViewer(e, gp.fileView.fileSource)
 				case !blank(gp.search.query.Peek()):
 					a.searchFiles(e, gp, cwd)
 				default:
@@ -418,9 +418,9 @@ func (gp *gitPanel) selectedDiff() *parsedFileDiff {
 // filesView renders the workspace file tree or what a search in the files
 // found, or the viewer of a file opened from either.
 func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
-	ui.DynamicOn(live(a, func() string { return gp.fileView.Path }), func(path string) {
-		if path != "" {
-			a.fileViewer(e, gp, cwd, path)
+	ui.DynamicOn(live(a, func() fileSource { return gp.fileView.fileSource }), func(src fileSource) {
+		if src.Path != "" {
+			a.fileViewer(e, gp, src)
 			return
 		}
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12), s.Gap(2)).Children(func() {
@@ -653,7 +653,8 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 
 // fileViewer renders the read-only file viewer: the file's preview, or its
 // text in the code editor, highlighted in the language its content gives.
-func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
+func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
+	path := src.Path
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			back := "Back to tree"
@@ -663,8 +664,8 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
 			ui.Text(path).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
-			ui.Show(live(a, func() bool { return serverEditor(e) != "" }), func() {
-				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, cwd, path) }))
+			ui.Show(live(a, func() bool { return src.attached.ID == "" && serverEditor(e) != "" }), func() {
+				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, src.cwd, path) }))
 			})
 			ui.Show(live(a, func() bool { return gp.fileView.Truncated }), func() {
 				ui.Text("truncated").Style(fontSize(10), s.TextColor(s.Palette.Warning))
@@ -687,7 +688,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, cwd, path string) {
 				editor.View(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 				followCodeFont(&st.Font, st.Refresh)
 			default:
-				a.previewBody(e, gp, cwd, path, previewKind(state))
+				a.previewBody(e, gp, src, previewKind(state))
 			}
 		})
 	})

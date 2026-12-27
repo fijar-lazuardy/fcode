@@ -104,6 +104,7 @@ type App struct {
 	textStep        *ui.Signal[int] // index in textSizes
 	md              markdown.Options
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
+	previewMD       markdown.Options // md, for the file in the panel, whose links start at its folder
 	diagrams        diagrams
 	pdfs            pdf.Engine
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
@@ -298,12 +299,13 @@ func New(opts Options) *App {
 	a.sidebarShown = a.sidebarWidth.Peek()
 	activePalette.Set(a.prefs.Palette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
-	for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
+	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		md.Math = func(tex string) { mathBlock(tex) }
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
-		md.OnLink, md.CodeLink = a.openDevLink, devPageCode
+		md.OnLink, md.CodeLink = a.openLink, a.codeLink
 	}
+	a.previewMD.OnLink = a.openPreviewLink
 	a.replyMD.Block = a.replyImages
 	return a
 }

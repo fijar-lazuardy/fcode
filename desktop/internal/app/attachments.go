@@ -427,18 +427,25 @@ func fileSize(n int64) {
 	ui.Text(byteSize(n)).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 }
 
-// sentFile shows a file of a sent message. A click downloads it.
+// resource is a sent file as an asset to download.
+func (at chatAttachment) resource() map[string]any {
+	return map[string]any{"_tag": "attachment", "attachmentId": at.ID, "fileName": at.Name, "mimeType": at.MimeType, "disposition": "attachment"}
+}
+
+// sentFile shows a file of a sent message. A click opens it in the panel.
 func (a *App) sentFile(e *Env, at chatAttachment) {
-	resource := map[string]any{"_tag": "attachment", "attachmentId": at.ID, "fileName": at.Name, "mimeType": at.MimeType, "disposition": "attachment"}
-	ui.ButtonBase().Label("Download "+at.Name).Tooltip("Download in the browser").
-		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
-			style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover))).
-		Children(func() {
-			fileIcon(fileIconFor(at.Name)).Style(fontSize(18))
-			ui.Text(at.Name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(320))
-			fileSize(at.SizeBytes)
-		}).
-		OnClick(a.do(func() { a.download(e, resource) }))
+	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		ui.ButtonBase().Label("Open "+at.Name).
+			Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.MinWidth(0), style.Shrink(1),
+				style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover))).
+			Children(func() {
+				fileIcon(fileIconFor(at.Name)).Style(fontSize(18))
+				ui.Text(at.Name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(320))
+				fileSize(at.SizeBytes)
+			}).
+			OnClick(a.do(func() { a.openSentFile(e, at) }))
+		iconButton(iconDownload, "Download "+at.Name).OnClick(a.do(func() { a.download(e, at.resource()) }))
+	})
 }
 
 // dropMark covers the message box while files are dragged over the window.

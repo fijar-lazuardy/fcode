@@ -48,20 +48,20 @@ type pdfPreview struct {
 	gone    bool
 }
 
-func (a *App) openPDFPreview(ctx context.Context, e *Env, cwd, path string) (openFile, error) {
-	data, err := a.fetchAsset(ctx, e, workspaceFile(cwd, path))
+func (a *App) openPDFPreview(ctx context.Context, e *Env, src fileSource) (openFile, error) {
+	data, err := a.fetchAsset(ctx, e, src.resource())
 	if errors.Is(err, errAssetTooLarge) {
-		return a.fileCard(ctx, e, cwd, path, "Too large to show here.")
+		return a.fileCard(ctx, e, src, "Too large to show here.")
 	}
 	if err != nil {
 		return openFile{}, err
 	}
 	doc, err := a.pdfs.Open(ctx, data)
 	if errors.Is(err, pdf.ErrPassword) {
-		return a.fileCard(ctx, e, cwd, path, "This PDF requires a password.")
+		return a.fileCard(ctx, e, src, "This PDF requires a password.")
 	}
 	if err != nil {
-		return a.fileCard(ctx, e, cwd, path, "This PDF could not be read.")
+		return a.fileCard(ctx, e, src, "This PDF could not be read.")
 	}
 	n := doc.PageCount()
 	pages := make([]pdfPageItem, n)
@@ -75,7 +75,7 @@ func (a *App) openPDFPreview(ctx context.Context, e *Env, cwd, path string) (ope
 	img0, err := a.pdfs.RenderPage(ctx, doc, 0, pw, ph)
 	if err != nil {
 		a.pdfs.Release(doc)
-		return a.fileCard(ctx, e, cwd, path, "This PDF could not be read.")
+		return a.fileCard(ctx, e, src, "This PDF could not be read.")
 	}
 	pv := &pdfPreview{
 		doc:     doc,
@@ -168,7 +168,8 @@ func (pv *pdfPreview) ensurePage(a *App, index int, zoom float32) {
 	})
 }
 
-func (a *App) pdfPreviewBody(e *Env, gp *gitPanel, cwd, path string, p *filePreview) {
+func (a *App) pdfPreviewBody(e *Env, gp *gitPanel, src fileSource, p *filePreview) {
+	path := src.Path
 	pv := p.pdf
 	if pv == nil || len(pv.pages) == 0 {
 		return
@@ -219,7 +220,7 @@ func (a *App) pdfPreviewBody(e *Env, gp *gitPanel, cwd, path string, p *filePrev
 				Children(func() { ui.Text("+").Style(fontSize(15)) }).
 				OnClick(a.do(func() { setZoom(pv.zoom.Peek() + 0.25) }))
 			ui.Spacer()
-			ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, workspaceFile(cwd, path)) }))
+			ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
 		})
 
 		ui.Show(func() bool { return pv.zoom.Get() > 1 }, func() {
