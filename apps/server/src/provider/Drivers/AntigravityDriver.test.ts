@@ -14,11 +14,14 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as Fiber from "effect/Fiber";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
@@ -66,6 +69,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly enabled?: boolean;
     /** Extra instance variables, such as ones a parent T3 turn already exported. */
     readonly environment?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+    /** Puts a saved Google token in the profile before the driver starts. */
+    readonly savedToken?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -83,6 +88,14 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const directories = yield* resolveAntigravityInstanceDirectories(config.stateDir, instanceId);
   const profileDirectory = directories.profile;
   const instancePath = `${path.join(root, "instance-bin")}:${baseEnv.PATH ?? ""}`;
+  if (options.savedToken) {
+    const tokenDirectory = path.join(profileDirectory, "antigravity-acp");
+    yield* fs.makeDirectory(tokenDirectory, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(tokenDirectory, "acp_token.json"),
+      '{"client_id":"id","client_secret":"secret","refresh_token":"refresh"}',
+    );
+  }
 
   const agentExecutables = new Set<string>();
   const makeExecutable = Effect.fn("AntigravityDriverTest.makeExecutable")(function* (
@@ -278,6 +291,45 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readRequests,
     assertClosed,
   };
+});
+
+/** Records what the limits probe touches: token files and requests to Google. */
+const makeLimitsHarness = Effect.fn("makeAntigravityLimitsHarness")(function* (
+  config: Partial<AntigravitySettings>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const tokenAccess: Array<string> = [];
+  const requests: Array<string> = [];
+  const record = (file: string) => {
+    if (/acp_token\.json|antigravity-oauth-token/u.test(file)) tokenAccess.push(file);
+  };
+  const h = yield* makeHarness({ config, savedToken: true }).pipe(
+    Effect.provideService(FileSystem.FileSystem, {
+      ...fs,
+      exists: (file) => Effect.suspend(() => (record(file), fs.exists(file))),
+      readFileString: (file, encoding) =>
+        Effect.suspend(() => (record(file), fs.readFileString(file, encoding))),
+    }),
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests.push(request.url);
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json(
+              request.url.endsWith("/token")
+                ? { access_token: "access", expires_in: 3600 }
+                : request.url.endsWith("/userinfo")
+                  ? { id: "google-user" }
+                  : { buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.5 }] },
+            ),
+          );
+        }),
+      ),
+    ),
+  );
+  return { ...h, tokenAccess, requests };
 });
 
 const layerDeps = ServerConfig.layerTest(process.cwd(), {
@@ -702,5 +754,33 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(yield* fs.exists(directories.runtimeTemp)).toBe(false);
         expect(yield* fs.exists(legacyRoot)).toBe(false);
       }),
+  );
+
+  it.effect.skipIf(windowsHost)("leaves the Google sign-in alone while usage limits are off", () =>
+    Effect.gen(function* () {
+      const h = yield* makeLimitsHarness({});
+      yield* h.refresh();
+      const snapshot = yield* h.instance.snapshot.refresh;
+      expect(snapshot.status).toBe("ready");
+      expect(snapshot.usageLimits).toBeUndefined();
+      expect(h.tokenAccess).toEqual([]);
+      expect(h.requests).toEqual([]);
+    }),
+  );
+
+  it.effect.skipIf(windowsHost)("reads usage limits once they are turned on", () =>
+    Effect.gen(function* () {
+      const h = yield* makeLimitsHarness({ showUsageLimits: true });
+      const limits = yield* h.instance.snapshot.streamChanges.pipe(
+        Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* h.instance.snapshot.refresh;
+      const published = Option.getOrThrow(yield* Fiber.join(limits));
+      expect(published.usageLimits?.windows).toMatchObject([{ usedPercent: 50 }]);
+      expect(h.tokenAccess).not.toEqual([]);
+      expect(h.requests).toContain("https://oauth2.googleapis.com/token");
+    }),
   );
 });

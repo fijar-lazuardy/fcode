@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  AntigravitySettings,
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
@@ -583,5 +584,13 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+describe("AntigravitySettings", () => {
+  it("keeps usage limits off for saved settings that predate the switch", () => {
+    const decode = Schema.decodeUnknownSync(AntigravitySettings);
+    expect(decode({ enabled: true, authMethod: "oauth-personal" }).showUsageLimits).toBe(false);
+    expect(decode({ showUsageLimits: true }).showUsageLimits).toBe(true);
   });
 });
