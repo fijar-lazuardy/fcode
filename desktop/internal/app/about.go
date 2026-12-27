@@ -109,6 +109,8 @@ func (a *App) aboutSettings() {
 			row(false, "Server: "+s.label, func() string { return firstNonEmpty(s.version, "Not connected") })
 		})
 	})
+	ui.Text("fcode is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.").
+		Style(muted, style.Padding(8, 4, 0, 4))
 	sectionLabel("Open-source licenses").Style(style.Padding(14, 0, 0, 4))
 	ui.Text("fcode's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
 	card().Children(func() {

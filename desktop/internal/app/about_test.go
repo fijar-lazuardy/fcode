@@ -34,7 +34,7 @@ func TestAboutPage(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.a.opts.Version = "0.1.0"
 	h.openSettingsPage("About")
-	h.shows("0.1.0", "Server: box", "Not connected", "Open-source licenses", "github.com/egoist/mygo")
+	h.shows("0.1.0", "Server: box", "Not connected", "unofficial fork of T3 Code", "Open-source licenses", "github.com/egoist/mygo")
 	h.config(json.RawMessage(`{"type":"snapshot","config":{"providers":[],"settings":{},"environment":{"serverVersion":"0.9.4"}}}`))
 	h.shows("0.9.4")
 	h.hides("Not connected")

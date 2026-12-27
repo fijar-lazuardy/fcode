@@ -3203,6 +3203,7 @@
   "73c444d8a301d049": "Open a scheduled task form first.",
   "82d19e72f239570e": "No matching threads",
   "f803abb4617fbc0f": "App",
+  "c8de6a25f2337b46": "fcode is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
   "18040c4f55f3b533": "Version",
   "5d9e3e1823c5639d": "Clear cache for {environment}?",
   "69e58d7d93043d28": "This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.",

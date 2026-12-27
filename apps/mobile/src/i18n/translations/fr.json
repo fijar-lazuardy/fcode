@@ -3196,6 +3196,7 @@
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
   "f803abb4617fbc0f": "App",
+  "c8de6a25f2337b46": "fcode est un fork non officiel de T3 Code. Il n’est ni affilié à T3 Tools, Inc., ni approuvé ou maintenu par cette société.",
   "18040c4f55f3b533": "Version",
   "5d9e3e1823c5639d": "Vider le cache de {environment} ?",
   "69e58d7d93043d28": "Cela supprime les fils hors ligne, les métadonnées du serveur et les branches en cache de cet environnement. La connexion enregistrée et les identifiants restent intacts.",

@@ -1,6 +1,6 @@
 # fcode
 
-fcode is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with or endorsed by T3 Tools, Inc.
+**fcode is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.** See [TRADEMARK.md](./TRADEMARK.md).
 
 fcode runs the coding agents on one machine (the server) and lets your other devices drive them over Tailscale. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent that is installed and signed in on the server.
 
