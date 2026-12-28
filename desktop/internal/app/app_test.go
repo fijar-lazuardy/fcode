@@ -139,13 +139,15 @@ type harness struct {
 	themes  []string // every theme applied
 	revoked []string // session ids revoked
 	revoke  error
-	focused bool
-	notes   []string // "title: body" of each notification shown
-	clicks  []func() // their click handlers
-	badges  []int    // every badge count set
+	focused       bool
+	notifications []Notification // every notification shown
+	notes         []string       // "title: body" of each notification shown
+	clicks        []func()       // click actions routing through OpenNotification
+	badges        []int          // every badge count set
 	titles  []string // every window title set
-	link    string   // the pairing link the next start opens with
-	stale   bool     // skip the comparison with a view made anew, see checkFresh
+	link        string     // the pairing link the next start opens with
+	beforeStart func(*App) // runs after New and before Start on the next launch
+	stale       bool       // skip the comparison with a view made anew, see checkFresh
 	width   float32
 	height  float32
 	picked  []string // files the file picker returns
@@ -187,9 +189,10 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 		},
 		spawn: func(fn func()) { fn() },
 		after: func(_ time.Duration, fn func()) { fn() },
-		Notify: func(title, body string, onClick func()) {
-			h.notes = append(h.notes, title+": "+body)
-			h.clicks = append(h.clicks, onClick)
+		Notify: func(n Notification) {
+			h.notifications = append(h.notifications, n)
+			h.notes = append(h.notes, n.Title+": "+n.Body)
+			h.clicks = append(h.clicks, func() { h.a.OpenNotification(n.ID) })
 		},
 		Focused:   func() bool { return h.focused },
 		SetBadge:  func(n int) { h.badges = append(h.badges, n) },
@@ -198,6 +201,9 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 	})
 	if h.link != "" {
 		h.a.OpenLink(h.link)
+	}
+	if h.beforeStart != nil {
+		h.beforeStart(h.a)
 	}
 	if err := h.a.Start(h.w); err != nil {
 		t.Fatal(err)
@@ -215,12 +221,10 @@ func (h *harness) resize(w, height float32) {
 	h.settle()
 }
 
-// settle runs what background work handed back, then draws. It counts as a
-// change, so tests may set the app's fields directly before it.
-func (h *harness) settle() {
+// flush drains queued window updates and renders a frame without calling
+// a.changed(), proving that handlers triggered redraws on their own.
+func (h *harness) flush() {
 	h.t.Helper()
-	h.a.changed()
-	h.tt.Frame()
 	for {
 		h.w.mu.Lock()
 		fns := h.w.pending
@@ -234,6 +238,15 @@ func (h *harness) settle() {
 		}
 		h.tt.Frame()
 	}
+}
+
+// settle runs what background work handed back, then draws. It counts as a
+// change, so tests may set the app's fields directly before it.
+func (h *harness) settle() {
+	h.t.Helper()
+	h.a.changed()
+	h.tt.Frame()
+	h.flush()
 	h.checkFresh()
 }
 

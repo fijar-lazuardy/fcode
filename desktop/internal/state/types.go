@@ -6,6 +6,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,17 @@ type PendingRequest struct {
 	// Secret and link cards, which no coordinating agent can answer.
 	UserOnly bool `json:"userOnly"`
 }
+
+// PendingBackgroundTask is OrchestrationV2PendingBackgroundTask in
+// packages/contracts/src/orchestrationV2.ts.
+type PendingBackgroundTask struct {
+	TaskID      string `json:"taskId"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	Awaited     bool   `json:"awaited"`
+}
+
+const pullRequestWatchTaskPrefix = "pull-request-watch:"
 
 type ThreadSummary struct {
 	ID                    string          `json:"id"`
@@ -82,6 +94,11 @@ type ThreadSummary struct {
 	LastErrorClass    string `json:"lastErrorClass"`
 	LastErrorCode     string `json:"lastErrorCode"`
 	UsageLimitResetAt string `json:"usageLimitResetAt"`
+
+	LatestRunStopRequested    bool                    `json:"latestRunStopRequested"`
+	LatestRunBackgroundWake   bool                    `json:"latestRunBackgroundWake"`
+	HasActionableProposedPlan bool                    `json:"hasActionableProposedPlan"`
+	PendingBackgroundTasks    []PendingBackgroundTask `json:"pendingBackgroundTasks"`
 
 	Lineage           Lineage   `json:"lineage"`
 	CreationSource    string    `json:"creationSource"`
@@ -173,6 +190,36 @@ func (t ThreadSummary) LinkedPullRequest() (LinkedPR, bool) {
 
 // IsArchived reports the server marked this thread archived.
 func (t ThreadSummary) IsArchived() bool { return t.ArchivedAt != nil }
+
+// BackgroundWorkHoldsCompletion mirrors backgroundWorkHoldsCompletion in
+// packages/shared/src/orchestrationV2PendingBackgroundWork.ts.
+func (t ThreadSummary) BackgroundWorkHoldsCompletion() bool {
+	for _, task := range t.PendingBackgroundTasks {
+		if task.Awaited || task.Kind == "subagent" || task.Kind == "background_task" {
+			return true
+		}
+	}
+	return false
+}
+
+// MonitorHoldsWakeCompletion mirrors monitorHoldsWakeCompletion in
+// packages/shared/src/orchestrationV2PendingBackgroundWork.ts.
+func (t ThreadSummary) MonitorHoldsWakeCompletion() bool {
+	if !t.LatestRunBackgroundWake {
+		return false
+	}
+	for _, task := range t.PendingBackgroundTasks {
+		if task.Kind == "monitor" && !strings.HasPrefix(task.TaskID, pullRequestWatchTaskPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// HoldsCompletion reports background work that holds a completed turn's notification.
+func (t ThreadSummary) HoldsCompletion() bool {
+	return t.BackgroundWorkHoldsCompletion() || t.MonitorHoldsWakeCompletion()
+}
 
 // IsSettled reports settled state. The server can force settled via
 // settledOverride, or leave it derived from settledAt.

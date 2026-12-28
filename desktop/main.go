@@ -39,7 +39,7 @@ func main() {
 		PrefsPath: filepath.Join(dir, "settings.json"),
 		DraftsDir: filepath.Join(dir, "drafts"),
 		SetTheme:  func(theme string) { mygo.Theme.SetSource(mygo.ThemeSource(theme)) },
-		Notify:    notify(func() *mygo.Window { return win }),
+		Notify:    notify,
 		Focused:   func() bool { return win != nil && win.IsFocused() },
 		SetBadge:  mygo.App.SetBadgeCount,
 		SetTitle: func(t string) {
@@ -55,17 +55,27 @@ func main() {
 			})
 		},
 	})
+	present := func() {
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		if mygo.App.IsHidden() {
+			mygo.App.Show()
+		}
+		win.Restore()
+		win.Focus()
+	}
+	mygo.App.OnNotificationClick(func(id string) {
+		mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close()
+		a.OpenNotification(id)
+		present()
+	})
 	mygo.App.OnOpenURL(func(link string) {
 		a.OpenLink(link)
-		if win != nil {
-			win.Focus()
-		}
+		present()
 	})
 	mygo.App.OnSecondInstance(func([]string, string) {
-		if win != nil {
-			win.Restore()
-			win.Focus()
-		}
+		present()
 	})
 	mygo.App.WhenReady(func() {
 		var menu *mygo.Menu
@@ -102,20 +112,20 @@ func main() {
 
 // notify shows a notification off the main thread: on macOS, Show waits for
 // the first permission prompt.
-func notify(win func() *mygo.Window) func(title, body string, onClick func()) {
-	return func(title, body string, onClick func()) {
-		go func() {
-			n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})
-			n.OnClick(func() {
-				win().Focus()
-				n.Close()
-				onClick()
-			})
-			if err := n.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
-				log.Printf("notification: %v", err)
-			}
-		}()
-	}
+func notify(n app.Notification) {
+	go func() {
+		note := mygo.NewNotification(mygo.NotificationOptions{
+			ID:       n.ID,
+			Group:    n.Group,
+			Title:    n.Title,
+			Subtitle: n.Subtitle,
+			Body:     n.Body,
+		})
+		note.OnClick(note.Close)
+		if err := note.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
+			log.Printf("notification: %v", err)
+		}
+	}()
 }
 
 func appMenu(a *app.App) *mygo.Menu {

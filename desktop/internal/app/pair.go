@@ -44,11 +44,7 @@ func (a *App) OpenLink(link string) {
 
 func (a *App) showLink(link string) {
 	if envID, threadID, ok := threadLink(link); ok {
-		if a.env(envID) == nil {
-			a.toast = "That thread is on a server this computer is not paired with."
-		} else {
-			a.choose(itemID("thread", envID, threadID))
-		}
+		a.openThreadTarget(envID, threadID)
 		return
 	}
 	if a.pair.busy {

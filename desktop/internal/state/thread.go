@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const SubscribeThreadRPC = "orchestration.subscribeThread"
+const (
+	SubscribeThreadRPC     = "orchestration.subscribeThread"
+	GetThreadProjectionRPC = "orchestration.getThreadProjection"
+)
 
 // Thread is one thread's projection, limited to what the desktop renders.
 // Ported from packages/client-runtime/src/state/orchestrationV2Projection.ts
@@ -87,6 +90,36 @@ type threadItem struct {
 	} `json:"event"`
 }
 
+// DecodeThreadProjection decodes a standalone orchestration.getThreadProjection
+// payload into a Thread snapshot.
+func DecodeThreadProjection(id string, raw json.RawMessage) (*Thread, error) {
+	var p projection
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	t := NewThread(id)
+	t.applyProjection(0, &p)
+	return t, nil
+}
+
+func (t *Thread) applyProjection(snapshotSequence int, p *projection) {
+	t.Sequence = snapshotSequence
+	t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
+	t.TurnItems, t.Visible = p.TurnItems, p.Visible
+	t.VisibleRev++
+	t.AgentReqKnown, t.AgentReqCount = true, 0
+	for i := range t.TurnItems {
+		if isAgentRequestType(t.TurnItems[i].Type) {
+			t.AgentReqCount++
+		}
+	}
+	t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
+	t.Subagents = p.Subagents
+	t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
+	t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
+	t.HasSnapshot = true
+}
+
 func (t *Thread) Apply(raw json.RawMessage) error {
 	var it threadItem
 	if err := json.Unmarshal(raw, &it); err != nil {
@@ -97,22 +130,7 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 		if it.Projection == nil {
 			return fmt.Errorf("%w: thread snapshot without projection", ErrResnapshot)
 		}
-		p := it.Projection
-		t.Sequence = it.SnapshotSequence
-		t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
-		t.TurnItems, t.Visible = p.TurnItems, p.Visible
-		t.VisibleRev++
-		t.AgentReqKnown, t.AgentReqCount = true, 0
-		for i := range t.TurnItems {
-			if isAgentRequestType(t.TurnItems[i].Type) {
-				t.AgentReqCount++
-			}
-		}
-		t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
-		t.Subagents = p.Subagents
-		t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
-		t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
-		t.HasSnapshot = true
+		t.applyProjection(it.SnapshotSequence, it.Projection)
 		return nil
 	case "synchronized":
 		t.Synchronized = true

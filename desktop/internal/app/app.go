@@ -45,7 +45,7 @@ type Options struct {
 	// Notify shows a desktop notification while Focused reports false;
 	// SetBadge shows how many threads wait on the user; SetTitle names the
 	// window after what it shows. Any may be nil.
-	Notify   func(title, body string, onClick func())
+	Notify   func(Notification)
 	Focused  func() bool
 	SetBadge func(n int)
 	SetTitle func(title string)
@@ -179,10 +179,14 @@ type App struct {
 	palette         *ui.Signal[string]
 	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
 	projectIcons    map[string]*projectPicture // by projectPictureKey
-	badge           int
-	title           string // last window title set
-	nextAttachment  int
-	startLink       string // the link the app was started with
+	badge             int
+	title             string // last window title set
+	nextAttachment    int
+	startLink         string // the link the app was started with
+	pendingLinkTarget string // itemID opened from a link/notification before shell snapshot
+	notifiedRing      []noticeKey
+	notifiedSet       map[noticeKey]bool
+	notifying         map[noticeKey]bool // in-flight detail fetches
 
 	// setThreadMenuEnabled greys the menu bar's Thread actions in or out;
 	// main.go sets it, nil in tests.
@@ -327,7 +331,9 @@ func (a *App) Start(win Window) error {
 	}
 	a.recallSideChats()
 	if a.startLink != "" {
-		a.showLink(a.startLink)
+		link := a.startLink
+		a.startLink = ""
+		a.showLink(link)
 	}
 	a.changed()
 	return err
@@ -497,6 +503,9 @@ func (a *App) choose(id string) {
 	parts := strings.SplitN(id, "|", 3)
 	if len(parts) != 3 {
 		return
+	}
+	if id != a.pendingLinkTarget {
+		a.pendingLinkTarget = ""
 	}
 	a.leavePage()
 	a.selected, a.newSince = id, time.Time{}

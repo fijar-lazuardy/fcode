@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,16 +11,21 @@ import (
 )
 
 const (
-	finishedNote = "Finishes: Turn finished"
-	failedNote   = "Fails: Turn failed"
-	approvalNote = "Approves: Needs your approval"
-	questionNote = "Asks: The agent asked a question"
+	finishedNote = "Finishes: Waiting for your next message."
+	failedNote   = "Fails: Turn failed."
+	approvalNote = "Approves: Needs your approval."
+	questionNote = "Asks: Waiting for your answer."
 )
+
+var eventBatch int
 
 // allEvents runs four threads and then has one of each event happen at once.
 // It returns the notifications shown and the badge count set.
 func (h *harness) allEvents() (notes []string, badge int) {
-	run := "r1"
+	eventBatch++
+	run := fmt.Sprintf("r-%d", eventBatch)
+	qApprove := fmt.Sprintf("qa-%d", eventBatch)
+	qAsk := fmt.Sprintf("qq-%d", eventBatch)
 	thread := func(id, title, status string, runID *string, req *state.PendingRequest) state.ThreadSummary {
 		return state.ThreadSummary{ID: id, ProjectID: "p1", Title: title, Status: status, ActiveRunID: runID, PendingRuntimeRequest: req}
 	}
@@ -27,11 +33,12 @@ func (h *harness) allEvents() (notes []string, badge int) {
 		thread("t1", "Finishes", "running", &run, nil), thread("t2", "Fails", "running", &run, nil),
 		thread("t3", "Approves", "running", &run, nil), thread("t4", "Asks", "running", &run, nil),
 	}, 1)
+	h.notifications = nil
 	h.notes = nil
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		thread("t1", "Finishes", "completed", nil, nil), thread("t2", "Fails", "failed", nil, nil),
-		thread("t3", "Approves", "running", &run, &state.PendingRequest{ID: "q1", Kind: "approval"}),
-		thread("t4", "Asks", "running", &run, &state.PendingRequest{ID: "q2", Kind: "user_input"}),
+		thread("t3", "Approves", "running", &run, &state.PendingRequest{ID: qApprove, Kind: "approval"}),
+		thread("t4", "Asks", "running", &run, &state.PendingRequest{ID: qAsk, Kind: "user_input"}),
 	}, 2)
 	return h.notes, h.badges[len(h.badges)-1]
 }
