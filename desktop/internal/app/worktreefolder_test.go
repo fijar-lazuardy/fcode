@@ -45,6 +45,7 @@ func TestAThreadsGitAndFilesAreThoseOfItsWorktree(t *testing.T) {
 	h.shows("/w/fix")
 	h.click("Show changes panel")
 	h.click("Branch")
+	h.click("Base branch")
 	h.click("Files")
 	h.click("Refresh")
 	h.click("Git operations")

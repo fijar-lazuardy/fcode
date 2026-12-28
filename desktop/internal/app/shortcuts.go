@@ -32,6 +32,7 @@ const (
 	CmdZoomReset
 	CmdNextWaiting
 	CmdSelectThreads
+	CmdFindFile
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -81,7 +82,9 @@ func (a *App) run(cmd Command) {
 	case CmdFind:
 		a.openFind()
 	case CmdSearchFiles:
-		a.openFileSearch()
+		a.openFileSearch(searchContents)
+	case CmdFindFile:
+		a.openFileSearch(searchNames)
 	case CmdStop:
 		a.stopHere()
 	case CmdNextThread:

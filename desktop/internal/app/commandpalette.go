@@ -279,6 +279,7 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 		cmd(CmdStop, "Stop the running turn", "cancel interrupt")
 	}
 	cmd(CmdFind, "Find in thread", "search text messages")
+	cmd(CmdFindFile, "Find file", "open go to name path fuzzy")
 	cmd(CmdSearchFiles, "Search in files", "find text contents code project")
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel")
 	if a.canRun(e) {

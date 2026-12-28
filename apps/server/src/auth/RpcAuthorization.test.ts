@@ -114,6 +114,10 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("takes source control to fetch from the remotes", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.vcsFetchAll)).toBe(AuthSourceControlWriteScope);
+  });
+
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
   });

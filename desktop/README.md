@@ -82,11 +82,19 @@ It also searches the messages of every connected server, from two characters on.
 
 Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter go to the next and previous match, and Escape returns you to the message box. Tool output is not searched.
 
-## Search in files
+## Find files and search in them
 
-Press Cmd/Ctrl+Shift+F in a thread, or type above the file tree in the **Files** tab of the changes panel, to search the text of the files in the folder the thread works in. Results come as you type, by file. The arrow keys and Enter, or a click, open a file at the line, and the back button returns to the results. You can match case, whole words or a regular expression. Files that Git ignores are not searched. Clear the field to have the file tree back.
+Press Cmd/Ctrl+P in a thread to find a file by name in the folder the thread works in. Type any letters of the path, in order, and the best matches come first. Press Cmd/Ctrl+Shift+F to search the text of the files instead, or switch between **Names** and **Contents** above the file tree in the **Files** tab of the changes panel. The arrow keys and Enter, or a click, open a result, and the back button returns to the results. Clear the field to have the file tree back.
+
+A text search lists lines by file and opens the file at the line. You can match case, whole words or a regular expression. Files that Git ignores are not searched.
 
 At most 500 lines are listed, and the panel says when there are more. A single file lists its first 100.
+
+## Review changes against a branch
+
+In the **Changes** tab of the changes panel, **Filter files** narrows the list of changed files. **Branch** compares your working tree, uncommitted and untracked files included, with where it parted from another branch. Use **Compare with** to search local and remote branches, and **Default** to go back to the repository's default.
+
+**Fetch** in the same list fetches every remote on the server, so new branches appear and branches deleted on a remote disappear. Your local branches are not touched.
 
 ## Agent teams
 

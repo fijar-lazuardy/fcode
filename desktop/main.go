@@ -167,6 +167,7 @@ func appMenu(a *app.App) *mygo.Menu {
 			item("Focus Message Box", app.CmdFocusComposer),
 			item("Stash Message", app.CmdStash),
 			threadItem("thread-find", "Find in Thread…", app.CmdFind),
+			threadItem("thread-find-file", "Find File…", app.CmdFindFile),
 			threadItem("thread-search-files", "Search in Files…", app.CmdSearchFiles),
 			item("Stop Turn", app.CmdStop),
 			mygo.Separator(),
@@ -192,7 +193,7 @@ func appMenu(a *app.App) *mygo.Menu {
 // setThreadMenuEnabled greys the Thread actions in or out, as the view
 // reports whether a thread is open.
 func setThreadMenuEnabled(m *mygo.Menu, on bool) {
-	for _, id := range []string{"thread-find", "thread-search-files", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
+	for _, id := range []string{"thread-find", "thread-find-file", "thread-search-files", "thread-rename", "thread-copy", "thread-pin", "thread-archive"} {
 		if it := m.ItemByID(id); it != nil {
 			it.SetEnabled(on)
 		}

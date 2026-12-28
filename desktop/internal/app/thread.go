@@ -148,6 +148,7 @@ func (a *App) threadView(e *Env) {
 		})
 		a.threadBanners(e, pad)
 		covered := func() bool { return panelOpen() && tight() }
+		a.refs.panelCovers = covered
 		chat := func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
 				a.findBar()

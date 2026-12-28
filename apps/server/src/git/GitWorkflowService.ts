@@ -12,6 +12,7 @@ import {
   type VcsCreateRefResult,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
+  type VcsFetchAllResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type GitManagerServiceError,
@@ -99,6 +100,9 @@ export class GitWorkflowService extends Context.Service<
       readonly remoteName: string;
       readonly refName?: string;
     }) => Effect.Effect<void, GitCommandError>;
+    readonly fetchAllRemotes: (input: {
+      readonly cwd: string;
+    }) => Effect.Effect<VcsFetchAllResult, GitCommandError>;
     readonly remoteExists: (input: {
       readonly cwd: string;
       readonly remoteName: string;
@@ -471,6 +475,11 @@ export const make = Effect.gen(function* () {
     fetchRemote: Effect.fn("GitWorkflowService.fetchRemote")(function (input) {
       return ensureGitCommand("GitWorkflowService.fetchRemote", input.cwd).pipe(
         Effect.andThen(git.fetchRemote(input)),
+      );
+    }),
+    fetchAllRemotes: Effect.fn("GitWorkflowService.fetchAllRemotes")(function (input) {
+      return ensureGitCommand("GitWorkflowService.fetchAllRemotes", input.cwd).pipe(
+        Effect.andThen(git.fetchAllRemotes(input)),
       );
     }),
     remoteExists: Effect.fn("GitWorkflowService.remoteExists")(function (input) {

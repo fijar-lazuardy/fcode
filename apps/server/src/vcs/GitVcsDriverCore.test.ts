@@ -2724,6 +2724,86 @@ it.effect.each([
   ),
 );
 
+describe("fetchAllRemotes", () => {
+  const addRemote = (cwd: string, name: string, initialBranch: string) =>
+    Effect.gen(function* () {
+      const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+      yield* git(remote, ["init", "--bare"]);
+      yield* git(cwd, ["remote", "add", name, remote]);
+      yield* git(cwd, ["push", name, initialBranch]);
+      return remote;
+    });
+
+  it.effect("fetches every remote and prunes only remote-tracking refs", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      // A developer's own `fetch.prune` must not decide what this asserts.
+      yield* git(cwd, ["config", "fetch.prune", "false"]);
+      const origin = yield* addRemote(cwd, "origin", initialBranch);
+      const other = yield* addRemote(cwd, "other", initialBranch);
+      yield* git(cwd, ["branch", "feature"]);
+      yield* git(cwd, ["tag", "local-only"]);
+      yield* git(cwd, ["push", "-u", "origin", "feature"]);
+      yield* git(origin, ["--git-dir", origin, "branch", "-D", "feature"]);
+      yield* git(other, ["--git-dir", other, "branch", "fresh", initialBranch]);
+      const refNames = driver
+        .listRefs({ cwd, includeMatchingRemoteRefs: true })
+        .pipe(Effect.map((result) => result.refs.map((ref) => ref.name)));
+
+      yield* driver.fetchRemote({ cwd, remoteName: "origin" });
+      assert.include(yield* refNames, "origin/feature");
+
+      const result = yield* driver.fetchAllRemotes({ cwd });
+      assert.deepEqual(result, { fetchedRemotes: ["origin", "other"], failedRemotes: [] });
+      const after = yield* refNames;
+      assert.notInclude(after, "origin/feature");
+      assert.include(after, "other/fresh");
+      assert.include(after, "feature");
+      assert.equal(yield* git(cwd, ["tag", "--list"]), "local-only");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps going past a remote that fails and names it", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const missing = yield* makeTmpDir("git-vcs-driver-missing-");
+      yield* git(cwd, ["remote", "add", "broken", `${missing}/nope.git`]);
+      const origin = yield* addRemote(cwd, "origin", initialBranch);
+      yield* git(origin, ["--git-dir", origin, "branch", "fresh", initialBranch]);
+      yield* driver.listRefs({ cwd });
+
+      const result = yield* driver.fetchAllRemotes({ cwd });
+      assert.deepEqual(result.fetchedRemotes, ["origin"]);
+      assert.deepEqual(
+        result.failedRemotes.map((failure) => failure.remoteName),
+        ["broken"],
+      );
+      assert.isNotEmpty(result.failedRemotes[0]?.detail ?? "");
+      const refs = yield* driver.listRefs({ cwd, includeMatchingRemoteRefs: true });
+      assert.include(
+        refs.refs.map((ref) => ref.name),
+        "origin/fresh",
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("does nothing in a repository without remotes", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      assert.deepEqual(yield* driver.fetchAllRemotes({ cwd }), {
+        fetchedRemotes: [],
+        failedRemotes: [],
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+});
+
 it.effect("retries a fetch that lost a ref update to another Git process", () =>
   Effect.gen(function* () {
     const attempts = yield* Ref.make(0);

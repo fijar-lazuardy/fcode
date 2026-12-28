@@ -6429,7 +6429,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
 
   const fetchRemote = Effect.fn("fetchRemote")(function* (input: GitVcsDriver.GitFetchRemoteInput) {
-    const args = ["fetch", "--quiet", "--", input.remoteName];
+    const args = [
+      "fetch",
+      "--quiet",
+      ...(input.prune ? ["--prune", "--no-prune-tags"] : []),
+      "--",
+      input.remoteName,
+    ];
     const options = {
       env: STATUS_UPSTREAM_REFRESH_ENV,
       fallbackErrorDetail: `git fetch ${input.remoteName} failed`,
@@ -6505,6 +6511,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       stdoutLength: result.stdout.length,
       stderrLength: result.stderr.length,
     });
+  });
+
+  const fetchAllRemotes = Effect.fn("GitVcsDriver.fetchAllRemotes")(function* (input: {
+    readonly cwd: string;
+  }) {
+    const fetchedRemotes: string[] = [];
+    const failedRemotes: { remoteName: string; detail: string }[] = [];
+    // One at a time: concurrent fetches contend for the same ref locks.
+    for (const remoteName of yield* listRemoteNames(input.cwd)) {
+      yield* fetchRemote({ cwd: input.cwd, remoteName, prune: true }).pipe(
+        Effect.match({
+          onSuccess: () => void fetchedRemotes.push(remoteName),
+          onFailure: (error) => void failedRemotes.push({ remoteName, detail: error.detail }),
+        }),
+      );
+    }
+    return { fetchedRemotes, failedRemotes };
   });
 
   const resolveRemoteTrackingCommit: GitVcsDriver.GitVcsDriver["Service"]["resolveRemoteTrackingCommit"] =
@@ -7183,6 +7206,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ),
         ),
       );
+    }),
+    fetchAllRemotes: Effect.fnUntraced(function* (input) {
+      return yield* withListRefsInvalidation(input.cwd, fetchAllRemotes(input));
     }),
     remoteExists,
     remoteBranchExists,

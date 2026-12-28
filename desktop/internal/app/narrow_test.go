@@ -58,7 +58,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				line("internal/settlement/"+longFile+".go", 1042, "\t\treturn settle(ctx, ledger, \"a long line that goes on past the row\")", 9, 15),
 				line("a/very/long/folder/name/that/does/not/fit/the/panel/main.go", 7, "settle()", 0, 6))
 			h.click("Show changes panel")
-			h.click("Files")
+			h.searchContents()
 			h.typeInto("Search in files", "settle")
 		}},
 		{"file-image", preview("chart.png", plotPNG(900, 500))},

@@ -134,7 +134,8 @@ func (a *App) switchBranch(e *Env, gp *gitPanel, cwd, name string, create bool) 
 		b.open.Set(false)
 		b.query.Set("")
 		b.list = nil
-		gp.branchRefs, gp.selectedFile = nil, ""
+		gp.selectedFile = ""
+		gp.bases.forget()
 		gp.loading = false
 		// Else the thread's row and other clients keep naming the old one.
 		a.threadCommand(e, "thread.metadata.update", threadID, map[string]any{"branch": now}, "", nil)

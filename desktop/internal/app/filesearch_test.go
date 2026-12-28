@@ -33,6 +33,13 @@ func (h *harness) typeInto(field, text string) {
 	h.settle()
 }
 
+// searchContents shows the Files view searching in the text of files.
+func (h *harness) searchContents() {
+	h.t.Helper()
+	h.click("Files")
+	h.click("Contents")
+}
+
 // walrusFiles has a server that finds walruses, in files of 200 lines.
 func walrusFiles(t *testing.T) (*harness, *gitPanel) {
 	h, gp := panelThread(t)
@@ -136,7 +143,7 @@ func TestFileSearchFromThePalette(t *testing.T) {
 
 func TestFileSearchOptionsSearchAgain(t *testing.T) {
 	h, _ := walrusFiles(t)
-	h.click("Files")
+	h.searchContents()
 	h.typeInto("Search in files", "wal.us")
 	for label, field := range map[string]string{"Match case": "caseSensitive", "Match whole word": "wholeWord", "Use regular expression": "useRegex"} {
 		h.click(label)
@@ -167,7 +174,7 @@ func TestFileSearchSaysHowItWent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := panelThread(t)
 			h.b.reply["projects.searchContents"] = tc.reply
-			h.click("Files")
+			h.searchContents()
 			h.typeInto("Search in files", tc.query)
 			h.shows(tc.want)
 			if tc.name == "too long" && h.b.last("projects.searchContents") != nil {
@@ -187,7 +194,7 @@ func TestFileSearchIgnoresLateReplies(t *testing.T) {
 		h.b.reply["projects.searchContents"] = func(p map[string]any) (any, error) {
 			return found(false, line(fmt.Sprint(p["query"], ".go"), 1, "x", 0, 1))(p)
 		}
-		h.click("Files")
+		h.searchContents()
 		e := h.a.env(h.a.envID)
 		gp.search.query.Set("old")
 		h.a.searchFiles(e, gp, "/home/u/app") // its reply is on the way
@@ -205,7 +212,7 @@ func TestFileSearchIgnoresLateReplies(t *testing.T) {
 // While the next search runs, Enter would open a line of the last one.
 func TestFileSearchEnterWaitsForTheReply(t *testing.T) {
 	h, gp := walrusFiles(t)
-	h.click("Files")
+	h.searchContents()
 	h.typeInto("Search in files", "walrus")
 	gp.search.loading = true
 	h.tt.Key(0, ui.KeyEnter)
@@ -220,7 +227,7 @@ func TestFileSearchEnterWaitsForTheReply(t *testing.T) {
 func TestFileSearchStaysWithItsThread(t *testing.T) {
 	h, gp := walrusFiles(t)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}, {ID: "t2", ProjectID: "p1", Title: "Other"}}, 2)
-	h.click("Files")
+	h.searchContents()
 	gp.search.query.Set("walrus")
 	h.a.searchFiles(h.a.env(h.a.envID), gp, "/home/u/app")
 	h.a.choose(itemID("thread", envID, "t2"))
@@ -242,7 +249,7 @@ func TestFileSearchFollowsAThreadIntoItsWorktree(t *testing.T) {
 	h.click("Fix the bug")
 	h.thread("t1", threadSnap{})
 	h.click("Show changes panel")
-	h.click("Files")
+	h.searchContents()
 	h.typeInto("Search in files", "walrus")
 	before := len(h.b.sent)
 	h.b.reply["projects.searchContents"] = found(false, line("moved.go", 1, "walrus", 0, 6))
@@ -284,7 +291,8 @@ func TestFoundLineMarksTheMatch(t *testing.T) {
 
 // The server cuts a file off at 100 lines and does not say so.
 func TestFileSearchSaysWhenAFileHasMore(t *testing.T) {
-	var f fileSearch
+	f := newFileSearch()
+	f.mode.Set(searchContents)
 	for n, more := range map[int]bool{99: false, 100: true} {
 		matches := make([]fileMatch, n)
 		for i := range matches {
@@ -295,5 +303,93 @@ func TestFileSearchSaysWhenAFileHasMore(t *testing.T) {
 		if got := f.status(); strings.Contains(got, "Only the first 100") != more {
 			t.Errorf("%d lines: %q", n, got)
 		}
+	}
+}
+
+// The Files view finds files by name unless asked to search their text; the
+// server ranks them.
+func TestFindingAFileByName(t *testing.T) {
+	h, gp := walrusFiles(t)
+	h.b.reply["projects.searchEntries"] = func(map[string]any) (any, error) {
+		return map[string]any{"truncated": true, "entries": []any{
+			map[string]any{"path": "src/zoo.go", "kind": "file"},
+			map[string]any{"path": "docs/zoo.md", "kind": "file"},
+		}}, nil
+	}
+	h.tt.Key(ui.Cmd, ui.KeyP)
+	h.settle()
+	h.tt.Type(" zoo")
+	h.settle()
+	want := map[string]any{"cwd": "/home/u/app", "query": "zoo", "limit": 200.0, "kind": "file"}
+	if got := h.b.last("projects.searchEntries"); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asked %v, want %v", got, want)
+	}
+	h.shows("2 files. There are more: type more of the name.", "zoo.md")
+	h.hides("Match case")
+	h.snapshot("file-names")
+
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if gp.fileView.Path != "docs/zoo.md" {
+		t.Fatalf("opened %q", gp.fileView.Path)
+	}
+	h.tt.Key(ui.Cmd, ui.KeyP) // from a file back to the field
+	h.settle()
+	if gp.fileView.Path != "" {
+		t.Fatalf("%q still open", gp.fileView.Path)
+	}
+	h.click("src/zoo.go")
+	if gp.fileView.Path != "src/zoo.go" {
+		t.Fatalf("opened %q", gp.fileView.Path)
+	}
+
+	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyF) // the same text, in contents
+	h.settle()
+	h.shows("Match case")
+	if h.b.last("projects.searchContents")["query"] != " zoo" {
+		t.Fatalf("asked %v", h.b.last("projects.searchContents"))
+	}
+	h.hides("zoo.md 2 files")
+}
+
+// Enter while the next search runs, or after the mode changed, would open a
+// file of another search.
+func TestFindingAFileDropsOldReplies(t *testing.T) {
+	h, gp := walrusFiles(t)
+	h.b.reply["projects.searchEntries"] = func(map[string]any) (any, error) {
+		return map[string]any{"entries": []any{map[string]any{"path": "src/zoo.go", "kind": "file"}}}, nil
+	}
+	h.click("Files")
+	h.typeInto("Find a file", "zoo")
+	gp.search.loading = true
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if gp.fileView.Path != "" {
+		t.Fatalf("opened %q", gp.fileView.Path)
+	}
+	e := h.a.env(h.a.envID)
+	h.a.searchFiles(e, gp, "/home/u/app") // its reply is on the way
+	gp.search.mode.Set(searchContents)
+	h.a.switchFileSearch(e, gp, "/home/u/app")
+	h.settle()
+	if len(gp.search.names) != 0 {
+		t.Fatalf("names %v", gp.search.names)
+	}
+}
+
+// In a narrow window the panel and the thread's find bar share one place.
+func TestFindingAFileReplacesFindInANarrowWindow(t *testing.T) {
+	h, _ := walrusFiles(t)
+	h.stale = true // a view made anew takes the panel for the one opened last
+	h.click("Files")
+	h.resize(700, 760)
+	h.key(ui.Cmd, ui.KeyF)
+	if !h.a.find.open {
+		t.Fatal("find is not open")
+	}
+	h.key(ui.Cmd, ui.KeyP)
+	if h.a.find.open || !h.tt.Focused("Find a file") {
+		t.Fatalf("find open %v, field focused %v", h.a.find.open, h.tt.Focused("Find a file"))
 	}
 }

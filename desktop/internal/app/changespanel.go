@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -82,8 +83,8 @@ var changesSources = []string{"working", "thread", "branch"}
 // changesView picks a source and shows its files, or the diff of one.
 func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 	// The source selector: the working tree, this thread, or a chosen
-	// branch. Branch shows committed changes since the merge-base with
-	// the picked base branch, not uncommitted edits.
+	// branch. Branch compares the merge base with the picked base branch to the
+	// working tree, uncommitted and untracked files included.
 	ui.Row().Style(s.Padding(6, 12, 0, 12)).Children(func() {
 		segmented(gp.sourceIdx, "Working tree", "This thread", "Branch").Style(s.Grow(1))
 	})
@@ -99,7 +100,6 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 
 	ui.Show(live(a, func() bool { return gp.source == "branch" }), func() { a.branchCompareRow(e, gp, cwd) })
 
-	files := live(a, func() []changedFile { return a.changesFiles(gp) })
 	ui.DynamicOn(live(a, func() string {
 		switch {
 		case gp.selectedFile != "":
@@ -128,6 +128,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 			})
 			return
 		}
+		cutNotice(live(a, gp.cut), truncatedText)
 		ui.Show(live(a, func() bool { return gp.source != "thread" }), func() {
 			ui.Text(live(a, func() string {
 				files := a.changesFiles(gp)
@@ -142,70 +143,18 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 				return fmt.Sprintf("%d file%s changed  (+%d / -%d)", len(files), plural(len(files)), ins, del)
 			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12, 0, 12))
 		})
+		ui.Row().Style(s.Padding(8, 12, 0, 12), s.NoShrink(true)).Children(func() {
+			ui.SearchField(gp.fileFilter).Placeholder("Filter files").Label("Filter changed files").Style(s.Grow(1), fontSize(12))
+		})
+		shown := live(a, func() []changedFile { return gp.shownFiles(a.changesFiles(gp), gp.fileFilter.Get()) })
+		ui.Show(func() bool { return len(shown()) == 0 }, func() {
+			ui.Text("No files match.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(10, 12, 0, 12))
+		})
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12)).Children(func() {
-			ui.List(files, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
+			ui.List(shown, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
 				a.fileRow(e, gp, f)
 			}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(2)).TrackScroll(gp.listScroll)
 		})
-	})
-}
-
-// branchCompareRow picks the base branch for the Branch source. Until the
-// branch list lands it shows a spinner; after that it is a plain Select
-// over the local branches, defaulting to the repository default.
-func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
-	ui.Watch(gp.basePick.Get, func(ref, _ string) {
-		if ref == gp.baseRef { // not picked here
-			return
-		}
-		gp.baseRef = ref
-		gp.selectedFile = ""
-		gp.branchDiffText = ""
-		gp.branchDiffFiles = nil
-		a.loadBranchDiff(e, cwd)
-		a.changed()
-	})
-	note := func(text string) { ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }
-	failure := func(text func() string) {
-		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Danger))
-		})
-	}
-	ui.Row().Style(s.Gap(8), s.Padding(8, 12), s.Align(s.Center)).Children(func() {
-		note("Compare")
-		ui.DynamicOn(live(a, func() string {
-			switch {
-			case gp.branchRefsErr != "":
-				return "error"
-			case gp.branchRefs == nil:
-				return "loading"
-			case !gp.branchRefsRepo:
-				return "no repository"
-			case len(gp.branchRefs) == 0:
-				return "no branches"
-			}
-			return "branches"
-		}), func(state string) {
-			switch state {
-			case "error":
-				failure(live(a, func() string { return gp.branchRefsErr }))
-			case "loading":
-				ui.Spinner()
-				note("Loading branches…")
-			case "no repository":
-				note("Not a Git repository")
-			case "no branches":
-				note("No local branches")
-			default:
-				ui.Select(gp.basePick, live(a, func() []string { return gp.branchRefs }))
-			}
-		})
-		failure(live(a, func() string {
-			if gp.branchRefs == nil {
-				return ""
-			}
-			return gp.branchDiffErr
-		}))
 	})
 }
 
@@ -225,11 +174,11 @@ func (gp *gitPanel) changesEmptyMessage() string {
 		if gp.branchDiffErr != "" {
 			return gp.branchDiffErr
 		}
-		base := gp.baseRef
+		base := shortRef(cmp.Or(gp.baseRef, gp.resolvedBaseRef))
 		if base == "" {
 			base = "the default branch"
 		}
-		return "No committed changes vs " + base + ".\nBranch compares committed changes since the merge-base with that branch; uncommitted edits stay under Working tree."
+		return "No changes vs " + base + ".\nBranch compares your working tree, uncommitted and untracked files included, with its merge base with that branch."
 	default:
 		if gp.diffErr != "" {
 			return gp.diffErr
@@ -268,10 +217,8 @@ func (a *App) refreshChanges(e *Env, cwd string) {
 		a.loadThreadDiff(e, a.threadID)
 		return
 	case "branch":
-		gp.branchDiffText = ""
-		gp.branchDiffFiles = nil
-		gp.branchRefs = nil
-		a.loadBranchRefs(e, cwd)
+		gp.clearBranchDiff()
+		gp.bases.forget()
 		a.loadBranchDiff(e, cwd)
 		return
 	}
@@ -292,6 +239,21 @@ func (a *App) changesFiles(gp *gitPanel) []changedFile {
 	return gp.files
 }
 
+// filteredFiles is a filtering of the changed files, kept while neither the
+// files nor the filter change, as the panel redraws with every event.
+type filteredFiles struct {
+	query    string
+	from, to []changedFile
+}
+
+func (gp *gitPanel) shownFiles(files []changedFile, query string) []changedFile {
+	c := &gp.filtered
+	if query != c.query || len(files) != len(c.from) || len(files) > 0 && &files[0] != &c.from[0] {
+		*c = filteredFiles{query, files, fuzzyFilter(files, query)}
+	}
+	return c.to
+}
+
 // syncChanges has the open panel's viewers hold the file chosen in it.
 func (a *App) syncChanges() {
 	e := a.env(a.envID)
@@ -301,7 +263,6 @@ func (a *App) syncChanges() {
 	}
 	gp := a.getGitPanel(e)
 	a.syncPreviews(e, gp)
-	gp.basePick.Set(gp.baseRef)
 	if fd := gp.selectedDiff(); fd != nil {
 		a.diffViewerState(gp, fd)
 	}
@@ -317,7 +278,20 @@ func (a *App) syncChanges() {
 func (a *App) changesDiff(e *Env, gp *gitPanel) {
 	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
 		if fd == nil {
-			ui.Text("File not found in this diff").Style(s.TextColor(s.Palette.TextMuted))
+			back := a.do(func() { gp.selectedFile = "" })
+			ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
+				backButton("Back to files").OnClick(back)
+				ui.Text(live(a, func() string { return gp.selectedFile })).Style(fontSize(12), s.Grow(1), s.SingleLine(true))
+			})
+			ui.Text(live(a, func() string {
+				if gp.source == "branch" && gp.branchDiffErr != "" {
+					return gp.branchDiffErr
+				}
+				if gp.cut() {
+					return "This file is left out: the diff is too large to show in full."
+				}
+				return "File not found in this diff"
+			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
 			return
 		}
 		back := a.do(func() { gp.selectedFile = "" })
@@ -329,7 +303,27 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			ui.Text(fd.Path()).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
 			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
 		})
+		cutNotice(live(a, gp.cut), truncatedText)
 		a.fileDiffView(gp, fd)
+	})
+}
+
+const truncatedText = "This diff is too large to show in full, so some of it is left out."
+
+// cut reports that the server left part of the shown diff out.
+func (gp *gitPanel) cut() bool {
+	switch gp.source {
+	case "working":
+		return gp.diffTruncated
+	case "branch":
+		return gp.branchDiffTruncated
+	}
+	return false
+}
+
+func cutNotice(shown func() bool, text string) {
+	ui.Show(shown, func() {
+		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.Padding(8, 12, 0, 12), s.NoShrink(true))
 	})
 }
 

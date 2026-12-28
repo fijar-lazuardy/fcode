@@ -34,6 +34,7 @@ var shortcutCommands = []shortcutCommand{
 	{CmdStash, "stash", "Stash the message, or bring one back", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyS}},
 	{CmdStop, "stop", "Stop the running turn", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyPeriod}},
 	{CmdFind, "find", "Find in thread", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyF}},
+	{CmdFindFile, "findFile", "Find file", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyP}},
 	{CmdSearchFiles, "searchFiles", "Search in files", ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyF}},
 	{CmdToggleChangesPanel, "changesPanel", "Show or hide changes", ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}},
 	{CmdZoomIn, "zoomIn", "Zoom in", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyEqual}},

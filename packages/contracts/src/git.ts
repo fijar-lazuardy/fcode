@@ -131,6 +131,11 @@ export const VcsPullInput = Schema.Struct({
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
+export const VcsFetchAllInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+});
+export type VcsFetchAllInput = typeof VcsFetchAllInput.Type;
+
 export const GitRunStackedActionInput = Schema.Struct({
   actionId: TrimmedNonEmptyStringSchema,
   cwd: TrimmedNonEmptyStringSchema,
@@ -361,6 +366,15 @@ export const VcsPullResult = Schema.Struct({
   upstreamRef: GitRefName.pipe(Schema.NullOr),
 });
 export type VcsPullResult = typeof VcsPullResult.Type;
+
+/** A remote that fails to fetch does not stop the others. */
+export const VcsFetchAllResult = Schema.Struct({
+  fetchedRemotes: Schema.Array(TrimmedNonEmptyStringSchema),
+  failedRemotes: Schema.Array(
+    Schema.Struct({ remoteName: TrimmedNonEmptyStringSchema, detail: Schema.String }),
+  ),
+});
+export type VcsFetchAllResult = typeof VcsFetchAllResult.Type;
 
 // Git stderr can echo credentials from argv and remote URLs. Only a fixed
 // reason reaches the error and its diagnostic suffix; newer, unknown reasons

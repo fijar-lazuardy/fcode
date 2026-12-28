@@ -22,6 +22,7 @@ import {
   type VcsSwitchRefResult,
   type VcsCreateRefInput,
   type VcsCreateRefResult,
+  type VcsFetchAllResult,
   type VcsError,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
@@ -285,6 +286,8 @@ export interface GitFetchRemoteInput {
   cwd: string;
   remoteName: string;
   refName?: string;
+  /** Also drop remote-tracking refs whose branch is gone from the remote. */
+  prune?: boolean;
 }
 
 export interface GitRemoteExistsInput {
@@ -454,6 +457,10 @@ export class GitVcsDriver extends Context.Service<
       remoteName: string,
     ) => Effect.Effect<string | null, GitCommandError>;
     readonly fetchRemote: (input: GitFetchRemoteInput) => Effect.Effect<void, GitCommandError>;
+    /** Fetches and prunes each remote in turn; one that fails does not stop the rest. */
+    readonly fetchAllRemotes: (input: {
+      readonly cwd: string;
+    }) => Effect.Effect<VcsFetchAllResult, GitCommandError>;
     readonly remoteExists: (input: GitRemoteExistsInput) => Effect.Effect<boolean, GitCommandError>;
     readonly remoteBranchExists: (
       input: GitRemoteBranchExistsInput,

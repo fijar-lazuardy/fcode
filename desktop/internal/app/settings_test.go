@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -182,6 +183,17 @@ func refs(names ...string) func(map[string]any) (any, error) {
 			list = append(list, map[string]any{"name": n, "current": i == len(names)-1, "isDefault": n == "main", "worktreePath": nil})
 		}
 		return map[string]any{"isRepo": true, "hasPrimaryRemote": true, "refs": list, "nextCursor": nil, "totalCount": len(names)}, nil
+	}
+}
+
+// branchRefs lists branches, those of origin as remote ones.
+func branchRefs(names ...string) func(map[string]any) (any, error) {
+	return func(map[string]any) (any, error) {
+		var list []any
+		for _, n := range names {
+			list = append(list, map[string]any{"name": n, "isRemote": strings.HasPrefix(n, "origin/")})
+		}
+		return map[string]any{"isRepo": true, "refs": list, "nextCursor": nil}, nil
 	}
 }
 

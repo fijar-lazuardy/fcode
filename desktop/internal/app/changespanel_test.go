@@ -1,13 +1,16 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -417,17 +420,17 @@ func TestThreadDiffWithoutCompletedRunSkipsRPC(t *testing.T) {
 	}
 }
 
-// Branch source compares committed changes against the chosen base branch:
-// the picker loads local branches defaulting to the repository default, and
-// the preview goes out as sourceKind branch-range with that baseRef.
+// Branch source compares the chosen base branch's merge base with the working
+// tree: the default base is the server's, so the request leaves it out, and a
+// picked one goes as a full ref.
 func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
 	h := openThread(t, threadSnap{})
-	h.b.reply["vcs.listRefs"] = refs("main", "feature", "develop")
-	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+	h.b.reply["review.getDiffPreview"] = func(p map[string]any) (any, error) {
+		base, _ := p["baseRef"].(string)
 		return map[string]any{"cwd": "/home/u/app", "generatedAt": "2026-12-13T00:00:00Z", "sources": []any{
 			map[string]any{
-				"id": "branch-range", "kind": "branch-range", "title": "Changes vs develop",
-				"baseRef": "develop", "headRef": "feature",
+				"id": "branch-range", "kind": "branch-range", "title": "Changes",
+				"baseRef": cmp.Or(base, "origin/main"), "headRef": "feature",
 				"diff":     "diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n",
 				"diffHash": "x", "truncated": false,
 				"files": []any{map[string]any{"path": "src/main.go", "previousPath": nil, "additions": 1, "deletions": 1}},
@@ -438,20 +441,18 @@ func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
 	gp.source = "branch"
 	gp.sourceIdx.Set(2)
 	env := h.a.env(h.a.envID)
-	h.a.loadBranchRefs(env, "/home/u/app")
-	h.settle()
-	if gp.baseRef != "main" {
-		t.Fatalf("baseRef = %q, want repository default main", gp.baseRef)
-	}
-	if len(gp.branchRefs) != 3 {
-		t.Fatalf("branchRefs = %v", gp.branchRefs)
-	}
-	// Pick develop, as the Select would.
-	gp.baseRef = "develop"
 	h.a.loadBranchDiff(env, "/home/u/app")
 	h.settle()
 	p := h.b.last("review.getDiffPreview")
-	if p == nil || p["sourceKind"] != "branch-range" || p["baseRef"] != "develop" {
+	if _, sent := p["baseRef"]; sent || p["sourceKind"] != "branch-range" {
+		t.Fatalf("diff preview payload %v", p)
+	}
+	if gp.baseRef != "" || gp.resolvedBaseRef != "origin/main" {
+		t.Fatalf("base %q, resolved %q", gp.baseRef, gp.resolvedBaseRef)
+	}
+	h.a.chooseBase(env, gp, "/home/u/app", "refs/heads/develop")
+	h.settle()
+	if p = h.b.last("review.getDiffPreview"); p["baseRef"] != "refs/heads/develop" {
 		t.Fatalf("diff preview payload %v", p)
 	}
 	if len(gp.branchDiffFiles) != 1 || gp.branchDiffFiles[0].Path != "src/main.go" {
@@ -479,8 +480,8 @@ func TestChangesEmptyMessageNamesTheComparison(t *testing.T) {
 	if msg := thread.changesEmptyMessage(); msg != "turn range unavailable" {
 		t.Fatalf("thread error message %q", msg)
 	}
-	branch := &gitPanel{source: "branch", baseRef: "develop"}
-	if msg := branch.changesEmptyMessage(); !strings.Contains(msg, "develop") || !strings.Contains(msg, "merge-base") {
+	branch := &gitPanel{source: "branch", baseRef: "refs/heads/develop"}
+	if msg := branch.changesEmptyMessage(); !strings.Contains(msg, "develop") || !strings.Contains(msg, "merge base") || !strings.Contains(msg, "uncommitted") {
 		t.Fatalf("branch message %q", msg)
 	}
 }
@@ -727,22 +728,229 @@ func TestOpenDiffKeepsItsFileAndPickingASourceDropsIt(t *testing.T) {
 	}
 }
 
-// Picking another base compares with it; the server's own base does not.
+// The picker offers local and remote branches, sends the full ref of the one
+// picked, and Default goes back to the server's own base.
 func TestPickingABaseBranchComparesWithIt(t *testing.T) {
 	h, gp := panelThread(t)
-	h.b.reply["vcs.listRefs"] = refs("main", "develop")
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop", "origin/develop")
 	h.click("Branch")
-	if gp.basePick.Peek() != "main" {
-		t.Fatalf("picker shows %q", gp.basePick.Peek())
+	h.click("Base branch")
+	want := map[string]any{"cwd": "/home/u/app", "limit": 200.0, "includeMatchingRemoteRefs": true}
+	if got := h.b.last("vcs.listRefs"); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asked %v, want %v", got, want)
 	}
-	if err := h.tt.Click("main"); err != nil {
-		t.Fatal(err)
-	}
-	h.click("develop")
-	if p := h.b.last("review.getDiffPreview"); gp.baseRef != "develop" || p["baseRef"] != "develop" {
+	h.click("Compare with origin/develop (remote)")
+	if p := h.b.last("review.getDiffPreview"); gp.baseRef != "refs/remotes/origin/develop" || p["baseRef"] != gp.baseRef {
 		t.Fatalf("base %q, loaded %v", gp.baseRef, p)
 	}
+	h.shows("origin/develop")
 	h.snapshot("changes-branch")
+
+	h.click("Base branch")
+	h.click("Compare with Default")
+	if _, sent := h.b.last("review.getDiffPreview")["baseRef"]; sent || gp.baseRef != "" {
+		t.Fatalf("base %q, loaded %v", gp.baseRef, h.b.last("review.getDiffPreview"))
+	}
+}
+
+// Typing searches on the server, and Enter picks the first match.
+func TestBasePickerSearches(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop")
+	h.click("Branch")
+	h.click("Base branch")
+	h.b.reply["vcs.listRefs"] = branchRefs("origin/topic")
+	h.tt.Type("  topic ")
+	h.settle()
+	if got := h.b.last("vcs.listRefs"); got["query"] != "topic" {
+		t.Fatalf("asked %v", got)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if gp.baseRef != "refs/remotes/origin/topic" || gp.bases.open.Peek() {
+		t.Fatalf("base %q, open %v", gp.baseRef, gp.bases.open.Peek())
+	}
+	h.click("Base branch")
+	h.tt.Key(0, ui.KeyEscape)
+	h.settle()
+	if gp.bases.open.Peek() {
+		t.Fatal("Escape left the picker open")
+	}
+}
+
+// Fetch reads the branches and the diff again, names what failed, and says so
+// when the picked base is gone rather than switching to another.
+func TestBasePickerFetches(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "origin/gone")
+	h.click("Branch")
+	h.click("Base branch")
+	h.click("Compare with origin/gone (remote)")
+
+	h.b.reply["vcs.fetchAll"] = func(map[string]any) (any, error) {
+		return map[string]any{"fetchedRemotes": []string{"origin"}, "failedRemotes": []any{
+			map[string]any{"remoteName": "fork", "detail": "could not reach the remote"},
+		}}, nil
+	}
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "origin/new")
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return nil, errors.New("Could not find a common commit")
+	}
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.click("Fetch")
+	h.shows("Could not fetch fork: could not reach the remote",
+		"origin/gone no longer exists. Pick another base, or Default.", "origin/new")
+	var refreshed, diffed bool
+	for _, c := range h.b.sent[before:] {
+		refreshed = refreshed || c.tag == "vcs.listRefs" && c.payload["refresh"] == true && c.payload["query"] == nil
+		diffed = diffed || c.tag == "review.getDiffPreview"
+	}
+	if !refreshed || !diffed || gp.baseRef != "refs/remotes/origin/gone" {
+		t.Fatalf("refreshed %v, diffed %v, base %q", refreshed, diffed, gp.baseRef)
+	}
+	h.snapshot("base-picker-fetch-failed")
+	gp.selectedFile = "a.go" // its diff was open as the base went
+	h.settle()
+	h.hides("File not found in this diff")
+}
+
+// A fetch that did not run leaves the branches and the diff as they were.
+func TestFailedFetchKeepsTheDiff(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": "main", "diff": "x"}}}, nil
+	}
+	h.b.reply["vcs.fetchAll"] = func(map[string]any) (any, error) { return nil, errors.New("offline") }
+	h.click("Branch")
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.click("Fetch")
+	h.shows("Fetch failed: offline")
+	if sent := h.b.sent[before:]; len(sent) != 1 || gp.branchDiffText != "x" {
+		t.Fatalf("sent %v, diff %q", sent, gp.branchDiffText)
+	}
+}
+
+func TestBasePickerRefusesALongSearchAndClosesOnRefresh(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.click("Branch")
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.tt.Type(strings.Repeat("x", fileSearchMax+1))
+	h.settle()
+	h.shows("Search for 256 characters at most.")
+	if sent := h.b.sent[before:]; len(sent) != 0 {
+		t.Fatalf("sent %v", sent)
+	}
+	h.a.refreshChanges(h.a.env(h.a.envID), "/home/u/app")
+	h.settle()
+	if gp.bases.open.Peek() {
+		t.Fatal("left open with no branches")
+	}
+}
+
+func TestBasePickerSaysWhenItCannotFetch(t *testing.T) {
+	for _, tc := range []struct {
+		want  string
+		reply func(map[string]any) (any, error)
+	}{
+		{"Update the server to fetch from here.", func(map[string]any) (any, error) {
+			return nil, &rpc.DefectError{Raw: json.RawMessage(`"Unknown request tag: vcs.fetchAll"`)}
+		}},
+		{"This repository has no remotes.", func(map[string]any) (any, error) {
+			return map[string]any{"fetchedRemotes": []any{}, "failedRemotes": []any{}}, nil
+		}},
+		{"Fetch failed: no disk", func(map[string]any) (any, error) { return nil, errors.New("no disk") }},
+	} {
+		h, _ := panelThread(t)
+		h.b.reply["vcs.listRefs"] = branchRefs("main")
+		h.b.reply["vcs.fetchAll"] = tc.reply
+		h.click("Branch")
+		h.click("Base branch")
+		h.click("Fetch")
+		h.shows(tc.want)
+	}
+}
+
+// The reply may land after the popover closed, or the thread moved to another
+// folder, whose panel it is not about.
+func TestFetchReplyAfterThePanelMovedOn(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.click("Branch")
+	env := h.a.env(h.a.envID)
+	h.a.fetchRemotes(env, gp, "/home/u/elsewhere")
+	before := len(h.b.sent)
+	h.settle()
+	if len(h.b.sent) != before || gp.bases.fetching {
+		t.Fatalf("asked %v", h.b.sent[before:])
+	}
+}
+
+// A diff cut by the server is said to be, also where a file is missing from it.
+func TestCutDiffSaysSo(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "workingTree": map[string]any{"files": []any{
+			map[string]any{"path": "a.go"}, map[string]any{"path": "z.go"},
+		}}}, nil
+	}
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"sources": []any{map[string]any{"kind": "working-tree", "truncated": true,
+			"diff": "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n\n\n[truncated]"}}}, nil
+	}
+	h.click("Refresh")
+	h.shows(truncatedText)
+	if strings.Contains(gp.diffText, "[truncated]") {
+		t.Fatalf("diff %q", gp.diffText)
+	}
+	gp.selectedFile = "z.go"
+	h.settle()
+	h.shows("This file is left out: the diff is too large to show in full.")
+}
+
+// The filter narrows the list; the totals stay those of every change.
+func TestFilteringTheChangedFiles(t *testing.T) {
+	h, _ := panelThread(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "workingTree": map[string]any{"insertions": 3, "files": []any{
+			map[string]any{"path": "docs/readme.md", "insertions": 1},
+			map[string]any{"path": "src/app/main.go", "insertions": 1},
+			map[string]any{"path": "src/map.go", "insertions": 1},
+		}}}, nil
+	}
+	h.click("Refresh")
+	h.typeInto("Filter changed files", "mgo")
+	h.shows("main.go", "map.go", "3 files changed  (+3 / -0)")
+	h.hides("readme.md")
+	h.snapshot("changes-filtered")
+	h.typeInto("Filter changed files", "zzz")
+	h.shows("No files match.", "3 files changed  (+3 / -0)")
+}
+
+// The best matches come first; equal ones keep the order they came in.
+func TestFuzzyFilter(t *testing.T) {
+	var files []changedFile
+	for _, p := range []string{"cmd/gopher/readme.md", "src/big_old.ts", "src/GitOps.ts", "a/go.mod", "b/go.mod"} {
+		files = append(files, changedFile{Path: p})
+	}
+	for query, want := range map[string]string{
+		"go":     "a/go.mod b/go.mod src/GitOps.ts cmd/gopher/readme.md src/big_old.ts",
+		"GTP":    "src/GitOps.ts",
+		"src ts": "src/big_old.ts src/GitOps.ts",
+		"xyz":    "",
+	} {
+		var got []string
+		for _, f := range fuzzyFilter(files, query) {
+			got = append(got, f.Path)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, want %q", query, got, want)
+		}
+	}
 }
 
 // Another thread and back, or a file and back, leaves every part of the panel
@@ -868,11 +1076,11 @@ func TestPickingABaseBranchWhileADiffLoads(t *testing.T) {
 		}
 		h.click("Branch")
 		h.a.loadBranchDiff(h.a.env(h.a.envID), "/home/u/app") // its reply is on the way
-		gp.basePick.Set("develop")
+		h.a.chooseBase(h.a.env(h.a.envID), gp, "/home/u/app", "refs/heads/develop")
 		h.tt.Frame()
 		h.deliver(newestFirst)
-		if gp.baseRef != "develop" || gp.basePick.Peek() != "develop" || gp.branchDiffLoading || !h.tt.HasText("vs-develop") {
-			t.Errorf("newest first %v: base %q, picker %q, loading %v, texts %q", newestFirst, gp.baseRef, gp.basePick.Peek(), gp.branchDiffLoading, h.tt.Texts())
+		if gp.baseRef != "refs/heads/develop" || gp.branchDiffLoading || !h.tt.HasText("vs-refs/heads/develop") {
+			t.Errorf("newest first %v: base %q, loading %v, texts %q", newestFirst, gp.baseRef, gp.branchDiffLoading, h.tt.Texts())
 		}
 	}
 }
