@@ -10063,6 +10063,127 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  // Claude Code before 2.1.326 drops a thinking-only reply on load, so it cannot resume there.
+  const TOOL_RESULT_UUID = "00000000-0000-4000-8000-000000034754";
+  const THINKING_UUID = "00000000-0000-4000-8000-000000034755";
+  it.effect.each([
+    { name: "2.1.324", version: "2.1.324", steers: 0, head: "tool result" },
+    { name: "2.1.324 after a mid-tool steer", version: "2.1.324", steers: 1, head: "tool result" },
+    { name: "2.1.326", version: "2.1.326", steers: 0, head: "thinking" },
+    { name: "2.1.324 after a result", version: "2.1.324", steers: 2, head: "last steer" },
+  ] as const)("resumes a turn stopped mid-thinking, Claude Code $name", (row) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        close: (sdkMessages) => Queue.shutdown(sdkMessages),
+      });
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const turnInput = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("attempt-claude-stop-thinking"),
+        text: "Run the command.",
+        attachments: [],
+      });
+      yield* harness.runtime.startTurn(turnInput);
+      const providerTurnId = idAllocator.derive.providerTurn({
+        driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+        nativeTurnId: `turn:${turnInput.attemptId}`,
+      });
+      const frame = (value: Record<string, unknown>) =>
+        harness.offerAndWait(
+          claudeSdkFrame({ parent_tool_use_id: null, session_id: WAKE_NATIVE_SESSION, ...value }),
+        );
+      const reply = (uuid: string, content: unknown, userMessageUuids?: ReadonlyArray<string>) =>
+        frame({
+          type: "assistant",
+          uuid,
+          ...(userMessageUuids === undefined ? {} : { user_message_uuids: userMessageUuids }),
+          message: {
+            id: `msg_${uuid}`,
+            type: "message",
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [content],
+          },
+        });
+      const thinking = { type: "thinking", thinking: "Hm.", signature: "signature" };
+      const steer = (messageId: string) =>
+        harness.runtime.steerTurn({
+          threadId: harness.threadId,
+          runId: turnInput.runId,
+          providerThread: harness.providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make(messageId),
+            text: "Make it short.",
+            attachments: [],
+          },
+        });
+
+      yield* frame({
+        type: "system",
+        subtype: "init",
+        uuid: "00000000-0000-4000-8000-000000034750",
+        claude_code_version: row.version,
+      });
+      yield* reply("00000000-0000-4000-8000-000000034751", {
+        type: "tool_use",
+        id: "toolu-stop-thinking",
+        name: "Bash",
+        input: { command: "echo hi" },
+      });
+      if (row.steers === 1) yield* steer("steer-mid-tool");
+      yield* frame({
+        type: "user",
+        uuid: TOOL_RESULT_UUID,
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "toolu-stop-thinking", content: "hi" }],
+        },
+      });
+      let steerUuids: ReadonlyArray<string> = [];
+      if (row.steers === 2) {
+        yield* steer("steer-first");
+        yield* steer("steer-second");
+        steerUuids = [harness.promptUuid(1), harness.promptUuid(2)];
+        yield* reply("00000000-0000-4000-8000-000000034752", { type: "text", text: "Once." });
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            ...makeResultFrame({ uuid: "00000000-0000-4000-8000-000000034753", result: "Once." }),
+            user_message_uuid: harness.promptUuid(0),
+          }),
+        );
+      }
+      yield* reply(THINKING_UUID, thinking, row.steers === 2 ? steerUuids : undefined);
+      yield* harness.runtime.interruptTurn({
+        providerThread: harness.providerThread,
+        providerTurnId,
+      });
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
+      assert.equal(
+        lastProviderTurn(harness.events).nativeTurnRef?.nativeId,
+        row.head === "tool result"
+          ? TOOL_RESULT_UUID
+          : row.head === "thinking"
+            ? THINKING_UUID
+            : steerUuids[1],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("never records a subagent uuid for a turn with no main-thread assistant message", () =>
     Effect.gen(function* () {
       const forkCalls: Array<ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput> = [];
