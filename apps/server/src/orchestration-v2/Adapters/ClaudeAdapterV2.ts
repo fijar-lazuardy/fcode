@@ -5380,7 +5380,7 @@ interface ActiveClaudeTurnContext {
   // Interrupted once the silence clears, so the session scope stops holding this context.
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
-  readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  input: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly autoCompactWindow: string;
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -10883,6 +10883,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
         });
 
+        // Persisted before the turn ends: after a mid-turn restart, a stale pin would drop this
+        // turn's work. Untraced because it runs per message.
+        const clearPinnedConversationHead = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+        ) {
+          if (context.input.providerThread.nativeConversationHeadRef === null) return;
+          context.input = {
+            ...context.input,
+            providerThread: { ...context.input.providerThread, nativeConversationHeadRef: null },
+          };
+          yield* emitRosterUpdate(context.nativeThreadId, context);
+        });
+
         const backgroundTaskLaunch = (
           activeContext: ActiveClaudeTurnContext | null,
           toolUseId: string | undefined,
@@ -11353,6 +11366,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const event = message.event;
             const reasoning = context.reasoning;
             if (event.type === "message_start") {
+              if (input.replayed !== true) yield* clearPinnedConversationHead(context);
               reasoning.messageId = event.message.id;
               reasoning.streamBlocks.clear();
               context.assistant.streamBlocks.clear();
@@ -11548,6 +11562,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               }
               // Subagent uuids exist only in the sidechain transcript, so resume and fork cannot target them.
               context.nativeMessageCursor = message.uuid;
+              yield* clearPinnedConversationHead(context);
               context.latestAssistantRateLimit =
                 message.error === "rate_limit" ? { type: null, resetAt: null } : null;
               if (message.error === "rate_limit" && isClaudeBlockedAssistantRateLimit(message)) {
@@ -11635,6 +11650,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               (message.subtype === "status" && message.status === "compacting"))
           ) {
             if (message.subtype === "status" && context.compaction?.status === "running") return;
+            if (message.subtype === "compact_boundary" && input.replayed !== true) {
+              yield* clearPinnedConversationHead(context);
+            }
             const now = yield* DateTime.now;
             const nativeItemId = message.uuid;
             const compaction =

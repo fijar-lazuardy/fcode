@@ -9893,78 +9893,106 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeWakeHarnessWithOptions({
-        close: (sdkMessages) => Queue.shutdown(sdkMessages),
-        freshQueueOnReopen: true,
-      });
-      const now = yield* DateTime.now;
-      const pinnedHead = "00000000-0000-4000-8000-000000025510";
-      const pinnedThread = {
-        ...harness.providerThread,
-        nativeConversationHeadRef: {
-          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
-          nativeId: pinnedHead,
-          strength: "weak" as const,
-        },
-      };
-      const interruptedInput = makeClaudeTestTurnInput({
-        threadId: harness.threadId,
-        providerThread: pinnedThread,
-        now,
-        attemptId: RunAttemptId.make("attempt-claude-interrupt-after-rollback"),
-        text: "The secret word is apricot-25510. Then run sleep 60.",
-        attachments: [],
-        providerTurnOrdinal: 2,
-        nativeThreadHasTurns: true,
-      });
-      yield* harness.runtime.startTurn(interruptedInput);
-      assert.equal(harness.getOpenedOptions()?.resumeSessionAt, pinnedHead);
-      yield* harness.offerAndWait(
-        makeAssistantTextFrame({
-          uuid: "00000000-0000-4000-8000-000000025511",
-          text: "Noted apricot-25510. Running sleep.",
-        }),
-      );
-      yield* harness.runtime.interruptTurn({
-        providerThread: pinnedThread,
-        providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
-          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
-          nativeTurnId: `turn:${interruptedInput.attemptId}`,
-        }),
-      });
-      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
-      const afterInterrupt = harness.events.findLast(
-        (event) => event.type === "provider_thread.updated",
-      )?.providerThread;
-      assert.isDefined(afterInterrupt);
-      assert.isNull(afterInterrupt.nativeConversationHeadRef);
-
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
+  it.effect.each(["assistant", "stream_start", "compact_boundary"] as const)(
+    "a turn after a rollback stops resuming at the rolled-back head on %s",
+    (progress) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          close: (sdkMessages) => Queue.shutdown(sdkMessages),
+          freshQueueOnReopen: true,
+        });
+        const now = yield* DateTime.now;
+        const pinnedHead = "00000000-0000-4000-8000-000000025510";
+        const pinnedThread = {
+          ...harness.providerThread,
+          nativeConversationHeadRef: {
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeId: pinnedHead,
+            strength: "weak" as const,
+          },
+        };
+        const interruptedInput = makeClaudeTestTurnInput({
           threadId: harness.threadId,
-          providerThread: afterInterrupt,
+          providerThread: pinnedThread,
           now,
-          attemptId: RunAttemptId.make("attempt-claude-after-interrupt"),
-          text: "What is the secret word?",
+          attemptId: RunAttemptId.make("attempt-claude-interrupt-after-rollback"),
+          text: "The secret word is apricot-25510. Then run sleep 60.",
           attachments: [],
-          providerTurnOrdinal: 3,
+          providerTurnOrdinal: 2,
           nativeThreadHasTurns: true,
-        }),
-      );
-      assert.equal(harness.processQueues.length, 2);
-      assert.isUndefined(harness.getOpenedOptions()?.resumeSessionAt);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+        });
+        yield* harness.runtime.startTurn(interruptedInput);
+        assert.equal(harness.getOpenedOptions()?.resumeSessionAt, pinnedHead);
+        yield* harness.offerAndWait(
+          progress === "assistant"
+            ? makeAssistantTextFrame({
+                uuid: "00000000-0000-4000-8000-000000025511",
+                text: "Noted apricot-25510. Running sleep.",
+              })
+            : claudeSdkFrame({
+                ...(progress === "stream_start"
+                  ? {
+                      type: "stream_event",
+                      event: { type: "message_start", message: { id: "after-rollback" } },
+                      parent_tool_use_id: null,
+                    }
+                  : {
+                      type: "system",
+                      subtype: "compact_boundary",
+                      compact_metadata: { trigger: "auto", pre_tokens: 1500, post_tokens: 400 },
+                    }),
+                uuid: "00000000-0000-4000-8000-000000025511",
+                session_id: WAKE_NATIVE_SESSION,
+              }),
+        );
+        // The pin must be saved while the turn runs, or a server restart here would keep it.
+        let midTurn = yield* Queue.take(harness.providerThreadReceipts);
+        while (midTurn.providerThread.nativeConversationHeadRef !== null) {
+          midTurn = yield* Queue.take(harness.providerThreadReceipts);
+        }
+        assert.equal(midTurn.providerThread.status, "active");
+        assert.lengthOf(
+          harness.events.filter((event) => event.type === "turn.terminal"),
+          0,
+        );
+        yield* harness.runtime.interruptTurn({
+          providerThread: pinnedThread,
+          providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: `turn:${interruptedInput.attemptId}`,
+          }),
+        });
+        assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
+        const afterInterrupt = harness.events.findLast(
+          (event) => event.type === "provider_thread.updated",
+        )?.providerThread;
+        assert.isDefined(afterInterrupt);
+        assert.isNull(afterInterrupt.nativeConversationHeadRef);
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: afterInterrupt,
+            now,
+            attemptId: RunAttemptId.make("attempt-claude-after-interrupt"),
+            text: "What is the secret word?",
+            attachments: [],
+            providerTurnOrdinal: 3,
+            nativeThreadHasTurns: true,
+          }),
+        );
+        assert.equal(harness.processQueues.length, 2);
+        assert.isUndefined(harness.getOpenedOptions()?.resumeSessionAt);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
-    ),
   );
 
   it.effect("an interrupted turn with no assistant output keeps the rolled-back head", () =>
