@@ -20,6 +20,7 @@ type UserMessage struct {
 			Name string `json:"name"`
 			Text string `json:"text"`
 		} `json:"guest"`
+		Records []json.RawMessage `json:"records"`
 	} `json:"context"`
 	DelegatedCompletion *struct{} `json:"delegatedCompletion"`
 	Notification        *struct{} `json:"notification"`
