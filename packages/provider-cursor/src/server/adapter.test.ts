@@ -3199,6 +3199,31 @@ describe("CursorAdapterV2", () => {
       },
     });
 
+    const withUserServer = cursorMcpServers({
+      ...mcpSession,
+      tools: {
+        servers: [
+          {
+            name: "files",
+            transport: {
+              type: "stdio",
+              command: "files",
+              args: [],
+              env: [{ name: "KEY", value: "v", sensitive: true }],
+            },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "files",
+      },
+    });
+    assert.deepEqual(withUserServer?.files, {
+      type: "stdio",
+      command: "files",
+      args: [],
+      env: { KEY: "v" },
+    });
+
     const options = makeCursorAgentOptions({
       apiKey: "secret-cursor-api-key",
       modelSelection: {

@@ -142,3 +142,14 @@ export interface ResolvedMcpServer {
   readonly name: McpServerName;
   readonly transport: McpServerTransport;
 }
+
+/** Variables as a provider takes them; a stored value that could not be read is left out. */
+export function mcpServerVariableRecord(
+  variables: ReadonlyArray<McpServerVariable>,
+): Record<string, string> {
+  return Object.fromEntries(
+    variables.flatMap((variable) =>
+      variable.valueRedacted && variable.value === "" ? [] : [[variable.name, variable.value]],
+    ),
+  );
+}
