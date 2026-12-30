@@ -27,7 +27,11 @@ func groupsFixture(t *testing.T) (*harness, []state.ThreadSummary) {
 		{ID: "t6", ProjectID: "p1", Title: "Kept", UpdatedAt: "2026-11-27T08:00:00Z", Group: billing, PinnedAt: ptr("2026-11-27T11:00:00Z")},
 		{ID: "t7", ProjectID: "p1", Title: "Later", UpdatedAt: "2026-11-27T07:00:00Z", Group: billing, SnoozedUntil: ptr("2099-01-01T00:00:00Z")},
 	}
-	h.shell([]state.Project{project}, threads, 1)
+	// The server leaves archived threads out until they are asked for.
+	h.b.reply["orchestration.getArchivedShellSnapshot"] = func(map[string]any) (any, error) {
+		return map[string]any{"projects": []any{}, "threads": []state.ThreadSummary{threads[3]}}, nil
+	}
+	h.shell([]state.Project{project}, slices.Concat(threads[:3], threads[4:]), 1)
 	h.config(json.RawMessage(groupsConfig))
 	return h, threads
 }
@@ -158,7 +162,7 @@ func TestGroupHeadingWritesEveryMemberAndSaysWhatFailed(t *testing.T) {
 	}
 	h.shows("1 of 6 threads not renamed", "Done")
 
-	clear(h.b.reply)
+	delete(h.b.reply, "dispatch")
 	h.b.sent = nil
 	h.menu("Group Billing", "Color", "Green")
 	if got := h.sentGroups(); len(got) != 6 || asMap(asMap(got["t4"]["group"])["icon"])["color"] != "green" {
@@ -181,5 +185,23 @@ func TestServerWithoutThreadGroupsHasNoControls(t *testing.T) {
 	h.settle()
 	if slices.Contains(h.tt.Menu(), "Group") {
 		t.Fatalf("menu offers groups: %q", h.tt.Menu())
+	}
+}
+
+// Threads whose names differ after a rename that failed for some of them.
+func TestAGroupGoesByItsNewestThread(t *testing.T) {
+	h := newHarness(t, true, nil)
+	renamed := &state.ThreadGroup{ID: "g1", Name: "Accounts"}
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Old", UpdatedAt: "2026-11-28T09:00:00Z", Group: billing},
+		{ID: "t2", ProjectID: "p1", Title: "New", UpdatedAt: "2026-11-28T10:00:00Z", Group: renamed},
+	}, 1)
+	h.config(json.RawMessage(groupsConfig))
+	h.shows("Accounts")
+	e := h.a.envs[0]
+	e.lock()
+	defer e.unlock()
+	if got := e.projectGroups([]string{"p1"}); len(got) != 1 || got[0].Name != "Accounts" {
+		t.Fatalf("groups %+v", got)
 	}
 }

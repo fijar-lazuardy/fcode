@@ -58,6 +58,7 @@ type mathEngine struct {
 	vm     *goja.Runtime // nil until needed
 	fn     goja.Callable
 	unload *time.Timer
+	uses   int // tells a timer whether the engine was used since
 }
 
 func (m *mathEngine) load() error {
@@ -87,11 +88,16 @@ func (m *mathEngine) load() error {
 
 func (m *mathEngine) drop() { m.vm, m.fn = nil, nil }
 
-func (m *mathEngine) unloadIdle() {
+func (m *mathEngine) unloadIdle(uses int) {
 	m.mu.Lock()
-	m.drop()
+	idle := m.uses == uses
+	if idle {
+		m.drop()
+	}
 	m.mu.Unlock()
-	debug.FreeOSMemory()
+	if idle {
+		debug.FreeOSMemory()
+	}
 }
 
 // render may take a while: never on the main thread.
@@ -110,7 +116,11 @@ func (m *mathEngine) render(tex string, display bool) (out mathSVG, err error) {
 	if m.unload != nil {
 		m.unload.Stop()
 	}
-	m.unload = time.AfterFunc(mathIdle, m.unloadIdle)
+	m.uses++
+	defer func() {
+		uses := m.uses
+		m.unload = time.AfterFunc(mathIdle, func() { m.unloadIdle(uses) })
+	}()
 	if err := m.load(); err != nil { // outside the guard: the first load is slow
 		return out, err
 	}

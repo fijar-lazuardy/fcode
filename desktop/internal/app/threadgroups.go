@@ -59,10 +59,11 @@ func takeGrouped(threads []*state.ThreadSummary, groups map[string][]*state.Thre
 }
 
 // sortedGroups puts groups in the order of their names, which activity does not
-// move. Each list's first thread names its group.
+// move, and each one's threads by newest. The first names its group.
 func sortedGroups(groups map[string][]*state.ThreadSummary) [][]*state.ThreadSummary {
 	out := make([][]*state.ThreadSummary, 0, len(groups))
 	for _, list := range groups {
+		slices.SortStableFunc(list, byNewest)
 		out = append(out, list)
 	}
 	slices.SortFunc(out, func(x, y []*state.ThreadSummary) int {
@@ -114,8 +115,8 @@ func (a *App) toggleThreadGroup(key string) {
 	a.saveSidebar()
 }
 
-// groupMembers are the threads of a group on a server, archived ones too.
-// Called with e locked.
+// groupMembers are the threads of a group on a server but for archived ones,
+// which the server does not send unasked. Called with e locked.
 func (e *Env) groupMembers(groupID string) []state.ThreadSummary {
 	var out []state.ThreadSummary
 	for _, t := range e.shell.Threads {
@@ -135,7 +136,8 @@ func (e *Env) projectGroups(projects []string) []state.ThreadGroup {
 			slices.ContainsFunc(out, func(g state.ThreadGroup) bool { return g.ID == t.Group.ID }) {
 			continue
 		}
-		out = append(out, *t.Group)
+		g, _ := e.groupNamed(t.Group.ID)
+		out = append(out, g)
 	}
 	slices.SortFunc(out, func(x, y state.ThreadGroup) int {
 		return cmp.Or(strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), strings.Compare(x.ID, y.ID))
@@ -266,14 +268,36 @@ func (a *App) setGroups(threads []lotThread, what string, group func(state.Threa
 
 // writeGroup gives every thread of a group the same new one, or none.
 func (a *App) writeGroup(e *Env, groupID, what string, group *state.ThreadGroup) {
-	e.lock()
-	members := e.groupMembers(groupID)
-	e.unlock()
-	threads := make([]lotThread, len(members))
-	for i, th := range members {
-		threads[i] = lotThread{e, th}
-	}
-	a.setGroups(threads, what, func(state.ThreadSummary) *state.ThreadGroup { return group })
+	a.sidebarErr = ""
+	later(a, func(ctx context.Context) (archived []state.ThreadSummary, err error) {
+		raw, err := e.backend.Call(ctx, "orchestration.getArchivedShellSnapshot", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			Threads []state.ThreadSummary `json:"threads"`
+		}
+		err = json.Unmarshal(raw, &res)
+		return res.Threads, err
+	}, func(archived []state.ThreadSummary, err error) {
+		if err != nil {
+			a.sidebarErr = "Group not " + what + ": " + friendly(err)
+			return
+		}
+		e.lock()
+		members := e.groupMembers(groupID)
+		e.unlock()
+		for _, th := range archived {
+			if th.Group != nil && th.Group.ID == groupID && !slices.ContainsFunc(members, func(m state.ThreadSummary) bool { return m.ID == th.ID }) {
+				members = append(members, th)
+			}
+		}
+		threads := make([]lotThread, len(members))
+		for i, th := range members {
+			threads[i] = lotThread{e, th}
+		}
+		a.setGroups(threads, what, func(state.ThreadSummary) *state.ThreadGroup { return group })
+	})
 }
 
 // groupNamed is the group as its heading names it, after its most recent thread.

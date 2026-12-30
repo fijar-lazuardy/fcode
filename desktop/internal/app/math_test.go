@@ -54,7 +54,7 @@ func TestFormulasThatCannotBeTypeset(t *testing.T) {
 
 func TestOnlyCompleteFormulasAreAskedFor(t *testing.T) {
 	text := "Let $x_i$ and \\(y\\) be.\n\n$$a+b$$\n\n\\[ c \\]\n\n```math\nd\n```\n\n" +
-		"It costs $5 and $10, or `$e$`, $HOME and\n\n```sh\necho $f$\n```\n\n$$\nunfinished"
+		"``` math\ng\n```\n\nIt costs $5 and $10, or `$e$`, $HOME and\n\n```sh\necho $f$\n```\n\n$$\nunfinished"
 	var got []string
 	for _, k := range formulas(text) {
 		if k.display {
@@ -63,7 +63,7 @@ func TestOnlyCompleteFormulasAreAskedFor(t *testing.T) {
 			got = append(got, k.tex)
 		}
 	}
-	want := "x_i|y|block a+b|block c|block d"
+	want := "x_i|y|block a+b|block c|block d|block g"
 	if strings.Join(got, "|") != want {
 		t.Errorf("%q", got)
 	}
@@ -182,5 +182,67 @@ func TestMathInAStreamingReply(t *testing.T) {
 	h.shows("Then ￼", "Done.")
 	if len(h.a.maths.drawn) != 1 {
 		t.Fatalf("asked for %v", h.a.maths.drawn)
+	}
+}
+
+// A formula that was drawn before does not keep the later ones of a reply as
+// their TeX.
+func TestAReplyThatStartsWithAKnownFormula(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	show := func(text, status string) {
+		items := replyItems(text)
+		items[1].(map[string]any)["status"] = status
+		items[1].(map[string]any)["streaming"] = status == "running"
+		h.stale = true // words still being revealed
+		h.thread("t1", threadSnap{items: items})
+		h.tt.Advance(5 * time.Second)
+		h.settle()
+	}
+	h.a.holdMath([]mathKey{{tex: "x"}})
+	h.settle()
+	show("Given $x$", "running")
+	show("Given $x$, take $y^2$", "running")
+	show("Given $x$, take $y^2$ and go.", "completed")
+	h.shows("Given ￼, take ￼ and go.")
+}
+
+func TestFormulasInViewAreKept(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.thread("t1", threadSnap{items: replyItems("So $x$ it is.")})
+	h.settle()
+	m := &h.a.maths
+	many := make([]mathKey, maxMaths+20)
+	for i := range many {
+		many[i] = mathKey{tex: "\\nosuch" + strings.Repeat("a", i+1)}
+	}
+	held := h.a.holdMath(many)
+	h.settle()
+	h.shows("So ￼ it is.")
+	if len(m.drawn) != len(many)+1 {
+		t.Fatalf("%d formulas of views kept", len(m.drawn))
+	}
+	h.a.letMathGo(held)
+	h.settle()
+	if len(m.drawn) != maxMaths || len(m.order) != maxMaths || m.drawn[mathKey{tex: "x"}] == nil {
+		t.Fatalf("%d formulas kept", len(m.drawn))
+	}
+	h.shows("So ￼ it is.")
+}
+
+// A timer that fired as the engine was taken up again does not unload it.
+func TestABusyEngineIsNotUnloaded(t *testing.T) {
+	var m mathEngine
+	for range 2 {
+		if _, err := m.render("x", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.unloadIdle(1)
+	if m.vm == nil {
+		t.Fatal("unloaded while in use")
+	}
+	m.unloadIdle(2)
+	if m.vm != nil {
+		t.Fatal("not unloaded")
 	}
 }

@@ -226,6 +226,8 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 	return true
 }
 
+func byNewest(x, y *state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) }
+
 func (a *App) buildSidebar(now time.Time) {
 	rows := make([]sideRow, 0, len(a.sidebarCache.rows))
 	groups := map[string]groupStats{}
@@ -272,7 +274,6 @@ func (a *App) buildSidebar(now time.Time) {
 			threadsOf[key] = append(threadsOf[key], th)
 		}
 	}
-	byNewest := func(x, y *state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) }
 	for _, p := range a.projects() {
 		e := p.env
 		pkey := p.key()
@@ -361,7 +362,6 @@ func (a *App) buildSidebar(now time.Time) {
 		open = takeGrouped(open, members, now)
 		group("working", workingHeading, working, false, func() { add(working) })
 		for _, list := range sortedGroups(members) {
-			slices.SortStableFunc(list, byNewest)
 			g := *list[0].Group
 			gkey := threadGroupKey(e, p.ID, g.ID)
 			groups[gkey] = groupStats{count: len(list), urgent: a.mostUrgent(e, list)}

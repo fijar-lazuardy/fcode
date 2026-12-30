@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+// maxMaths is how many formulas are kept, besides those of the views there are.
 const maxMaths = 512
 
 type mathKey struct {
@@ -23,38 +25,58 @@ type mathKey struct {
 // good when it cannot be. The main thread's.
 type mathDrawn struct {
 	mathSVG
+	id     int
 	done   bool
+	users  int                // the views that hold it
 	tinted map[string]*ui.SVG // a colored formula, by the color of the text
 }
 
 type maths struct {
 	engine mathEngine
 	drawn  map[mathKey]*mathDrawn
-	order  []mathKey
+	order  []mathKey // of drawn, the last asked for last
+	ids    int
 }
 
-// drawMath typesets those of list it has not been asked for before.
-func (a *App) drawMath(list []mathKey) {
+// trim forgets the oldest formulas that no view holds.
+func (m *maths) trim() {
+	over := len(m.order) - maxMaths
+	if over <= 0 {
+		return
+	}
+	m.order = slices.DeleteFunc(m.order, func(k mathKey) bool {
+		if over <= 0 || m.drawn[k].users > 0 {
+			return false
+		}
+		over--
+		delete(m.drawn, k)
+		return true
+	})
+}
+
+// holdMath typesets those of list it has not been asked for before. The
+// formulas stay until they are let go.
+func (a *App) holdMath(list []mathKey) (held []*mathDrawn) {
 	m := &a.maths
 	var keys []mathKey
 	var into []*mathDrawn
-	for _, k := range list {
-		if m.drawn[k] != nil {
-			continue
-		}
-		if m.drawn == nil {
-			m.drawn = map[mathKey]*mathDrawn{}
-		}
-		if len(m.order) == maxMaths {
-			delete(m.drawn, m.order[0])
-			m.order = m.order[1:]
-		}
-		d := &mathDrawn{}
-		m.drawn[k], m.order = d, append(m.order, k)
-		keys, into = append(keys, k), append(into, d)
+	if m.drawn == nil {
+		m.drawn = map[mathKey]*mathDrawn{}
 	}
+	for _, k := range list {
+		d := m.drawn[k]
+		if d == nil {
+			m.ids++
+			d = &mathDrawn{id: m.ids}
+			m.drawn[k], m.order = d, append(m.order, k)
+			keys, into = append(keys, k), append(into, d)
+		}
+		d.users++
+		held = append(held, d)
+	}
+	m.trim()
 	if len(keys) == 0 {
-		return
+		return held
 	}
 	later(a, func(context.Context) ([]mathSVG, error) {
 		out := make([]mathSVG, len(keys))
@@ -69,12 +91,29 @@ func (a *App) drawMath(list []mathKey) {
 			d.mathSVG, d.done = out[i], true
 		}
 	})
+	return held
+}
+
+func (a *App) letMathGo(held []*mathDrawn) {
+	for _, d := range held {
+		d.users--
+	}
+	a.maths.trim()
+}
+
+// mathMarks counts what may start or end a formula.
+func mathMarks(text string) int {
+	n := 0
+	for _, mark := range []string{"$", `\(`, `\)`, `\[`, `\]`, "```", "~~~"} {
+		n += strings.Count(text, mark)
+	}
+	return n
 }
 
 // formulas are the TeX of the Markdown text that is complete: what is still
 // being written is not math yet.
 func formulas(text string) []mathKey {
-	if !strings.Contains(text, "$") && !strings.Contains(text, `\(`) && !strings.Contains(text, `\[`) && !strings.Contains(text, "```math") && !strings.Contains(text, "~~~math") {
+	if !strings.Contains(text, "$") && !strings.Contains(text, `\(`) && !strings.Contains(text, `\[`) && !strings.Contains(text, "math") {
 		return nil
 	}
 	doc := parser.New(parser.Default | parser.ExtDollarMath)
@@ -112,36 +151,66 @@ func spansCode(tex string) bool { return strings.Contains(tex, "`") }
 // match one, which then shows as its TeX.
 func (a *App) withMath(src func() string, streaming func() bool, view func()) {
 	c := ui.Current()
-	list := ui.NewMemoFunc(func() []mathKey { return formulas(src()) }, slices.Equal)
-	ui.Effect(func() {
-		if keys := list.Get(); len(keys) > 0 {
-			c.After(0, a.do(func() { a.drawMath(keys) }))
+	marks, known := 0, []mathKey(nil)
+	list := ui.NewMemoFunc(func() []mathKey {
+		// The text of a reply still coming in is only read again for a new mark.
+		text, now := src(), 0
+		if streaming() {
+			if now = mathMarks(text); now == marks {
+				return known
+			}
+		}
+		marks, known = now, formulas(text)
+		return known
+	}, slices.Equal)
+	var held []*mathDrawn
+	gone := false
+	ui.OnCleanup(func() {
+		gone = true
+		if len(held) > 0 {
+			a.post(func() { a.letMathGo(held) })
 		}
 	})
-	state := live(a, func() string {
-		drawn, pending, found := false, false, ""
+	ui.Effect(func() {
+		keys := list.Get()
+		c.After(0, a.do(func() {
+			if gone || len(keys) == 0 && len(held) == 0 {
+				return
+			}
+			last := held
+			held = a.holdMath(keys)
+			a.letMathGo(last)
+		}))
+	})
+	type shown struct {
+		pending     bool
+		drawn, find string
+	}
+	state := live(a, func() (now shown) {
 		for _, k := range list.Get() {
 			switch d := a.maths.drawn[k]; {
 			case d == nil || !d.done:
-				pending = true
+				now.pending = true
 			case d.svg != nil:
-				drawn = true
+				now.drawn += strconv.Itoa(d.id) + " "
 			}
 			if a.mathFound(k.tex) {
-				found = a.find.term
+				now.find = a.find.term
 			}
 		}
-		return fmt.Sprintf("%t %s", drawn && !pending, found)
+		return now
 	})
-	last := ""
-	key := ui.NewMemo(func() string {
+	first, last := true, shown{}
+	key := ui.NewMemo(func() shown {
+		next, coming := state(), streaming()
+		next.pending = next.pending && !first
 		// A reply still coming in keeps its view, and its reveal.
-		if next := state(); last == "" || !streaming() {
-			last = next
+		if first || !coming && !next.pending {
+			first, last = false, next
 		}
 		return last
 	})
-	ui.DynamicOn(key.Get, func(string) { view() })
+	ui.DynamicOn(key.Get, func(shown) { view() })
 }
 
 func neverStreaming() bool { return false }
