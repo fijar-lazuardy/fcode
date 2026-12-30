@@ -2377,6 +2377,184 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  // regression: #45895 with no effort selected, Codex fell back to config.toml's effort (`none`)
+  it.effect("runs an unselected effort at the catalog default on thread/start and turn/start", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scenario = "codex-catalog-default-effort";
+        const nativeThreadId = `native-${scenario}`;
+        const preamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: `turn-${scenario}`,
+          prompt: "work",
+          effort: "medium",
+        }).map((entry) =>
+          entry.type === "expect_outbound" && entry.label === "thread/start"
+            ? {
+                ...entry,
+                frame: {
+                  id: 2,
+                  method: "thread/start",
+                  params: {
+                    config: {
+                      ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                      model_reasoning_effort: "medium",
+                    },
+                  },
+                },
+              }
+            : entry,
+        );
+        const requests = new Map<string, unknown>();
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({ scenario, entries: preamble }),
+          undefined,
+          (method, params) => Effect.sync(() => requests.set(method, params)),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          Effect.succeed<ReadonlyArray<ServerProviderModel>>([
+            {
+              slug: CODEX_TEST_MODEL_SELECTION.model,
+              name: CODEX_TEST_MODEL_SELECTION.model,
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Reasoning",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Medium", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                    currentValue: "medium",
+                  },
+                ],
+              },
+            },
+          ]),
+        );
+        const threadStart = requests.get("thread/start") as {
+          readonly config?: Record<string, unknown>;
+        };
+        assert.equal(threadStart.config?.["model_reasoning_effort"], "medium");
+        yield* harness.runtime
+          .startTurn(
+            makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make(`${scenario}-attempt`),
+              text: "work",
+            }),
+          )
+          .pipe(Effect.ignore);
+        const turnStart = requests.get("turn/start") as {
+          readonly effort?: string;
+          readonly collaborationMode?: {
+            readonly settings?: { readonly reasoning_effort?: string };
+          };
+        };
+        assert.equal(turnStart.effort, "medium");
+        assert.equal(turnStart.collaborationMode?.settings?.reasoning_effort, "medium");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // regression: a thread loaded without its effort ignored a higher turn/start effort
+  it.effect("resumes and forks a thread at the selected reasoning effort", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "effort-source";
+      const config = { ...CodexAdapterV2.CODEX_THREAD_CONFIG, model_reasoning_effort: "high" };
+      const exchange = (
+        id: number,
+        method: string,
+        params: unknown,
+        result: unknown,
+      ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+        { type: "expect_outbound", label: method, frame: { id, method, params } },
+        { type: "emit_inbound", label: method, frame: { id, result } },
+      ];
+      const transcript = makeCodexReplayTranscript({
+        scenario: "codex-load-effort",
+        entries: [
+          ...codexReplayPreamble({
+            nativeThreadId,
+            nativeTurnId: "effort-turn",
+            prompt: "unused",
+          }).slice(0, 5),
+          ...exchange(
+            3,
+            "thread/resume",
+            { threadId: nativeThreadId, excludeTurns: true, config },
+            { thread: { id: nativeThreadId, updatedAt: 1782622450 } },
+          ),
+          ...exchange(
+            4,
+            "thread/fork",
+            {
+              threadId: nativeThreadId,
+              lastTurnId: "native-turn-first",
+              excludeTurns: true,
+              config,
+            },
+            codexReplayThreadResult({
+              nativeThreadId: "effort-fork",
+              forkedFromId: nativeThreadId,
+            }),
+          ),
+        ],
+      });
+      const harness = yield* makeCodexReplayHarness(transcript);
+      const modelSelection = {
+        ...CODEX_TEST_MODEL_SELECTION,
+        options: [{ id: "reasoningEffort", value: "high" }],
+      } satisfies ModelSelection;
+      yield* harness.runtime.resumeThread({
+        providerThread: harness.providerThread,
+        modelSelection,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      const firstTurn = codexReplaySourceTurn({
+        id: "provider-turn-first",
+        ordinal: 1,
+        nativeId: "native-turn-first",
+        providerThreadId: harness.providerThread.id,
+        now: yield* DateTime.now,
+      });
+      yield* harness.runtime.forkThread({
+        sourceProviderThread: harness.providerThread,
+        sourceProviderTurns: [firstTurn],
+        providerTurnId: firstTurn.id,
+        targetThreadId: ThreadId.make("thread-effort-fork"),
+        modelSelection,
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // Stop can drop a steer after Codex acknowledged it, so only the recorded item proves delivery.
   it.effect.each([
     { codex: "records", statuses: ["pending", "completed"] },
