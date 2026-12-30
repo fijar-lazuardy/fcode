@@ -2216,6 +2216,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   id: 5,
                   method: "turn/steer",
                   params: {
+                    clientUserMessageId: "message-steer-tier-attempt",
                     threadId: nativeThreadId,
                     expectedTurnId: nativeTurnId,
                     input: [{ type: "text", text: "Hurry up." }],
@@ -2280,6 +2281,121 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
+  // Stop can drop a steer after Codex acknowledged it, so only the recorded item proves delivery.
+  it.effect.each([
+    { codex: "records", statuses: ["pending", "completed"] },
+    { codex: "drops", statuses: ["pending"] },
+    { codex: "rejects", statuses: ["pending", "completed"] },
+  ] as const)("reports a steer Codex $codex", ({ codex, statuses }) =>
+    Effect.gen(function* () {
+      const nativeThreadId = `steer-${codex}-thread`;
+      const nativeTurnId = `steer-${codex}-turn`;
+      const clientId = `message-steer-${codex}-attempt`;
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: `steer-${codex}`,
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Work." }),
+            {
+              type: "expect_outbound",
+              label: "turn/steer",
+              frame: {
+                id: 4,
+                method: "turn/steer",
+                params: {
+                  clientUserMessageId: clientId,
+                  threadId: nativeThreadId,
+                  expectedTurnId: nativeTurnId,
+                  input: [{ type: "text", text: "Hurry up." }],
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame:
+                codex === "rejects"
+                  ? { id: 4, error: { code: -32603, message: "Steer failed" } }
+                  : { id: 4, result: { turnId: nativeTurnId } },
+            },
+            ...(codex === "records"
+              ? [
+                  {
+                    type: "emit_inbound" as const,
+                    frame: {
+                      method: "item/started",
+                      params: {
+                        item: {
+                          type: "userMessage",
+                          id: "steer-item",
+                          clientId,
+                          content: [{ type: "text", text: "Hurry up.", text_elements: [] }],
+                        },
+                        threadId: nativeThreadId,
+                        turnId: nativeTurnId,
+                        startedAtMs: 1782622440000,
+                      },
+                    },
+                  },
+                ]
+              : []),
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "interrupted" }),
+                },
+              },
+            },
+          ],
+        }),
+      );
+      const turnInput = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make(`steer-${codex}-attempt`),
+        text: "Work.",
+      });
+      yield* harness.runtime.startTurn(turnInput);
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) =>
+            event.type === "provider_turn.updated" &&
+            event.providerTurn.nativeTurnRef?.nativeId === nativeTurnId,
+        ),
+      );
+      const providerTurnId = (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+        driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+        nativeTurnId,
+      });
+      const steered = yield* harness.runtime
+        .steerTurn({
+          ...turnInput,
+          providerTurnId,
+          message: { ...turnInput.message, text: "Hurry up." },
+        })
+        .pipe(Effect.exit);
+      assert.equal(Exit.isSuccess(steered), codex !== "rejects");
+      yield* harness.firstTerminal;
+      assert.deepEqual(
+        harness.events.flatMap((event) => (event.type === "steer.updated" ? [event.status] : [])),
+        [...statuses],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // regression: #38541 an MCP app note that changes mid-turn reaches the next steer, once.
   it.effect("steers carry MCP app notes Codex has not been sent", () =>
     Effect.gen(function* () {
@@ -2295,6 +2411,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               id,
               method: "turn/steer",
               params: {
+                clientUserMessageId: "message-steer-app-context-attempt",
                 threadId: nativeThreadId,
                 expectedTurnId: nativeTurnId,
                 input: input.map((text) => ({ type: "text", text })),
@@ -5636,6 +5753,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 method: steering ? "turn/steer" : "turn/interrupt",
                 params: steering
                   ? {
+                      clientUserMessageId: `message-${scenario}`,
                       threadId: nativeThreadId,
                       expectedTurnId: nativeTurnId(attempt),
                       input: [{ type: "text", text: steeredText }],
