@@ -221,7 +221,7 @@ func TestRemoveProjectSaysWhatStays(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := projectHarness(t, tc.settings, "")
 			h.a.draft(envID + "/t1").Set("unsent")
-			h.resize(1100, 1100)
+			h.resize(1100, 1300)
 			h.click("Remove project…")
 			h.shows("/home/u/app", tc.worktrees)
 			if h.b.last("projects.mutate") != nil {
@@ -265,7 +265,7 @@ func TestProjectSettingsFitASmallWindow(t *testing.T) {
 	h.resize(480, 360)
 	h.snapshot("project-settings-small")
 	h.withinWindow(480)
-	h.resize(480, 1600)
+	h.resize(480, 2000)
 	h.click("Edit Dev")
 	h.snapshot("project-settings-small-edit")
 	h.withinWindow(480)

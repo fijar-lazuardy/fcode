@@ -41,6 +41,7 @@ type projectSettings struct {
 	scriptNote   string
 	removeErr    string
 	toolsErr     string
+	icon         *iconPicker
 }
 
 type scriptForm struct {
@@ -80,6 +81,7 @@ func (a *App) openProjectSettings(e *Env, id string) {
 			env: e.ID(), id: id, title: ui.NewSignal(p.Title),
 			modelOpen: ui.NewSignal(false), modelQuery: ui.NewSignal(""), modeOpen: ui.NewSignal(false), teamOpen: ui.NewSignal(false),
 			cleanupMenus: map[string]*ui.Signal[bool]{},
+			icon:         newIconPicker(p),
 		}
 	}
 	a.page, a.envID, a.threadID, a.projectID, a.selected = pageProject, e.ID(), "", id, ""
@@ -266,6 +268,8 @@ func (a *App) projectView(e *Env, id string) {
 				pg.title.Set(now) // renamed elsewhere
 			}
 		})
+
+		a.projectIconSection(e, id, off)
 
 		ui.Show(live(a, func() bool { return e.config.SettingsSeq > 0 }), func() {
 			sectionLabel("Scripts").Style(s.Margin(12, 0, 0, 0))
