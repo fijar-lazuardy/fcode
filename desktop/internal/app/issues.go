@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 // issuePanel holds the issue browser state for one project. It lists the
@@ -862,7 +861,7 @@ func (a *App) issueDetailBody(e *Env, ip *issuePanel, projectID string, detail f
 			ui.Column().Style(style.Gap(4)).Children(func() {
 				sectionLabel("Description")
 				ui.Column().Style(style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
-					markdown.View(body, &a.md)
+					a.markdownView(body, &a.md, nil)
 				})
 			})
 		})
@@ -1047,7 +1046,7 @@ func (a *App) issueCommentRow(cm issueComment) {
 			ui.Text(author).Style(fontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Text))
 		}
 		if strings.TrimSpace(cm.Body) != "" {
-			markdown.View(cm.Body, &a.md)
+			a.markdownView(func() string { return cm.Body }, &a.md, nil)
 		}
 	})
 }

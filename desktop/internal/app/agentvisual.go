@@ -7,7 +7,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
@@ -18,7 +17,7 @@ func (a *App) toolItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		case t.AttachmentID != "":
 			a.pageCard(e, t)
 		case t.Message != "":
-			markdown.View(func() string { return t.Message }, &a.md)
+			a.markdownView(func() string { return t.Message }, &a.md, nil)
 		default:
 			a.workItem(e, typ, item)
 		}

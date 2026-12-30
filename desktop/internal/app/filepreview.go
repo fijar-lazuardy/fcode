@@ -13,7 +13,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 )
@@ -580,7 +579,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 	case showsMarkdown:
 		fill(ui.ScrollView()).TrackScroll(gp.previewScroll).Children(func() {
 			ui.Column().Style(s.Padding(14, 16)).Children(func() {
-				markdown.View(func() string { return p.Get().text }, &a.previewMD)
+				a.markdownView(func() string { return p.Get().text }, &a.previewMD, nil)
 			})
 		})
 	case showsTable:

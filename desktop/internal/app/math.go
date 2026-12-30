@@ -1,13 +1,242 @@
 package app
 
 import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// mathBlock renders display math ($$...$$) in a styled monospace block.
-func mathBlock(tex string) {
-	ui.Column().Style(s.Padding(10, 14), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
-		ui.Text(tex).Style(s.Font("monospace"), fontSize(13), s.TextColor(s.Palette.Text)).Selectable()
+const maxMaths = 512
+
+type mathKey struct {
+	tex     string
+	display bool
+}
+
+// mathDrawn is a formula asked for: without svg while it is typeset, and for
+// good when it cannot be. The main thread's.
+type mathDrawn struct {
+	mathSVG
+	done   bool
+	tinted map[string]*ui.SVG // a colored formula, by the color of the text
+}
+
+type maths struct {
+	engine mathEngine
+	drawn  map[mathKey]*mathDrawn
+	order  []mathKey
+}
+
+// drawMath typesets those of list it has not been asked for before.
+func (a *App) drawMath(list []mathKey) {
+	m := &a.maths
+	var keys []mathKey
+	var into []*mathDrawn
+	for _, k := range list {
+		if m.drawn[k] != nil {
+			continue
+		}
+		if m.drawn == nil {
+			m.drawn = map[mathKey]*mathDrawn{}
+		}
+		if len(m.order) == maxMaths {
+			delete(m.drawn, m.order[0])
+			m.order = m.order[1:]
+		}
+		d := &mathDrawn{}
+		m.drawn[k], m.order = d, append(m.order, k)
+		keys, into = append(keys, k), append(into, d)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	later(a, func(context.Context) ([]mathSVG, error) {
+		out := make([]mathSVG, len(keys))
+		for i, k := range keys {
+			if got, err := m.engine.render(k.tex, k.display); err == nil {
+				out[i] = got
+			}
+		}
+		return out, nil
+	}, func(out []mathSVG, _ error) {
+		for i, d := range into {
+			d.mathSVG, d.done = out[i], true
+		}
 	})
+}
+
+// formulas are the TeX of the Markdown text that is complete: what is still
+// being written is not math yet.
+func formulas(text string) []mathKey {
+	if !strings.Contains(text, "$") && !strings.Contains(text, `\(`) && !strings.Contains(text, `\[`) && !strings.Contains(text, "```math") && !strings.Contains(text, "~~~math") {
+		return nil
+	}
+	doc := parser.New(parser.Default | parser.ExtDollarMath)
+	doc.Set(text)
+	var out []mathKey
+	add := func(tex string, display bool) {
+		if tex = strings.TrimSpace(tex); tex != "" && (display || !spansCode(tex)) {
+			out = append(out, mathKey{tex, display})
+		}
+	}
+	for i := range doc.Len() {
+		switch block := doc.Block(i); {
+		case block.Kind == parser.MathBlock && !block.Open:
+			add(doc.Lines(i), true)
+		case block.Kind == parser.CodeBlock && !block.Open && block.Language() == "math":
+			add(doc.Lines(i), true)
+		case block.Kind == parser.Paragraph || block.Kind == parser.Heading || block.Kind == parser.TableCell:
+			for _, in := range doc.Inlines(i) {
+				if in.Kind == parser.Math {
+					add(in.Text, false)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// spansCode reports math within text that runs into a code span, as a price
+// before `$HOME` does: it stays as written.
+func spansCode(tex string) bool { return strings.Contains(tex, "`") }
+
+// withMath makes view, a Markdown view of src, and typesets its formulas. The
+// view does not ask again for the math of a paragraph that stays as it is, so
+// it is made anew once they are all typeset, and as the find bar comes to
+// match one, which then shows as its TeX.
+func (a *App) withMath(src func() string, streaming func() bool, view func()) {
+	c := ui.Current()
+	list := ui.NewMemoFunc(func() []mathKey { return formulas(src()) }, slices.Equal)
+	ui.Effect(func() {
+		if keys := list.Get(); len(keys) > 0 {
+			c.After(0, a.do(func() { a.drawMath(keys) }))
+		}
+	})
+	state := live(a, func() string {
+		drawn, pending, found := false, false, ""
+		for _, k := range list.Get() {
+			switch d := a.maths.drawn[k]; {
+			case d == nil || !d.done:
+				pending = true
+			case d.svg != nil:
+				drawn = true
+			}
+			if a.mathFound(k.tex) {
+				found = a.find.term
+			}
+		}
+		return fmt.Sprintf("%t %s", drawn && !pending, found)
+	})
+	last := ""
+	key := ui.NewMemo(func() string {
+		// A reply still coming in keeps its view, and its reveal.
+		if next := state(); last == "" || !streaming() {
+			last = next
+		}
+		return last
+	})
+	ui.DynamicOn(key.Get, func(string) { view() })
+}
+
+func neverStreaming() bool { return false }
+
+// markdownView is markdown.View of finished text with its formulas typeset.
+func (a *App) markdownView(src func() string, o *markdown.Options, then func(*markdown.ViewElement)) {
+	a.withMath(src, neverStreaming, func() {
+		v := markdown.View(src, o)
+		if then != nil {
+			then(v)
+		}
+	})
+}
+
+// mathFound reports a match of the find bar in tex, which has to be in view to
+// be marked.
+func (a *App) mathFound(tex string) bool {
+	f := &a.find
+	return f.open && f.term != "" && strings.Contains(strings.ToLower(tex), f.term)
+}
+
+// paint draws the formula in r, in the color of the text.
+func (d *mathDrawn) paint(p *ui.Painter, r ui.Rect) {
+	text := p.Theme().Text
+	if !d.colored {
+		p.Icon(d.svg, r, text)
+		return
+	}
+	hex := fmt.Sprintf("#%02x%02x%02x", text.R, text.G, text.B)
+	svg := d.tinted[hex]
+	if svg == nil {
+		var err error
+		if svg, err = ui.ParseSVG([]byte(strings.ReplaceAll(d.source, "currentColor", hex))); err != nil {
+			svg = d.svg
+		}
+		if d.tinted == nil {
+			d.tinted = map[string]*ui.SVG{}
+		}
+		d.tinted[hex] = svg
+	}
+	p.Image(svg, r, ui.Contain)
+}
+
+// inlineMath is math within a line, on its baseline.
+func (a *App) inlineMath(tex string, size float32) (markdown.InlineObject, bool) {
+	tex = strings.TrimSpace(tex)
+	d := a.maths.drawn[mathKey{tex: tex}]
+	if d == nil || d.svg == nil || spansCode(tex) || a.mathFound(tex) {
+		return markdown.InlineObject{}, false
+	}
+	return markdown.InlineObject{Width: d.width * size, Height: d.above * size, Depth: d.below * size, Draw: d.paint}, true
+}
+
+// mathBlock is display math: typeset once that is done, and its TeX until
+// then, or when it cannot be.
+func (a *App) mathBlock(tex string) {
+	trimmed := strings.TrimSpace(tex)
+	drawn := live(a, func() *mathDrawn {
+		if d := a.maths.drawn[mathKey{trimmed, true}]; d != nil && d.svg != nil && !a.mathFound(trimmed) {
+			return d
+		}
+		return nil
+	})
+	ui.Row().Style(s.Align(s.Start), s.Gap(8)).Role(ui.RoleGroup).Label("Math").Children(func() {
+		shown := func(d *mathDrawn) {
+			if d == nil {
+				ui.Column().Style(s.Padding(6, 10), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Overflow(s.ScrollX)).Children(func() {
+					ui.Text(tex).Style(s.Font("monospace"), fontSize(13), s.NoWrap(true))
+				})
+				return
+			}
+			// A change of the text size makes the blocks anew.
+			size := ui.Untrack(ui.Current().Theme).FontSize
+			w, h := d.width*size, (d.above+d.below)*size
+			// Spacers center the scroller, which shrinks to scroll a wide one.
+			ui.Row().Children(func() {
+				ui.Spacer()
+				ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Padding(6, 10), s.Overflow(s.ScrollX)).Children(func() {
+					picture := ui.Box().Style(s.Width(w), s.Height(h), s.NoShrink(true), s.Overflow(s.Clip)).Role(ui.RoleImage).Label(trimmed)
+					picture.Draw(d.paint).Children(func() {
+						// Out of sight, for a selection across the block to copy.
+						ui.Text(tex).Style(fontSize(4), s.TextColor(s.Palette.Text.Alpha(0)), s.NoWrap(true))
+					})
+				})
+				ui.Spacer()
+			})
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch)).Children(func() { ui.DynamicOn(drawn, shown) })
+		ui.ButtonBase().Label("Copy TeX").Style(s.NoShrink(true), s.Padding(3, 7), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			Children(func() { ui.Text("Copy").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+			OnClick(func() { copyText(trimmed) })
+	})
+}
+
+// mathCode is a ```math block: math as $$ is, once its fence is closed.
+func (a *App) mathCode(b *markdown.CodeBlockView) {
+	ui.Show(b.Open, func() { b.Body() }, func() { ui.DynamicOn(b.Code, a.mathBlock) })
 }

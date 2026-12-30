@@ -396,15 +396,19 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 					})
 				sentQuotes(quotes)
 				sentComments(func() []state.ReviewComment { return parts.Get().comments })
-				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
+				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() {
+					a.markdownView(rest, &a.replyMD, func(v *markdown.ViewElement) { v.Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
+				})
 			})
 		})
 	case "assistant_message":
 		ui.Column().Children(func() {
-			reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
-			reply.Style(breakLong(text))
-			reply.HighlightText(a.found(item.Peek().ID))
-			a.offerQuote(e, item, reply.Element)
+			a.withMath(text, func() bool { return item.Get().Streaming }, func() {
+				reply := markdown.Stream(text, func() bool { return !item.Get().Streaming }, &a.replyMD)
+				reply.Style(breakLong(text))
+				reply.HighlightText(a.found(item.Peek().ID))
+				a.offerQuote(e, item, reply.Element)
+			})
 		})
 	case "error":
 		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(breakLong(func() string { return failureText(item.Get().Raw) }), style.TextColor(style.Palette.Danger))

@@ -106,6 +106,7 @@ type App struct {
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
 	previewMD       markdown.Options // md, for the file in the panel, whose links start at its folder
 	diagrams        diagrams
+	maths           maths
 	pdfs            pdf.Engine
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
@@ -312,8 +313,8 @@ func New(opts Options) *App {
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
-		md.Math = func(tex string) { mathBlock(tex) }
-		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
+		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
+		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}
 		md.OnLink, md.CodeLink = a.openLink, a.codeLink
 	}
 	a.previewMD.OnLink = a.openPreviewLink

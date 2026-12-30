@@ -226,6 +226,10 @@ A Mermaid code block, in a reply, a plan or a Markdown file, shows as its diagra
 
 A diagram that cannot be drawn shows its code and the reason. Links and pictures within a diagram are left out.
 
+## Math
+
+LaTeX between `$…$`, `$$…$$`, `\(…\)` or `\[…\]`, and in a `math` code block, is typeset once it is closed; code is left alone, and so is `$5 and $10`. Display math has a **Copy** button for its source, and selected text copies it too. A formula that cannot be typeset shows as written: one with an error, of more than 4,000 characters or over a second of work, or one using a package other than the common ones (chemistry's `mhchem` is not among them).
+
 ## What an agent shows you
 
 A chart, report or mockup an agent makes shows as a card in the thread. **Open** shows it in your browser, which has to reach the server, as over Tailscale. The link works for an hour; press **Open** again for a new one.

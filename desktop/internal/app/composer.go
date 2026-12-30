@@ -184,7 +184,7 @@ func (a *App) putBack(key, text string) {
 func (a *App) draftPreview(draft *ui.Signal[string]) {
 	ui.Column().Style(style.Gap(6), style.Padding(8, 2, 2, 2), style.Margin(2, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		sectionLabel("Preview")
-		markdown.View(draft, &a.md).Style(breakLong(draft.Get))
+		a.markdownView(draft.Get, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(draft.Get)) })
 	})
 }
 
