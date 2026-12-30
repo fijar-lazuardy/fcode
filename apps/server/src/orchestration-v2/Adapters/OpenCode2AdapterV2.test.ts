@@ -1793,7 +1793,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         Stream.tap((event) =>
           Effect.gen(function* () {
             if (event.type === "subagent.updated") {
-              callsById.set(event.subagent.nativeTaskRef?.nativeId ?? "", {
+              callsById.set(event.subagent.nativeTaskRef?.nativeId?.split(":").at(-1) ?? "", {
                 status: event.subagent.status,
                 result: event.subagent.result,
               });
@@ -3847,6 +3847,51 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps a row per call when turns repeat a model's call ID", () =>
+    Effect.gen(function* () {
+      const call = { sessionID: SESSION, assistantMessageID: "msg_tool", id: "shell:0" };
+      const turnEvents: ReadonlyArray<ProviderReplayEntry> = [
+        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+        promptAccepted,
+        event("session.execution.started", { sessionID: SESSION }),
+        event("session.tool.input.started", { ...call, name: "shell" }),
+        event("session.tool.success", { ...call, content: [] }),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ];
+      const { runtime, thread } = yield* resumed([...turnEvents, ...turnEvents]);
+      const rows = new Set<string>();
+      const firstEnded = yield* Deferred.make<void>();
+      let turns = 0;
+      const drained = yield* runtime.events.pipe(
+        Stream.takeUntil((event) => {
+          if (
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId?.endsWith(call.id) === true
+          ) {
+            rows.add(event.turnItem.id);
+          }
+          return event.type === "turn.terminal" && ++turns === 2;
+        }),
+        Stream.tap((event) =>
+          event.type === "turn.terminal" ? Deferred.succeed(firstEnded, undefined) : Effect.void,
+        ),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      yield* runtime.startTurn(turnInput(thread));
+      yield* Deferred.await(firstEnded);
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        runId: RunId.make("run:opencode2-adapter:2"),
+        runOrdinal: 2,
+        providerTurnOrdinal: 2,
+        attemptId: RunAttemptId.make("attempt:opencode2-adapter:2"),
+      });
+      yield* Fiber.join(drained);
+      assert.equal(rows.size, 2);
+    }),
+  );
+
   it.effect("returns from a plugin command that waits on its own question", () =>
     Effect.gen(function* () {
       // The session.command reply is held until the question it asks is answered.
@@ -4935,7 +4980,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         yield* runtime.startTurn(turnInput(thread));
         const collected = yield* Fiber.join(events);
         const items = collected.flatMap((e) =>
-          e.type === "turn_item.updated" && e.turnItem.nativeItemRef?.nativeId === "call-image"
+          e.type === "turn_item.updated" &&
+          e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image")
             ? [e.turnItem]
             : [],
         );
@@ -5076,7 +5122,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           Stream.takeUntil(
             (e) =>
               e.type === "turn_item.updated" &&
-              e.turnItem.nativeItemRef?.nativeId === "call-image-gap" &&
+              e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image-gap") === true &&
               (source === "late-preview"
                 ? e.turnItem.type === "dynamic_tool" &&
                   toolOutputImages(e.turnItem.output).length > 0
@@ -5188,7 +5234,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         collected.some(
           (e) =>
             e.type === "turn_item.updated" &&
-            e.turnItem.nativeItemRef?.nativeId === "call-image-slow" &&
+            e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image-slow") &&
             e.turnItem.status === "completed",
         ),
       );
@@ -5262,8 +5308,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           collected.some(
             (e) =>
               e.type === "turn_item.updated" &&
-              e.turnItem.nativeItemRef?.nativeId ===
-                (owner === "root" ? tool.id : `${CHILD}:${tool.id}`) &&
+              e.turnItem.nativeItemRef?.nativeId?.endsWith(`:${tool.id}`) === true &&
               e.turnItem.status === "failed",
           ),
         );
@@ -5391,15 +5436,15 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.isFalse(
         items.some(
           (item) =>
-            item.type === "dynamic_tool" && item.nativeItemRef?.nativeId?.startsWith("call-todo-"),
+            item.type === "dynamic_tool" && item.nativeItemRef?.nativeId?.includes("call-todo-"),
         ),
       );
       assert.deepInclude(
-        items.find((item) => item.nativeItemRef?.nativeId === "call-denied"),
+        items.find((item) => item.nativeItemRef?.nativeId?.endsWith(":call-denied")),
         { type: "dynamic_tool", status: "failed" },
       );
       assert.deepInclude(
-        items.find((item) => item.nativeItemRef?.nativeId === "call-malformed"),
+        items.find((item) => item.nativeItemRef?.nativeId?.endsWith(":call-malformed")),
         { type: "dynamic_tool", status: "completed" },
       );
     }),
