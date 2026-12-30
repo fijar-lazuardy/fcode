@@ -13321,6 +13321,10 @@ describe("AcpAdapterV2", () => {
           Stream.runDrain,
         );
 
+        // Declined, not failed: the server then runs the late message as its own turn.
+        const late = yield* steer(1, "Too late", "Note B").pipe(Effect.flip);
+        assert.equal(late._tag, "ProviderAdapterSteerDeclinedError");
+
         // Turn 2 inherits delivered Note B; a failed prompt steer with Note C does not mark Note C delivered.
         const turn2Initial = yield* queueGate();
         yield* runtime.startTurn({
@@ -13577,6 +13581,10 @@ describe("AcpAdapterV2", () => {
           Stream.takeUntil((event) => event.type === "turn.terminal"),
           Stream.runDrain,
         );
+
+        // Declined, not failed: the server then runs the late message as its own turn.
+        const late = yield* steer(1, "Too late", "Note B").pipe(Effect.flip);
+        assert.equal(late._tag, "ProviderAdapterSteerDeclinedError");
 
         const turn2 = yield* queueGate();
         yield* runtime.startTurn({
