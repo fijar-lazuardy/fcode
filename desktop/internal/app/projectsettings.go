@@ -40,6 +40,7 @@ type projectSettings struct {
 	scriptErr    string
 	scriptNote   string
 	removeErr    string
+	toolsErr     string
 }
 
 type scriptForm struct {
@@ -275,6 +276,7 @@ func (a *App) projectView(e *Env, id string) {
 			})
 			a.projectScripts(e, id, off)
 			a.projectOverridesSection(e, id, off)
+			a.projectTools(e, id, off)
 		}, func() {
 			sectionLabel("Scripts").Style(s.Margin(12, 0, 0, 0))
 			failure(&pg.scriptErr)

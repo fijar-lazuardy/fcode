@@ -298,7 +298,7 @@ func (a *App) skillItems(e *Env, inst, query string) []menuItem {
 	}
 	var out []menuItem
 	for _, sk := range p.Skills {
-		if !sk.Invocable() || !containsFold(sk.Name, query) {
+		if !sk.Invocable() || !containsFold(sk.Name, query) || a.skillHidden(e, p, sk.Name) {
 			continue
 		}
 		label := sk.DisplayName
@@ -319,11 +319,17 @@ func (a *App) hasInvocableSkills(e *Env, inst string) bool {
 		return false
 	}
 	for _, sk := range p.Skills {
-		if sk.Invocable() {
+		if sk.Invocable() && !a.skillHidden(e, p, sk.Name) {
 			return true
 		}
 	}
 	return false
+}
+
+// skillHidden reports a skill switched off that the provider keeps from its
+// agent, so it is not offered either.
+func (a *App) skillHidden(e *Env, p *state.Provider, name string) bool {
+	return state.HidesSkills(p.Driver) && e.config.SkillHidden(a.composerProject(e, a.loaded(e)), name)
 }
 
 func providerByID(e *Env, inst string) *state.Provider {
@@ -488,6 +494,18 @@ func (a *App) composerCwd(e *Env, th *state.Thread) string {
 			return cwd
 		}
 	}
+	pid := a.composerProject(e, th)
+	for _, p := range e.shell.Projects {
+		if p.ID == pid {
+			return p.WorkspaceRoot
+		}
+	}
+	return ""
+}
+
+// composerProject is the project of what is being written. Called with e.mu
+// held.
+func (a *App) composerProject(e *Env, th *state.Thread) string {
 	pid := a.projectID
 	if th != nil && th.Info.ProjectID != "" {
 		pid = th.Info.ProjectID
@@ -500,12 +518,7 @@ func (a *App) composerCwd(e *Env, th *state.Thread) string {
 			}
 		}
 	}
-	for _, p := range e.shell.Projects {
-		if p.ID == pid {
-			return p.WorkspaceRoot
-		}
-	}
-	return ""
+	return pid
 }
 
 // mentionWords splits an @-query into the words a model name must each begin

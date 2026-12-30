@@ -28,6 +28,8 @@ type setting struct {
 	wide   bool // the control goes below the text
 
 	fixed func(p *state.ManagedPolicy) bool // more that locks it; nil for nothing
+	// check says what is wrong with a written text, or "".
+	check func(text string) string
 	// send saves a change of a setting that is not sent as a patch.
 	send func(patch map[string]any, done func(error))
 }
@@ -261,6 +263,12 @@ func (a *App) settingText(r setting, placeholder string, lines int, value func(c
 	save := a.do(func() {
 		if text := strings.TrimSpace(d.text.Peek()); text != d.saved() {
 			d.text.Set(text)
+			if r.check != nil {
+				if wrong := r.check(text); wrong != "" {
+					a.settings.failed[r.id()] = wrong
+					return
+				}
+			}
 			a.saveSetting(r, map[string]any{r.key: text}, nil)
 		}
 	})
@@ -361,6 +369,7 @@ func (a *App) titleModel(e *Env) {
 func (a *App) worktreeSettings() {
 	ui.Text("The worktrees each server makes for threads.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachServer(func(e *Env) {
+		a.worktreesFolder(e)
 		sectionLabel("New branches")
 		card().Children(func() {
 			naming := live(a, func() string { return e.config.ThreadSettings.BranchNaming })
@@ -388,6 +397,38 @@ func (a *App) worktreeSettings() {
 			Style(s.TextColor(s.Palette.TextMuted))
 		card().Children(func() { a.cleanupRules(e) })
 	})
+}
+
+func (a *App) worktreesFolder(e *Env) {
+	sectionLabel("Folder")
+	ui.Show(live(a, func() bool { return e.config.WorktreesSetting }), func() {
+		card().Children(func() {
+			r := setting{e: e, key: "worktreesDirectory", title: "Make worktrees in", detail: plain("A folder on that server. Empty for its own. Worktrees made before stay where they are."),
+				check: func(text string) string {
+					e.lock()
+					windows := e.config.Windows
+					e.unlock()
+					if text == "" || absoluteOrHome(text, windows) {
+						return ""
+					}
+					return "Enter a full path, or one that starts with ~."
+				}}
+			a.settingText(r, "The server's own", 1, func(c *state.Config) string { return c.WorktreesDirectory })
+		})
+	}, func() {
+		ui.Text(needsUpdate).Style(s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+func absoluteOrHome(path string, windows bool) bool {
+	if path == "~" || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~/") {
+		return true
+	}
+	if !windows {
+		return false
+	}
+	drive := len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
+	return drive || strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, `~\`)
 }
 
 // keepOptions say which files keep a worktree from being deleted, and which
