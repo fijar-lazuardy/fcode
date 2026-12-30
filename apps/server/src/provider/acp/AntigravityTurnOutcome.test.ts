@@ -67,6 +67,20 @@ const STATUS_QUOTA_ERROR = Buffer.concat([
     "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
   ),
 ]);
+// Transport errors trimmed from Antigravity 1.5.27 when a network switch or drop breaks SSE.
+// Protobuf field tag 0x32 ('2') follows the message string directly in the native step blob.
+const NETWORK_BANNER_EOF_ERROR = Buffer.from(
+  'There was a network issue connecting to the server, please try again.\u0012agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": EOF',
+);
+const REQUEST_EOF_ERROR = Buffer.from(
+  'API error (attempt 1): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": EOF2&419c72e6-5854-4d01-8691-a181bc37a8e0-1',
+);
+const STREAM_UNEXPECTED_EOF_ERROR = Buffer.from(
+  "API error (attempt 1): stream reading error: unexpected EOF2'778b0295-6b4e-4b03-b65f-932f3d10dc43-72",
+);
+const STREAM_IDLE_TIMEOUT_ERROR = Buffer.from(
+  "API error (attempt 1): request failed: stream idle timeout (5m0s): context deadline exceeded2(5a73b415-4a99-488e-8134-6f9bbc556d6f-213",
+);
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
@@ -235,6 +249,27 @@ describe("watchAntigravityPromptOutcome", () => {
           [ERROR_MESSAGE, STATUS_NOT_FOUND_ERROR],
         ]))?.failure.retryable,
         false,
+      );
+      // A transport drop is retryable, and resumes once the turn has reached the model.
+      for (const [error, code] of [
+        [NETWORK_BANNER_EOF_ERROR, "NETWORK_ERROR"],
+        [REQUEST_EOF_ERROR, "NETWORK_ERROR"],
+        [STREAM_UNEXPECTED_EOF_ERROR, "NETWORK_ERROR"],
+        [STREAM_IDLE_TIMEOUT_ERROR, "STREAM_IDLE_TIMEOUT"],
+      ] as const) {
+        const dropped = yield* turn([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+          [ERROR_MESSAGE, error],
+        ]);
+        assert.deepInclude(dropped?.failure, { class: "transport_error", code, retryable: true });
+        assert.equal(dropped?.resumeWith, "continue");
+      }
+      assert.isUndefined(
+        (yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, REQUEST_EOF_ERROR],
+        ]))?.resumeWith,
       );
       // A saved thinking block without a valid signature fails every later prompt.
       for (const error of [MISSING_SIGNATURE_ERROR, INVALID_SIGNATURE_ERROR]) {
