@@ -708,6 +708,7 @@ function codexReplayPreamble(input: {
   readonly prompt: string;
   readonly sentPrompt?: string;
   readonly effort?: string;
+  readonly codexVersion?: string;
   readonly turnPolicy?: Pick<
     typeof CodexClient.V2TurnStartParams.Type,
     "approvalPolicy" | "sandboxPolicy"
@@ -738,7 +739,7 @@ function codexReplayPreamble(input: {
       frame: {
         id: 1,
         result: {
-          userAgent: "fcode/0.156.1",
+          userAgent: `fcode/${input.codexVersion ?? "0.156.1"}`,
           codexHome: "/tmp/codex-home",
           platformFamily: "unix",
           platformOs: "macos",
@@ -2560,6 +2561,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     { codex: "records", statuses: ["pending", "completed"] },
     { codex: "drops", statuses: ["pending"] },
     { codex: "rejects", statuses: ["pending", "completed"] },
+    // Without an id to match, a pending steer would be sent again when the turn ends.
+    { codex: "answers before 0.166", statuses: [] },
   ] as const)("reports a steer Codex $codex", ({ codex, statuses }) =>
     Effect.gen(function* () {
       const nativeThreadId = `steer-${codex}-thread`;
@@ -2569,7 +2572,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         makeCodexReplayTranscript({
           scenario: `steer-${codex}`,
           entries: [
-            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Work." }),
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt: "Work.",
+              codexVersion: codex === "answers before 0.166" ? "0.165.0" : "0.166.0",
+            }),
             {
               type: "expect_outbound",
               label: "turn/steer",

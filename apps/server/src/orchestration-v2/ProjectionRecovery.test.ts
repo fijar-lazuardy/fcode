@@ -757,7 +757,7 @@ it.effect("recovers only recorded follow-up results with SQLite projections", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(["follow-up task", "held message"] as const)(
+it.effect.each(["follow-up task", "follow-up run", "held message"] as const)(
   "a %s with damaged JSON does not hide other waiting subagent results",
   (damaged) =>
     Effect.gen(function* () {
@@ -787,7 +787,10 @@ it.effect.each(["follow-up task", "held message"] as const)(
         `;
       } else {
         const taskId = NodeId.make("node:damaged-followup");
-        yield* createRun(child, "completed", { ordinal: 2, delegatedTaskId: taskId });
+        const runId = yield* createRun(child, "completed", {
+          ordinal: 2,
+          delegatedTaskId: taskId,
+        });
         yield* projections.apply({
           id: EventId.make("event:damaged-followup"),
           type: "subagent.updated",
@@ -815,10 +818,15 @@ it.effect.each(["follow-up task", "held message"] as const)(
             updatedAt: now,
           },
         });
-        yield* sql`
-          UPDATE orchestration_v2_projection_subagents
-          SET payload_json = substr(payload_json, 1, 40) WHERE subagent_id = ${taskId}
-        `;
+        yield* damaged === "follow-up run"
+          ? sql`
+              UPDATE orchestration_v2_projection_runs
+              SET payload_json = substr(payload_json, 1, 40) WHERE run_id = ${runId}
+            `
+          : sql`
+              UPDATE orchestration_v2_projection_subagents
+              SET payload_json = substr(payload_json, 1, 40) WHERE subagent_id = ${taskId}
+            `;
       }
 
       assert.include(yield* projections.getRecoveryThreadIds("subagent-results"), healthy.child);

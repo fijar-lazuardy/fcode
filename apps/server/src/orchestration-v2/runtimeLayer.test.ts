@@ -2148,9 +2148,30 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         attachments: [],
         dispatchMode: { type: "queue_after_active" },
       });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:withdraw`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:withdrawn`),
+        text: "Never mind.",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
       const { runs, checkpointScopes } = yield* orchestrator.getThreadProjection(threadId);
       const run = runs.find((candidate) => candidate.status !== "queued")!;
-      const queuedRun = runs.find((candidate) => candidate.status === "queued")!;
+      const [queuedRun, withdrawnRun] = runs.filter((candidate) => candidate.status === "queued");
+      if (queuedRun === undefined || withdrawnRun === undefined) {
+        return yield* Effect.die("expected two queued runs");
+      }
+      // It never started, so it must not count as the newer run that decides on the queue.
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(`${threadId}:cancel`),
+        threadId,
+        runId: withdrawnRun.id,
+      });
       yield* outbox.cancelUnsettled({
         threadId,
         effectTypes: ["provider-turn.start"],

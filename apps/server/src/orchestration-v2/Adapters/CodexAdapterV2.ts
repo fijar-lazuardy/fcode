@@ -60,6 +60,7 @@ import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3too
 import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
+import { parseSemver } from "@t3tools/shared/semver";
 import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
 import type {
   ChatAttachment,
@@ -2242,6 +2243,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const initializeTimeout = yield* Ref.make<
           ProviderAdapter.ProviderAdapterEventStreamError | undefined
         >(undefined);
+        // Codex names the steer a user message came from since 0.166; before, delivery is unprovable.
+        let recordsSteerIds = false;
         // Codex rejects a second initialize on the shared app-server.
         const initializePermit = yield* Semaphore.make(1);
         const ensureInitialized = initializePermit.withPermit(
@@ -2286,6 +2289,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               );
             const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+            const parsedVersion = version ? parseSemver(version) : null;
+            if (parsedVersion) {
+              recordsSteerIds = parsedVersion.major > 0 || parsedVersion.minor >= 166;
+            }
             const advisory =
               version && adapterOptions.compatibility
                 ? yield* adapterOptions.compatibility(version)
@@ -8823,8 +8830,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 messageId: turnInput.message.messageId,
                 status: "pending",
               } satisfies CodexSteerUpdate;
-              pendingSteers.set(clientUserMessageId, pendingSteer);
-              yield* emitProviderEvent(pendingSteer);
+              if (recordsSteerIds) {
+                pendingSteers.set(clientUserMessageId, pendingSteer);
+                yield* emitProviderEvent(pendingSteer);
+              }
               yield* client
                 .request("turn/steer", {
                   clientUserMessageId,
