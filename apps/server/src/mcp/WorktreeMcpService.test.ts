@@ -59,6 +59,7 @@ const makeScope = (
 });
 
 interface ThreadFixture {
+  readonly runtimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
   readonly archivedAt?: string | null;
@@ -458,6 +459,34 @@ describe("t3_worktree_handoff", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each([
+    { runtimeMode: "approval-required", policy: "none" },
+    { runtimeMode: "full-access", policy: "all" },
+  ] as const)(
+    "a $runtimeMode thread's handoff runs Git with hooks: $policy",
+    ({ runtimeMode, policy }) => {
+      const seen: Array<string> = [];
+      const note = GitVcsDriver.RepositoryHooks.pipe(
+        Effect.map((hooks) => {
+          seen.push(hooks._tag);
+        }),
+      );
+      const harness = makeHarness({
+        thread: { runtimeMode },
+        newWorktreesStartFromOrigin: true,
+        createWorktreeGate: note,
+        git: {
+          fetchWorktreeBaseCommit: () =>
+            note.pipe(Effect.as({ commitSha: "abc123", remoteRefName: "origin/dev" })),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* runHandoff(harness, { branch: "feature/hooks" });
+        expect(seen).toEqual([policy, policy]);
+      });
+    },
   );
 
   it.effect("fails when the thread is already attached to a worktree", () => {

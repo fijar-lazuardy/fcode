@@ -359,6 +359,13 @@ export const BackgroundGitWork = Context.Reference<boolean>("t3/vcs/BackgroundGi
   defaultValue: () => false,
 });
 
+/** Whether Git runs the repository's hooks, both its hook files and configured ones, for this work. */
+export type RepositoryHooksPolicy = { readonly _tag: "all" } | { readonly _tag: "none" };
+
+export const RepositoryHooks = Context.Reference<RepositoryHooksPolicy>("t3/vcs/RepositoryHooks", {
+  defaultValue: () => ({ _tag: "all" }),
+});
+
 export class GitVcsDriver extends Context.Service<
   GitVcsDriver,
   {

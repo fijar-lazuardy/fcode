@@ -705,6 +705,42 @@ it.effect.each(["branch", "detached", "nested", "aliased-root", "aliased-nested"
     ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("creates a worktree without the repository's hooks when they are off", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const root = yield* makeTmpDir("git-hooks-off-");
+      const ran = NodePath.join(root, "ran");
+      const hook = NodePath.join(cwd, ".git", "hooks", "post-checkout");
+      NodeFS.mkdirSync(NodePath.dirname(hook), { recursive: true });
+      NodeFS.writeFileSync(hook, `#!/bin/sh\necho file >> "${ran}"\n`, { mode: 0o755 });
+      yield* git(cwd, ["config", "hook.two.words.command", `echo configured >> "${ran}"; :`]);
+      yield* git(cwd, ["config", "hook.two.words.event", "post-checkout"]);
+      const create = (name: string) =>
+        driver.createWorktree({
+          cwd,
+          path: NodePath.join(root, name),
+          refName: initialBranch,
+          newRefName: `feature/${name}`,
+        });
+
+      yield* create("off").pipe(
+        Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
+      );
+      assert.isFalse(NodeFS.existsSync(ran));
+
+      yield* create("on");
+      const runsConfiguredHooks = Number(gitMajor) > 2 || Number(gitMinor) >= 54;
+      assert.deepEqual(
+        [...new Set(NodeFS.readFileSync(ran, "utf8").trim().split("\n"))].sort(),
+        runsConfiguredHooks ? ["configured", "file"] : ["file"],
+      );
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(["bare", "unborn"] as const)(
   "invalidates a %s repository after worktree creation",
   (state) =>
