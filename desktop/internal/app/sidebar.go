@@ -362,7 +362,7 @@ func (a *App) buildSidebar(now time.Time) {
 		open = takeGrouped(open, members, now)
 		group("working", workingHeading, working, false, func() { add(working) })
 		for _, list := range sortedGroups(members) {
-			g := *list[0].Group
+			g, _ := e.groupNamed(list[0].Group.ID) // also by its threads that stand elsewhere
 			gkey := threadGroupKey(e, p.ID, g.ID)
 			groups[gkey] = groupStats{count: len(list), urgent: a.mostUrgent(e, list)}
 			rows = append(rows, sideRow{kind: threadGroupRow, key: "tgrp|" + gkey, env: e, id: p.ID, group: gkey, groupID: g.ID, label: g.Name, color: g.Color()})

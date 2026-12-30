@@ -191,6 +191,7 @@ func TestServerWithoutThreadGroupsHasNoControls(t *testing.T) {
 // Threads whose names differ after a rename that failed for some of them.
 func TestAGroupGoesByItsNewestThread(t *testing.T) {
 	h := newHarness(t, true, nil)
+	pinned := &state.ThreadGroup{ID: "g1", Name: "Ledger"}
 	renamed := &state.ThreadGroup{ID: "g1", Name: "Accounts"}
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		{ID: "t1", ProjectID: "p1", Title: "Old", UpdatedAt: "2026-11-28T09:00:00Z", Group: billing},
@@ -204,4 +205,13 @@ func TestAGroupGoesByItsNewestThread(t *testing.T) {
 	if got := e.projectGroups([]string{"p1"}); len(got) != 1 || got[0].Name != "Accounts" {
 		t.Fatalf("groups %+v", got)
 	}
+	e.unlock()
+	// Also by one that is pinned, which stands outside the group.
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Old", UpdatedAt: "2026-11-28T09:00:00Z", Group: billing},
+		{ID: "t3", ProjectID: "p1", Title: "Pin", UpdatedAt: "2026-11-28T11:00:00Z", Group: pinned, PinnedAt: ptr("2026-11-28T11:00:00Z")},
+	}, 2)
+	h.shows("Ledger")
+	h.hides("Billing")
+	e.lock()
 }

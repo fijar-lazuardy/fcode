@@ -173,8 +173,11 @@ func (a *App) withMath(src func() string, streaming func() bool, view func()) {
 	})
 	ui.Effect(func() {
 		keys := list.Get()
+		if len(keys) == 0 && len(held) == 0 {
+			return // most messages
+		}
 		c.After(0, a.do(func() {
-			if gone || len(keys) == 0 && len(held) == 0 {
+			if gone {
 				return
 			}
 			last := held
