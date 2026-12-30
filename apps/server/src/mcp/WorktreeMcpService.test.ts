@@ -64,6 +64,7 @@ interface ThreadFixture {
   readonly worktreePath?: string | null;
   readonly archivedAt?: string | null;
   readonly deletedAt?: string | null;
+  readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
 }
 
 const makeProjection = (overrides: ThreadFixture = {}): OrchestrationV2ThreadProjection =>
