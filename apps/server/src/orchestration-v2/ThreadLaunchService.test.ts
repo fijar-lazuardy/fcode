@@ -3461,6 +3461,29 @@ it.effect(
   },
 );
 
+it.live("a link below Full access leaves the project's setup script unrun", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "launch:linked",
+        thread: "thread:linked",
+        message: "Start",
+        workspace: { type: "worktree", baseRef: "main", branch: "feature/linked" },
+      }),
+      linkOrigin: {
+        sessionId: "mcp-session:linked",
+        label: "Linked laptop",
+        access: "auto-accept-edits",
+      },
+    });
+    yield* preparationSettled(launched.threadId);
+
+    assert.equal(harness.runSetup.mock.calls.length, 0);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.live("launches into a task folder and leaves nothing behind when its setup is cancelled", () => {
   const state: TaskFoldersTestState = { workspaceRoot: "/unset", trackedFolders: [], thread: null };
   const layerGit = GitVcsDriver.layer.pipe(

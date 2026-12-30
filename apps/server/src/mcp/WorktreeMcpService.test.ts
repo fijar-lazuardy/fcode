@@ -628,6 +628,17 @@ describe("t3_worktree_handoff", () => {
     });
   });
 
+  it.effect("skips the setup script for a thread a fenced link started", () => {
+    const harness = makeHarness({
+      thread: { linkOrigin: { sessionId: "mcp-session:linked", label: "Linked laptop" } },
+    });
+    return Effect.gen(function* () {
+      const result = yield* runHandoff(harness, { branch: "feature/linked" });
+
+      expect(result.setupScript).toEqual({ status: "skipped" });
+    });
+  });
+
   it.effect("runs the setup script even when interrupted during the binding dispatch", () =>
     Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
