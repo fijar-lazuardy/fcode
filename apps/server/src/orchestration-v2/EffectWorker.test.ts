@@ -408,7 +408,10 @@ it.effect("requeues a claim when a pre-execution worker check fails", () =>
   }),
 );
 
-it.effect("keeps requeueing a failed claim while the database is locked", () =>
+it.effect.each([
+  ["locked", new SqlError.LockTimeoutError({ cause: null })],
+  ["full", SqlError.classifySqliteError({ errcode: 13, errno: 13 })],
+] as const)("keeps requeueing a failed claim while the database is %s", ([, reason]) =>
   Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-requeue-lock-timeout";
@@ -442,9 +445,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
             return yield* new EffectOutbox.EffectOutboxError({
               operation: "retry",
               effectId,
-              cause: new SqlError.SqlError({
-                reason: new SqlError.LockTimeoutError({ cause: null }),
-              }),
+              cause: new SqlError.SqlError({ reason }),
             });
           }
           yield* Ref.set(requeued, true);
