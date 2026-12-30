@@ -151,6 +151,7 @@ func (a *App) paletteMessages() []paletteEntry {
 		if !here && namesThread(m.env, th, s.query) {
 			continue
 		}
+		m.Snippet = state.StripReviewLinks(m.Snippet)
 		terms := findTerms(m.Snippet, s.query)
 		detail := aroundTerm(m.Snippet, terms[0])
 		if m.Source == "user" {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,6 +19,41 @@ type queueEdit struct {
 	original string
 	text     *ui.Signal[string]
 	saving   bool
+
+	// The message's comments are not part of the text shown: their links go
+	// back on when it is saved. Its other links and records stay as they are.
+	comments []state.ReviewComment
+	removed  []string          // the ids of those the user took out
+	records  []json.RawMessage // all of the message's
+}
+
+// kept are the comments the message keeps.
+func (q *queueEdit) kept() []state.ReviewComment {
+	return slices.DeleteFunc(slices.Clone(q.comments), func(c state.ReviewComment) bool { return slices.Contains(q.removed, c.ContextID) })
+}
+
+// saved is the message as saving the edit writes it: its text, and its
+// context where comments came off it, nil to leave that as it is.
+func (q *queueEdit) saved(text string) (string, map[string]any) {
+	full := withComments(q.kept(), text)
+	if len(q.removed) == 0 {
+		return full, nil
+	}
+	records := []json.RawMessage{}
+	for _, raw := range q.records {
+		if c, ok := state.ReviewCommentOf(raw); !ok || !slices.Contains(q.removed, c.ContextID) {
+			records = append(records, raw)
+		}
+	}
+	// An empty list, unlike no context at all, takes the old records away.
+	return full, map[string]any{"version": 1, "records": records}
+}
+
+func newQueueEdit(m state.UserMessage) *queueEdit {
+	sent := sentText(m.Text)
+	comments := state.LinkedComments(sent, m.Context.Records)
+	text := state.UnlinkComments(sent, comments)
+	return &queueEdit{original: text, text: ui.NewSignal(text), comments: comments, records: slices.Clone(m.Context.Records)}
 }
 
 // queueCommand sends one queue command at a time per thread, so that a second
@@ -44,8 +80,14 @@ func (a *App) rescueQueueEdit(key string, queued []state.QueuedMessage) {
 	}
 	delete(a.queueEdits, key)
 	text := strings.TrimSpace(edit.text.Peek())
-	if text == "" || text == strings.TrimSpace(edit.original) {
+	if len(edit.removed) == 0 && (text == "" || text == strings.TrimSpace(edit.original)) {
 		return
+	}
+	// The comments the message had come along, as the draft's own now.
+	for _, c := range edit.kept() {
+		if _, ok := a.comment(key, c.ContextID); !ok {
+			a.comments[key] = append(a.comments[key], newDiffComment(c))
+		}
 	}
 	if had := strings.TrimSpace(a.draftText(key)); had != "" {
 		text = had + "\n\n" + text
@@ -157,7 +199,11 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
 			ui.Show(isGuest, func() { ui.Text(guest).Style(small, s.TextColor(s.Palette.TextMuted)) })
 			ui.Text(live(a, func() string {
-				quotes, text := state.Citations(sentText(message().Text()))
+				comments, body := state.SentComments(sentText(message().Text()), message().Message.Context.Records)
+				quotes, text := state.Citations(body)
+				if text == "" && len(comments) > 0 {
+					text = firstNonEmpty(comments[0].Text, commentPlace(comments[0]))
+				}
 				if text == "" && len(quotes) > 0 {
 					text = firstNonEmpty(quotes[0].Comment, quotes[0].Text)
 				}
@@ -243,9 +289,10 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 			ui.Show(func() bool { return !isGuest() }, func() {
 				button(iconPencil, "Edit message", func() bool { return enabled() && !editing() }, func() {
 					e.lock()
-					text := sentText(message().Message.Text)
+					edit := newQueueEdit(message().Message)
 					e.unlock()
-					a.queueEdits[key] = &queueEdit{runID: id, original: text, text: ui.NewSignal(text)}
+					edit.runID = id
+					a.queueEdits[key] = edit
 				})
 			})
 			button(iconX, "Remove message", enabled, func() {
@@ -263,16 +310,21 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 	}
 	save := func() {
 		text := strings.TrimSpace(edit.text.Peek())
-		if text == "" || !enabled() || edit.saving || tooLong(text) != "" {
+		full, context := edit.saved(text)
+		if full == "" || !enabled() || edit.saving || tooLong(full) != "" {
 			return
 		}
-		if text == strings.TrimSpace(edit.original) {
+		if text == strings.TrimSpace(edit.original) && len(edit.removed) == 0 {
 			closeEdit()
 			return
 		}
 		edit.text.Set(text)
 		edit.saving = true
-		a.queueCommand(e, "queued-run.edit", a.threadID, map[string]any{"runId": edit.runID, "text": text}, "Not saved: ", func(err error) {
+		command := map[string]any{"runId": edit.runID, "text": full}
+		if context != nil {
+			command["context"] = context
+		}
+		a.queueCommand(e, "queued-run.edit", a.threadID, command, "Not saved: ", func(err error) {
 			edit.saving = false
 			if err == nil {
 				delete(a.queueEdits, key)
@@ -282,7 +334,13 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 			}
 		})
 	}
-	over := func() string { return tooLong(strings.TrimSpace(edit.text.Get())) }
+	// removed changes with a.changed, so bindings read it through live.
+	full := live(a, func() string {
+		text, _ := edit.saved(strings.TrimSpace(edit.text.Get()))
+		return text
+	})
+	over := func() string { return tooLong(full()) }
+	kept := live(a, func() []string { return commentIDs(edit.kept()) })
 	ui.Column().Style(s.Gap(6), s.Padding(8, 6, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.TextArea(edit.text).Lines(1, 6).
 			OnTextKey(func(k ui.TextKey) bool {
@@ -297,12 +355,27 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 				a.changed()
 				return true
 			}).Label("Queued message").AutoFocus().Disabled(saving).Style(breakLong(edit.text.Get))
+		ui.For(kept, func(id string) string { return id }, func(id string) {
+			i := slices.IndexFunc(edit.comments, func(c state.ReviewComment) bool { return c.ContextID == id })
+			if i < 0 {
+				return
+			}
+			c := edit.comments[i]
+			place := commentPlace(c)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconMessageCircle).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text(place).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+				ui.Text(firstLine(c.Text)).Style(fontSize(12), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+				iconButton(iconX, "Remove the comment on "+place).Disabled(saving).
+					OnClick(a.do(func() { edit.removed = append(edit.removed, id) }))
+			})
+		})
 		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(fontSize(12), s.TextColor(s.Palette.Danger)) })
 		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			ui.Show(saving, func() { ui.Spinner() })
 			ui.Button("Cancel").Disabled(saving).OnClick(a.do(closeEdit))
 			ui.PrimaryButton("Save").
-				Disabled(func() bool { return !enabled() || saving() || strings.TrimSpace(edit.text.Get()) == "" || over() != "" }).
+				Disabled(func() bool { return !enabled() || saving() || full() == "" || over() != "" }).
 				OnClick(a.do(save))
 		})
 	})

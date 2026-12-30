@@ -304,7 +304,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
 		})
 		cutNotice(live(a, gp.cut), truncatedText)
-		a.fileDiffView(gp, fd)
+		a.fileDiffView(e, gp, fd)
 	})
 }
 
@@ -331,12 +331,14 @@ func cutNotice(shown func() bool, text string) {
 // highlighting in the file's language, old/new gutters, and unchanged runs
 // collapsed behind separators that expand in place. SetPatch highlights
 // each hunk on its own from its first line, as git colors it.
-func (a *App) fileDiffView(gp *gitPanel, fd *parsedFileDiff) {
+func (a *App) fileDiffView(e *Env, gp *gitPanel, fd *parsedFileDiff) {
 	st := a.diffViewerState(gp, fd)
 	if st == nil {
 		ui.Text("Could not render this diff").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		return
 	}
+	a.selectLines(e, gp, fd, st)
+	a.diffNotes(e, gp, fd, st)
 	editor.DiffView(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 	followCodeFont(&st.Font, st.Refresh)
 }
@@ -359,13 +361,17 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 		}
 		return gp.diffViewer
 	}
-	gp.diffViewerFile = fd
+	gp.diffViewerFile, gp.diffIndex = fd, nil
+	gp.diffViewer.Annotations = nil
+	gp.diffViewer.SetExtraSelectedLines(nil)
+	gp.diffViewer.SetSelectedLines(editor.DiffLineRange{}, false)
 	patches, err := editor.ParsePatch(fd.RawDiff())
 	gp.diffUnreadable = err != nil || len(patches) == 0
 	if gp.diffUnreadable {
 		return nil
 	}
 	gp.diffViewer.SetPatch(patches[0])
+	gp.diffIndex = indexPatch(patches[0])
 	if st := gp.diffViewer; st.New != nil {
 		if lang := editor.LanguageForText(fd.Path(), st.New.String()); lang != nil {
 			st.New.SetLanguage(lang)

@@ -242,7 +242,10 @@ func (a *App) overLimit(key, text string) string {
 	for _, q := range a.quotes[key] {
 		q.comment.Get() // withQuotes only peeks
 	}
-	return tooLong(withQuotes(a.quotes[key], strings.TrimSpace(text)))
+	if why := overCommentLimit(a.comments[key]); why != "" {
+		return why
+	}
+	return tooLong(withComments(written(a.comments[key]), withQuotes(a.quotes[key], strings.TrimSpace(text))))
 }
 
 // tooLong says by how much a message is longer than the server takes, or "".

@@ -43,6 +43,7 @@ type gitPanel struct {
 	diffTruncated bool // the server left part of diffText out
 	diffLoading   bool
 	diffErr       string
+	diffLoaded    bool // diffText is what the server last said
 
 	// changes view of the right panel
 	source              string          // "working", "thread" or "branch": which diff the panel shows
@@ -56,10 +57,15 @@ type gitPanel struct {
 	branchDiffTruncated bool
 	branchDiffErr       string
 	branchDiffLoading   bool
-	branchDiffSeq       int    // the latest branch load; replies to earlier ones are dropped
-	baseRef             string // the picked comparison branch, as a full ref; "" = server default
-	resolvedBaseRef     string // what the server compared with
-	baseGone            bool   // the picked branch no longer exists
+	branchDiffLoaded    bool
+	turnDiffLoaded      bool
+	diffIndex           *patchIndex              // of the file the diff viewer shows
+	indexes             map[string]*sectionFiles // comments' files, by section
+	jump                string                   // comment to scroll the viewer to
+	branchDiffSeq       int                      // the latest branch load; replies to earlier ones are dropped
+	baseRef             string                   // the picked comparison branch, as a full ref; "" = server default
+	resolvedBaseRef     string                   // what the server compared with
+	baseGone            bool                     // the picked branch no longer exists
 	bases               basePicker
 	listScroll          *ui.ScrollState
 	fileFilter          *ui.Signal[string] // narrows the changed files by path
@@ -368,7 +374,7 @@ func (a *App) loadDiffPreview(e *Env, cwd string) {
 				allDiff.WriteString(wholeDiff(src.Diff, src.Truncated))
 			}
 		}
-		gp.diffText = allDiff.String()
+		gp.diffText, gp.diffLoaded = allDiff.String(), true
 	})
 }
 
@@ -413,6 +419,7 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 			}
 		}
 		gp.turnDiffText = buf.String()
+		gp.turnDiffLoaded = true
 		a.parseThreadDiffFiles(gp)
 	})
 }
@@ -445,7 +452,7 @@ func wholeDiff(diff string, truncated bool) string {
 }
 
 func (gp *gitPanel) clearBranchDiff() {
-	gp.branchDiffText, gp.branchDiffFiles, gp.branchDiffTruncated = "", nil, false
+	gp.branchDiffText, gp.branchDiffFiles, gp.branchDiffTruncated, gp.branchDiffLoaded = "", nil, false, false
 }
 
 // loadBranchDiff compares the merge base of the picked base and HEAD with the
@@ -489,6 +496,7 @@ func (a *App) loadBranchDiffInto(e *Env, gp *gitPanel, cwd string) {
 			a.checkBaseGone(e, gp, cwd, seq)
 			return
 		}
+		gp.branchDiffLoaded = true
 		for _, src := range res.Sources {
 			if src.Kind != "branch-range" {
 				continue

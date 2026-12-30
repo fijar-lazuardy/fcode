@@ -27,9 +27,10 @@ const draftsFile = "drafts.json"
 
 // savedDraft is one composer's text and files in drafts.json, by draft key.
 type savedDraft struct {
-	Text   string           `json:"text,omitempty"`
-	Files  []savedFile      `json:"images,omitempty"` // named when only images could be attached
-	Quotes []state.Citation `json:"quotes,omitempty"`
+	Text     string                `json:"text,omitempty"`
+	Files    []savedFile           `json:"images,omitempty"` // named when only images could be attached
+	Quotes   []state.Citation      `json:"quotes,omitempty"`
+	Comments []state.ReviewComment `json:"comments,omitempty"`
 }
 
 // savedFile names the file beside drafts.json that holds an attachment's
@@ -96,12 +97,19 @@ func (a *App) currentDrafts() map[string]savedDraft {
 		}
 		out[key] = d
 	}
+	for key, comments := range a.comments {
+		d := out[key]
+		for _, c := range comments {
+			d.Comments = append(d.Comments, c.record())
+		}
+		out[key] = d
+	}
 	return out
 }
 
 func sameDrafts(x, y map[string]savedDraft) bool {
 	return maps.EqualFunc(x, y, func(x, y savedDraft) bool {
-		return x.Text == y.Text && slices.Equal(x.Quotes, y.Quotes) && slices.EqualFunc(x.Files, y.Files, func(x, y savedFile) bool { return x.File == y.File })
+		return x.Text == y.Text && slices.Equal(x.Quotes, y.Quotes) && slices.Equal(x.Comments, y.Comments) && slices.EqualFunc(x.Files, y.Files, func(x, y savedFile) bool { return x.File == y.File })
 	})
 }
 
@@ -163,6 +171,9 @@ func (a *App) restoreDrafts() {
 			c.Comment = ""
 			a.quotes[key] = append(a.quotes[key], quote{Citation: c, id: a.nextQuote, comment: ui.NewSignal(comment)})
 		}
+		for _, c := range d.Comments {
+			a.comments[key] = append(a.comments[key], newDiffComment(c))
+		}
 		for _, f := range d.Files {
 			a.nextAttachment++
 			id := a.nextAttachment
@@ -196,6 +207,7 @@ func (a *App) forgetDrafts(gone func(key string) bool) {
 	}
 	maps.DeleteFunc(a.sending, func(key, _ string) bool { return gone(key) })
 	maps.DeleteFunc(a.quotes, func(key string, _ []quote) bool { return gone(key) })
+	maps.DeleteFunc(a.comments, func(key string, _ []diffComment) bool { return gone(key) })
 	maps.DeleteFunc(a.attachments, func(key string, _ []attachment) bool { return gone(key) })
 }
 

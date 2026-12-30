@@ -115,6 +115,9 @@ type App struct {
 	draftWrites     sync.WaitGroup
 	sendErr         string
 	sending         map[string]string // the text of each message on its way, by draft key
+	comments        map[string][]diffComment // comments on diff lines, by draft key
+	commentBox      string                   // the comment whose box is open under its line
+	staleComments   map[string]bool          // comments on lines the diff no longer has
 	responding      map[string]bool   // runtime request ids answered
 	stopping        map[string]bool   // run ids asked to stop
 	fileScripts     fileScripts
@@ -276,6 +279,8 @@ func New(opts Options) *App {
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
 		sending:         map[string]string{},
+		comments:        map[string][]diffComment{},
+		staleComments:   map[string]bool{},
 		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},

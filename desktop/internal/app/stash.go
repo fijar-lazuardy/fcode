@@ -31,7 +31,7 @@ func (a *App) stashed() []string {
 }
 
 func (a *App) draftEmpty(key string) bool {
-	return strings.TrimSpace(a.draftText(key)) == "" && len(a.attachments[key]) == 0 && len(a.quotes[key]) == 0
+	return strings.TrimSpace(a.draftText(key)) == "" && len(a.attachments[key]) == 0 && len(a.quotes[key]) == 0 && len(a.comments[key]) == 0
 }
 
 // moveDraft adds what one draft holds to the end of another.
@@ -49,6 +49,10 @@ func (a *App) moveDraft(from, to string) {
 	if quotes := a.quotes[from]; len(quotes) > 0 {
 		a.quotes[to] = append(slices.Clone(a.quotes[to]), quotes...)
 		delete(a.quotes, from)
+	}
+	if comments := a.comments[from]; len(comments) > 0 {
+		a.comments[to] = append(slices.Clone(a.comments[to]), comments...)
+		delete(a.comments, from)
 	}
 }
 
@@ -116,6 +120,7 @@ func (a *App) stashSummary(key string) (title, note string) {
 		}
 	}
 	count(len(a.quotes[key]), "quote")
+	count(len(a.comments[key]), "comment")
 	images := 0
 	for _, at := range a.attachments[key] {
 		if isChatImage(at.mimeType) {

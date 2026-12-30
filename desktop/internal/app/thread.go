@@ -357,13 +357,32 @@ func sameItem(a, b state.TurnItem) bool {
 	return a.ID == b.ID && len(a.Raw) == len(b.Raw) && (len(a.Raw) == 0 || &a.Raw[0] == &b.Raw[0])
 }
 
+func commentIDs(comments []state.ReviewComment) []string {
+	ids := make([]string, len(comments))
+	for i, c := range comments {
+		ids[i] = c.ContextID
+	}
+	return ids
+}
+
+// sentParts are a sent message's comments and its text without their links.
+type sentParts struct {
+	comments []state.ReviewComment
+	text     string
+}
+
 // turnItem shows an item of the timeline, which may change while its row stays.
 func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	text := func() string { return item.Get().Text }
 	switch typ {
 	case "user_message":
 		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
-		rest := func() string { _, rest := state.Citations(sentText(text())); return rest }
+		// The comments of a message are records; its text only links to them.
+		parts := func() sentParts {
+			comments, rest := state.SentComments(text(), userRecords(item.Get().Raw))
+			return sentParts{comments, rest}
+		}
+		rest := func() string { _, rest := state.Citations(sentText(parts().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
@@ -376,6 +395,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 						}
 					})
 				sentQuotes(quotes)
+				sentComments(func() []state.ReviewComment { return parts().comments })
 				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})
@@ -477,6 +497,8 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	key := a.draftKey(e)
 	a.sending[key], a.sendErr = text, ""
 	atts, quotes := slices.Clone(a.attachments[key]), slices.Clone(a.quotes[key])
+	comments := written(a.comments[key])
+	a.closeCommentBox()
 	restore := func(err error) {
 		text, ok := a.unsentText(key), a.isSending(key)
 		delete(a.sending, key)
@@ -484,13 +506,14 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 		case err == nil:
 			a.dropSent(key, atts)
 			a.dropQuotes(key, quotes)
+			a.dropComments(key, commentIDs(comments))
 		case ok: // else its thread is gone, and the draft with it
 			a.sayNotSent(key, failedUpload("Not sent: ", err))
 			a.putBack(key, text)
 		}
 	}
 	if a.page == pageNewThread {
-		a.launch(e, text, quotes, atts, away, restore)
+		a.launch(e, text, quotes, comments, atts, away, restore)
 		return
 	}
 	mode := "start_immediately"
@@ -500,13 +523,16 @@ func (a *App) send(e *Env, text string, queue, away bool) {
 	id := session.NewID()
 	cmd := map[string]any{
 		"type": "message.dispatch", "commandId": id, "messageId": id, "threadId": a.threadID,
-		"text": textToSend(quotes, text, atts), "dispatchMode": map[string]any{"type": mode},
+		"text": textToSend(quotes, comments, text, atts), "dispatchMode": map[string]any{"type": mode},
 		"createdBy": "user", "creationSource": "web",
+	}
+	if context := commentContext(comments); context != nil {
+		cmd["context"] = context
 	}
 	threadID := a.threadID
 	e.lock()
 	if th, _ := e.summary(threadID); th.Lineage.SideChat {
-		cmd["titleSeed"] = titleFrom(titleText(text, quotes, atts)) // names it after its first message
+		cmd["titleSeed"] = titleFrom(titleText(text, quotes, comments, atts)) // names it after its first message
 	}
 	e.unlock()
 	a.dispatchMessage(e, cmd, atts, func(err error) {
@@ -552,7 +578,7 @@ func (a *App) dispatchMessage(e *Env, cmd map[string]any, atts []attachment, don
 	})
 }
 
-func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, away bool, done func(error)) {
+func (a *App) launch(e *Env, text string, quotes []quote, comments []state.ReviewComment, atts []attachment, away bool, done func(error)) {
 	e.lock()
 	var project *state.Project
 	for i := range e.shell.Projects {
@@ -576,7 +602,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		done(err)
 		return
 	}
-	named := titleText(text, quotes, atts)
+	named := titleText(text, quotes, comments, atts)
 	id, threadID := session.NewID(), session.NewID()
 	payload := map[string]any{
 		"commandId": id, "threadId": threadID, "creationSource": "web", "projectId": project.ID,
@@ -599,7 +625,11 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 		if err != nil {
 			return "", err
 		}
-		payload["initialMessage"] = map[string]any{"messageId": id, "text": textToSend(quotes, text, atts), "attachments": uploaded}
+		message := map[string]any{"messageId": id, "text": textToSend(quotes, comments, text, atts), "attachments": uploaded}
+		if context := commentContext(comments); context != nil {
+			message["context"] = context
+		}
+		payload["initialMessage"] = message
 		raw, err := e.backend.Call(ctx, "orchestration.launchThread", payload)
 		if err != nil {
 			return "", err
@@ -633,9 +663,12 @@ func (a *App) launch(e *Env, text string, quotes []quote, atts []attachment, awa
 }
 
 // titleText is the part of a message to name its thread after.
-func titleText(text string, quotes []quote, atts []attachment) string {
+func titleText(text string, quotes []quote, comments []state.ReviewComment, atts []attachment) string {
 	if text == "" && len(quotes) > 0 {
 		return firstNonEmpty(quotes[0].citation().Comment, quotes[0].Text)
+	}
+	if text == "" && len(comments) > 0 {
+		return firstNonEmpty(comments[0].Text, comments[0].FilePath)
 	}
 	if text == "" && len(atts) > 0 {
 		return atts[0].name
