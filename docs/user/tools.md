@@ -10,18 +10,18 @@ In the desktop app, open Settings → MCP servers and add either:
 - **A command** that fcode's server machine runs, with its arguments and environment variables.
 - **A URL** of an HTTP server, with any headers it needs.
 
-Saved values are not shown again. Leave a field empty to keep its value, and use Clear to remove
-it. If you change a server's address to another host, enter its headers again.
+Secret values are not shown again. Leave a field empty to keep its value, or remove the variable
+or header to delete it. If you change a server's address to another host, enter its headers again.
 
 Adding or changing a server needs permission to manage providers and to operate agents, because a
 command server is a program that runs on the host.
 
-A project can turn a server off for its own threads, or add one of its own.
+To turn a server on or off for one project's threads, open that project's settings.
 
 ## Skills
 
 Settings → Skills lists the skills your providers report. Switch one off and agents are not
-offered it.
+offered it. The composer stops suggesting it where the provider hides it.
 
 ## When a change applies
 
