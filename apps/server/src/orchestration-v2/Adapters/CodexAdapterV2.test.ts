@@ -2281,6 +2281,102 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
+  // regression: #60618 one thread's slow resume held every other thread's rename and turn/start
+  it.effect("sends renames made during another thread's resume once it ends", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "slow-resume-thread";
+      const otherThreadId = "renamed-thread";
+      const transcript = makeCodexReplayTranscript({
+        scenario: "rename-during-slow-resume",
+        entries: [
+          ...codexReplayPreamble({
+            nativeThreadId,
+            nativeTurnId: "unused",
+            prompt: "unused",
+          }).slice(0, 5),
+          {
+            type: "expect_outbound",
+            label: "thread/resume",
+            frame: {
+              id: 3,
+              method: "thread/resume",
+              params: {
+                threadId: nativeThreadId,
+                excludeTurns: true,
+                config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+              },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/resume",
+            frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+          },
+          {
+            type: "expect_outbound",
+            label: "thread/name/set",
+            frame: {
+              id: 4,
+              method: "thread/name/set",
+              params: { threadId: otherThreadId, name: "New title" },
+            },
+          },
+          { type: "emit_inbound", label: "thread/name/set", frame: { id: 4, result: {} } },
+        ],
+      });
+      const resumeSent = yield* Deferred.make<void>();
+      const releaseResume = yield* Deferred.make<void>();
+      const renameSent = yield* Deferred.make<void>();
+      const requests: Array<string> = [];
+      const harness = yield* makeCodexReplayHarness(
+        transcript,
+        undefined,
+        (method) =>
+          Effect.suspend(() => {
+            requests.push(method);
+            return method === "thread/name/set"
+              ? Deferred.succeed(renameSent, undefined).pipe(Effect.asVoid)
+              : Effect.void;
+          }),
+        undefined,
+        (entry) =>
+          entry.label === "thread/resume"
+            ? Deferred.succeed(resumeSent, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseResume)),
+              )
+            : Effect.void,
+      );
+      const resuming = yield* harness.runtime
+        .resumeThread({
+          providerThread: harness.providerThread,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(resumeSent);
+      yield* harness.runtime.applyThreadTitle!({
+        providerThread: {
+          ...harness.providerThread,
+          nativeThreadRef: { ...harness.providerThread.nativeThreadRef!, nativeId: otherThreadId },
+        },
+        title: "New title",
+      });
+      assert.notInclude(requests, "thread/name/set");
+      yield* Deferred.succeed(releaseResume, undefined);
+      yield* Fiber.join(resuming);
+      yield* Deferred.await(renameSent);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // Stop can drop a steer after Codex acknowledged it, so only the recorded item proves delivery.
   it.effect.each([
     { codex: "records", statuses: ["pending", "completed"] },
