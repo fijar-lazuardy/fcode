@@ -133,6 +133,7 @@ type Config struct {
 	WorktreesDirectory string // where the server makes worktrees; "" for its default
 	AgentTools         bool   // the server has MCP servers and skill switches
 	WorktreesSetting   bool   // the server lets WorktreesDirectory be set
+	ThreadGroups       bool   // the server keeps a thread's group
 	Windows            bool   // the server runs on Windows, so its paths are
 
 	projectModels   map[string]projectModels
@@ -267,6 +268,7 @@ type configEvent struct {
 				ThreadStop         bool `json:"threadStop"`
 				AgentTools         bool `json:"agentTools"`
 				WorktreesDirectory bool `json:"worktreesDirectory"`
+				ThreadGroups       bool `json:"threadGroups"`
 			} `json:"capabilities"`
 		} `json:"environment"`
 	} `json:"config"`
@@ -298,6 +300,7 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.ThreadStop = ev.Config.Environment.Capabilities.ThreadStop
 		c.AgentTools = ev.Config.Environment.Capabilities.AgentTools
 		c.WorktreesSetting = ev.Config.Environment.Capabilities.WorktreesDirectory
+		c.ThreadGroups = ev.Config.Environment.Capabilities.ThreadGroups
 		c.Windows = ev.Config.Environment.Platform.OS == "windows"
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))

@@ -60,6 +60,7 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 	}
 	m.Item("Rename").OnClick(a.do(func() { a.startRename(id, th.Title) }))
 	item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
+	a.groupSubmenu(m, []string{id})
 	m.Separator()
 	if th.IsPinned() {
 		item(m, "Unpin", "thread.unpin", nil)

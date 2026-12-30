@@ -198,6 +198,8 @@ A project shows the icon picked for it on another client, or the favicon the ser
 
 ## Filter and act on several threads
 
+To keep related threads together, right-click a thread and choose **Group → New Group…**; this works on several selected threads and from Cmd/Ctrl+K too. A group shows inside its project under a colored heading that folds, with the number of threads and whether one needs you or is running. Right-click the heading to rename it, change its color or ungroup its threads, which includes archived ones. Pinned, snoozed, settled and archived threads stay where they are until they are active again. Groups are saved on the server, so your other devices see them; folding is kept on this device. A server without groups needs an update.
+
 The sidebar can narrow all projects and servers to threads that need you, are running, are unread, or have a pull request (also from Cmd/Ctrl+K). A thread you open stays visible even after reading it clears the filter, and archived threads stay excluded. Cmd/Ctrl+Shift+J jumps to the next thread that needs you.
 
 Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from Cmd/Ctrl+K and use Shift+arrows or Space—to pin, mark read or unread, settle, reopen, snooze, unsnooze, archive, unarchive, or delete several threads together across projects and servers. Most bulk actions offer a single **Undo** for the batch; if some threads fail, they stay selected with the reason. Escape clears the selection.

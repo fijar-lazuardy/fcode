@@ -165,6 +165,7 @@ type App struct {
 	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
 	deleting        *ui.Signal[bool]            // the delete dialog is open
 	snoozing        snoozeForm
+	grouping        groupForm
 	showArchived    bool
 	picks           threadPicks
 	lots            int               // how many times an undo was offered for several threads
@@ -291,6 +292,7 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
+		grouping:        groupForm{open: ui.NewSignal(false), name: ui.NewSignal("")},
 		lotUndos:        map[string]string{},
 		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
@@ -426,6 +428,7 @@ func (a *App) View() {
 	})
 	a.deleteDialog()
 	a.snoozeDialog()
+	a.groupDialog()
 	a.imageViewer()
 	a.commandPalette()
 }

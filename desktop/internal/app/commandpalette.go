@@ -311,6 +311,7 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	}
 	cmd(CmdPinThread, pin, "")
 	cmd(CmdArchiveThread, archive, "")
+	a.paletteGroups([]string{itemID("thread", e.ID(), th.ID)}, "this thread", add)
 	if th.IsSnoozed(time.Now()) {
 		add("unsnooze", "Unsnooze thread", "", "wake", func() {
 			a.threadAction(e, "thread.unsnooze", th.ID, map[string]any{"reason": "user"})
