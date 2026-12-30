@@ -50,3 +50,15 @@ func TestProjectIcon(t *testing.T) {
 	h.clickSegment("Project icon", "Automatic")
 	sent(nil, nil)
 }
+
+func TestAnIconOfAnUnknownKindCanBeReset(t *testing.T) {
+	h := projectHarness(t, settingsNow, toolsCapable)
+	picked := project
+	picked.Icon = &state.ProjectIcon{Kind: "lucide"}
+	h.shell([]state.Project{picked}, nil, 2)
+	h.click("Use the automatic icon")
+	m := h.b.last("projects.mutate")
+	if m["type"] != "project.update" || m["projectIcon"] != nil || m["faviconPath"] != nil {
+		t.Fatalf("sent %v", m)
+	}
+}

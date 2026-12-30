@@ -70,7 +70,7 @@ const filesPane = 1
 // showPanelView turns the panel to a view, at its start.
 func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
 	gp.view = view
-	gp.selectedFile = ""
+	a.selectDiff(gp, "")
 	a.closeFile(gp)
 	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
 		a.loadTreeFolder(e, cwd, "")
@@ -93,7 +93,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 			return
 		}
 		gp.source = changesSources[i]
-		gp.selectedFile = ""
+		a.selectDiff(gp, "")
 		a.loadChangesSource(e, cwd)
 		a.changed()
 	})
@@ -278,7 +278,7 @@ func (a *App) syncChanges() {
 func (a *App) changesDiff(e *Env, gp *gitPanel) {
 	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
 		if fd == nil {
-			back := a.do(func() { gp.selectedFile = "" })
+			back := a.do(func() { a.selectDiff(gp, "") })
 			ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 				backButton("Back to files").OnClick(back)
 				ui.Text(live(a, func() string { return gp.selectedFile })).Style(fontSize(12), s.Grow(1), s.SingleLine(true))
@@ -294,7 +294,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
 			return
 		}
-		back := a.do(func() { gp.selectedFile = "" })
+		back := a.do(func() { a.selectDiff(gp, "") })
 		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 			backButton("Back to files").OnClick(back)
 			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {

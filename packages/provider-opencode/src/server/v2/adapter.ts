@@ -471,14 +471,14 @@ interface UserToolRules {
 const NO_USER_TOOLS: UserToolRules = { mcpServers: [], staleMcpServers: [], disabledSkills: [] };
 
 // Last match wins: deny all threads' servers, then allow only this thread's.
-const mcpRules = (
+const ownMcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
+  mcpServerName === null ? [] : [rule("t3-code-*", "deny"), rule(`${mcpServerName}_*`, "allow")];
+
+const userMcpRules = (
   mcpServerName: string | null,
   userTools: UserToolRules,
   userEffect: Rule["effect"],
 ): ReadonlyArray<Rule> => [
-  ...(mcpServerName === null
-    ? []
-    : [rule("t3-code-*", "deny"), rule(`${mcpServerName}_*`, "allow")]),
   ...(mcpServerName === null &&
   userTools.mcpServers.length === 0 &&
   userTools.staleMcpServers.length === 0
@@ -491,6 +491,15 @@ const mcpRules = (
     ...userTools.staleMcpServers.map((name) => rule(`${name}_*`, "deny")),
   ].toSorted((left, right) => left.action.length - right.action.length),
 ];
+
+/** A grant for a tool of a user's MCP server holds only while the thread has that server. */
+const grantHolds = (grant: Rule, userTools: UserToolRules) => {
+  if (!grant.action.startsWith("t3u-")) return true;
+  const owner = [...userTools.mcpServers, ...userTools.staleMcpServers]
+    .filter((name) => grant.action.startsWith(`${name}_`))
+    .toSorted((left, right) => right.length - left.length)[0];
+  return owner !== undefined && userTools.mcpServers.includes(owner);
+};
 
 /** Skills the user hid follow every allow, saved grants included. */
 const skillRules = (userTools: UserToolRules) =>
@@ -518,7 +527,8 @@ const readOnlyRules = (
     .filter((path) => path.action !== "edit")
     .map((path): Rule => (path.effect === "ask" ? { ...path, effect: "deny" } : path)),
   // The user's tools are not known to only read.
-  ...mcpRules(mcpServerName, userTools, "deny"),
+  ...ownMcpRules(mcpServerName),
+  ...userMcpRules(mcpServerName, userTools, "deny"),
   ...skillRules(userTools),
 ];
 
@@ -547,12 +557,17 @@ export const sessionRules = (
               effect: "allow",
             })),
         ]),
-    ...grants,
+    // Modes that ask for approval ask for the user's tools too, until one is granted.
+    ...userMcpRules(
+      mcpServerName,
+      userTools,
+      policy.runtimeMode === "full-access" ? "allow" : "ask",
+    ),
+    ...grants.filter((grant) => grantHolds(grant, userTools)),
     // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
     ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
     ...paths,
-    // Modes that ask for approval ask for the user's tools too.
-    ...mcpRules(mcpServerName, userTools, policy.runtimeMode === "full-access" ? "allow" : "ask"),
+    ...ownMcpRules(mcpServerName),
     ...skillRules(userTools),
   ];
 };

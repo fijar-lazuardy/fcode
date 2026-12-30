@@ -134,7 +134,7 @@ func (a *App) switchBranch(e *Env, gp *gitPanel, cwd, name string, create bool) 
 		b.open.Set(false)
 		b.query.Set("")
 		b.list = nil
-		gp.selectedFile = ""
+		a.selectDiff(gp, "")
 		gp.bases.forget()
 		gp.loading = false
 		// Else the thread's row and other clients keep naming the old one.

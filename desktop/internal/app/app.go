@@ -543,6 +543,7 @@ func (a *App) choose(id string) {
 func (a *App) toggleChangesPanel(e *Env, cwd string) {
 	key := a.gitPanelKey(e)
 	if a.rightPanelOpen[key] {
+		a.closeCommentBox()
 		delete(a.rightPanelOpen, key)
 		return
 	}
@@ -637,6 +638,7 @@ func (a *App) leavePage() {
 	for id := range a.requestInputs {
 		a.forgetRequestInputs(id)
 	}
+	a.closeCommentBox()
 	a.rename.id = ""
 	a.sendErr = ""
 }

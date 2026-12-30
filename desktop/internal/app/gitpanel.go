@@ -751,9 +751,9 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 		}).
 		OnClick(a.do(func() {
 			if gp.selectedFile == f.Path {
-				gp.selectedFile = ""
+				a.selectDiff(gp, "")
 			} else {
-				gp.selectedFile = f.Path
+				a.selectDiff(gp, f.Path)
 			}
 		}))
 }

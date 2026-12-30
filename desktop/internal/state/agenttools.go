@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // The MCP servers and hidden skills of packages/contracts/src/agentTools.ts.
@@ -59,7 +60,7 @@ func MCPPatch(name string, server *MCPServer) map[string]any {
 
 // DisabledSkillsPatch hides the skill called name from agents, or shows it.
 func (c *Config) DisabledSkillsPatch(name string, hidden bool) map[string]any {
-	names := slices.DeleteFunc(slices.Clone(c.DisabledSkills), func(n string) bool { return n == name })
+	names := slices.DeleteFunc(slices.Clone(c.DisabledSkills), func(n string) bool { return strings.EqualFold(n, name) })
 	if hidden {
 		names = append(names, name)
 		slices.Sort(names)
@@ -76,6 +77,12 @@ func HidesSkills(driver string) bool {
 	return driver == "claudeAgent" || driver == "codex" || driver == "opencode"
 }
 
+// SkillDisabled reports a skill the server's settings switch off. Skill names
+// match without case.
+func (c *Config) SkillDisabled(name string) bool {
+	return slices.ContainsFunc(c.DisabledSkills, func(n string) bool { return strings.EqualFold(n, name) })
+}
+
 // SkillHidden reports a skill switched off for a project, or for the server
 // where the project says nothing.
 func (c *Config) SkillHidden(projectID, name string) bool {
@@ -83,10 +90,12 @@ func (c *Config) SkillHidden(projectID, name string) bool {
 	if raw, ok := c.projectEntries[projectID][disabledSkillsKey]; ok {
 		_ = json.Unmarshal(raw, &own)
 	}
-	if on, ok := own[name]; ok {
-		return !on
+	for n, on := range own {
+		if strings.EqualFold(n, name) {
+			return !on
+		}
 	}
-	return slices.Contains(c.DisabledSkills, name)
+	return c.SkillDisabled(name)
 }
 
 // ProjectMCPServer is what a project's settings say about one server. Without

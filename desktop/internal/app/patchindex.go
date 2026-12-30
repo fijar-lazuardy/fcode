@@ -13,6 +13,7 @@ import (
 type patchLine struct {
 	old, new int
 	text     string
+	hunk     int
 }
 
 func (l patchLine) marker() string {
@@ -36,7 +37,7 @@ type patchIndex struct {
 
 func indexPatch(p editor.FilePatch) *patchIndex {
 	x := &patchIndex{}
-	for _, h := range p.Hunks {
+	for hunk, h := range p.Hunks {
 		o, n := h.OldStart, h.NewStart
 		for _, l := range h.Lines {
 			if l == "" || l[0] == '\\' {
@@ -45,15 +46,15 @@ func indexPatch(p editor.FilePatch) *patchIndex {
 			i, text := len(x.lines), strings.TrimSuffix(l[1:], "\r")
 			switch l[0] {
 			case '-':
-				x.lines = append(x.lines, patchLine{old: o, text: text})
+				x.lines = append(x.lines, patchLine{old: o, text: text, hunk: hunk})
 				x.old = append(x.old, i)
 				o, x.dels = o+1, x.dels+1
 			case '+':
-				x.lines = append(x.lines, patchLine{new: n, text: text})
+				x.lines = append(x.lines, patchLine{new: n, text: text, hunk: hunk})
 				x.new = append(x.new, i)
 				n, x.adds = n+1, x.adds+1
 			default:
-				x.lines = append(x.lines, patchLine{o, n, text})
+				x.lines = append(x.lines, patchLine{o, n, text, hunk})
 				x.old, x.new = append(x.old, i), append(x.new, i)
 				o, n = o+1, n+1
 			}
@@ -101,11 +102,25 @@ func (x *patchIndex) shownRanges(start, end int) []editor.DiffLineRange {
 }
 
 // excerpt is the piece of diff a comment on the lines start to end keeps,
-// written as the phone writes it.
+// written as the phone writes it. Lines of several hunks keep a header each,
+// so that the agent does not read them as following each other.
 func (x *patchIndex) excerpt(start, end int) string {
+	var parts []string
+	for lines := x.lines[start : end+1]; len(lines) > 0; {
+		n := slices.IndexFunc(lines, func(l patchLine) bool { return l.hunk != lines[0].hunk })
+		if n < 0 {
+			n = len(lines)
+		}
+		parts = append(parts, hunkExcerpt(lines[:n]))
+		lines = lines[n:]
+	}
+	return strings.Join(parts, "\n")
+}
+
+func hunkExcerpt(lines []patchLine) string {
 	var oldAt, oldN, newAt, newN int
 	var body []string
-	for _, l := range x.lines[start : end+1] {
+	for _, l := range lines {
 		if l.old > 0 {
 			if oldN == 0 {
 				oldAt = l.old

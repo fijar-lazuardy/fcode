@@ -117,7 +117,7 @@ func (a *App) openDiffFor(e *Env, filePath string) {
 	gp.viewIdx.Set(0)
 	gp.source = "thread"
 	gp.sourceIdx.Set(1)
-	gp.selectedFile = filePath
+	a.selectDiff(gp, filePath)
 	key := a.gitPanelKey(e)
 	if !a.rightPanelOpen[key] {
 		a.rightPanelOpen[key] = true

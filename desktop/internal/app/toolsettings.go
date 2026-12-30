@@ -90,8 +90,8 @@ func newMCPForm(env, name string, server state.MCPServer) *mcpForm {
 }
 
 // variableList reads the rows as the server takes them. A saved secret left
-// empty stays.
-func variableList(rows []*mcpVariable, what string) ([]state.MCPVariable, error) {
+// empty stays, unless it went with its server, which is gone then.
+func variableList(rows []*mcpVariable, what string, gone bool) ([]state.MCPVariable, error) {
 	var out []state.MCPVariable
 	seen := map[string]bool{}
 	for _, r := range rows {
@@ -108,6 +108,9 @@ func variableList(rows []*mcpVariable, what string) ([]state.MCPVariable, error)
 		seen[name] = true
 		v := state.MCPVariable{Name: name, Value: value, Sensitive: secret, StoredAs: r.storedAs}
 		if r.saved && value == "" {
+			if gone {
+				return nil, errors.New("Enter the value of " + name + " again. It was deleted with the server.")
+			}
 			if !secret {
 				return nil, errors.New("Enter a value to store " + name + " as plain text.")
 			}
@@ -123,6 +126,8 @@ func variableList(rows []*mcpVariable, what string) ([]state.MCPVariable, error)
 func (f *mcpForm) server(taken map[string]state.MCPServer) (string, state.MCPServer, error) {
 	server := state.MCPServer{Enabled: f.enabled}
 	name := f.editing
+	_, there := taken[name]
+	gone := name != "" && !there
 	if name == "" {
 		name = strings.TrimSpace(f.name.Peek())
 		if _, used := taken[name]; used {
@@ -140,7 +145,7 @@ func (f *mcpForm) server(taken map[string]state.MCPServer) (string, state.MCPSer
 		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") || strings.ContainsAny(t.URL, " \t") {
 			return "", server, errors.New("Enter a URL that starts with http:// or https://.")
 		}
-		t.Headers, err = variableList(f.headers, "header")
+		t.Headers, err = variableList(f.headers, "header", gone)
 		return name, server, err
 	}
 	t.Type, t.Command = state.MCPStdio, strings.TrimSpace(f.command.Peek())
@@ -152,7 +157,7 @@ func (f *mcpForm) server(taken map[string]state.MCPServer) (string, state.MCPSer
 			t.Args = append(t.Args, text)
 		}
 	}
-	t.Env, err = variableList(f.variables, "variable")
+	t.Env, err = variableList(f.variables, "variable", gone)
 	return name, server, err
 }
 
@@ -211,13 +216,18 @@ func (a *App) mcpServers(e *Env) {
 	off := a.settingOff(r)
 	locked := live(a, func() bool { return r.locked() })
 	names := live(a, func() []string { return slices.Sorted(maps.Keys(e.config.MCPServers)) })
-	form := live(a, func() *mcpForm {
-		if f := a.settings.mcp; f != nil && f.env == e.ID() {
-			return f
+	// The form of a new server, or of one removed elsewhere while it was edited.
+	apart := live(a, func() *mcpForm {
+		f := a.settings.mcp
+		if f == nil || f.env != e.ID() {
+			return nil
 		}
-		return nil
+		if _, there := e.config.MCPServers[f.editing]; there {
+			return nil
+		}
+		return f
 	})
-	adding := func() bool { f := form(); return f != nil && f.editing == "" }
+	adding := func() bool { return apart() != nil }
 
 	a.settingNotes(r)
 	ui.Show(func() bool { return len(names()) > 0 }, func() {
@@ -251,8 +261,8 @@ func (a *App) mcpServers(e *Env) {
 			ui.Text("None yet.").Style(s.TextColor(s.Palette.TextMuted))
 		})
 	})
-	ui.DynamicOn(form, func(f *mcpForm) {
-		if f != nil && f.editing == "" {
+	ui.DynamicOn(apart, func(f *mcpForm) {
+		if f != nil {
 			card().Children(func() { a.mcpFormView(e, f, off) })
 		}
 	})
@@ -335,6 +345,10 @@ func (a *App) mcpFormView(e *Env, f *mcpForm, off func() bool) {
 			ui.TextInput(f.name).Placeholder("github").OnSubmit(save).Label("Server name").Disabled(busy)
 		} else {
 			ui.Text(f.editing).Style(s.FontWeight(600), s.SingleLine(true))
+			gone := live(a, func() bool { _, there := e.config.MCPServers[f.editing]; return !there })
+			ui.Show(gone, func() {
+				ui.Text("This server was removed while you edited it. Saving adds it again.").Style(fontSize(12), s.TextColor(s.Palette.Warning))
+			})
 		}
 		ui.Row().Children(func() { segmented(f.kind, "Command", "URL").Label("Reached by") })
 		ui.DynamicOn(f.kind.Get, func(kind int) {
@@ -436,6 +450,11 @@ func listedSkills(c *state.Config) []listedSkill {
 		}
 	}
 	for _, name := range c.DisabledSkills {
+		for listed := range found {
+			if strings.EqualFold(listed, name) {
+				name = listed
+			}
+		}
 		get(name).hides = true // so that it can be brought back
 	}
 	var out []listedSkill
@@ -503,7 +522,7 @@ func (a *App) skillList(e *Env) {
 						ui.Text(who).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
 					on := ui.NewSignal(true)
-					visible := live(a, func() bool { return !slices.Contains(e.config.DisabledSkills, name) })
+					visible := live(a, func() bool { return !e.config.SkillDisabled(name) })
 					ui.Watch(visible, func(now, _ bool) { on.Set(now) })
 					ui.Switch(on, "").Label("Use skill " + name).Disabled(func() bool { return off() || !get().hides }).OnChange(a.do(func() {
 						e.lock()
@@ -512,7 +531,7 @@ func (a *App) skillList(e *Env) {
 						a.saveSetting(setting{e: e, key: skillsKey, title: name}, patch, func(error) {
 							e.lock()
 							defer e.unlock()
-							on.Set(!slices.Contains(e.config.DisabledSkills, name))
+							on.Set(!e.config.SkillDisabled(name))
 						})
 					}))
 				})

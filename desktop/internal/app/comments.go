@@ -282,6 +282,12 @@ func (a *App) commentOn(e *Env, gp *gitPanel, fd *parsedFileDiff, r editor.DiffL
 	a.commentBox = c.ContextID
 }
 
+// selectDiff shows a file's diff in the changes panel, or its files for "".
+func (a *App) selectDiff(gp *gitPanel, file string) {
+	a.closeCommentBox()
+	gp.selectedFile = file
+}
+
 func (a *App) closeCommentBoxBut(id string) {
 	if a.commentBox != id {
 		a.closeCommentBox()
@@ -295,6 +301,7 @@ func (a *App) jumpToComment(e *Env, c state.ReviewComment) {
 	if source == "" {
 		return
 	}
+	a.closeCommentBoxBut(c.ContextID)
 	gp.view = 0
 	gp.viewIdx.Set(0)
 	gp.source = source
@@ -394,7 +401,8 @@ func sentComments(comments func() []state.ReviewComment) {
 	})
 }
 
-// excerptBody is an excerpt without its hunk header.
+// excerptBody is an excerpt without its first hunk header. Later ones stay,
+// to show where lines are left out.
 func excerptBody(diff string) string {
 	if head, rest, ok := strings.Cut(diff, "\n"); ok && strings.HasPrefix(head, "@@") {
 		return rest

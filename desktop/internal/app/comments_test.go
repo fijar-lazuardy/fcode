@@ -81,6 +81,8 @@ func TestPatchIndexNumbersLinesAsThePhoneDoes(t *testing.T) {
 		{2, 5, "3 to 5", "@@ -3,2 +3,3 @@\n-var a = 1\n+var a = 2\n+var b = 3\n func f() {}"},
 		{7, 8, "21 to 22", // a removed line and an added one, in the second hunk
 			"@@ -21,1 +22,1 @@\n-return x\n+return x + 1"},
+		{4, 6, "4 to 21", // over the gap between the hunks
+			"@@ -4,1 +4,2 @@\n+var b = 3\n func f() {}\n@@ -20,1 +21,1 @@\n x := 1"},
 	} {
 		if got := x.excerpt(c.start, c.end); got != c.excerpt {
 			t.Errorf("excerpt %d-%d = %q, want %q", c.start, c.end, got, c.excerpt)
@@ -340,6 +342,17 @@ func TestAnEditRescuedFromTheQueueKeepsItsComments(t *testing.T) {
 	}
 }
 
+// The records its links are to stay with the message, which left.
+func TestARescuedEditHasNoDeadLinks(t *testing.T) {
+	h := queueThread(t)
+	h.click("Edit message 1")
+	h.a.queueEdits[draftKeyT1].text.Set(plainPhoneText + " Now.")
+	h.thread("t1", threadSnap{runs: running})
+	if got, want := h.draftText(draftKeyT1), "Look at `src/main.go` and notes z\n\nAlso  here. Now."; got != want {
+		t.Fatalf("draft %q, want %q", got, want)
+	}
+}
+
 func (h *harness) draftText(key string) string { return h.a.draftText(key) }
 
 func TestASentMessageShowsItsCommentsAlsoThoseFromThePhone(t *testing.T) {
@@ -500,5 +513,30 @@ func TestTypingAChipsCommentEnablesSend(t *testing.T) {
 	h.click("Send")
 	if h.b.lastOfType("message.dispatch") == nil {
 		t.Fatal("not sent")
+	}
+}
+
+// A comment nobody wrote does not stay in the draft when its box goes away.
+func TestAnEmptyCommentGoesWithItsBox(t *testing.T) {
+	for name, leave := range map[string]func(h *harness){
+		"back to the files": func(h *harness) { h.click("Back to files") },
+		"another source":    func(h *harness) { h.a.getGitPanel(h.a.envs[0]).sourceIdx.Set(1) },
+		"the panel closed":  func(h *harness) { h.a.toggleChangesPanelShortcut() },
+		"another page":      func(h *harness) { h.a.openSettings() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := commentThread(t)
+			st := h.openDiff("util.go")
+			st.OnGutterButton(editor.DiffLineRange{Side: editor.DiffNew})
+			h.settle()
+			if len(h.a.comments[draftKeyT1]) != 1 {
+				t.Fatal("no comment to leave")
+			}
+			leave(h)
+			h.settle()
+			if len(h.a.comments) != 0 || h.a.commentBox != "" {
+				t.Fatalf("kept: %+v", h.a.comments)
+			}
+		})
 	}
 }

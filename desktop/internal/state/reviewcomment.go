@@ -124,6 +124,29 @@ var (
 	legacyFence  = regexp.MustCompile("(?m)^`{3,}[^\n]*$")
 )
 
+var contextLink = regexp.MustCompile(`\[([^\[\]\n]{0,512})\]\(t3-context://v1/[a-z0-9-]+/([A-Za-z0-9_-]{1,128})\)`)
+
+// PlainContextLinks is text with its links to records as plain labels, for
+// text that goes on without them. A mention reads as the path it is of.
+func PlainContextLinks(text string, records []json.RawMessage) string {
+	paths := map[string]string{}
+	for _, raw := range records {
+		var r struct {
+			Kind, ContextID, Path string
+		}
+		if json.Unmarshal(raw, &r) == nil && r.Kind == "mention" && r.Path != "" {
+			paths[r.ContextID] = "`" + r.Path + "`"
+		}
+	}
+	return contextLink.ReplaceAllStringFunc(text, func(link string) string {
+		m := contextLink.FindStringSubmatch(link)
+		if path := paths[m[2]]; path != "" {
+			return path
+		}
+		return m[1]
+	})
+}
+
 // UnlinkComments is a message's text without the links to these comments,
 // and without the lines that leaves blank. Every other link stays.
 func UnlinkComments(text string, comments []ReviewComment) string {

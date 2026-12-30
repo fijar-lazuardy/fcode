@@ -192,7 +192,15 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 			case pickImage:
 				a.iconImageList(e, id, off)
 			default:
-				ui.Text("The favicon found in the project, or a folder.").Style(fontSize(12), muted)
+				// An icon picked on another app may be of a kind this one cannot make.
+				ui.Show(func() bool { p := project(); return p.Icon != nil && iconKind(p) == pickAutomatic }, func() {
+					ui.Text("This project has an icon picked in another app.").Style(fontSize(12), muted)
+					ui.Row().Children(func() {
+						ui.Button("Use the automatic icon").Disabled(off).OnClick(a.do(func() { a.setProjectIcon(e, id, nil, nil) }))
+					})
+				}, func() {
+					ui.Text("The favicon found in the project, or a folder.").Style(fontSize(12), muted)
+				})
 			}
 		})
 		failed := live(a, func() string { return i.err })

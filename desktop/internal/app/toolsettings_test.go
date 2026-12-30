@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 const toolsCapable = `,"environment":{"serverVersion":"1","platform":{"os":"linux"},"capabilities":{"agentTools":true,"worktreesDirectory":true}}`
@@ -232,5 +234,36 @@ func TestSwitchedOffSkillsAreNotOffered(t *testing.T) {
 	h.settle()
 	if h.tt.HasText("$code-review") {
 		t.Fatal("a switched-off skill is offered")
+	}
+}
+
+func TestAnEditOutlivesItsServer(t *testing.T) {
+	h := serverSettings(t, mcpPage, mcpSettingsNow, toolsCapable)
+	h.click("Edit github")
+	h.writeField("Command to run", "bunx")
+	config := string(withSettings(twoModels, settingsNow+`,"mcpServers":{}`))
+	h.b.opts.OnConfig(json.RawMessage(config[:len(config)-2] + toolsCapable + "}}"))
+	h.settle()
+	h.shows("This server was removed while you edited it.")
+	h.replySettings(mcpSettingsNow)
+	h.click("Save server")
+	h.shows("Enter the value of GITHUB_TOKEN again.")
+	h.click("Remove variable")
+	h.click("Save server")
+	transport := transportOf(modeRead)
+	transport["command"] = "bunx"
+	h.wantPatches(jsonMap{"mcpServers": jsonMap{"github": jsonMap{"enabled": true, "transport": transport}}})
+}
+
+func TestSkillNamesMatchWithoutCase(t *testing.T) {
+	c := state.Config{DisabledSkills: []string{"Deploy"}, Providers: []state.Provider{{Driver: "codex", Skills: []state.Skill{{Name: "deploy"}}}}}
+	if !c.SkillHidden("p1", "deploy") {
+		t.Error("shown")
+	}
+	if got := listedSkills(&c); len(got) != 1 || got[0].name != "deploy" {
+		t.Errorf("listed %+v", got)
+	}
+	if got := c.DisabledSkillsPatch("deploy", false)["disabledSkills"]; !reflect.DeepEqual(got, []string{}) {
+		t.Errorf("patch %v", got)
 	}
 }

@@ -378,11 +378,11 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	case "user_message":
 		quotes := func() []state.Citation { list, _ := state.Citations(text()); return list }
 		// The comments of a message are records; its text only links to them.
-		parts := func() sentParts {
+		parts := ui.NewMemoFunc(func() sentParts {
 			comments, rest := state.SentComments(text(), userRecords(item.Get().Raw))
 			return sentParts{comments, rest}
-		}
-		rest := func() string { _, rest := state.Citations(sentText(parts().text)); return rest }
+		}, func(x, y sentParts) bool { return x.text == y.text && slices.Equal(x.comments, y.comments) })
+		rest := func() string { _, rest := state.Citations(sentText(parts.Get().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
 			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
@@ -395,7 +395,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 						}
 					})
 				sentQuotes(quotes)
-				sentComments(func() []state.ReviewComment { return parts().comments })
+				sentComments(func() []state.ReviewComment { return parts.Get().comments })
 				ui.Show(func() bool { return strings.TrimSpace(rest()) != "" }, func() { markdown.View(rest, &a.replyMD).Style(breakLong(rest)).HighlightText(a.found(item.Peek().ID)) })
 			})
 		})

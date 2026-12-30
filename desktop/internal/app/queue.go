@@ -83,6 +83,8 @@ func (a *App) rescueQueueEdit(key string, queued []state.QueuedMessage) {
 	if len(edit.removed) == 0 && (text == "" || text == strings.TrimSpace(edit.original)) {
 		return
 	}
+	// Its other records do not come along, so what linked to them reads as text.
+	text = state.PlainContextLinks(text, edit.records)
 	// The comments the message had come along, as the draft's own now.
 	for _, c := range edit.kept() {
 		if _, ok := a.comment(key, c.ContextID); !ok {
