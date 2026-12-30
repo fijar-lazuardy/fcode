@@ -21,6 +21,7 @@
 - [Devices](./user/devices.md)
 - [Usage and limits](./user/usage.md)
 - [Secrets](./user/secrets.md)
+- [MCP servers and skills](./user/tools.md)
 - [Remote access](./user/remote-access.md)
 - [Mobile notifications](./user/mobile-notifications.md)
 - [Guest links](./user/guest-links.md)
