@@ -384,7 +384,12 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 		field.Placeholder(label).Label(label)
 		a.refs.fileSearch = field
 		if f.focus {
-			f.focusField(field)
+			// Once a palette that led here has given the focus back.
+			ui.Current().After(0, func() {
+				if field.Valid() {
+					f.focusField(field)
+				}
+			})
 		}
 		ui.Show(func() bool { return f.mode.Get() == searchContents }, func() {
 			ui.ToggleGroup(func() {
