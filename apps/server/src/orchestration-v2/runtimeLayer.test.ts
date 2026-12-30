@@ -38,6 +38,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  type ThreadGroup,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -50,6 +51,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Result from "effect/Result";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -91,6 +93,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
+import { subscribeOrchestrationV2Shell } from "../ws.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -354,26 +357,29 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
   ),
 );
 
-const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer,
-  layerProjectionReplayTest,
-  RuntimeLayer.layerEventSink,
-  ProjectStore.layer,
-  ProjectionStore.layer,
-  EffectOutbox.layer,
-  ThreadCommandExecutor.layer,
-).pipe(
-  Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
-  Layer.provide(layerCheckpointStoreTest),
-  Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(layerTestProviderInstanceRegistry),
-  Layer.provide(layerGitWorkflowTest),
-  Layer.provide(layerProjectServiceTest),
-  Layer.provide(layerPlatformTest),
-);
+const layerTestOn = <E, R>(layerSqlite: Layer.Layer<SqlClient.SqlClient, E, R>) =>
+  Layer.mergeAll(
+    RuntimeLayer.layer,
+    // The same layer the runtime publishes to, for a shell subscription of its own.
+    OrchestrationEventStore.layer,
+    layerProjectionReplayTest,
+    RuntimeLayer.layerEventSink,
+    ProjectStore.layer,
+    ProjectionStore.layer,
+    EffectOutbox.layer,
+    ThreadCommandExecutor.layer,
+  ).pipe(
+    Layer.provide(McpSessionRegistryTestkit.layer),
+    Layer.provide(McpProviderSessions.layer),
+    Layer.provideMerge(layerSqlite),
+    Layer.provide(layerCheckpointStoreTest),
+    Layer.provide(layerServerConfig),
+    Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(layerTestProviderInstanceRegistry),
+    Layer.provide(layerGitWorkflowTest),
+    Layer.provide(layerProjectServiceTest),
+    Layer.provide(layerPlatformTest),
+  );
 
 const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
@@ -505,7 +511,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(layerResourceCleanupTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
   Layer.provideMerge(layerServerConfig),
@@ -1393,6 +1399,131 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerPlatformTest),
+);
+
+const layerTest = layerTestOn(SqlitePersistence.layerMemory);
+
+// Its own database file, so closing the layer and opening another is a server restart.
+it.live("keeps a thread group through a rebuild and a restart and sends it to other clients", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-group-" });
+    const layerDatabase = () =>
+      Layer.fresh(layerTestOn(SqlitePersistence.layerFromPath(path.join(directory, "db.sqlite"))));
+    const projectId = ProjectId.make("thread-group-project");
+    const threadId = ThreadId.make("thread-group-thread");
+    const group = {
+      id: "billing",
+      name: "Billing",
+      icon: { kind: "lucide", name: "folder", color: "blue" },
+    } as const;
+    const setGroup = (id: string, next: ThreadGroup | null, expectedGroup: ThreadGroup | null) =>
+      Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+        orchestrator.dispatch({
+          type: "thread.group.set",
+          commandId: CommandId.make(`thread-group-${id}`),
+          threadId,
+          group: next,
+          expectedGroup,
+        }),
+      );
+    const shellThread = Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const snapshot = yield* orchestrator.getShellSnapshot();
+      return snapshot.threads.find((thread) => thread.id === threadId)!;
+    });
+
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const maintenance = yield* ProjectionReplay.ProjectionReplay;
+      yield* seedProject({
+        projectId,
+        title: "Groups",
+        workspaceRoot: "/workspace/thread-groups",
+        defaultModelSelection: null,
+        createdAt: "2026-09-17T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("thread-group-create"),
+        threadId,
+        projectId,
+        title: "Grouped",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const before = yield* shellThread;
+
+      // The other client: it watches the shell stream while this one groups the thread.
+      const synchronized = yield* Deferred.make<void>();
+      const enrichmentChanges = yield* PubSub.unbounded<never>();
+      const received = yield* subscribeOrchestrationV2Shell({
+        requestCompletionMarker: true,
+        afterSequence: (yield* orchestrator.getShellSnapshot()).snapshotSequence,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({
+              subscribeChanges: PubSub.subscribe(enrichmentChanges),
+              getAvailable: () =>
+                Effect.succeed({
+                  repositoryIdentity: null,
+                  faviconPath: null,
+                  repositoryIdentityResolved: false,
+                }),
+              request: () => Effect.void,
+            }),
+            Layer.mock(ProjectService.ProjectService)({}),
+          ),
+        ),
+        Effect.flatMap((stream) =>
+          stream.pipe(
+            Stream.tap((item) =>
+              item.kind === "synchronized"
+                ? Deferred.succeed(synchronized, undefined)
+                : Effect.void,
+            ),
+            Stream.filterMap((item) =>
+              item.kind === "thread.updated" && item.thread.group
+                ? Result.succeed(item.thread.group)
+                : Result.failVoid,
+            ),
+            Stream.runHead,
+          ),
+        ),
+        Effect.forkChild,
+      );
+      yield* Effect.raceFirst(
+        Deferred.await(synchronized),
+        Effect.andThen(Fiber.join(received), Effect.never),
+      );
+      yield* setGroup("join", group, null);
+      assert.deepEqual(Option.getOrNull(yield* Fiber.join(received)), group);
+
+      const stale = yield* setGroup("stale", null, { id: "other", name: "Other" }).pipe(
+        Effect.flip,
+      );
+      assert.instanceOf(stale, Orchestrator.OrchestratorDispatchError);
+      const grouped = yield* shellThread;
+      assert.deepEqual(grouped.group, group);
+      // Grouping is not activity, so the thread keeps its place in thread lists.
+      assert.deepEqual(grouped.updatedAt, before.updatedAt);
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      assert.deepEqual((yield* shellThread).group, group);
+    }).pipe(Effect.provide(layerDatabase()), Effect.scoped);
+
+    yield* Effect.gen(function* () {
+      assert.deepEqual((yield* shellThread).group, group);
+      yield* setGroup("leave", null, group);
+      assert.isUndefined((yield* shellThread).group);
+    }).pipe(Effect.provide(layerDatabase()), Effect.scoped);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {

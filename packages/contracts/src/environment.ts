@@ -233,6 +233,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
   /** Saves `mcpServers` and `disabledSkills` and gives them to agents. */
   agentTools: Schema.optionalKey(Schema.Boolean),
+  /** Keeps a thread's `group` and takes `thread.group.set`. */
+  threadGroups: Schema.optionalKey(Schema.Boolean),
 });
 export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabilities.Type;
 
