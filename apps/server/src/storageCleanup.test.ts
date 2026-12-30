@@ -3652,6 +3652,36 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
+  it.live("keeps a branch's paused merge or cherry-pick when git status is clean", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, repo, worktree, command } = yield* cleanupFixture();
+        yield* command(repo, ["commit", "--allow-empty", "-m", "topic"]);
+        yield* fs.writeFileString(`${worktree}/tracked.txt`, "local edit\n");
+        yield* command(worktree, ["merge", "--autostash", "--no-ff", "--no-commit", "main"]);
+        expect((yield* command(worktree, ["status", "--porcelain"])).stdout).toBe("");
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
+        yield* command(worktree, ["merge", "--abort"]);
+        expect(yield* fs.readFileString(`${worktree}/tracked.txt`)).toBe("local edit\n");
+        yield* command(worktree, ["checkout", "--", "tracked.txt"]);
+        // Picking a commit the branch already has stops with nothing to commit.
+        yield* Effect.flip(command(worktree, ["cherry-pick", "HEAD"]));
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
+      }),
+    ),
+  );
+  it.live("keeps a worktree whose branch ref was deleted", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, repo, command } = yield* cleanupFixture();
+        yield* command(repo, ["update-ref", "-d", "refs/heads/feature"]);
+        expect((yield* service.runNow).entries[0]).toMatchObject({
+          outcome: "kept",
+          reason: "Repository or branch changed",
+        });
+      }),
+    ),
+  );
   it.live("removes a clean detached worktree only when every commit is on a branch", () =>
     runCleanupTest(
       Effect.gen(function* () {
