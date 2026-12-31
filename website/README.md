@@ -23,9 +23,16 @@ The build reads `../docs/user/`, so it needs the whole repository.
 
 ## Deploying
 
-Pushing a change in `website/` or `docs/user/` to `main` deploys https://lokal.lazu.dev through
-`.github/workflows/deploy-website.yml`. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (the
-"Edit Cloudflare Workers" template, limited to the `lazu.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
+Cloudflare (Workers Builds) builds and deploys https://lokal.lazu.dev when `main` changes. The Worker is
+`lokal-website`, connected to this repository with these build settings:
+
+| Setting           | Value                      |
+| ----------------- | -------------------------- |
+| Production branch | `main`                     |
+| Root directory    | `website`                  |
+| Build command     | `bun run build`            |
+| Deploy command    | `npx wrangler deploy`      |
+| Build watch paths | `website/*`, `docs/user/*` |
 
 ## Adding or editing a guide
 
