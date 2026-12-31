@@ -130,6 +130,10 @@ type sideRow struct {
 
 	group, label     string // of a groupRow, as defaultCollapsed; group also of a moreRow, label of a noMatchRow
 	defaultCollapsed bool
+
+	// of a threadGroupRow, whose group is its threadGroupKey; groupID also of
+	// the threads under one
+	groupID, color string
 }
 
 type rowKind int
@@ -141,7 +145,8 @@ const (
 	groupRow
 	moreRow // shows or hides the rest of a long list
 	threadItem
-	noMatchRow // no thread has what the filter asks for
+	threadGroupRow // the heading of one of the user's thread groups
+	noMatchRow     // no thread has what the filter asks for
 )
 
 // sidebarRows lists the sidebar top to bottom: the pinned threads of every
@@ -158,7 +163,8 @@ func (a *App) sidebarRows() []sideRow {
 
 type groupStats struct {
 	count  int
-	unread bool // unread and not staying shown
+	unread bool        // unread and not staying shown
+	urgent threadShown // the most urgent of its threads, of a thread group
 }
 
 type envShellKey struct {
@@ -177,6 +183,7 @@ type sidebarCache struct {
 	sort        string
 	collapsed   []string
 	order       []string
+	closed      []string // thread groups
 	groupRev    uint64
 	nextWake    time.Time
 	rows        []sideRow
@@ -208,7 +215,7 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 		c.sort != a.prefs.Sidebar.Sort || c.groupRev != a.groupCollapseRev {
 		return false
 	}
-	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) {
+	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) || !slices.Equal(c.closed, a.prefs.Sidebar.ClosedGroups) {
 		return false
 	}
 	for i, e := range a.envs {
@@ -218,6 +225,8 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 	}
 	return true
 }
+
+func byNewest(x, y *state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) }
 
 func (a *App) buildSidebar(now time.Time) {
 	rows := make([]sideRow, 0, len(a.sidebarCache.rows))
@@ -239,7 +248,8 @@ func (a *App) buildSidebar(now time.Time) {
 		envKeys[idx] = envShellKey{env: e, shellRev: e.shell.Rev, projects: len(e.shell.Projects)}
 		for i := range e.shell.Threads {
 			th := &e.shell.Threads[i]
-			if th.IsPinned() && !th.IsSettled() && th.SnoozedUntil != nil {
+			// A snoozed thread is out of the Pinned section and of its group.
+			if (th.IsPinned() || th.Group != nil) && !th.IsSettled() && th.SnoozedUntil != nil {
 				if until, err := time.Parse(time.RFC3339, *th.SnoozedUntil); err == nil && until.After(now) {
 					if nextWake.IsZero() || until.Before(nextWake) {
 						nextWake = until
@@ -264,7 +274,6 @@ func (a *App) buildSidebar(now time.Time) {
 			threadsOf[key] = append(threadsOf[key], th)
 		}
 	}
-	byNewest := func(x, y *state.ThreadSummary) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) }
 	for _, p := range a.projects() {
 		e := p.env
 		pkey := p.key()
@@ -348,7 +357,23 @@ func (a *App) buildSidebar(now time.Time) {
 			addStaying(slices.Concat(working, open, settled, archived))
 			continue
 		}
+		members := map[string][]*state.ThreadSummary{}
+		working = takeGrouped(working, members, now)
+		open = takeGrouped(open, members, now)
 		group("working", workingHeading, working, false, func() { add(working) })
+		for _, list := range sortedGroups(members) {
+			g, _ := e.groupNamed(list[0].Group.ID) // also by its threads that stand elsewhere
+			gkey := threadGroupKey(e, p.ID, g.ID)
+			groups[gkey] = groupStats{count: len(list), urgent: a.mostUrgent(e, list)}
+			rows = append(rows, sideRow{kind: threadGroupRow, key: "tgrp|" + gkey, env: e, id: p.ID, group: gkey, groupID: g.ID, label: g.Name, color: g.Color()})
+			shown := list
+			if slices.Contains(a.prefs.Sidebar.ClosedGroups, gkey) {
+				shown = slices.DeleteFunc(slices.Clone(list), func(th *state.ThreadSummary) bool { return !a.staysShown(e, *th) })
+			}
+			for _, th := range shown {
+				rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", e.ID(), th.ID), env: e, id: th.ID, groupID: g.ID, color: g.Color()})
+			}
+		}
 		long("more", open)
 		group("settled", settledHeading, settled, true, func() { long("more-settled", settled) })
 		add(archived)
@@ -368,6 +393,7 @@ func (a *App) buildSidebar(now time.Time) {
 		sort:        a.prefs.Sidebar.Sort,
 		collapsed:   slices.Clone(a.prefs.Sidebar.Collapsed),
 		order:       slices.Clone(a.prefs.Sidebar.Order),
+		closed:      slices.Clone(a.prefs.Sidebar.ClosedGroups),
 		groupRev:    a.groupCollapseRev,
 		nextWake:    nextWake,
 		rows:        rows,
@@ -392,8 +418,16 @@ func (a *App) sideRow(r sideRow) {
 		a.threadGroup(r)
 	case moreRow:
 		a.showMore(r.group)
+	case threadGroupRow:
+		a.threadGroupHeader(r)
 	case threadItem:
-		a.threadRow(r.env, r.id)
+		if r.groupID == "" {
+			a.threadRow(r.env, r.id)
+			return
+		}
+		// A line in the group's color ties its threads to the heading.
+		ui.Column().Style(style.Margin(0, 0, 0, 15), style.Padding(0, 0, 0, 5), style.BorderWidth(0, 0, 0, 2), style.BorderColor(groupColor(r.color).Alpha(0.45))).
+			Children(func() { a.threadRow(r.env, r.id) })
 	}
 }
 

@@ -69,6 +69,17 @@ func (s *Shell) upsertThread(t ThreadSummary) {
 	s.Threads = append(s.Threads, t)
 }
 
+// Add holds a thread asked for on its own, such as an archived one, which the
+// server leaves out of the list.
+func (s *Shell) Add(t ThreadSummary) {
+	if s.threadIndex(t.ID) >= 0 {
+		return
+	}
+	s.upsertThread(t)
+	s.markParents()
+	s.Rev++
+}
+
 func (s *Shell) deleteThread(id string) {
 	i := s.threadIndex(id)
 	if i < 0 {

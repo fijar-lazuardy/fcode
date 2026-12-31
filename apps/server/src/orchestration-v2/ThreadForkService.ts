@@ -109,6 +109,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // A skip is about work done in the source thread.
         teamSkips: _teamSkips,
         agentTeamId,
+        // A fork starts ungrouped; the user groups threads.
+        group: _group,
         ...inherited
       } = input.sourceProjection.thread;
       const forkedTeamBrief =

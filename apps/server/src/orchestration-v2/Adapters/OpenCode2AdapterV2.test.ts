@@ -94,11 +94,12 @@ const event = (
 });
 const durable = { durable: { aggregateID: SESSION, seq: 1, version: 1 } };
 
+const othersMcpRule = { action: "t3u-*", resource: "*", effect: "deny" };
 const mcpRules = [
   { action: "t3-code-*", resource: "*", effect: "deny" },
   { action: "t3-code-thread_opencode2-adapter_*", resource: "*", effect: "allow" },
 ];
-const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];
+const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, othersMcpRule, ...mcpRules];
 const TITLE = "Prime check";
 const sessionInfo = (overrides: Record<string, unknown> = {}) => ({
   id: SESSION,
@@ -290,6 +291,7 @@ const supervisedRules = [
   { action: "shell", resource: "*", effect: "ask" },
   { action: "edit", resource: "*", effect: "ask" },
   { action: "external_directory", resource: "*", effect: "ask" },
+  othersMcpRule,
   ...buildPaths,
   ...mcpRules,
 ];
@@ -924,7 +926,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       });
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(started);
-      assert.equal((yield* Fiber.join(terminal))?.status, "interrupted");
+      assert.include(yield* Fiber.join(terminal), { status: "interrupted", promptDropped: true });
       assert.lengthOf(prompts, 0);
     }),
   );
@@ -1596,7 +1598,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         reply("session.update", null),
         out("session.update", {
           sessionID: CHILD,
-          permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+          permissions: [...supervisedRules.slice(0, 4), ...mcpRules],
         }),
         reply("session.update", null),
         out("session.prompt", { sessionID: SESSION, text: "<any>" }),
@@ -1793,7 +1795,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         Stream.tap((event) =>
           Effect.gen(function* () {
             if (event.type === "subagent.updated") {
-              callsById.set(event.subagent.nativeTaskRef?.nativeId ?? "", {
+              callsById.set(event.subagent.nativeTaskRef?.nativeId?.split(":").at(-1) ?? "", {
                 status: event.subagent.status,
                 result: event.subagent.result,
               });
@@ -3041,6 +3043,37 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("ends a turn on Stop when OpenCode dropped it without an event", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+        promptAccepted,
+        event("session.execution.started", { sessionID: SESSION }),
+        out("session.interrupt", { sessionID: SESSION }),
+        reply("session.interrupt", { interrupted: false }),
+        out("session.active"),
+        reply("session.active", { data: {} }),
+        out("session.active"),
+        reply("session.active", { data: {} }),
+        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+        promptAccepted,
+        event("session.execution.started", { sessionID: SESSION }),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ]);
+      const ended = yield* terminals(runtime, 2);
+      yield* runtime.startTurn(turnInput(thread));
+      yield* runtime.interruptTurn({
+        providerThread: thread,
+        providerTurnId: yield* providerTurnId,
+      });
+      yield* runtime.startTurn(secondTurn(thread));
+      assert.deepEqual(
+        (yield* Fiber.join(ended)).map((terminal) => terminal.status),
+        ["interrupted", "completed"],
+      );
+    }),
+  );
+
   it.effect("gives a resumed session T3's rules when it was made with others", () =>
     Effect.gen(function* () {
       const runtime = yield* openCode2ReplayRuntimeWithInstructions([
@@ -3388,9 +3421,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           out("session.update", {
             sessionID: SESSION,
             permissions: [
-              ...supervisedRules.slice(0, 3),
+              ...supervisedRules.slice(0, 4),
               { action: "shell", resource: "echo *", effect: "allow" },
-              ...supervisedRules.slice(3),
+              ...supervisedRules.slice(4),
             ],
           }),
           reply("session.update", null),
@@ -3813,6 +3846,83 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         message: { ...turnInput(thread).message, text: "/noop" },
       });
       assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a row per call when turns repeat a model's call ID", () =>
+    Effect.gen(function* () {
+      const call = { sessionID: SESSION, assistantMessageID: "msg_tool", id: "shell:0" };
+      const turnEvents: ReadonlyArray<ProviderReplayEntry> = [
+        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+        promptAccepted,
+        event("session.execution.started", { sessionID: SESSION }),
+        event("session.tool.input.started", { ...call, name: "shell" }),
+        event("session.tool.success", { ...call, content: [] }),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ];
+      const { runtime, thread } = yield* resumed([...turnEvents, ...turnEvents]);
+      const rows = new Set<string>();
+      const firstEnded = yield* Deferred.make<void>();
+      let turns = 0;
+      const drained = yield* runtime.events.pipe(
+        Stream.takeUntil((event) => {
+          if (
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId?.endsWith(call.id) === true
+          ) {
+            rows.add(event.turnItem.id);
+          }
+          return event.type === "turn.terminal" && ++turns === 2;
+        }),
+        Stream.tap((event) =>
+          event.type === "turn.terminal" ? Deferred.succeed(firstEnded, undefined) : Effect.void,
+        ),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      yield* runtime.startTurn(turnInput(thread));
+      yield* Deferred.await(firstEnded);
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        runId: RunId.make("run:opencode2-adapter:2"),
+        runOrdinal: 2,
+        providerTurnOrdinal: 2,
+        attemptId: RunAttemptId.make("attempt:opencode2-adapter:2"),
+      });
+      yield* Fiber.join(drained);
+      assert.equal(rows.size, 2);
+    }),
+  );
+
+  it.effect("returns from a plugin command that waits on its own question", () =>
+    Effect.gen(function* () {
+      // The session.command reply is held until the question it asks is answered.
+      const { runtime, thread } = yield* resumed([
+        out("command.list", "<any>"),
+        reply("command.list", { location: { directory: WORK }, data: [{ name: "askwait" }] }),
+        out("message.list", { sessionID: SESSION, order: "desc", limit: "1" }),
+        reply("message.list", { data: [], cursor: {} }),
+        out("session.command", { sessionID: SESSION, name: "askwait", text: "" }),
+        event("session.execution.started", { sessionID: SESSION }),
+        event("form.created", { form: colorForm }),
+      ]);
+      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+      const started = yield* runtime
+        .startTurn({
+          ...turnInput(thread),
+          message: { ...turnInput(thread).message, text: "/askwait" },
+        })
+        .pipe(Effect.forkScoped);
+      assert.isDefined(yield* Fiber.join(requested));
+      const returned = yield* Fiber.join(started).pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("10 seconds");
+      assert.isTrue(
+        Option.isSome(yield* Fiber.join(returned)),
+        "startTurn must return once the command is admitted, or the answer queues behind it",
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -4872,7 +4982,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         yield* runtime.startTurn(turnInput(thread));
         const collected = yield* Fiber.join(events);
         const items = collected.flatMap((e) =>
-          e.type === "turn_item.updated" && e.turnItem.nativeItemRef?.nativeId === "call-image"
+          e.type === "turn_item.updated" &&
+          e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image")
             ? [e.turnItem]
             : [],
         );
@@ -5013,7 +5124,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           Stream.takeUntil(
             (e) =>
               e.type === "turn_item.updated" &&
-              e.turnItem.nativeItemRef?.nativeId === "call-image-gap" &&
+              e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image-gap") === true &&
               (source === "late-preview"
                 ? e.turnItem.type === "dynamic_tool" &&
                   toolOutputImages(e.turnItem.output).length > 0
@@ -5125,7 +5236,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         collected.some(
           (e) =>
             e.type === "turn_item.updated" &&
-            e.turnItem.nativeItemRef?.nativeId === "call-image-slow" &&
+            e.turnItem.nativeItemRef?.nativeId?.endsWith(":call-image-slow") &&
             e.turnItem.status === "completed",
         ),
       );
@@ -5199,8 +5310,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           collected.some(
             (e) =>
               e.type === "turn_item.updated" &&
-              e.turnItem.nativeItemRef?.nativeId ===
-                (owner === "root" ? tool.id : `${CHILD}:${tool.id}`) &&
+              e.turnItem.nativeItemRef?.nativeId?.endsWith(`:${tool.id}`) === true &&
               e.turnItem.status === "failed",
           ),
         );
@@ -5328,15 +5438,15 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.isFalse(
         items.some(
           (item) =>
-            item.type === "dynamic_tool" && item.nativeItemRef?.nativeId?.startsWith("call-todo-"),
+            item.type === "dynamic_tool" && item.nativeItemRef?.nativeId?.includes("call-todo-"),
         ),
       );
       assert.deepInclude(
-        items.find((item) => item.nativeItemRef?.nativeId === "call-denied"),
+        items.find((item) => item.nativeItemRef?.nativeId?.endsWith(":call-denied")),
         { type: "dynamic_tool", status: "failed" },
       );
       assert.deepInclude(
-        items.find((item) => item.nativeItemRef?.nativeId === "call-malformed"),
+        items.find((item) => item.nativeItemRef?.nativeId?.endsWith(":call-malformed")),
         { type: "dynamic_tool", status: "completed" },
       );
     }),
@@ -5901,6 +6011,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           sessionInfo({
             permissions: [
               { action: "*", resource: "*", effect: "allow" },
+              othersMcpRule,
               { action: "t3-code-*", resource: "*", effect: "deny" },
               { action: `${server}_*`, resource: "*", effect: "allow" },
             ],
@@ -7482,6 +7593,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           sessionID: FORK,
           permissions: [
             { action: "*", resource: "*", effect: "allow" },
+            othersMcpRule,
             { action: "t3-code-*", resource: "*", effect: "deny" },
             { action: "t3-code-thread_opencode2-adapter_fork_*", resource: "*", effect: "allow" },
           ],

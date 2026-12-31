@@ -64,6 +64,11 @@ func TestSpentWeekClosesTheSession(t *testing.T) {
 	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Remaining() != 96 {
 		t.Fatalf("session = %+v", got[0])
 	}
+	// Nor does a spent week that has reset since the server looked.
+	limits.Windows[0].ID, limits.Windows[0].ResetsAt = "seven_day", in(-time.Hour)
+	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Remaining() != 96 {
+		t.Fatalf("session after the week reset = %+v", got[0])
+	}
 }
 
 func TestAntigravityWindowsGroupByModelFamily(t *testing.T) {

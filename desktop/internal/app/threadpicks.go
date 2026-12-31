@@ -198,6 +198,9 @@ func (a *App) pickMenu(m *ui.Menu) {
 		act lotAction
 		ids []string
 	}
+	if a.groupSubmenu(m, a.pickedIDs()) {
+		m.Separator()
+	}
 	for _, en := range live(a, func() (out []entry) {
 		a.eachPickAction(func(act lotAction, ids []string) { out = append(out, entry{act, ids}) })
 		return out
@@ -218,6 +221,9 @@ func (a *App) pickMenu(m *ui.Menu) {
 }
 
 func (a *App) palettePicks(add func(id, title, detail, keywords string, run func()) *command.Item) {
+	if len(a.picks.ids) > 0 {
+		a.paletteGroups(a.pickedIDs(), "selected threads", add)
+	}
 	a.eachPickAction(func(act lotAction, ids []string) {
 		title := strings.ToLower(fmt.Sprintf(act.label, count(len(ids), "selected thread")))
 		add("picks|"+act.typ, strings.ToUpper(title[:1])+title[1:], "", "bulk all", func() {

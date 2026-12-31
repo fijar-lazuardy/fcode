@@ -70,7 +70,7 @@ const filesPane = 1
 // showPanelView turns the panel to a view, at its start.
 func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
 	gp.view = view
-	gp.selectedFile = ""
+	a.selectDiff(gp, "")
 	a.closeFile(gp)
 	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
 		a.loadTreeFolder(e, cwd, "")
@@ -93,7 +93,7 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 			return
 		}
 		gp.source = changesSources[i]
-		gp.selectedFile = ""
+		a.selectDiff(gp, "")
 		a.loadChangesSource(e, cwd)
 		a.changed()
 	})
@@ -278,7 +278,7 @@ func (a *App) syncChanges() {
 func (a *App) changesDiff(e *Env, gp *gitPanel) {
 	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
 		if fd == nil {
-			back := a.do(func() { gp.selectedFile = "" })
+			back := a.do(func() { a.selectDiff(gp, "") })
 			ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 				backButton("Back to files").OnClick(back)
 				ui.Text(live(a, func() string { return gp.selectedFile })).Style(fontSize(12), s.Grow(1), s.SingleLine(true))
@@ -294,7 +294,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
 			return
 		}
-		back := a.do(func() { gp.selectedFile = "" })
+		back := a.do(func() { a.selectDiff(gp, "") })
 		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 			backButton("Back to files").OnClick(back)
 			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {
@@ -304,7 +304,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
 		})
 		cutNotice(live(a, gp.cut), truncatedText)
-		a.fileDiffView(gp, fd)
+		a.fileDiffView(e, gp, fd)
 	})
 }
 
@@ -331,12 +331,14 @@ func cutNotice(shown func() bool, text string) {
 // highlighting in the file's language, old/new gutters, and unchanged runs
 // collapsed behind separators that expand in place. SetPatch highlights
 // each hunk on its own from its first line, as git colors it.
-func (a *App) fileDiffView(gp *gitPanel, fd *parsedFileDiff) {
+func (a *App) fileDiffView(e *Env, gp *gitPanel, fd *parsedFileDiff) {
 	st := a.diffViewerState(gp, fd)
 	if st == nil {
 		ui.Text("Could not render this diff").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 		return
 	}
+	a.selectLines(e, gp, fd, st)
+	a.diffNotes(e, gp, fd, st)
 	editor.DiffView(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 	followCodeFont(&st.Font, st.Refresh)
 }
@@ -359,13 +361,17 @@ func (a *App) diffViewerState(gp *gitPanel, fd *parsedFileDiff) *editor.DiffStat
 		}
 		return gp.diffViewer
 	}
-	gp.diffViewerFile = fd
+	gp.diffViewerFile, gp.diffIndex = fd, nil
+	gp.diffViewer.Annotations = nil
+	gp.diffViewer.SetExtraSelectedLines(nil)
+	gp.diffViewer.SetSelectedLines(editor.DiffLineRange{}, false)
 	patches, err := editor.ParsePatch(fd.RawDiff())
 	gp.diffUnreadable = err != nil || len(patches) == 0
 	if gp.diffUnreadable {
 		return nil
 	}
 	gp.diffViewer.SetPatch(patches[0])
+	gp.diffIndex = indexPatch(patches[0])
 	if st := gp.diffViewer; st.New != nil {
 		if lang := editor.LanguageForText(fd.Path(), st.New.String()); lang != nil {
 			st.New.SetLanguage(lang)

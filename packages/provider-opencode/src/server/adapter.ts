@@ -36,6 +36,7 @@ import {
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderSessionId,
+  mcpServerVariableRecord,
   type RuntimeRequestId,
   type ThreadId,
   settingsSecretLiteral,
@@ -311,6 +312,7 @@ interface ActiveOpenCodeTurn {
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
   nativeUserMessageId: string | null;
+  unsentRootPromptId: string | null;
   admissionMessageId: string | null;
   readonly priorWakePromptIds: Set<string>;
   priorWakeSettled: Deferred.Deferred<void> | null;
@@ -653,6 +655,20 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
 /** OpenCode has no OS sandbox; permission rules must enforce non-interactive policies too. */
 export function openCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  disabledSkills: ReadonlyArray<string> = [],
+): PermissionRuleset {
+  // Skills the user switched off; the last matching rule wins, so
+  // these follow every allow below.
+  const skillRules = disabledSkills.map((name) => ({
+    permission: "skill",
+    pattern: name,
+    action: "deny" as const,
+  }));
+  return [...openCodeRuntimePermissionRules(runtimePolicy), ...skillRules];
+}
+
+function openCodeRuntimePermissionRules(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
   const sandboxPolicy = recordValue(runtimePolicy, "sandboxPolicy");
   const sandboxType = recordString(sandboxPolicy, "type");
@@ -776,11 +792,10 @@ function permissionRuleEquals(
  * `previousParentRules` are the parent rules already written into `childRules`.
  */
 export function openCodeChildPermissionRules(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  parentRules: PermissionRuleset,
   childRules: PermissionRuleset,
   previousParentRules: PermissionRuleset = [],
 ): PermissionRuleset {
-  const parentRules = openCodePermissionRules(runtimePolicy);
   const inheritedRules = [
     ...parentRules.filter(
       (rule) => rule.permission === "external_directory" || rule.action === "deny",
@@ -1054,6 +1069,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
 
+  // The user's skill switches ride along, or a turn would drop them. Subagents
+  // get their root thread's.
+  const parentPermissionRules = Effect.fnUntraced(function* (
+    state: OpenCodeThreadState,
+    policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  ) {
+    let root = state;
+    while (root.parentSubagent !== null) root = root.parentSubagent.parentState;
+    const appThreadId = root.providerThread.appThreadId;
+    const tools = appThreadId === null ? undefined : (yield* mcpSessions.read(appThreadId))?.tools;
+    return openCodePermissionRules(policy, tools?.disabledSkills);
+  });
+
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
     driver: OPENCODE_PROVIDER,
@@ -1114,6 +1142,46 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 oauth: false,
               },
             }),
+          );
+        }
+        // A server T3 starts serves this session alone. An external one shares
+        // added servers with every client in the directory, including threads
+        // that switched them off, so it gets none, like T3's own. One that fails
+        // to register must not stop the session.
+        for (const server of connection.external ? [] : (mcpSession?.tools?.servers ?? [])) {
+          yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+            client.mcp.add({
+              name: server.name,
+              config:
+                server.transport.type === "stdio"
+                  ? {
+                      type: "local",
+                      command: [server.transport.command, ...server.transport.args],
+                      environment: mcpServerVariableRecord(server.transport.env),
+                    }
+                  : {
+                      type: "remote",
+                      url: server.transport.url,
+                      headers: mcpServerVariableRecord(server.transport.headers),
+                    },
+            }),
+          ).pipe(
+            Effect.flatMap((response) => {
+              const status = response.data?.[server.name]?.status;
+              return status === undefined || status === "connected"
+                ? Effect.void
+                : Effect.logWarning("OpenCode did not connect an MCP server.", {
+                    server: server.name,
+                    status,
+                  });
+            }),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not add an MCP server to OpenCode.", {
+                server: server.name,
+                errorTag: causeErrorTag(cause),
+                reasonCount: cause.reasons.length,
+              }),
+            ),
           );
         }
 
@@ -1280,6 +1348,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           turn: ActiveOpenCodeTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
+          promptDropped = false,
         ) => {
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
@@ -1289,6 +1358,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 : providerRef(turn.nativeUserMessageId, "weak"),
             status,
             completedAt,
+            ...(promptDropped ? { promptDropped: true as const } : {}),
             ...(completedAt === null
               ? {}
               : {
@@ -1562,8 +1632,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               () => client.session.get({ sessionID: childSessionId }),
             );
             const nativeChildSession = unwrapData("session.get", childSessionResponse);
+            const parentRules = yield* parentPermissionRules(state, turn.runtimePolicy);
             const childPermission = openCodeChildPermissionRules(
-              turn.runtimePolicy,
+              parentRules,
               nativeChildSession.permission ?? [],
             );
             yield* sdkCall(
@@ -1599,7 +1670,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               wake: null,
               lifecyclePermit: Semaphore.makeUnsafe(1),
               permission: childPermission,
-              inheritedPermission: openCodePermissionRules(turn.runtimePolicy),
+              inheritedPermission: parentRules,
             });
             yield* emitProviderEvent({
               type: "app_thread.created",
@@ -2317,7 +2388,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   ),
                 ).pipe(Effect.exit);
               }
-              yield* emitProviderTurn(state, turn, status, completedAt);
+              // OpenCode can save a submitted prompt after acknowledging Stop.
+              const promptDropped = status === "interrupted" && turn.unsentRootPromptId !== null;
+              yield* emitProviderTurn(state, turn, status, completedAt, promptDropped);
               const threadDisposition = terminal?.threadDisposition ?? "reusable";
               yield* updateProviderThread(state, {
                 status: turn.isRoot ? "active" : threadDisposition === "broken" ? "error" : "idle",
@@ -2387,6 +2460,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       runOrdinal: turn.runOrdinal,
                       status,
                       failure: null,
+                      ...(promptDropped ? { promptDropped: true as const } : {}),
                       threadDisposition,
                     },
               );
@@ -2533,6 +2607,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             providerTurn,
             nextItemOrdinal: 1,
             nativeUserMessageId: message.id,
+            unsentRootPromptId: null,
             admissionMessageId: null,
             priorWakePromptIds: new Set(),
             priorWakeSettled: null,
@@ -3392,14 +3467,14 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           state: OpenCodeThreadState,
           policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
         ) {
-          const parentRules = openCodePermissionRules(policy);
+          const parentRules = yield* parentPermissionRules(state, policy);
           const pending = [state];
           for (let target = pending.pop(); target !== undefined; target = pending.pop()) {
             const previous = target.permission;
             const permission =
               target.parentSubagent === null
                 ? parentRules
-                : openCodeChildPermissionRules(policy, previous, target.inheritedPermission);
+                : openCodeChildPermissionRules(parentRules, previous, target.inheritedPermission);
             if (
               permission.length !== previous.length ||
               !permission.every((rule, index) => permissionRuleEquals(rule, previous[index]!))
@@ -3542,6 +3617,16 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           abortController: AbortController,
           messageText: string,
         ) {
+          const sendIfLive =
+            <A>(send: (signal: AbortSignal) => Promise<A>) =>
+            async (signal: AbortSignal) => {
+              const requestSignal = AbortSignal.any([signal, abortController.signal]);
+              if (requestSignal.aborted || !turnIsLive(state, turn)) return;
+              if (turn.unsentRootPromptId === inputPayload.messageID) {
+                turn.unsentRootPromptId = null;
+              }
+              return send(requestSignal);
+            };
           const { variant, ...payloadWithoutVariant } = inputPayload;
           const selectedVariant = yield* OpenCodeRuntime.resolveOpenCodeVariant(
             client,
@@ -3556,16 +3641,16 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           };
           const match = messageText.trim().match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
           const command = match
-            ? (yield* OpenCodeRuntime.loadOpenCodeCommands(client).pipe(
+            ? (yield* OpenCodeRuntime.loadOpenCodeCommands(client, abortController.signal).pipe(
                 Effect.timeout("10 seconds"),
                 Effect.orElseSucceed(() => []),
               )).find((entry) => entry.name === match[1])
             : undefined;
           if (!command) {
-            return yield* sdkCall("session.promptAsync", payload, (signal) =>
-              client.session.promptAsync(payload, {
-                signal: AbortSignal.any([signal, abortController.signal]),
-              }),
+            return yield* sdkCall(
+              "session.promptAsync",
+              payload,
+              sendIfLive((signal) => client.session.promptAsync(payload, { signal })),
             ).pipe(Effect.asVoid);
           }
           const receipt = Deferred.makeUnsafe<void>();
@@ -3587,10 +3672,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             ...(payload.variant ? { variant: payload.variant } : {}),
             parts: payload.parts?.filter((part) => part.type === "file") ?? [],
           };
-          const request = yield* sdkCall("session.command", commandPayload, (signal) =>
-            client.session.command(commandPayload, {
-              signal: AbortSignal.any([signal, abortController.signal]),
-            }),
+          const request = yield* sdkCall(
+            "session.command",
+            commandPayload,
+            sendIfLive((signal) => client.session.command(commandPayload, { signal })),
           ).pipe(
             Effect.asVoid,
             // OpenCode answers only when generation ends; once admitted, the event stream owns the outcome.
@@ -3649,7 +3734,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   providerThread: threadInput.existingProviderThread,
                 });
               }
-              const permission = openCodePermissionRules(threadInput.runtimePolicy);
+              const disabledSkills =
+                (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
+              const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
                 client.session.create({ permission }),
@@ -3809,6 +3896,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,
+                unsentRootPromptId: isCompaction ? null : admissionMessageId,
                 admissionMessageId,
                 priorWakePromptIds: new Set(),
                 priorWakeSettled: null,
@@ -4373,10 +4461,16 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   return yield* protocolError(
                     "OpenCode did not preserve the requested rewind boundary.",
                   );
+                // The fork replaces the session, so it needs the skill rules too.
+                const appThreadId = rollbackInput.providerThread.appThreadId;
+                const disabledSkills =
+                  appThreadId === null
+                    ? []
+                    : ((yield* mcpSessions.read(appThreadId))?.tools?.disabledSkills ?? []);
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,
-                    permission: openCodePermissionRules(input.runtimePolicy),
+                    permission: openCodePermissionRules(input.runtimePolicy, disabledSkills),
                   }),
                 );
                 retainedThread = {

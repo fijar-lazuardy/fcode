@@ -231,6 +231,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issueLinkedThreads: Schema.optionalKey(Schema.Boolean),
   /** Keeps more than one account per standalone issue tracker; older servers keep one. */
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
+  /** Saves `mcpServers` and `disabledSkills` and gives them to agents. */
+  agentTools: Schema.optionalKey(Schema.Boolean),
+  /** Keeps a thread's `group` and takes `thread.group.set`. */
+  threadGroups: Schema.optionalKey(Schema.Boolean),
 });
 export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabilities.Type;
 

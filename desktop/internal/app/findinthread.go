@@ -108,6 +108,7 @@ func (a *App) shownText(it state.TurnItem) string {
 	}
 	source := it.Text
 	if it.Type == "user_message" {
+		_, source = state.SentComments(source, userRecords(it.Raw))
 		_, source = state.Citations(sentText(source)) // its quotes are not searched
 	}
 	t, ok := a.find.texts[it.ID]

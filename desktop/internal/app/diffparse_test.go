@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // parseUnifiedDiff must give the review comment exact file:line references:
@@ -128,5 +130,17 @@ func TestSortTreeFoldersFirst(t *testing.T) {
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order %v want %v", got, want)
+	}
+}
+
+func TestChangedLinesThatReadLikeHeaders(t *testing.T) {
+	f := parseUnifiedDiff("diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,3 +1,3 @@\n--- old note\n+++ new\n a\n-b\n+c\n")[0]
+	if f.Path() != "q.sql" || len(f.Lines) != 5 || f.Lines[0].Old != 1 || f.Lines[1].New != 1 || f.Lines[3].Old != 3 || f.Lines[4].New != 3 {
+		t.Fatalf("%+v", f)
+	}
+	// The viewer has to count them alike.
+	patches, err := editor.ParsePatch(f.RawDiff())
+	if err != nil || len(patches) != 1 || len(indexPatch(patches[0]).lines) != len(f.Lines) {
+		t.Fatalf("viewer: %v %+v", err, patches)
 	}
 }

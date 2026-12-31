@@ -35,37 +35,17 @@ type prDiff struct {
 type prFile struct {
 	patch      editor.FilePatch
 	adds, dels int
-	old, new   []prLine // by the viewer's line
-}
-
-// prLine is a line's numbers in the old and the new file, 0 where it is not.
-type prLine struct {
-	old, new int
-	text     string
+	old, new   []patchLine // by the viewer's line
 }
 
 func newPRFile(p editor.FilePatch) *prFile {
-	f := &prFile{patch: p}
-	for _, h := range p.Hunks {
-		o, n := h.OldStart, h.NewStart
-		for _, l := range h.Lines {
-			if l == "" {
-				continue
-			}
-			switch text := strings.TrimSuffix(l[1:], "\r"); l[0] {
-			case '\\':
-			case '-':
-				f.old = append(f.old, prLine{o, 0, text})
-				o, f.dels = o+1, f.dels+1
-			case '+':
-				f.new = append(f.new, prLine{0, n, text})
-				n, f.adds = n+1, f.adds+1
-			default:
-				f.old = append(f.old, prLine{o, n, text})
-				f.new = append(f.new, prLine{o, n, text})
-				o, n = o+1, n+1
-			}
-		}
+	x := indexPatch(p)
+	f := &prFile{patch: p, adds: x.adds, dels: x.dels}
+	for _, i := range x.old {
+		f.old = append(f.old, x.lines[i])
+	}
+	for _, i := range x.new {
+		f.new = append(f.new, x.lines[i])
 	}
 	return f
 }
@@ -91,11 +71,11 @@ func (f *prFile) change() string {
 
 // at finds a line of the file in the viewer.
 func (f *prFile) at(line int, side string) (editor.DiffSide, int, bool) {
-	in, lines, number := editor.DiffNew, f.new, func(l prLine) int { return l.new }
+	in, lines, number := editor.DiffNew, f.new, func(l patchLine) int { return l.new }
 	if side == "left" {
-		in, lines, number = editor.DiffOld, f.old, func(l prLine) int { return l.old }
+		in, lines, number = editor.DiffOld, f.old, func(l patchLine) int { return l.old }
 	}
-	i := slices.IndexFunc(lines, func(l prLine) bool { return line > 0 && number(l) == line })
+	i := slices.IndexFunc(lines, func(l patchLine) bool { return line > 0 && number(l) == line })
 	return in, i, i >= 0
 }
 
@@ -103,7 +83,7 @@ func (f *prFile) at(line int, side string) (editor.DiffSide, int, bool) {
 type lineDraft struct {
 	id            int
 	path, oldPath string
-	line          prLine
+	line          patchLine
 	side          string
 	sha           string // the commit it was written on
 	text          *ui.Signal[string]
@@ -525,7 +505,7 @@ func (a *App) prFileDiff(e *Env, pp *prPanel, projectID string, d func() *prDeta
 }
 
 // commentOnLine starts a comment on a line, unless there is one already.
-func (a *App) commentOnLine(pp *prPanel, f *prFile, line prLine, side string) {
+func (a *App) commentOnLine(pp *prPanel, f *prFile, line patchLine, side string) {
 	dr := pp.draft
 	for _, l := range dr.lines {
 		if l.path == f.path() && l.line == line && l.side == side {

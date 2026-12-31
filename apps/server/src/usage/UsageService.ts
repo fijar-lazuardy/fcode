@@ -45,6 +45,7 @@ import {
   usageTimestampFilter,
   UsageAggregator,
 } from "./usageAggregation.ts";
+import * as UsageThreadOwners from "./UsageThreadOwners.ts";
 import {
   createOverrideRateTable,
   isUnlistedModel,
@@ -195,6 +196,7 @@ export const make = Effect.gen(function* () {
       return id;
     });
   const hostname = yield* HostProcess.Hostname;
+  const threadOwners = yield* UsageThreadOwners.UsageThreadOwners;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
   const fileCache: ScanCache = new Map();
@@ -1016,6 +1018,19 @@ export const make = Effect.gen(function* () {
 
     const summaryPricing = pricing();
 
+    // Read after the transcripts, so a session that just started already has its thread.
+    const resolveThread =
+      input.threadBreakdown === true
+        ? yield* threadOwners.load.pipe(
+            Effect.catchTags({
+              UsageThreadOwnersReadError: (error) =>
+                Effect.logWarning("usage is returned without its thread breakdown", {
+                  cause: error,
+                }).pipe(Effect.as(undefined)),
+            }),
+          )
+        : undefined;
+
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -1027,6 +1042,7 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(resolveThread === undefined ? {} : { resolveThread }),
     });
 
     let resolvedAny = false;
@@ -1195,6 +1211,7 @@ export const make = Effect.gen(function* () {
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
       buckets: aggregated.buckets,
+      ...(aggregated.threads === undefined ? {} : { threads: aggregated.threads }),
       sources,
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
@@ -1233,6 +1250,7 @@ export const make = Effect.gen(function* () {
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,
+      input.threadBreakdown === true,
     ]);
 
   const readSummary = Effect.fn("UsageService.readSummary")(function* (

@@ -36,6 +36,8 @@ export interface RestoreCheckpointInput {
   readonly fallbackToHead?: boolean;
   /** Folders below `cwd` the restore leaves as they are, as in a capture. */
   readonly excludePaths?: ReadonlyArray<string>;
+  /** Called when the restore fails before changing any file or the index. */
+  readonly onUntouched?: () => void;
 }
 
 export interface DiffCheckpointsInput {

@@ -17,6 +17,8 @@ import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityPro
 const ERROR_STEP_TYPE = 17;
 // CORTEX_STEP_TYPE_PLANNER_RESPONSE: the model answered within this turn.
 const PLANNER_RESPONSE_STEP_TYPE = 15;
+// CORTEX_STEP_STATUS_DONE.
+const DONE_STEP_STATUS = 3;
 // The harness error text leads the payload; a Go stack trace follows it.
 const MAX_ERROR_PAYLOAD_BYTES = 16_384;
 // The Go harness's rendering of a Google API error, as the agent's api_errors.py reads it.
@@ -31,6 +33,9 @@ const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
 // history, so every later prompt to that session fails the same way.
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;
+// The harness refuses a history whose inline media outgrew its request budget, before any model
+// call. The media sits in the native history, so every later prompt fails the same way.
+const INLINE_MEDIA_BUDGET_EXCEEDED = /\bmediaresolve: request inline media budget exceeded\b/;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp:([^\s\]]+)/;
 const RESET_DELAY = /\bquotaResetDelay:((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]])/;
 // google.rpc.RetryInfo, which plain rate limits carry instead of a quota reset.
@@ -48,10 +53,18 @@ const GO_DURATION_UNIT_MS: Record<string, number> = {
   m: 60_000,
   h: 3_600_000,
 };
+// Go's HTTP client and Antigravity's stream reader write transport drops without an HTTP status.
+// Protobuf field tags (such as `0x32` = '2') can follow strings directly, so avoid `\b` at the end.
+const STREAM_IDLE_TIMEOUT = /\brequest failed: stream idle timeout\b/;
+const NETWORK_ISSUE_BANNER =
+  /There was a network issue connecting to the server, please try again\./;
+const TRANSPORT_ERROR_LINE =
+  /\b(?:stream reading error|request failed: (?:Post|Get) "https?:\/\/[^"\n]{1,512}"): [^\n]{0,256}(?:unexpected EOF|(?<![A-Za-z0-9_])EOF|connection reset by peer|broken pipe|network is unreachable|no such host|TLS handshake timeout|i\/o timeout|context deadline exceeded|connection refused|use of closed network connection)(?![A-Za-z_])/;
 const NATIVE_SESSION_ID = /^[\w-]+$/;
 
 interface LastStep {
   readonly type: number;
+  readonly status: number | null;
   readonly payload: Uint8Array | null;
   readonly reachedModel: boolean;
 }
@@ -93,9 +106,13 @@ const lastStepIndex = (database: NodeSqlite.DatabaseSync) => {
 const lastStepAfter =
   (index: number) =>
   (database: NodeSqlite.DatabaseSync): LastStep | undefined => {
+    const hasStatus =
+      database.prepare("SELECT 1 FROM pragma_table_info('steps') WHERE name = 'status'").get() !==
+      undefined;
     const row = database
       .prepare(
-        `SELECT step_type AS type, substr(step_payload, 1, ?) AS payload
+        `SELECT step_type AS type, ${hasStatus ? "status" : "NULL"} AS status,
+           substr(step_payload, 1, ?) AS payload
          FROM steps WHERE idx > ? ORDER BY idx DESC LIMIT 1`,
       )
       .get(MAX_ERROR_PAYLOAD_BYTES, index);
@@ -106,6 +123,7 @@ const lastStepAfter =
         .get(index, PLANNER_RESPONSE_STEP_TYPE) !== undefined;
     return {
       type: row.type,
+      status: typeof row.status === "number" ? row.status : null,
       payload: row.payload instanceof Uint8Array ? row.payload : null,
       reachedModel,
     };
@@ -175,7 +193,33 @@ function turnFailure(
       threadDisposition: "broken",
     };
   }
+  if (INLINE_MEDIA_BUDGET_EXCEEDED.test(text)) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        message:
+          "Antigravity's saved conversation holds more images, audio or video than it can send to the model. The next message starts a fresh Antigravity session with this thread's context.",
+        code: "INLINE_MEDIA_BUDGET_EXCEEDED",
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
   if (apiError === null) {
+    const streamIdleTimeout = STREAM_IDLE_TIMEOUT.test(text);
+    if (streamIdleTimeout || NETWORK_ISSUE_BANNER.test(text) || TRANSPORT_ERROR_LINE.test(text)) {
+      const failure = makeProviderFailure({
+        class: "transport_error",
+        message: streamIdleTimeout
+          ? "Antigravity timed out waiting for a response from the server. Retry this turn."
+          : "There was a network issue connecting to Antigravity. Retry this turn.",
+        code: streamIdleTimeout ? "STREAM_IDLE_TIMEOUT" : "NETWORK_ERROR",
+        retryable: true,
+      });
+      return step?.reachedModel === true
+        ? { failure, threadDisposition: "reusable", resumeWith: "continue" }
+        : reusable(failure);
+    }
     return reusable(
       makeProviderFailure({
         class: "provider_error",
@@ -271,7 +315,15 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
         )
       : undefined;
     // A retired prompt's check runs long after the error, so a relative delay has no anchor.
-    const now = options?.retired === true ? undefined : yield* DateTime.now;
-    return turnFailure(result.stopReason, step, now);
+    const retired = options?.retired === true;
+    const now = retired ? undefined : yield* DateTime.now;
+    const failure = turnFailure(result.stopReason, step, now);
+    // The reply finished but session/prompt never answered.
+    const finished =
+      retired &&
+      failure === undefined &&
+      step?.type === PLANNER_RESPONSE_STEP_TYPE &&
+      step.status === DONE_STEP_STATUS;
+    return finished ? ("completed" as const) : failure;
   });
 });

@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 // prPanel holds the pull request browser state for one project. It lists the
@@ -830,7 +829,7 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDe
 				ui.Column().Style(style.Gap(4)).Children(func() {
 					sectionLabel("Description")
 					ui.Column().Style(style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
-						markdown.View(body, &a.md)
+						a.markdownView(body, &a.md, nil)
 					})
 				})
 			})
@@ -994,7 +993,7 @@ func (a *App) prCommentRow(cm commentLine) {
 			}
 		})
 		if strings.TrimSpace(cm.body) != "" {
-			markdown.View(cm.body, &a.md)
+			a.markdownView(func() string { return cm.body }, &a.md, nil)
 		}
 	})
 }

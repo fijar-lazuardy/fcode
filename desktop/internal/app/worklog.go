@@ -954,7 +954,7 @@ func (a *App) workBlock(s func() workSection) {
 			OnClick(func() { copyText(s().text) })
 	})
 	part := func(text func() string) {
-		ui.Show(func() bool { return s().prose }, func() { markdown.View(text, &a.md).Style(breakLong(text)) }, func() {
+		ui.Show(func() bool { return s().prose }, func() { a.markdownView(text, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(text)) }) }, func() {
 			ui.Text(text).Style(breakLong(text), style.Font("monospace"), fontSize(11))
 		})
 	}

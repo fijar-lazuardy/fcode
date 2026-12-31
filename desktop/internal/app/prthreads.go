@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 // prThread is a review thread, on a line of the diff or on the whole pull
@@ -251,7 +250,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 					if cm.author != "" {
 						ui.Text(cm.author).Style(fontSize(11), style.FontWeight(600))
 					}
-					markdown.View(cm.body, &a.md)
+					a.markdownView(func() string { return cm.body }, &a.md, nil)
 				})
 			})
 			ui.Show(is(func(t *prThread) bool { return t.Next != "" }), func() {

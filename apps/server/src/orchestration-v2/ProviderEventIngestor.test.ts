@@ -1202,7 +1202,9 @@ layer("ProviderEventIngestorV2", (it) => {
           { key: "other-turn", responseCapability: { type: "live", providerSessionId } },
           { key: "approval", responseCapability: { type: "live", providerSessionId } },
           { key: "retained", responseCapability: { type: "live", providerSessionId } },
+          { key: "nested", responseCapability: { type: "live", providerSessionId } },
         ] as const;
+        const subagentNodeId = NodeId.make(`${threadId}:subagent`);
         const fixtures = specs.map((spec, ordinal) => {
           const nodeId = NodeId.make(`${threadId}:${spec.key}`);
           const resolved = spec.key === "answered";
@@ -1211,7 +1213,7 @@ layer("ProviderEventIngestorV2", (it) => {
             nodeId,
             providerTurnId: spec.key === "other-turn" ? otherTurnId : providerTurnId,
             nativeRequestRef: null,
-            kind: spec.key === "approval" ? "command" : "user_input",
+            kind: spec.key === "approval" || spec.key === "nested" ? "command" : "user_input",
             status: resolved ? "resolved" : "pending",
             responseCapability: spec.responseCapability,
             createdAt: now,
@@ -1221,9 +1223,12 @@ layer("ProviderEventIngestorV2", (it) => {
             id: nodeId,
             threadId,
             runId: null,
-            parentNodeId: null,
+            parentNodeId: spec.key === "nested" ? subagentNodeId : null,
             rootNodeId: nodeId,
-            kind: spec.key === "approval" ? "approval_request" : "user_input_request",
+            kind:
+              spec.key === "approval" || spec.key === "nested"
+                ? "approval_request"
+                : "user_input_request",
             status: resolved ? "completed" : "waiting",
             countsForRun: false,
             providerThreadId,
@@ -1249,7 +1254,7 @@ layer("ProviderEventIngestorV2", (it) => {
             startedAt: now,
             completedAt: resolved ? now : null,
             updatedAt: now,
-            ...(spec.key === "approval"
+            ...(spec.key === "approval" || spec.key === "nested"
               ? { type: "approval_request", requestId: request.id, requestKind: "command" }
               : {
                   type: "user_input_request",
@@ -1275,6 +1280,34 @@ layer("ProviderEventIngestorV2", (it) => {
             });
           }
         }
+        // A child's approval is the provider's to close, even after the child finishes.
+        seedEvents.push({
+          id: yield* idAllocator.allocate.event({ threadId }),
+          threadId,
+          occurredAt: now,
+          type: "subagent.updated",
+          payload: {
+            id: subagentNodeId,
+            threadId,
+            runId: null,
+            parentNodeId: NodeId.make(`${threadId}:root`),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver: CODEX_DRIVER,
+            providerInstanceId: modelSelection.instanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "Review",
+            title: null,
+            model: null,
+            status: "completed",
+            result: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
         yield* eventSink.write({ events: seedEvents });
         const retainedRuntimeRequestIds = [RuntimeRequestId.make(`${threadId}:retained`)];
         const input = {
@@ -1314,7 +1347,7 @@ layer("ProviderEventIngestorV2", (it) => {
         const stored = yield* ingestor.ingestNormalized(input);
         const projection = yield* projectionStore.getThreadProjection(threadId);
         for (const fixture of fixtures) {
-          const closed = fixture.key === "native" || fixture.key === "unavailable";
+          const closed = ["native", "unavailable", "approval"].includes(fixture.key);
           const request = projection.runtimeRequests.find(
             (item) => item.id === fixture.request.id,
           )!;
@@ -1335,12 +1368,13 @@ layer("ProviderEventIngestorV2", (it) => {
         }
         assert.equal(
           stored.filter((entry) => entry.event.type === "runtime-request.updated").length,
-          2,
+          3,
         );
         assert.deepEqual(
-          (yield* projectionStore.getPendingNativeUserInputs(
+          (yield* projectionStore.getPendingNativeRequests(
             threadId,
             providerTurnId,
+            [],
           )).runtimeRequests.map((request) => request.id),
           retainedRuntimeRequestIds,
         );
@@ -1351,7 +1385,7 @@ layer("ProviderEventIngestorV2", (it) => {
               entry.event.type === "runtime-request.updated" &&
               entry.event.payload.status === "cancelled",
           ).length,
-          2,
+          3,
         );
         const repeated = yield* ingestor.ingestNormalized(input);
         assert.isFalse(repeated.some((entry) => entry.event.type === "runtime-request.updated"));

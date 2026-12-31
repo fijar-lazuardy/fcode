@@ -239,7 +239,7 @@ func (a *App) notebookRow(r notebookRow) {
 		}
 		switch r.kind {
 		case "markdown":
-			markdown.View(r.text, &a.md)
+			a.markdownView(func() string { return r.text }, &a.md, nil)
 		case "code":
 			markdown.View(fenced(r.text, r.lang), &a.md)
 		case "image":

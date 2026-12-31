@@ -106,6 +106,7 @@ type App struct {
 	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
 	previewMD       markdown.Options // md, for the file in the panel, whose links start at its folder
 	diagrams        diagrams
+	maths           maths
 	pdfs            pdf.Engine
 	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
 	drafts          map[string]*ui.Signal[string] // by draft key, see draft
@@ -115,6 +116,9 @@ type App struct {
 	draftWrites     sync.WaitGroup
 	sendErr         string
 	sending         map[string]string // the text of each message on its way, by draft key
+	comments        map[string][]diffComment // comments on diff lines, by draft key
+	commentBox      string                   // the comment whose box is open under its line
+	staleComments   map[string]bool          // comments on lines the diff no longer has
 	responding      map[string]bool   // runtime request ids answered
 	stopping        map[string]bool   // run ids asked to stop
 	fileScripts     fileScripts
@@ -162,6 +166,7 @@ type App struct {
 	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
 	deleting        *ui.Signal[bool]            // the delete dialog is open
 	snoozing        snoozeForm
+	grouping        groupForm
 	showArchived    bool
 	picks           threadPicks
 	lots            int               // how many times an undo was offered for several threads
@@ -276,6 +281,8 @@ func New(opts Options) *App {
 		workspaces:      map[string]*workspaceChoice{},
 		attachments:     map[string][]attachment{},
 		sending:         map[string]string{},
+		comments:        map[string][]diffComment{},
+		staleComments:   map[string]bool{},
 		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
 		draftIssues:     map[string][]*issueDetail{},
@@ -286,6 +293,7 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
+		grouping:        groupForm{open: ui.NewSignal(false), name: ui.NewSignal("")},
 		lotUndos:        map[string]string{},
 		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
@@ -305,8 +313,8 @@ func New(opts Options) *App {
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
-		md.Math = func(tex string) { mathBlock(tex) }
-		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock}
+		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
+		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}
 		md.OnLink, md.CodeLink = a.openLink, a.codeLink
 	}
 	a.previewMD.OnLink = a.openPreviewLink
@@ -421,6 +429,7 @@ func (a *App) View() {
 	})
 	a.deleteDialog()
 	a.snoozeDialog()
+	a.groupDialog()
 	a.imageViewer()
 	a.commandPalette()
 }
@@ -538,6 +547,7 @@ func (a *App) choose(id string) {
 func (a *App) toggleChangesPanel(e *Env, cwd string) {
 	key := a.gitPanelKey(e)
 	if a.rightPanelOpen[key] {
+		a.closeCommentBox()
 		delete(a.rightPanelOpen, key)
 		return
 	}
@@ -632,6 +642,7 @@ func (a *App) leavePage() {
 	for id := range a.requestInputs {
 		a.forgetRequestInputs(id)
 	}
+	a.closeCommentBox()
 	a.rename.id = ""
 	a.sendErr = ""
 }

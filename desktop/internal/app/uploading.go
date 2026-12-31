@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
 // attachmentsOnly stands for the text of a message of files alone, as
@@ -22,8 +24,8 @@ func sentText(sent string) string {
 }
 
 // textToSend is a message as the server takes it.
-func textToSend(quotes []quote, text string, atts []attachment) string {
-	if text = withQuotes(quotes, text); text == "" && len(atts) > 0 {
+func textToSend(quotes []quote, comments []state.ReviewComment, text string, atts []attachment) string {
+	if text = withComments(comments, withQuotes(quotes, text)); text == "" && len(atts) > 0 {
 		return attachmentsOnly
 	}
 	return text

@@ -167,7 +167,7 @@ func (a *App) chooseBase(e *Env, gp *gitPanel, cwd, ref string) {
 		return
 	}
 	gp.baseRef, gp.resolvedBaseRef = ref, ""
-	gp.selectedFile = ""
+	a.selectDiff(gp, "")
 	gp.clearBranchDiff()
 	a.loadBranchDiffInto(e, gp, cwd)
 	a.changed()

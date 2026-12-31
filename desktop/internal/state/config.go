@@ -128,6 +128,14 @@ type Config struct {
 	ScriptKeys          []ScriptKey
 	ScratchRoot         string // where threads without a project work; "" for a server without them
 
+	MCPServers         map[string]MCPServer
+	DisabledSkills     []string
+	WorktreesDirectory string // where the server makes worktrees; "" for its default
+	AgentTools         bool   // the server has MCP servers and skill switches
+	WorktreesSetting   bool   // the server lets WorktreesDirectory be set
+	ThreadGroups       bool   // the server keeps a thread's group
+	Windows            bool   // the server runs on Windows, so its paths are
+
 	projectModels   map[string]projectModels
 	projectEntries  map[string]map[string]json.RawMessage // all a project's own settings, by project id
 	instances       map[string]instanceSettings
@@ -209,6 +217,9 @@ type configSettings struct {
 	DefaultProjectScripts    []Script                    `json:"defaultProjectScripts"`
 	ProjectScriptOverrides   map[string]json.RawMessage  `json:"projectScriptOverrides"`
 	SnoozePresets            *[]json.RawMessage          `json:"snoozePresets"`
+	MCPServers               map[string]MCPServer        `json:"mcpServers"`
+	DisabledSkills           []string                    `json:"disabledSkills"`
+	WorktreesDirectory       string                      `json:"worktreesDirectory"`
 	WorktreeCleanup          json.RawMessage             `json:"worktreeCleanup"`
 	StorageCleanup           struct {
 		CleanupRules
@@ -226,6 +237,7 @@ func (c *Config) applySettings(s configSettings) {
 	c.scripts, c.scriptOverrides = s.DefaultProjectScripts, s.ProjectScriptOverrides
 	c.snoozePresets, c.ThreadSettings = s.SnoozePresets, s.ThreadSettings
 	c.worktreeCleanup, c.storageCleanup, c.FileCleanup = s.WorktreeCleanup, s.StorageCleanup.CleanupRules, s.StorageCleanup.FileCleanup
+	c.MCPServers, c.DisabledSkills, c.WorktreesDirectory = s.MCPServers, s.DisabledSkills, s.WorktreesDirectory
 	c.SettingsSeq++
 	c.ProjectRuntimeModes = map[string]string{}
 	c.projectModels = map[string]projectModels{}
@@ -248,9 +260,15 @@ type configEvent struct {
 		ScratchRoot      string          `json:"scratchWorkspaceRoot"`
 		Environment      struct {
 			ServerVersion string `json:"serverVersion"`
-			Capabilities  struct {
-				SideChats  bool `json:"sideChats"`
-				ThreadStop bool `json:"threadStop"`
+			Platform      struct {
+				OS string `json:"os"`
+			} `json:"platform"`
+			Capabilities struct {
+				SideChats          bool `json:"sideChats"`
+				ThreadStop         bool `json:"threadStop"`
+				AgentTools         bool `json:"agentTools"`
+				WorktreesDirectory bool `json:"worktreesDirectory"`
+				ThreadGroups       bool `json:"threadGroups"`
 			} `json:"capabilities"`
 		} `json:"environment"`
 	} `json:"config"`
@@ -280,6 +298,10 @@ func (c *Config) Apply(raw json.RawMessage) error {
 		c.ServerVersion = ev.Config.Environment.ServerVersion
 		c.SideChats = ev.Config.Environment.Capabilities.SideChats
 		c.ThreadStop = ev.Config.Environment.Capabilities.ThreadStop
+		c.AgentTools = ev.Config.Environment.Capabilities.AgentTools
+		c.WorktreesSetting = ev.Config.Environment.Capabilities.WorktreesDirectory
+		c.ThreadGroups = ev.Config.Environment.Capabilities.ThreadGroups
+		c.Windows = ev.Config.Environment.Platform.OS == "windows"
 	case "providerStatuses":
 		providers := make([]Provider, 0, len(ev.Payload.Providers))
 		for _, raw := range ev.Payload.Providers {

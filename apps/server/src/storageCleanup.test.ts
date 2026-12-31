@@ -792,8 +792,19 @@ describe("checkpoint ref cleanup", () => {
         yield* command(repo, ["update-ref", retained.at(-1)!, "HEAD"]);
         yield* command(repo, ["pack-refs", "--all"]);
         yield* command(repo, ["worktree", "remove", worktree]);
+        const hookLog = `${repo}/.git/hook.log`;
+        yield* fs.makeDirectory(`${repo}/.git/hooks`, { recursive: true });
+        yield* fs.writeFileString(hookLog, "");
+        yield* fs.writeFileString(
+          `${repo}/.git/hooks/reference-transaction`,
+          `#!/bin/sh\ncat >> '${hookLog}'\n`,
+        );
+        yield* fs.chmod(`${repo}/.git/hooks/reference-transaction`, 0o755);
+        yield* command(repo, ["config", "core.hooksPath", `${repo}/.git/hooks`]);
         yield* service.runNow;
         expect(yield* listRefs()).toEqual(retained.sort());
+        // Deleting the refs must not run the repository's hooks.
+        expect(yield* fs.readFileString(hookLog)).toBe("");
         // A deleted thread's capture index goes with its refs; a live thread keeps its own.
         expect(yield* fs.exists(captureIndexOf(deleted.at(-1)!))).toBe(false);
         expect(yield* fs.exists(captureIndexOf(active.at(-1)!))).toBe(true);
@@ -3638,6 +3649,36 @@ describe("storage cleanup reports and local file policies", () => {
         yield* fs.writeFileString(`${worktree}/.git`, gitFile);
         expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "removed" });
         expect(fullStatusCalls()).toBe(0);
+      }),
+    ),
+  );
+  it.live("keeps a branch's paused merge or cherry-pick when git status is clean", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, repo, worktree, command } = yield* cleanupFixture();
+        yield* command(repo, ["commit", "--allow-empty", "-m", "topic"]);
+        yield* fs.writeFileString(`${worktree}/tracked.txt`, "local edit\n");
+        yield* command(worktree, ["merge", "--autostash", "--no-ff", "--no-commit", "main"]);
+        expect((yield* command(worktree, ["status", "--porcelain"])).stdout).toBe("");
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
+        yield* command(worktree, ["merge", "--abort"]);
+        expect(yield* fs.readFileString(`${worktree}/tracked.txt`)).toBe("local edit\n");
+        yield* command(worktree, ["checkout", "--", "tracked.txt"]);
+        // Picking a commit the branch already has stops with nothing to commit.
+        yield* Effect.flip(command(worktree, ["cherry-pick", "HEAD"]));
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
+      }),
+    ),
+  );
+  it.live("keeps a worktree whose branch ref was deleted", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, repo, command } = yield* cleanupFixture();
+        yield* command(repo, ["update-ref", "-d", "refs/heads/feature"]);
+        expect((yield* service.runNow).entries[0]).toMatchObject({
+          outcome: "kept",
+          reason: "Repository or branch changed",
+        });
       }),
     ),
   );

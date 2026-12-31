@@ -198,6 +198,8 @@ A project shows the icon picked for it on another client, or the favicon the ser
 
 ## Filter and act on several threads
 
+To keep related threads together, right-click a thread and choose **Group → New Group…**; this works on several selected threads and from Cmd/Ctrl+K too. A group shows inside its project under a colored heading that folds, with the number of threads and whether one needs you or is running. Right-click the heading to rename it, change its color or ungroup its threads, which includes archived ones. Pinned, snoozed, settled and archived threads stay where they are until they are active again. Groups are saved on the server, so your other devices see them; folding is kept on this device. A server without groups needs an update.
+
 The sidebar can narrow all projects and servers to threads that need you, are running, are unread, or have a pull request (also from Cmd/Ctrl+K). A thread you open stays visible even after reading it clears the filter, and archived threads stay excluded. Cmd/Ctrl+Shift+J jumps to the next thread that needs you.
 
 Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from Cmd/Ctrl+K and use Shift+arrows or Space—to pin, mark read or unread, settle, reopen, snooze, unsnooze, archive, unarchive, or delete several threads together across projects and servers. Most bulk actions offer a single **Undo** for the batch; if some threads fail, they stay selected with the reason. Escape clears the selection.
@@ -223,6 +225,10 @@ Pictures you sent, and those an agent shows from files on the server, open in a 
 A Mermaid code block, in a reply, a plan or a Markdown file, shows as its diagram once it is written to the end: flowcharts, sequence, state, class, entity and Gantt diagrams, pie charts and the other kinds of Mermaid 12. Click it to open it large, with the same zoom as a picture. **Show code** switches to its text, and **Copy** copies that. While the find bar has a match in a diagram, its code shows instead.
 
 A diagram that cannot be drawn shows its code and the reason. Links and pictures within a diagram are left out.
+
+## Math
+
+LaTeX between `$…$`, `$$…$$`, `\(…\)` or `\[…\]`, and in a `math` code block, is typeset once it is closed; code is left alone, and so is `$5 and $10`. Display math has a **Copy** button for its source, and selected text copies it too. A formula that cannot be typeset shows as written: one with an error, of more than 4,000 characters or over a second of work, or one using a package other than the common ones (chemistry's `mhchem` is not among them).
 
 ## What an agent shows you
 
@@ -296,9 +302,9 @@ Under **Settings → Notifications**, choose which of these events notify you. A
 
 ## Usage
 
-**Usage** in the sidebar has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. A model without a known price shows **No price**; give it one under `usagePriceOverrides` in the server's `settings.json`.
+**Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside fcode**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
 
-**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once.
+**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
 
 ## Measure memory
 

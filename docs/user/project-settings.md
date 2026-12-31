@@ -82,6 +82,11 @@ back. On mobile, both are in **Settings → Projects → Organize**.
 
 A project on several machines must have every machine connected to pin or archive it.
 
+## Worktree folder
+
+In the desktop app, **Settings → Worktrees → Folder** sets where a server makes new worktrees.
+Leave it empty for the server's own folder. Existing worktrees stay where they are.
+
 ## Worktree branch names
 
 In **Settings → Worktrees → Worktree branch naming**, choose a static prefix,

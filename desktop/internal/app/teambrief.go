@@ -316,7 +316,7 @@ func (a *App) briefText(key string, b state.TeamBrief) {
 	}
 	part("Plan", func() {
 		view := func(md string) {
-			markdown.View(func() string { return md }, &a.md).Style(breakLong(func() string { return md }))
+			a.markdownView(func() string { return md }, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(func() string { return md })) })
 		}
 		if !longPlan(b.Plan) {
 			view(b.Plan)

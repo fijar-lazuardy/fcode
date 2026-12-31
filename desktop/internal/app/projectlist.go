@@ -17,6 +17,8 @@ type sidebarPrefs struct {
 	Collapsed []string `json:"collapsed,omitempty"` // projects, by sideProject.key
 	Sort      string   `json:"sort,omitempty"`      // empty is by name
 	Order     []string `json:"order,omitempty"`     // of byHand, by sideProject.key
+	// ClosedGroups are the thread groups folded away, by threadGroupKey.
+	ClosedGroups []string `json:"closedGroups,omitempty"`
 }
 
 const (

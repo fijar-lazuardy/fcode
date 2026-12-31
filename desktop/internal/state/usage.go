@@ -164,7 +164,8 @@ func (l *UsageLimits) Credits() int {
 func (l *UsageLimits) DisplayWindows(driver string, now time.Time) []UsageWindow {
 	windows := slices.Clone(l.Windows)
 	if i := slices.IndexFunc(l.Windows, func(w UsageWindow) bool {
-		if w.UsedPercent < 100 {
+		// One past its reset no longer blocks anything.
+		if at, ok := w.resetTime(); w.UsedPercent < 100 || ok && !at.After(now) {
 			return false
 		}
 		return driver == "claudeAgent" && w.ID == "seven_day" || driver == "codex" && w.Kind == "weekly"

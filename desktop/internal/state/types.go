@@ -100,10 +100,11 @@ type ThreadSummary struct {
 	HasActionableProposedPlan bool                    `json:"hasActionableProposedPlan"`
 	PendingBackgroundTasks    []PendingBackgroundTask `json:"pendingBackgroundTasks"`
 
-	Lineage           Lineage   `json:"lineage"`
-	CreationSource    string    `json:"creationSource"`
-	DelegatedFrom     *struct{} `json:"delegatedFrom"`     // set on work another server handed to this one
-	ActivityRunStatus *string   `json:"activityRunStatus"` // set while a run is live, even behind a queued one
+	Lineage           Lineage      `json:"lineage"`
+	CreationSource    string       `json:"creationSource"`
+	Group             *ThreadGroup `json:"group"`
+	DelegatedFrom     *struct{}    `json:"delegatedFrom"`     // set on work another server handed to this one
+	ActivityRunStatus *string      `json:"activityRunStatus"` // set while a run is live, even behind a queued one
 
 	ChildNeedsUser bool `json:"-"` // a thread below this one waits on the user; kept by Shell
 }
