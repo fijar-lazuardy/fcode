@@ -1,12 +1,12 @@
 @font-face {
   font-family: Host;
-  src: url(../assets/fonts/host-grotesk.woff2) format("woff2");
+  src: url(fonts/host-grotesk.woff2) format("woff2");
   font-weight: 300 700;
   font-display: swap;
 }
 @font-face {
   font-family: GMono;
-  src: url(../assets/fonts/geist-mono.woff2) format("woff2");
+  src: url(fonts/geist-mono.woff2) format("woff2");
   font-weight: 400 500;
   font-display: swap;
 }
@@ -89,14 +89,6 @@ a {
   width: min(100% - 2.5rem, 73rem);
   margin-inline: auto;
 }
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .skip {
   position: absolute;
   left: -99rem;
@@ -116,7 +108,7 @@ h2 {
   text-wrap: balance;
 }
 h1 {
-  font-size: clamp(2.6rem, 6.4vw, 5rem);
+  font-size: clamp(3.1rem, 8.6vw, 6.75rem);
   letter-spacing: -0.042em;
   line-height: 1;
 }
@@ -156,15 +148,17 @@ em {
 }
 .brand {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  align-items: flex-end;
+  gap: 0.45rem;
   font-weight: 600;
-  font-size: 1.125rem;
-  letter-spacing: -0.02em;
+  font-size: 1.5rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
   text-decoration: none;
 }
 .brand svg {
-  width: 1.75rem;
+  width: 1.6rem;
+  margin-bottom: 0.12em;
 }
 .nav nav {
   display: flex;
@@ -216,15 +210,15 @@ em {
 
 [data-a="claude"] {
   --c: var(--claude);
-  --i: url(../assets/img/claude.svg);
+  --i: url(img/claude.svg);
 }
 [data-a="codex"] {
   --c: var(--codex);
-  --i: url(../assets/img/openai.svg);
+  --i: url(img/openai.svg);
 }
 [data-a="antigravity"] {
   --c: var(--antigravity);
-  --i: url(../assets/img/antigravity.png);
+  --i: url(img/antigravity.png);
 }
 .ic {
   flex: none;
@@ -547,15 +541,8 @@ option {
 .steps {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 3rem;
+  gap: 2.5rem 3rem;
   margin-top: 2.5rem;
-}
-/* Subgrid keeps the two command boxes level however the text wraps. */
-.steps > div {
-  display: grid;
-  grid-row: span 4;
-  grid-template-rows: subgrid;
-  align-content: start;
 }
 .steps p {
   color: var(--mute);
@@ -570,8 +557,7 @@ option {
 }
 .cmd pre {
   padding: 3.1rem 1.1rem 1.1rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-x: auto;
   line-height: 1.8;
 }
 .cmd button {
@@ -591,39 +577,6 @@ option {
 .cmd button:hover {
   background: var(--raise);
   color: var(--ink);
-}
-.steps .cmd + p {
-  margin-top: 1rem;
-}
-.steps p code {
-  white-space: nowrap;
-}
-.steps .downloads {
-  margin-top: 1rem;
-  font-size: 0.9375rem;
-}
-.downloads li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 1rem;
-}
-.downloads strong {
-  min-width: 4.5rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-.downloads a {
-  display: inline-block;
-  padding-block: 0.2rem;
-}
-.downloads p {
-  margin-top: 0.75rem;
-}
-.install .other {
-  margin-top: 2.5rem;
-  color: var(--mute);
-  font-size: 0.9375rem;
 }
 footer {
   border-top: 1px solid var(--line);
@@ -647,9 +600,6 @@ footer p {
   }
   .review .copy {
     order: -1;
-  }
-  .steps > div + div {
-    margin-top: 2.5rem;
   }
   .net {
     grid-template-columns: 1fr;
