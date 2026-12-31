@@ -547,6 +547,7 @@ func fcodeTheme(base *ui.Theme, p colorPalette) *ui.Theme {
 	if s.accentText.IsSet() {
 		t.AccentText = s.accentText
 	}
+	t.Font = uiFont
 	t.Radius = themeRadius
 	t.ScrollbarWidth = 6
 	return &t

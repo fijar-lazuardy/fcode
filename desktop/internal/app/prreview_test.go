@@ -218,6 +218,8 @@ func TestPullRequestLineCommentsAndSubmitReview(t *testing.T) {
 	}
 
 	// Submitting Request changes with line comments and empty body is allowed on GitHub.
+	h.tt.Scroll(ui.Point{X: 620, Y: 400}, 0, 400) // the buttons end the scrolling form
+	h.settle()
 	h.click("Request changes")
 	got := h.b.last("pullRequests.submitReview")
 	if got == nil || got["verdict"] != "request-changes" || got["body"] != "" || got["expectedHeadSha"] != "sha-2" {

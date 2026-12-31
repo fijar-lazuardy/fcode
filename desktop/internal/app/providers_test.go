@@ -32,7 +32,7 @@ func openProviders(t *testing.T, config string, threads ...state.ThreadSummary) 
 	h := newHarness(t, true, nil)
 	h.b.opts.OnConfig(json.RawMessage(config))
 	h.shell([]state.Project{project}, threads, 1)
-	h.resize(900, 1100)
+	h.resize(900, 1300)
 	h.openSettingsPage("Providers")
 	h.replySettings(providerSettingsNow)
 	return h

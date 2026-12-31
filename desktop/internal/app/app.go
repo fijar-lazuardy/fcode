@@ -397,6 +397,7 @@ func laterWithin[T any](a *App, limit time.Duration, fn func(ctx context.Context
 }
 
 func (a *App) View() {
+	registerFonts()
 	c := ui.Current()
 	a.refs.window = c
 	ui.Effect(func() {

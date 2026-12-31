@@ -29,6 +29,7 @@ cat "$goja/LICENSE_LUCENE" "$goja/internal/fast/LICENSE_V8" >>"$out/github.com_d
 add "Pele diagram renderer" scripts/pele-license.txt # written by mermaid.sh
 add "MathJax" scripts/mathjax-license.txt # written by mathjax.sh
 add "PDFium" scripts/pdfium-license.txt
+add "Host Grotesk" scripts/host-grotesk-license.txt
 
 cat >"$out/Lucide_icons.txt" <<'TEXT'
 ISC License
