@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds this fcode checkout and installs it as a systemd user service.
+# Builds this Lokal checkout and installs it as a systemd user service.
 # Rerun it after `git pull` to update: it rebuilds and restarts the service.
 #
 #   packaging/install.sh [--host <ip>] [--port <port>] [--skip-build]
@@ -7,7 +7,7 @@
 # --host defaults to the host in an already-installed unit, else this machine's
 # Tailscale IP, else it asks (Enter: 127.0.0.1).
 # --port defaults to the port in an already-installed unit, else 13780.
-# FCODE_NODE overrides the node binary the service runs (default: fnm's default
+# LOKAL_NODE overrides the node binary the service runs (default: fnm's default
 # alias, else the node on PATH).
 set -euo pipefail
 
@@ -31,19 +31,19 @@ done
 
 die() { echo "error: $*" >&2; exit 1; }
 
-node="${FCODE_NODE:-}"
+node="${LOKAL_NODE:-}"
 if [ -z "$node" ]; then
   fnm_default="${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin/node"
   if [ -x "$fnm_default" ]; then
     node="$fnm_default"
   else
-    node="$(command -v node)" || die "node not found; install Node $(cat "$repo/.node-version") or set FCODE_NODE"
+    node="$(command -v node)" || die "node not found; install Node $(cat "$repo/.node-version") or set LOKAL_NODE"
     node="$(readlink -f "$node")"
   fi
 fi
 want_major="$(cat "$repo/.node-version")"
 have_major="$("$node" -p 'process.versions.node.split(".")[0]')"
-[ "$have_major" = "$want_major" ] || die "$node is Node $have_major, fcode needs Node $want_major"
+[ "$have_major" = "$want_major" ] || die "$node is Node $have_major, Lokal needs Node $want_major"
 
 if [ "$build" = 1 ]; then
   # The build itself needs this node first on PATH, not whatever the shell has.
@@ -63,12 +63,15 @@ if [ "$build" = 1 ]; then
 fi
 [ -f "$repo/apps/server/dist/bin.mjs" ] || die "$repo/apps/server/dist/bin.mjs is missing; run without --skip-build"
 
-echo "==> Linking $bin_dir/fcode"
+echo "==> Linking $bin_dir/lokal"
 mkdir -p "$bin_dir"
+ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/lokal"
+# Temporary alias while scripts and users transition from `fcode`.
 ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/fcode"
 
-# Host choice, the unit, linger and the restart live in the CLI. It keeps an
-# installed unit's address and other settings unless a flag changes them.
+# Host choice, the unit, linger, legacy fcode.service takeover and the restart
+# live in the CLI. It keeps an installed unit's address and other settings
+# unless a flag changes them.
 args=(--node "$node" --yes)
 [ -z "$host" ] || args+=(--host "$host")
 [ -z "$port" ] || args+=(--port "$port")

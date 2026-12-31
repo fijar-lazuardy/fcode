@@ -941,7 +941,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
-    assert.notInclude(systemPrompt.append ?? "", "## fcode devices");
+    assert.notInclude(systemPrompt.append ?? "", "## Lokal devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
@@ -992,8 +992,8 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   });
 
   it("leaves the device block out without device access or without T3 tools", () => {
-    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## fcode devices");
-    assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## fcode devices");
+    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## Lokal devices");
+    assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## Lokal devices");
   });
 
   it("gives the agent feedback line only to a session with T3 tools", () => {

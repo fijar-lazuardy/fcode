@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs fcode from its GitHub releases, for the current user and without root.
+# Installs Lokal from its GitHub releases, for the current user and without root.
 # Published as the release's install.sh.
 #
 #   curl -fsSL <url>/install.sh | bash                            server
@@ -8,13 +8,13 @@
 #   ... | bash -s -- --uninstall | desktop --uninstall
 #
 # Options: --host <address>, --port <port>, --version <tag>, --yes (restart without asking),
-# --uninstall. Rerun it to update. FCODE_INSTALL_DIR moves the server files
-# (default ~/.local/share/fcode); FCODE_RELEASE_BASE_URL replaces the releases URL.
+# --uninstall. Rerun it to update. LOKAL_INSTALL_DIR moves the server files
+# (default ~/.local/share/lokal); LOKAL_RELEASE_BASE_URL replaces the releases URL.
 set -eu
 
 # The release workflow replaces this with its tag.
-release_tag='__FCODE_RELEASE_TAG__'
-releases='https://github.com/fijar-lazuardy/fcode/releases'
+release_tag='__LOKAL_RELEASE_TAG__'
+releases='https://github.com/fijar-lazuardy/lokal/releases'
 
 die() {
 	echo "error: $*" >&2
@@ -81,9 +81,9 @@ unpack() {
 	tar -xzf "$1" -C "$2"
 }
 
-# Restarting the service ends everything in it, and in its agents' scopes.
+# Restarting the service ends everything in it (lokal.service or legacy fcode.service), and in its agents' scopes.
 inside_service() {
-	grep -Eq '/fcode\.service(/|$)|/app-t3code-agents[^/]*\.slice/' /proc/self/cgroup 2>/dev/null
+	grep -Eq '/(lokal|fcode)\.service(/|$)|/app-t3code-agents[^/]*\.slice/' /proc/self/cgroup 2>/dev/null
 }
 
 # Runs a command with the terminal on stdin, which under `curl | bash` is the script.
@@ -103,16 +103,16 @@ check_path() {
 }
 
 install_server() {
-	fetch_asset "fcode-server-linux-$arch.tar.gz"
+	fetch_asset "lokal-server-linux-$arch.tar.gz"
 	mkdir -p "$root/versions"
 	staging=$(mktemp -d "$root/.staging.XXXXXX")
-	unpack "$work/fcode-server-linux-$arch.tar.gz" "$staging"
+	unpack "$work/lokal-server-linux-$arch.tar.gz" "$staging"
 	content=$staging
-	if [ ! -e "$content/fcode" ]; then
+	if [ ! -e "$content/lokal" ]; then
 		for entry in "$staging"/*; do content=$entry; done
 	fi
-	[ -x "$content/fcode" ] || die "the archive holds no fcode executable"
-	output=$("$content/fcode" --version </dev/null) || die "the downloaded fcode does not run here"
+	[ -x "$content/lokal" ] || die "the archive holds no lokal executable"
+	output=$("$content/lokal" --version </dev/null) || die "the downloaded lokal does not run here"
 	version=${output##* }
 	version=${version#v}
 	case "$version" in
@@ -125,15 +125,16 @@ install_server() {
 	pending=$destination
 	mv "$content" "$destination"
 
-	# The new fcode switches `current` and the link itself, and switches back if its server
-	# does not come up. From inside the service it finishes after this script has.
-	with_terminal "$destination/fcode" service install --activate "$@" ||
-		die "fcode $version was not set up"
+	# The new lokal switches `current` and the links itself (including temporary `fcode` alias),
+	# takes over any legacy fcode.service, and switches back if its server does not come up.
+	# From inside the service it finishes after this script has.
+	with_terminal "$destination/lokal" service install --activate "$@" ||
+		die "Lokal $version was not set up"
 	pending=
 
 	echo
-	check_path fcode
-	echo "Pair a client with: fcode pair"
+	check_path lokal
+	echo "Pair a client with: lokal pair"
 }
 
 # Removes an unpacked version that did not become the current one.
@@ -143,32 +144,35 @@ discard_pending() {
 }
 
 uninstall_server() {
-	[ -e "$root/current/fcode" ] || die "no fcode server installed by this script in $root"
+	[ -e "$root/current/lokal" ] || die "no Lokal server installed by this script in $root"
 	if inside_service; then
-		die "run this from a terminal outside fcode: it stops the server it is running in"
+		die "run this from a terminal outside Lokal: it stops the server it is running in"
 	fi
 	# A unit that runs another build, such as one from source, stays.
-	with_terminal "$root/current/fcode" service uninstall --only-under "$root" "$@" ||
+	with_terminal "$root/current/lokal" service uninstall --only-under "$root" "$@" ||
 		die "nothing was removed"
-	link=$bin_dir/fcode
-	if [ -L "$link" ]; then
-		# Resolved, since HOME or the install directory may be behind a link.
-		real_root=$(cd "$root" && pwd -P)
-		case "$(readlink -f "$link")" in
-		"$real_root"/*) rm -f "$link" ;;
-		esac
-	fi
+	real_root=$(cd "$root" && pwd -P)
+	# Also remove the temporary `fcode` alias if it points into this install.
+	for name in lokal fcode; do
+		link=$bin_dir/$name
+		if [ -L "$link" ]; then
+			# Resolved, since HOME or the install directory may be behind a link.
+			case "$(readlink -f "$link")" in
+			"$real_root"/*) rm -f "$link" ;;
+			esac
+		fi
+	done
 	rm -rf "$root/versions" "$root/current" "$root"/.staging.*
 	rmdir "$root" 2>/dev/null || true
-	echo "Uninstalled the fcode server. Its data in ~/.fcode is still there."
+	echo "Uninstalled the Lokal server. Its data in ~/.lokal is still there."
 }
 
 data_dirs() {
-	app_dir=$HOME/.local/share/fcode-desktop
+	app_dir=$HOME/.local/share/lokal-desktop
 	data_home=${XDG_DATA_HOME:-$HOME/.local/share}
-	# The window's app id is the executable's name, so the entry and icon are `fcode`.
-	entry=$data_home/applications/fcode.desktop
-	icon=$data_home/icons/hicolor/512x512/apps/fcode.png
+	# The window's app id is the executable's name, so the entry and icon are `lokal`.
+	entry=$data_home/applications/lokal.desktop
+	icon=$data_home/icons/hicolor/512x512/apps/lokal.png
 }
 
 refresh_caches() {
@@ -185,54 +189,55 @@ install_desktop() {
 	case "$app_dir" in
 	*[\"\$\`\\%]*) die "cannot install in $app_dir: a desktop entry cannot hold that path" ;;
 	esac
-	fetch_asset "fcode-desktop-linux-$arch.tar.gz"
+	fetch_asset "lokal-desktop-linux-$arch.tar.gz"
 	mkdir -p "$HOME/.local/share"
-	staging=$(mktemp -d "$HOME/.local/share/.fcode-desktop.XXXXXX")
-	unpack "$work/fcode-desktop-linux-$arch.tar.gz" "$staging"
-	[ -x "$staging/fcode" ] || die "the archive holds no fcode executable"
+	staging=$(mktemp -d "$HOME/.local/share/.lokal-desktop.XXXXXX")
+	unpack "$work/lokal-desktop-linux-$arch.tar.gz" "$staging"
+	[ -x "$staging/lokal" ] || die "the archive holds no lokal executable"
 	chmod 755 "$staging"
 	rm -rf "$app_dir"
 	mv "$staging" "$app_dir"
 
 	mkdir -p "$bin_dir" "$data_home/applications" "$(dirname "$icon")"
-	# `fcode` in ~/.local/bin is the server's.
-	ln -sfn "$app_dir/fcode" "$bin_dir/fcode-desktop"
-	[ ! -f "$app_dir/fcode.png" ] || cp "$app_dir/fcode.png" "$icon"
+	# `lokal` in ~/.local/bin is the server's.
+	ln -sfn "$app_dir/lokal" "$bin_dir/lokal-desktop"
+	[ ! -f "$app_dir/lokal.png" ] || cp "$app_dir/lokal.png" "$icon"
 	cat >"$entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=fcode
+Name=Lokal
 GenericName=Coding agent client
-Comment=Native client for an fcode server
-Exec="$app_dir/fcode" %u
-Icon=fcode
+Comment=Native client for a Lokal server
+Exec="$app_dir/lokal" %u
+Icon=lokal
 Terminal=false
 Categories=Development;
-StartupWMClass=fcode
-MimeType=x-scheme-handler/fcode;
+StartupWMClass=lokal
+MimeType=x-scheme-handler/lokal;x-scheme-handler/fcode;
 EOF
 	refresh_caches
 	if command -v xdg-mime >/dev/null 2>&1; then
-		xdg-mime default fcode.desktop x-scheme-handler/fcode 2>/dev/null || true
+		xdg-mime default lokal.desktop x-scheme-handler/lokal 2>/dev/null || true
+		xdg-mime default lokal.desktop x-scheme-handler/fcode 2>/dev/null || true
 	fi
 
-	echo "Installed fcode desktop. Open it from the applications menu, or run fcode-desktop."
+	echo "Installed Lokal desktop. Open it from the applications menu, or run lokal-desktop."
 	if command -v ldd >/dev/null 2>&1; then
-		missing=$(ldd "$app_dir/fcode" 2>/dev/null | awk '/not found/ { print $1 }')
+		missing=$(ldd "$app_dir/lokal" 2>/dev/null | awk '/not found/ { print $1 }')
 		if [ -n "$missing" ]; then
 			echo "It needs libraries that are not installed:" >&2
 			echo "$missing" >&2
 		fi
 	fi
 	echo "It needs GTK 4.14 or later."
-	check_path fcode-desktop
+	check_path lokal-desktop
 }
 
 uninstall_desktop() {
 	data_dirs
-	[ -d "$app_dir" ] || die "fcode desktop is not installed in $app_dir"
-	link=$bin_dir/fcode-desktop
-	if [ -L "$link" ] && [ "$(readlink "$link")" = "$app_dir/fcode" ]; then
+	[ -d "$app_dir" ] || die "Lokal desktop is not installed in $app_dir"
+	link=$bin_dir/lokal-desktop
+	if [ -L "$link" ] && [ "$(readlink "$link")" = "$app_dir/lokal" ]; then
 		rm -f "$link"
 	fi
 	if [ -f "$entry" ] && grep -qF "$app_dir/" "$entry"; then
@@ -240,7 +245,7 @@ uninstall_desktop() {
 	fi
 	rm -rf "$app_dir"
 	refresh_caches
-	echo "Uninstalled fcode desktop. Its settings and paired servers are still there."
+	echo "Uninstalled Lokal desktop. Its settings and paired servers are still there."
 }
 
 main() {
@@ -278,19 +283,19 @@ main() {
 
 	case "$(uname -s)" in
 	Linux) ;;
-	Darwin) die "on macOS, download the .zip of fcode desktop from $releases/latest" ;;
+	Darwin) die "on macOS, download the .zip of Lokal desktop from $releases/latest" ;;
 	*) die "this script installs on Linux only; see $releases/latest" ;;
 	esac
-	[ "$(id -u)" != 0 ] || die "run this as the user who will use fcode, not as root"
+	[ "$(id -u)" != 0 ] || die "run this as the user who will use Lokal, not as root"
 	[ -n "${HOME:-}" ] || die "HOME is not set"
 	bin_dir=$HOME/.local/bin
-	root=${FCODE_INSTALL_DIR:-$HOME/.local/share/fcode}
+	root=${LOKAL_INSTALL_DIR:-$HOME/.local/share/lokal}
 	while [ "${root%/}" != "$root" ]; do root=${root%/}; done
 	case "$root" in
 	/*) ;;
-	*) die "FCODE_INSTALL_DIR must be an absolute path below /" ;;
+	*) die "LOKAL_INSTALL_DIR must be an absolute path below /" ;;
 	esac
-	releases=${FCODE_RELEASE_BASE_URL:-$releases}
+	releases=${LOKAL_RELEASE_BASE_URL:-$releases}
 	releases=${releases%/}
 
 	if [ "$uninstall" = 1 ]; then
@@ -307,12 +312,12 @@ main() {
 	case "$(uname -m)" in
 	x86_64 | amd64) arch=x64 ;;
 	aarch64 | arm64) arch=arm64 ;;
-	*) die "fcode has no build for $(uname -m)" ;;
+	*) die "Lokal has no build for $(uname -m)" ;;
 	esac
 	for loader in /lib/ld-musl-*; do
 		# Some glibc systems carry the musl loader too, so ask libc as well.
 		if [ -e "$loader" ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
-			die "fcode needs glibc; this system uses musl (such as Alpine)"
+			die "Lokal needs glibc; this system uses musl (such as Alpine)"
 		fi
 	done
 

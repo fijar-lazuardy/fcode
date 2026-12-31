@@ -8,7 +8,8 @@
     "directory": "apps/server"
   },
   "bin": {
-    "fcode": "./dist/bin.mjs"
+    "fcode": "./dist/bin.mjs",
+    "lokal": "./dist/bin.mjs"
   },
   "files": [
     "dist"

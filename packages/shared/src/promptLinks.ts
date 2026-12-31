@@ -107,15 +107,15 @@ export type PromptLinkError =
 function englishPromptLinkError(error: PromptLinkError): string {
   switch (error) {
     case "prompt-too-long":
-      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so fcode did not open it.`;
+      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so Lokal did not open it.`;
     case "prompt-only-hidden":
-      return "This prompt had only hidden characters, so it may be malicious. fcode did not open it.";
+      return "This prompt had only hidden characters, so it may be malicious. Lokal did not open it.";
     case "unreadable-pull-request":
-      return "This link names a pull request fcode cannot read.";
+      return "This link names a pull request Lokal cannot read.";
     case "missing-prompt":
       return "This link has no prompt.";
     case "unreadable-repository":
-      return "This link names a repository fcode cannot read.";
+      return "This link names a repository Lokal cannot read.";
   }
 }
 
@@ -190,7 +190,7 @@ export function buildNewThreadLink(input: {
   readonly provider?: string | null;
   readonly model?: string | null;
 }): string {
-  const url = new URL("fcode://new");
+  const url = new URL("lokal://new");
   url.searchParams.set("prompt", input.prompt);
   if (input.repository) {
     url.searchParams.set("repo", `${input.repository.owner}/${input.repository.name}`);
@@ -200,7 +200,7 @@ export function buildNewThreadLink(input: {
   return url.toString();
 }
 
-const APP_SCHEME = /^(?:fcode|t3code)(?:-[a-z]+)?:$/;
+const APP_SCHEME = /^(?:lokal|fcode|t3code)(?:-[a-z]+)?:$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(value: string): string | null {
@@ -213,7 +213,7 @@ export function promptLinkAppPath(value: string): string | null {
   return thread ? `/${thread[1]}/${thread[2]}${url.search}` : null;
 }
 
-export function promptLinkDeepLink(appPath: string, scheme = "fcode"): string {
+export function promptLinkDeepLink(appPath: string, scheme = "lokal"): string {
   const url = new URL(appPath, "https://app.invalid");
   const host = url.pathname === "/new" ? "new" : `threads${url.pathname}`;
   return `${scheme}://${host}${url.search}`;

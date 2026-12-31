@@ -116,32 +116,37 @@ describe("link round trips", () => {
     const path = promptLinkAppPath(link);
     expect(path).toBe("/env-1/mcp%3A1");
     const deepLink = promptLinkDeepLink(path!);
-    expect(deepLink).toBe("fcode://threads/env-1/mcp%3A1");
+    expect(deepLink).toBe("lokal://threads/env-1/mcp%3A1");
     expect(promptLinkAppPath(deepLink)).toBe(path);
   });
 
   it("maps app scheme links to in-app paths, and nothing else", () => {
+    expect(promptLinkAppPath("lokal://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath("lokal-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    expect(promptLinkAppPath("lokal-preview://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    // Links copied from older builds still open.
     expect(promptLinkAppPath("fcode://new?prompt=hi")).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("fcode-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
-    // Links copied from older builds still open.
+    expect(promptLinkAppPath("fcode-preview://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("t3code://new?prompt=hi")).toBe("/new?prompt=hi");
-    expect(promptLinkAppPath("fcode://threads/env-1/thread-1?prompt=go")).toBe(
+    expect(promptLinkAppPath("t3code-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    expect(promptLinkAppPath("lokal://threads/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
-    expect(promptLinkAppPath("fcode://threads/env-1")).toBeNull();
+    expect(promptLinkAppPath("lokal://threads/env-1")).toBeNull();
     // T3's web links are plain web links.
     expect(promptLinkAppPath("https://app.t3.codes/threads/env-1/thread-1")).toBeNull();
     expect(promptLinkAppPath("https://app.t3.codes/new?prompt=hi")).toBeNull();
     expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
-    expect(promptLinkAppPath("fcode://app/index.html")).toBeNull();
+    expect(promptLinkAppPath("lokal://app/index.html")).toBeNull();
   });
 
   it("maps links in browsers without URL.canParse, such as Safari before 17", () => {
     const canParse = URL.canParse;
     Reflect.deleteProperty(URL, "canParse");
     try {
-      expect(promptLinkAppPath("fcode://new?prompt=hi")).toBe("/new?prompt=hi");
-      expect(promptLinkAppPath("fcode://")).toBeNull();
+      expect(promptLinkAppPath("lokal://new?prompt=hi")).toBe("/new?prompt=hi");
+      expect(promptLinkAppPath("lokal://")).toBeNull();
       expect(promptLinkAppPath("not a url")).toBeNull();
     } finally {
       URL.canParse = canParse;

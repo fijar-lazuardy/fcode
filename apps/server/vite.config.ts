@@ -33,7 +33,7 @@ if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
 }
 
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
-// "bundle" emits the embedded CLI. "1" builds dist-exe/fcode from the bootstrap.
+// "bundle" emits the embedded CLI. "1" builds dist-exe/lokal from the bootstrap.
 // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
 // "bootstrap" stops at bin.mjs for scripts/cli.ts to inject (linux-arm64).
 const packMode = process.env.T3CODE_PACK_EXE;
@@ -121,7 +121,7 @@ export default mergeConfig(
       ...(packMode === "1"
         ? {
             exe: {
-              fileName: "fcode",
+              fileName: "lokal",
               outDir: "dist-exe",
               ...(packExecutableTargets ? { targets: packExecutableTargets } : {}),
               // Node SEA useCodeCache breaks import(), which the server needs.
@@ -149,7 +149,7 @@ export default mergeConfig(
       define: {
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
-        // fcode bakes in no T3 Connect, Clerk, or relay-tracing endpoints.
+        // Lokal bakes in no T3 Connect, Clerk, or relay-tracing endpoints.
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(""),
         __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(""),
         __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(""),

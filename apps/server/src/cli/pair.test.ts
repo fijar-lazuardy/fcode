@@ -52,7 +52,7 @@ const baseState = {
 } as const satisfies PersistedServerRuntimeState;
 
 describe("pair tailscale local target", () => {
-  // fcode has no web client, so nothing listens at a dev server's recorded dev URL.
+  // Lokal has no web client, so nothing listens at a dev server's recorded dev URL.
   it("proxies the server's own port, even for dev servers", () => {
     expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://localhost:5733/" })).toEqual(
       { localPort: 3_773 },
@@ -306,7 +306,7 @@ describe("t3 pair", () => {
           readonly scopes: ReadonlyArray<string>;
         }>;
         assert.equal(credentials.length, 1);
-        assert.equal(credentials[0]?.label, "fcode pair");
+        assert.equal(credentials[0]?.label, "lokal pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -399,11 +399,11 @@ describe("t3 pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running fcode server found.");
+        assert.include(rendered, "No running Lokal server found.");
         const { command } = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
         assert.include(rendered, `\`${command}\``);
-        assert.include(rendered, "`systemctl --user start fcode`");
-        // fcode has no T3 Connect, so the error must not suggest it.
+        assert.include(rendered, "`systemctl --user start Lokal`");
+        // Lokal has no T3 Connect, so the error must not suggest it.
         assert.notInclude(rendered, "connect");
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -440,7 +440,7 @@ describe("t3 pair", () => {
           ),
         );
 
-        assert.include(String(error), "No running fcode server found.");
+        assert.include(String(error), "No running Lokal server found.");
         assert.notInclude(String(error), sharedHome);
         assert.deepEqual(NodeFS.readdirSync(NodePath.join(sharedHome, "userdata")), [
           "server-runtime.json",
@@ -872,7 +872,7 @@ describe("auth scope options", () => {
       if (!CliError.isCliError(error) || error._tag !== "ShowHelp") {
         assert.fail(`Expected ShowHelp, got ${String(error)}`);
       }
-      assert.deepEqual(error.commandPath, ["fcode", ...command]);
+      assert.deepEqual(error.commandPath, ["lokal", ...command]);
       const scopeError = error.errors[0];
       if (scopeError?._tag !== "InvalidValue") {
         assert.fail(`Expected InvalidValue, got ${String(scopeError?._tag)}`);

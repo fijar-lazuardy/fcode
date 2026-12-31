@@ -57,7 +57,7 @@ it("feedback subjects name every listed t3 command", () => {
 
 const hidden = (tool: string) =>
   new McpBridge.AcpMcpBridgeError({
-    message: "fcode MCP tools/call failed.",
+    message: "Lokal MCP tools/call failed.",
     rpcError: { code: -32602, message: `Tool '${tool}' not found` },
   });
 
@@ -111,9 +111,9 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
           Effect.fail(
             new McpBridge.AcpMcpBridgeError({ message: "fetch failed: connection refused" }),
           ),
-        stderr: `Could not reach the fcode server at ${runtimeState.origin}.`,
+        stderr: `Could not reach the Lokal server at ${runtimeState.origin}.`,
       },
-      { args: submit, running: false, stderr: "No running fcode server uses" },
+      { args: submit, running: false, stderr: "No running Lokal server uses" },
     ];
     for (const { args, running, call, stderr } of cases) {
       yield* running === false

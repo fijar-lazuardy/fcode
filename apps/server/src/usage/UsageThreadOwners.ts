@@ -41,7 +41,7 @@ const decodeLineage = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2AppThreadLineage),
 );
 
-// AgentSessionImporter's thread ids. Their sessions have usage from before fcode.
+// AgentSessionImporter's thread ids. Their sessions have usage from before Lokal.
 const IMPORTED_THREAD_PREFIX = "import:";
 
 const sessionKey = (provider: UsageProviderKind, sessionId: string) => `${provider}\0${sessionId}`;

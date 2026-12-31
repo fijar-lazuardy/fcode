@@ -15,7 +15,7 @@ pnpm agent-teams --lead claudeAgent:claude-haiku-5-5 --case feature --samples 2 
 - `--lead` and `--worker` are `<provider>:<model>`. Both default to OpenCode's free `big-pickle`, which is enough to iterate on wording. Models follow the text differently, so finish with the model you lead with.
 - `--minutes` (default 5) is the limit per case. Most cases stop as soon as the lead has shown its choice; `to-the-end` runs the whole flow and then the app's tests, and needs about 10.
 - `results.jsonl` in `--out` has each run's replies, delegated roles, review verdicts, refused hand-outs and problems.
-- The Antigravity login is inside fcode's home folder, which this does not copy, so its models cannot be used here.
+- The Antigravity login is inside Lokal's home folder, which this does not copy, so its models cannot be used here.
 
 ## Add a case
 

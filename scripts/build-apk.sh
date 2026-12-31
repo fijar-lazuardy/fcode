@@ -3,8 +3,8 @@
 #
 #   scripts/build-apk.sh [production|preview] [--abi <abi>] [--install]
 #
-#   production   "fcode" (default)
-#   preview      "fcode Preview", which installs beside it
+#   production   "Lokal" (default)
+#   preview      "Lokal Preview", which installs beside it
 #   --abi        arm64-v8a (default, almost every phone), armeabi-v7a, or x86_64 (emulator)
 #   --install    install on the connected phone or emulator afterwards
 #
@@ -81,7 +81,7 @@ cd "$mobile/android"
 ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abi" \
   -x lintVitalAnalyzeRelease -x lintVitalRelease 9>&-
 
-apk="$repo/release/fcode-$variant-$abi-$(git -C "$repo" rev-parse --short HEAD).apk"
+apk="$repo/release/lokal-$variant-$abi-$(git -C "$repo" rev-parse --short HEAD).apk"
 cp app/build/outputs/apk/release/app-release.apk "$apk"
 echo "Built $apk ($(du -h "$apk" | cut -f1))"
 

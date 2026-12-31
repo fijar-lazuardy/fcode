@@ -217,24 +217,37 @@ describe("app thread links", () => {
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
     const link = appThreadLink(thread);
-    expect(link).toBe("fcode://threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
+    expect(link).toBe("lokal://threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual(thread);
   });
 
   it("reads only a bare thread path in the app scheme", () => {
-    expect(parseThreadLinkHref("fcode://threads/env-1/thread-1")).toEqual(ref("env-1", "thread-1"));
-    expect(parseThreadLinkHref("fcode://threads/env-1/thread-1?prompt=go")).toBeNull();
-    expect(parseThreadLinkHref("fcode://threads/env-1/thread-1/extra")).toBeNull();
-    expect(parseThreadLinkHref("fcode://threads/env-1")).toBeNull();
-    expect(parseThreadLinkHref("fcode://env-1/thread-1")).toBeNull();
+    for (const scheme of [
+      "lokal",
+      "lokal-dev",
+      "lokal-preview",
+      "fcode",
+      "fcode-dev",
+      "fcode-preview",
+      "t3code",
+      "t3code-dev",
+    ]) {
+      expect(parseThreadLinkHref(`${scheme}://threads/env-1/thread-1`)).toEqual(
+        ref("env-1", "thread-1"),
+      );
+    }
+    expect(parseThreadLinkHref("lokal://threads/env-1/thread-1?prompt=go")).toBeNull();
+    expect(parseThreadLinkHref("lokal://threads/env-1/thread-1/extra")).toBeNull();
+    expect(parseThreadLinkHref("lokal://threads/env-1")).toBeNull();
+    expect(parseThreadLinkHref("lokal://env-1/thread-1")).toBeNull();
     // T3's web links are plain web links.
     expect(parseThreadLinkHref("https://app.t3.codes/threads/env-1/thread-1")).toBeNull();
     expect(parseThreadLinkHref("https://evil.test/threads/env-1/thread-1")).toBeNull();
   });
 
   it("writes a copied link a reader can follow, labeled when it has a title", () => {
-    expect(formatAppThreadLink(ref("e", "t1"), "Fix [ci]")).toBe("[Fix ci](fcode://threads/e/t1)");
-    expect(formatAppThreadLink(ref("e", "t1"), " ")).toBe("fcode://threads/e/t1");
+    expect(formatAppThreadLink(ref("e", "t1"), "Fix [ci]")).toBe("[Fix ci](lokal://threads/e/t1)");
+    expect(formatAppThreadLink(ref("e", "t1"), " ")).toBe("lokal://threads/e/t1");
   });
 
   it("titles app links in every Markdown form and writes them as v2 links", () => {
@@ -242,11 +255,11 @@ describe("app thread links", () => {
     expect(
       relabelThreadLinks(
         [
-          "See fcode://threads/there/t1.",
+          "See lokal://threads/there/t1.",
           "[old](fcode://threads/there/t1)",
-          "<fcode://threads/there/t1>",
-          "`fcode://threads/there/t1`",
-          "fcode://threads/there/t1?prompt=go",
+          "<t3code://threads/there/t1>",
+          "`lokal://threads/there/t1`",
+          "lokal://threads/there/t1?prompt=go",
         ].join("\n"),
         local,
         title,
@@ -256,20 +269,20 @@ describe("app thread links", () => {
         "See [There](t3-thread://v2/there/t1).",
         "[There](t3-thread://v2/there/t1)",
         "[There](t3-thread://v2/there/t1)",
-        "`fcode://threads/there/t1`",
-        "fcode://threads/there/t1?prompt=go",
+        "`lokal://threads/there/t1`",
+        "lokal://threads/there/t1?prompt=go",
       ].join("\n"),
     );
-    expect(relabelThreadLinks("fcode://threads/there/t1", local, () => undefined)).toBe(
+    expect(relabelThreadLinks("lokal://threads/there/t1", local, () => undefined)).toBe(
       "Thread on another machine",
     );
-    expect(threadLinkRefs("Open fcode://threads/there/t%3A1", local)).toEqual([
+    expect(threadLinkRefs("Open lokal://threads/there/t%3A1", local)).toEqual([
       ref("there", "t:1"),
     ]);
   });
 
   it("leaves a app link that is part of another link as written", () => {
-    const copied = "fcode://threads/there/t1";
+    const copied = "lokal://threads/there/t1";
     const relabeled = "[There](t3-thread://v2/there/t1)";
     const title = titlesIn({ there: { t1: "There" } });
     for (const [markdown, expected] of [

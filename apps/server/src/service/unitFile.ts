@@ -3,25 +3,25 @@ import * as NodeNet from "node:net";
 
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 
-/** The same text as packaging/fcode.service, which `unitFile.test.ts` checks. */
-export const UNIT_TEMPLATE = `# fcode server as a systemd user service. \`fcode service install\` writes this
-# unit for this machine, and \`fcode service set\` changes its address.
+/** The same text as packaging/lokal.service, which `unitFile.test.ts` checks. */
+export const UNIT_TEMPLATE = `# Lokal server as a systemd user service. \`lokal service install\` writes this
+# unit for this machine, and \`lokal service set\` changes its address.
 # By hand:
 #   loginctl enable-linger $USER
-#   cp packaging/fcode.service ~/.config/systemd/user/   # then edit ExecStart below
-#   systemctl --user enable --now fcode
-#   fcode pair   # once per client
+#   cp packaging/lokal.service ~/.config/systemd/user/   # then edit ExecStart below
+#   systemctl --user enable --now lokal
+#   lokal pair   # once per client
 #
 # ExecStart holds this machine's repo path, the server's Tailscale IP
 # (\`tailscale ip -4\`), and a free port. Pass them as flags, not T3CODE_* env vars,
-# which every agent and dev server started by fcode would inherit.
+# which every agent and dev server started by Lokal would inherit.
 
 [Unit]
-Description=fcode server
+Description=Lokal server
 
 [Service]
 # Binding fails until tailscaled has the address; Restart retries it.
-ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/fcode/apps/server/dist/bin.mjs serve --base-dir %h/.fcode --host 100.64.0.1 --port 13780
+ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/lokal/apps/server/dist/bin.mjs serve --base-dir %h/.lokal --host 100.64.0.1 --port 13780
 WorkingDirectory=%h
 Restart=always
 RestartSec=5
@@ -306,7 +306,8 @@ export const localServiceUrl = (host: string | undefined, port: number) =>
     port,
   );
 
-export const isInServiceCgroup = (cgroup: string) => /\/fcode\.service(\/|$)/m.test(cgroup);
+export const isInServiceCgroup = (cgroup: string) =>
+  /\/(?:lokal|fcode)\.service(\/|$)/m.test(cgroup);
 
 /**
  * True when restarting the service would end this process: it runs in the unit itself, or in an

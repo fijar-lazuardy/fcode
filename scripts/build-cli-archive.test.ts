@@ -64,7 +64,7 @@ const makeContent = Effect.fn("test.makeContent")(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-notary-" });
   const contentDir = path.join(root, "content");
   yield* fs.makeDirectory(contentDir);
-  const executablePath = path.join(contentDir, "fcode");
+  const executablePath = path.join(contentDir, "lokal");
   yield* fs.writeFileString(executablePath, "t3");
   return { root, contentDir, executablePath, submissionFile: path.join(root, "submission") };
 });

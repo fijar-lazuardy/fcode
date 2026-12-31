@@ -1117,8 +1117,8 @@ describe("CursorAdapterV2", () => {
           lastProviderTurn = providerTurn.providerTurn;
         const sent = sentMessages.at(-1)!;
         return {
-          orchestration: sent.includes("## fcode orchestration"),
-          devices: sent.includes("## fcode devices"),
+          orchestration: sent.includes("## Lokal orchestration"),
+          devices: sent.includes("## Lokal devices"),
           runtime: sent.includes("<runtime_info>"),
         };
       });

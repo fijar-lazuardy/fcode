@@ -5,9 +5,12 @@ import * as Schema from "effect/Schema";
 export const THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
-const APP_PREFIX = "fcode://threads/";
+const APP_PREFIX = "lokal://threads/";
+const APP_LINK_PREFIX_SOURCE = String.raw`(?:lokal|fcode|t3code)(?:-[a-z]+)?:\/\/threads\/`;
+const APP_LINK_PREFIX_PATTERN = new RegExp(`^${APP_LINK_PREFIX_SOURCE}`);
+const APP_LINK_PREFIX_ANY = new RegExp(APP_LINK_PREFIX_SOURCE);
 const APP_SEGMENT = "[A-Za-z0-9_%-]+";
-const APP_LINK = `${APP_PREFIX}${APP_SEGMENT}/${APP_SEGMENT}`;
+const APP_LINK = `${APP_LINK_PREFIX_SOURCE}${APP_SEGMENT}/${APP_SEGMENT}`;
 const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
 // A label stops at any bracket, so a run of unclosed brackets is scanned once, not once per bracket.
 const LABEL = String.raw`[^[\]\n]*`;
@@ -44,7 +47,7 @@ const appSegment = (id: string) =>
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** Opens the thread in the fcode app, desktop or mobile. */
+/** Opens the thread in the Lokal app, desktop or mobile. */
 export function appThreadLink(ref: ScopedThreadRef): string {
   return `${APP_PREFIX}${appSegment(ref.environmentId)}/${appSegment(ref.threadId)}`;
 }
@@ -52,7 +55,9 @@ export function appThreadLink(ref: ScopedThreadRef): string {
 const APP_PATH = new RegExp(`^(${APP_SEGMENT})/(${APP_SEGMENT})$`);
 
 function parseAppThreadLink(href: string): ThreadLink | null {
-  const match = APP_PATH.exec(href.slice(APP_PREFIX.length));
+  const prefixMatch = APP_LINK_PREFIX_PATTERN.exec(href);
+  if (!prefixMatch) return null;
+  const match = APP_PATH.exec(href.slice(prefixMatch[0].length));
   if (!match) return null;
   try {
     const environmentId = Option.getOrNull(decodeEnvironmentId(decodeURIComponent(match[1]!)));
@@ -68,7 +73,7 @@ function parseAppThreadLink(href: string): ThreadLink | null {
  * except in an app link, which escapes them itself.
  */
 export function parseThreadLinkHref(href: string): ThreadLink | null {
-  if (href.startsWith(APP_PREFIX)) return parseAppThreadLink(href);
+  if (APP_LINK_PREFIX_PATTERN.test(href)) return parseAppThreadLink(href);
   if (href.startsWith(V1_PREFIX)) {
     const threadId = Option.getOrNull(decodeThreadId(href.slice(V1_PREFIX.length)));
     return threadId === null ? null : { environmentId: null, threadId };
@@ -141,7 +146,7 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
   return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
 }
 
-/** What a person copies out of fcode: a Markdown link that opens the thread in the app. */
+/** What a person copies out of Lokal: a Markdown link that opens the thread in the app. */
 export function formatAppThreadLink(ref: ScopedThreadRef, label: string): string {
   const href = appThreadLink(ref);
   const cleaned = linkLabel(label);
@@ -149,7 +154,7 @@ export function formatAppThreadLink(ref: ScopedThreadRef, label: string): string
 }
 
 export function hasThreadLinks(markdown: string): boolean {
-  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(APP_PREFIX);
+  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || APP_LINK_PREFIX_ANY.test(markdown);
 }
 
 /** Every thread the markdown's links can name, so their titles are keyed reads. */

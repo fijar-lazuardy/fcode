@@ -385,6 +385,40 @@ it.effect("still knows No project when its folder is the target of a symlinked S
   ),
 );
 
+it.effect("reuses No project stored at a symlinked legacy home (~/.fcode -> ~/.lokal)", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "lokal-home-symlink-" });
+    const lokalHome = path.join(home, ".lokal");
+    const legacyHome = path.join(home, ".fcode");
+    const scratchDir = path.join(lokalHome, "scratch");
+    yield* fileSystem.makeDirectory(scratchDir, { recursive: true });
+    yield* fileSystem.symlink(lokalHome, legacyHome);
+    const legacyScratchPath = path.join(legacyHome, "scratch");
+
+    yield* Effect.gen(function* () {
+      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      const existing = yield* projects.bootstrap({
+        commandId: CommandId.make("command:legacy-scratch"),
+        projectId: ProjectId.make("project:legacy-scratch"),
+        title: "No project",
+        workspaceRoot: legacyScratchPath,
+      });
+
+      assert.isTrue(yield* scratch.isScratchProject(existing.project.id));
+      assert.equal((yield* scratch.ensureScratchProject).projectId, existing.project.id);
+      assert.deepStrictEqual(yield* scratch.scratchRoot, Option.some(legacyScratchPath));
+      const allProjects = (yield* projects.snapshot).projects;
+      assert.lengthOf(
+        allProjects.filter((project) => project.title === "No project"),
+        1,
+      );
+    }).pipe(Effect.provide(layer(lokalHome)));
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 const GIT_IDENTITY_KEYS = [
   "GIT_AUTHOR_NAME",
   "GIT_AUTHOR_EMAIL",

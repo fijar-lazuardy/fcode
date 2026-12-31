@@ -88,7 +88,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
         instanceId,
         operation,
         detail: instance
-          ? "This provider does not support sign-in in fcode."
+          ? "This provider does not support sign-in in Lokal."
           : "This provider instance is no longer available.",
       });
     }

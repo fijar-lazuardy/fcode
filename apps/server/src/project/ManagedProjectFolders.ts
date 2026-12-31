@@ -38,7 +38,7 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
     }
-    return `Threads without a project are off because the T3 home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart fcode.`;
+    return `Threads without a project are off because the T3 home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart Lokal.`;
   }
 }
 
@@ -199,7 +199,7 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    "Created in fcode.",
+    "Created in Lokal.",
     "",
   ].join("\n");
 }
@@ -280,18 +280,24 @@ const make = Effect.gen(function* () {
     ),
     Effect.onInterrupt(() => invalidate),
   );
-  // A symlinked scratch folder lets the No project live at either the link or its target.
-  const scratchProjectRoot = (root: string) =>
-    fileSystem.realPath(root).pipe(
-      Effect.flatMap((target) =>
-        target === root
-          ? Effect.succeed(root)
-          : projects
-              .getByWorkspaceRoot(target)
-              .pipe(Effect.map((project) => (Option.isSome(project) ? target : root))),
-      ),
-      Effect.orElseSucceed(() => root),
-    );
+  const realPathOf = (file: string) =>
+    fileSystem.realPath(file).pipe(Effect.orElseSucceed(() => path.resolve(file)));
+
+  // A symlinked baseDir or scratch folder lets No project live at either the link or its target.
+  const scratchProjectRoot = Effect.fn("ManagedProjectFolders.scratchProjectRoot")(function* (
+    root: string,
+  ) {
+    const snapshot = yield* projects.snapshot.pipe(Effect.orElseSucceed(() => null));
+    if (snapshot === null) return root;
+    if (snapshot.projects.some((project) => project.workspaceRoot === root)) return root;
+    const target = yield* realPathOf(root);
+    for (const project of snapshot.projects) {
+      if ((yield* realPathOf(project.workspaceRoot)) === target) {
+        return project.workspaceRoot;
+      }
+    }
+    return root;
+  });
   const scratchRoot = scratchProbe.pipe(
     Effect.flatMap((probed) =>
       Result.isSuccess(probed)
@@ -346,9 +352,13 @@ const make = Effect.gen(function* () {
   );
 
   const isScratchRoot = (projectId: ProjectId, root: string) =>
-    projects.getById(projectId).pipe(
-      Effect.map(
-        Option.exists((project) => path.resolve(project.workspaceRoot) === path.resolve(root)),
+    Effect.all([projects.getById(projectId), realPathOf(root)]).pipe(
+      Effect.flatMap(([project, target]) =>
+        Option.isNone(project)
+          ? Effect.succeed(false)
+          : realPathOf(project.value.workspaceRoot).pipe(
+              Effect.map((projectReal) => projectReal === target),
+            ),
       ),
       Effect.orElseSucceed(() => false),
     );

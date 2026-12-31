@@ -650,4 +650,33 @@ it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
       assert.equal(error._tag, "MigrateDevDbSharedHomeError");
     }),
   );
+
+  it.effect("refuses both ~/.lokal and ~/.fcode, including through symlinks", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-home-" });
+      const lokalDir = path.join(fakeHome, ".lokal");
+      const legacyDir = path.join(fakeHome, ".fcode");
+      const aliasDir = path.join(fakeHome, "alias");
+      yield* fs.makeDirectory(lokalDir, { recursive: true });
+      yield* fs.symlink(lokalDir, legacyDir);
+      yield* fs.symlink(legacyDir, aliasDir);
+      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-src-" });
+      const source = yield* createFixtureSource(sourceDir);
+
+      for (const target of [lokalDir, legacyDir, aliasDir]) {
+        const error = yield* runMigrateDevDb(
+          {
+            baseDir: target,
+            source,
+            projects: 5,
+            threadsPerProject: 10,
+          },
+          { homeDirectory: fakeHome },
+        ).pipe(Effect.flip);
+        assert.equal(error._tag, "MigrateDevDbSharedHomeError", target);
+      }
+    }),
+  );
 });

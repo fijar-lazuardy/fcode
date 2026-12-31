@@ -37,7 +37,7 @@ export class DesktopAppSshUnsupportedError extends Schema.TaggedError<DesktopApp
   {},
 ) {
   override get message(): string {
-    return "`fcode app` only controls a desktop app on the same machine. It cannot run over SSH.";
+    return "`Lokal app` only controls a desktop app on the same machine. It cannot run over SSH.";
   }
 }
 
@@ -46,7 +46,7 @@ export class DesktopAppPlatformUnsupportedError extends Schema.TaggedError<Deskt
   { platform: Schema.String },
 ) {
   override get message(): string {
-    return `\`fcode app\` is not supported on ${this.platform}.`;
+    return `\`Lokal app\` is not supported on ${this.platform}.`;
   }
 }
 
@@ -60,7 +60,7 @@ export class DesktopAppUnreachableError extends Schema.TaggedError<DesktopAppUnr
   },
 ) {
   override get message(): string {
-    return "Could not reach the fcode desktop app. Start or update the desktop app on this machine, then run `fcode app` again. A running fcode server is not enough.";
+    return "Could not reach the Lokal desktop app. Start or update the desktop app on this machine, then run `Lokal app` again. A running Lokal server is not enough.";
   }
 }
 
@@ -74,7 +74,7 @@ export class DesktopAppRequestFailedError extends Schema.TaggedError<DesktopAppR
   },
 ) {
   override get message(): string {
-    return `fcode could not open ${this.workspaceRoot} (${this.code}).`;
+    return `Lokal could not open ${this.workspaceRoot} (${this.code}).`;
   }
 }
 
@@ -266,7 +266,7 @@ const runAppCommand = Effect.fn("cli.app")(function* (flags: {
     });
   }
 
-  yield* Console.log(`Opened ${workspaceRoot} in fcode.`);
+  yield* Console.log(`Opened ${workspaceRoot} in Lokal.`);
 });
 
 export const appCommand = Command.make("app", {
@@ -276,6 +276,6 @@ export const appCommand = Command.make("app", {
     Argument.optional,
   ),
 }).pipe(
-  Command.withDescription("Open a project in the running fcode desktop app."),
+  Command.withDescription("Open a project in the running Lokal desktop app."),
   Command.withHandler(runAppCommand),
 );

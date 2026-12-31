@@ -607,7 +607,7 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     if (!releaseAsset) {
       return yield* new RelayClientInstallError({
         reason: "unsupported_platform",
-        message: `fcode does not provide a managed relay client binary for ${platform}-${arch}.`,
+        message: `Lokal does not provide a managed relay client binary for ${platform}-${arch}.`,
       });
     }
 

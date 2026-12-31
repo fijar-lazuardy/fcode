@@ -55,7 +55,7 @@ const decodeResponse = Schema.decodeUnknownSync(
 );
 
 const instructions = [
-  "You write workflow definitions files for fcode. This is everything you know about them:",
+  "You write workflow definitions files for Lokal. This is everything you know about them:",
   "",
   "<skill>",
   skill,
