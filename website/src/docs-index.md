@@ -7,7 +7,7 @@ Some guides may still describe features that Lokal does not have.
 ## Start here
 
 - [Install Lokal](/docs/install/): set up the server on Linux and install the desktop or Android app.
-- [Remote access and pairing](/docs/remote-access/): connect a phone, browser, or another desktop app to a Lokal server.
+- [Remote access and pairing](/docs/remote-access/): connect your phone or desktop app to a Lokal server.
 - [Updating Lokal](/docs/updating/): update your server and move from an existing `fcode` installation.
 
 ## Everyday use

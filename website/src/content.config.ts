@@ -25,7 +25,7 @@ function stripInlineMarkdown(text) {
 }
 
 function extractTitleAndBody(raw, filename) {
-  const normalized = raw.replace(/\r\n/g, "\n");
+  const normalized = raw.replace(/\r\n/g, "\n").trimStart();
   const match = normalized.match(/^#\s+(.+)\n?/);
   if (!match) {
     throw new Error(`Guide docs/user/${filename} is missing a leading '# ' heading.`);
@@ -110,61 +110,67 @@ function validateSidebarCoverage(guideFiles) {
 
 const lokalUserDocsLoader = {
   name: "lokal-user-docs-loader",
-  async load({ store, parseData, renderMarkdown, generateDigest, watcher }) {
-    const guideFiles = NodeFS.readdirSync(DOCS_USER_DIR)
-      .filter((name) => name.endsWith(".md"))
-      .sort();
+  async load({ store, parseData, renderMarkdown, generateDigest, watcher, logger }) {
+    const sync = async () => {
+      const guideFiles = NodeFS.readdirSync(DOCS_USER_DIR)
+        .filter((name) => name.endsWith(".md"))
+        .sort();
 
-    validateSidebarCoverage(guideFiles);
-    store.clear();
+      validateSidebarCoverage(guideFiles);
+      store.clear();
 
-    const indexBody = NodeFS.readFileSync(DOCS_INDEX_PATH, "utf8");
-    const indexData = await parseData({
-      id: "docs",
-      data: {
-        title: "Lokal documentation",
-        description:
-          "User guides for installing, pairing, configuring, and using Lokal with coding agents.",
-        editUrl: false,
-      },
-    });
-    store.set({
-      id: "docs",
-      data: indexData,
-      body: indexBody,
-      digest: generateDigest(indexBody),
-      rendered: await renderMarkdown(indexBody, {
-        fileURL: NodeURL.pathToFileURL(DOCS_INDEX_PATH),
-      }),
-    });
-
-    for (const filename of guideFiles) {
-      const slug = filename.slice(0, -3);
-      const id = `docs/${slug}`;
-      const absPath = NodePath.join(DOCS_USER_DIR, filename);
-      const raw = NodeFS.readFileSync(absPath, "utf8");
-      const { title, body } = extractTitleAndBody(raw, filename);
-      const description = extractDescription(body);
-      const data = await parseData({
-        id,
+      const indexBody = NodeFS.readFileSync(DOCS_INDEX_PATH, "utf8");
+      const indexData = await parseData({
+        id: "docs",
         data: {
-          title,
-          description: description || undefined,
-          editUrl: `${GITHUB_EDIT_BASE}${filename}`,
+          title: "Lokal documentation",
+          description:
+            "User guides for installing, pairing, configuring, and using Lokal with coding agents.",
+          editUrl: false,
         },
       });
-      const rendered = await renderMarkdown(body, { fileURL: NodeURL.pathToFileURL(absPath) });
       store.set({
-        id,
-        data,
-        body,
-        digest: generateDigest(raw),
-        rendered,
+        id: "docs",
+        data: indexData,
+        body: indexBody,
+        digest: generateDigest(indexBody),
+        rendered: await renderMarkdown(indexBody, {
+          fileURL: NodeURL.pathToFileURL(DOCS_INDEX_PATH),
+        }),
       });
-    }
 
-    watcher?.add(DOCS_USER_DIR);
-    watcher?.add(DOCS_INDEX_PATH);
+      for (const filename of guideFiles) {
+        const slug = filename.slice(0, -3);
+        const id = `docs/${slug}`;
+        const absPath = NodePath.join(DOCS_USER_DIR, filename);
+        const raw = NodeFS.readFileSync(absPath, "utf8");
+        const { title, body } = extractTitleAndBody(raw, filename);
+        const description = extractDescription(body);
+        const data = await parseData({
+          id,
+          data: {
+            title,
+            description: description || undefined,
+            editUrl: `${GITHUB_EDIT_BASE}${filename}`,
+          },
+        });
+        const rendered = await renderMarkdown(body, { fileURL: NodeURL.pathToFileURL(absPath) });
+        store.set({
+          id,
+          data,
+          body,
+          digest: generateDigest(raw),
+          rendered,
+        });
+      }
+    };
+
+    await sync();
+    watcher?.add([DOCS_USER_DIR, DOCS_INDEX_PATH]);
+    watcher?.on("all", (_event, file) => {
+      if (file !== DOCS_INDEX_PATH && !file.startsWith(DOCS_USER_DIR + NodePath.sep)) return;
+      sync().catch((error) => logger.error(error.message));
+    });
   },
 };
 

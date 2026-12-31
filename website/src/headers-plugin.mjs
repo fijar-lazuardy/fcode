@@ -4,8 +4,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-const SRC_ATTR_RE = /\bsrc\s*=/i;
-const TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const SRC_ATTR_RE = /(?:^|\s)src\s*=/i;
+const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const EXECUTABLE_TYPES = new Set(["", "text/javascript", "application/javascript", "module"]);
 
 function collectHtmlFiles(dir) {

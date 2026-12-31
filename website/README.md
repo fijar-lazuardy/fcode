@@ -19,6 +19,9 @@ bun run preview  # builds dist/ and serves it with Wrangler, including dist/_hea
 bun run deploy   # builds dist/ and deploys it (needs `bunx wrangler login` once)
 ```
 
+The build reads `../docs/user/`, so it needs the whole repository. If Cloudflare builds the site from
+Git, add `docs/user/` to the paths that start a build.
+
 ## Adding or editing a guide
 
 Edit or add Markdown files in `../docs/user/` (with a leading `# Title` heading). Do not add
