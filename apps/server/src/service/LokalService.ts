@@ -768,6 +768,8 @@ const make = Effect.gen(function* () {
     yield* fs.remove(backupPath, { force: true }).pipe(Effect.ignore);
     yield* fs.remove(legacyUnitPath, { force: true }).pipe(
       Effect.andThen(systemctl("daemon-reload")),
+      // The old server exits non-zero when stopped, which would leave a deleted unit listed as failed.
+      Effect.andThen(run("systemctl", ["--user", "reset-failed", LEGACY_SERVICE_UNIT])),
       Effect.catch(() =>
         Console.error(
           `Lokal is running, but ${legacyUnitPath} was not cleaned up. It is disabled; you can delete it.`,
