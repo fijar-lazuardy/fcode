@@ -51,6 +51,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
+import { findIgnoredToProtect, holdEntries, unstageEntries } from "./checkpointIgnoredFiles.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -2199,6 +2200,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
 
     restoreCheckpoint: Effect.fn("GitVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.restoreCheckpoint";
+      let mutationStarted = false;
+      const onSpawn = () => {
+        mutationStarted = true;
+      };
+      yield* Effect.addFinalizer((exit) =>
+        Effect.sync(() => {
+          if (!mutationStarted && Exit.isFailure(exit)) input.onUntouched?.();
+        }),
+      );
 
       let commitOid = yield* resolveCheckpointCommit(input.cwd, input.checkpointRef);
 
@@ -2211,22 +2221,35 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       }
       // Folders with checkpoints of their own are another restore's to change.
       const scope = [".", ...excludedPathspecs(input.excludePaths)];
-
-      const tracked = yield* execute({
-        operation,
+      // Listed before anything changes, so a failed listing leaves files and index alone.
+      const ignored = yield* findIgnoredToProtect({
+        vcsProcess,
         cwd: input.cwd,
-        args: ["ls-files", "--cached", `--with-tree=${commitOid}`, "-z", "--", ...scope],
-      });
-      const sparseConfig =
-        tracked.stdout.length > 0
-          ? yield* execute({
-              operation,
-              cwd: input.cwd,
-              args: ["config", "--bool", "core.sparseCheckout"],
-              allowNonZeroExit: true,
-            })
-          : null;
-      const sparseCheckout = sparseConfig?.stdout.trim() === "true";
+        commitOid,
+        scope,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            Effect.fail(
+              new VcsProcessExitError({
+                operation,
+                command: "git check-ignore",
+                cwd: input.cwd,
+                exitCode: 0,
+                detail: `Could not list the files to protect: ${cause.message}`,
+              }),
+            ),
+        }),
+      );
+      const updateIndex = (stdin: string) =>
+        execute({
+          operation,
+          cwd: input.cwd,
+          args: [...longPaths, "update-index", "--add", "--index-info"],
+          stdin,
+        });
       // Restoring away the last tracked file can remove a nested workspace directory.
       const recreateWorkspace = fileSystem.makeDirectory(input.cwd, { recursive: true }).pipe(
         Effect.mapError(
@@ -2246,20 +2269,48 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         yield* execute({
           operation,
           cwd: input.cwd,
-          args: [...longPaths, "reset", "--quiet", "--", ...scope],
+          args: [...longPaths, "-c", "submodule.recurse=false", "reset", "--quiet", "--", ...scope],
         });
       });
-      let mutationStarted = false;
-      const onSpawn = () => {
-        mutationStarted = true;
-      };
       // Queued commands preserve user staging; spawned children stop before this scope resets it.
       yield* Effect.addFinalizer((exit) =>
-        mutationStarted && Exit.hasInterrupts(exit) ? resetIndex.pipe(Effect.ignore) : Effect.void,
+        mutationStarted && Exit.isFailure(exit) ? resetIndex.pipe(Effect.ignore) : Effect.void,
       );
+      // restore deletes indexed files the checkpoint lacks, so ignored ones leave the index first.
+      if (ignored.unstage.length > 0) {
+        yield* updateIndex(unstageEntries(commitOid, ignored.unstage));
+        // A failed update-index changes nothing, so only a finished one counts.
+        onSpawn();
+      }
+
+      const tracked = yield* execute({
+        operation,
+        cwd: input.cwd,
+        args: ["ls-files", "--cached", `--with-tree=${commitOid}`, "-z", "--", ...scope],
+      });
+      const sparseConfig =
+        tracked.stdout.length > 0
+          ? yield* execute({
+              operation,
+              cwd: input.cwd,
+              args: ["config", "--bool", "core.sparseCheckout"],
+              allowNonZeroExit: true,
+            })
+          : null;
+      const sparseCheckout = sparseConfig?.stdout.trim() === "true";
       // An empty index and checkpoint have nothing for git restore's pathspec to match.
       if (tracked.stdout.length > 0) {
-        const restore = [...longPaths, "restore", "--source", commitOid, "--worktree", "--staged"];
+        // Submodules restore from their own checkpoints below.
+        const restore = [
+          ...longPaths,
+          "-c",
+          "submodule.recurse=false",
+          "restore",
+          "--source",
+          commitOid,
+          "--worktree",
+          "--staged",
+        ];
         // restore leaves skip-worktree paths alone. Outside a sparse checkout every such bit was
         // set by hand and capture recorded the file, so override them all.
         yield* execute({
@@ -2344,6 +2395,12 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         }
       }
       yield* recreateWorkspace;
+      // The turn's rules can still apply while clean runs, and clean removes them as it goes.
+      const held = yield* ignored.onDisk(ignored.keep);
+      if (held.length > 0) {
+        yield* updateIndex(holdEntries(commitOid, held));
+        onSpawn();
+      }
       const clean = execute({
         operation,
         cwd: input.cwd,
@@ -2371,7 +2428,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           env: { LC_ALL: "C" },
         });
         if (/^Would remove /m.test(remaining.stdout)) {
-          yield* resetIndex;
           return yield* new VcsProcessExitError({
             operation,
             command: "git clean",
@@ -2391,7 +2447,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             Effect.orElseSucceed(() => false),
           ));
         if (!emptiedWorkspace) {
-          yield* resetIndex;
           return yield* new VcsProcessExitError({
             operation,
             command: "git clean",

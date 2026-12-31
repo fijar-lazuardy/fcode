@@ -2990,6 +2990,226 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+// An ignored file, and what the turn does before the undo.
+const ignoredFileCases: ReadonlyArray<{
+  readonly name: string;
+  readonly workspace?: string;
+  readonly before?: ReadonlyArray<ReadonlyArray<string>>;
+  readonly write?: Record<string, string>;
+  readonly turn?: ReadonlyArray<ReadonlyArray<string>>;
+  readonly kept: ReadonlyArray<string>;
+}> = [
+  { name: "force-staged during the turn", turn: [["add", "-f", ".env"]], kept: [".env"] },
+  {
+    name: "committed after its rule was removed",
+    write: { ".gitignore": "" },
+    turn: [
+      ["add", "-A"],
+      ["commit", "-m", "turn"],
+    ],
+    kept: [".env", "app/.env"],
+  },
+  { name: "staged before the checkpoint", before: [["add", "-f", ".env"]], kept: [".env"] },
+  {
+    name: "exposed by a new nested negation",
+    write: { "app/.gitignore": "!.env\n" },
+    kept: ["app/.env"],
+  },
+  {
+    name: "below a subfolder workspace whose root rule was removed",
+    workspace: "pkg",
+    write: { ".gitignore": "" },
+    kept: ["pkg/.env"],
+  },
+  {
+    name: "created and first ignored by the turn",
+    write: { ".gitignore": ".env\nnew.local\nbuild/\n", "new.local": "x", "build/out": "x" },
+    kept: ["new.local", "build/out", ".env"],
+  },
+  {
+    name: "first ignored by a new .gitignore in an existing folder",
+    write: { "app/.gitignore": "new.local\n", "app/new.local": "x" },
+    kept: ["app/new.local"],
+  },
+  {
+    name: "inside a folder the turn created",
+    write: { ".gitignore": "", "dir/.env": "x", "dir/other": "x" },
+    kept: ["dir/.env"],
+  },
+  {
+    name: "with unusual names",
+    write: {
+      ".gitignore": "",
+      "*.env": "x",
+      "a b/é[1].env": "x",
+      "new\nline.env": "x",
+      ":colon.env": "x",
+      "-dash.env": "x",
+    },
+    turn: [["add", "-A"]],
+    kept: ["*.env", "a b/é[1].env", "new\nline.env", ":colon.env", "-dash.env"],
+  },
+  {
+    name: "below a folder the turn replaced with a symlink",
+    before: [["add", "-f", "app/.env"]],
+    write: { "app/link": "symlink:.." },
+    turn: [["add", "-A"]],
+    kept: [".env", "app/.env"],
+  },
+];
+
+it.effect.each(ignoredFileCases)("restore keeps an ignored file $name", (testCase) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-restore-ignored-" });
+    const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    const write = Effect.fnUntraced(function* (name: string, contents: string) {
+      const target = path.join(cwd, name);
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      yield* contents.startsWith("symlink:")
+        ? fs.symlink(contents.slice("symlink:".length), target)
+        : fs.writeFileString(target, contents);
+    });
+    yield* write(".gitignore", ".env\n*.env\n");
+    yield* write("app/a.txt", "a");
+    yield* write("pkg/p.txt", "p");
+    yield* git(["add", "-A"]);
+    yield* git(["commit", "-m", "ignore"]);
+    for (const name of [".env", "app/.env", "pkg/.env"]) yield* write(name, "secret");
+    for (const args of testCase.before ?? []) yield* git(args);
+    const folder = path.join(cwd, testCase.workspace ?? "");
+    yield* driver.checkpoints.captureCheckpoint({ cwd: folder, checkpointRef });
+
+    for (const [name, contents] of Object.entries(testCase.write ?? {})) {
+      yield* write(name, contents);
+    }
+    for (const args of testCase.turn ?? []) yield* git(args);
+    yield* write("untracked/new.txt", "new");
+    yield* write("pkg/new.txt", "new");
+    const contents = yield* Effect.forEach(testCase.kept, (name) =>
+      fs.readFileString(path.join(cwd, name)),
+    );
+
+    assert.isTrue(
+      yield* driver.checkpoints.restoreCheckpoint({
+        cwd: folder,
+        checkpointRef,
+        fallbackToHead: false,
+      }),
+    );
+
+    assert.deepStrictEqual(
+      yield* Effect.forEach(testCase.kept, (name) =>
+        fs.readFileString(path.join(cwd, name)).pipe(Effect.orElseSucceed(() => "LOST")),
+      ),
+      contents,
+    );
+    assert.isFalse(yield* fs.exists(path.join(cwd, "pkg/new.txt")));
+    if (testCase.workspace === undefined) {
+      assert.isFalse(yield* fs.exists(path.join(cwd, "untracked")));
+      assert.isFalse(yield* fs.exists(path.join(cwd, "dir/other")));
+    }
+    // Nothing held or protected stays staged; the reset leaves the index at HEAD.
+    assert.strictEqual((yield* git(["diff", "--cached", "--name-only"])).stdout, "");
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("restore brings back a folder the turn replaced with an ignored file", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-restore-replaced-" });
+    const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    const folder = path.join(cwd, "app");
+    yield* fs.makeDirectory(folder);
+    yield* fs.writeFileString(path.join(folder, "a.txt"), "a\n");
+    yield* git(["add", "-A"]);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+    yield* git(["rm", "-rfq", "app"]);
+    yield* fs.writeFileString(folder, "built\n");
+    yield* fs.writeFileString(path.join(cwd, ".gitignore"), "app\n");
+
+    assert.isTrue(yield* driver.checkpoints.restoreCheckpoint({ cwd, checkpointRef }));
+
+    assert.strictEqual(yield* fs.readFileString(path.join(folder, "a.txt")), "a\n");
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("restore keeps ignored files staged inside a submodule", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const library = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ignored-library-" });
+    const { git: libraryGit } = yield* makeCheckpointFixture(driver, library);
+    yield* fs.writeFileString(path.join(library, ".gitignore"), ".env\n");
+    yield* libraryGit(["add", "-A"]);
+    yield* libraryGit(["commit", "-m", "ignore"]);
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ignored-submodule-" });
+    const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    yield* git(["-c", "protocol.file.allow=always", "submodule", "add", library, "lib"]);
+    yield* git(["commit", "-m", "submodule"]);
+    yield* git(["config", "submodule.recurse", "true"]);
+    const secret = path.join(cwd, "lib", ".env");
+    yield* fs.writeFileString(secret, "secret");
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+    yield* driver.execute({
+      operation: "test",
+      cwd: path.join(cwd, "lib"),
+      args: ["add", "-f", ".env"],
+    });
+
+    assert.isTrue(yield* driver.checkpoints.restoreCheckpoint({ cwd, checkpointRef }));
+
+    assert.strictEqual(yield* fs.readFileString(secret), "secret");
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect.each(["diff-index", "status", "check-ignore", "ls-tree"])(
+  "restore changes nothing when $0 cannot list ignored files",
+  (failing) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const liveProcess = yield* VcsProcess.VcsProcess;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-restore-listing-" });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      yield* fs.writeFileString(path.join(cwd, "file.txt"), "later\n");
+      yield* fs.writeFileString(path.join(cwd, "added.txt"), "new\n");
+      yield* git(["add", "."]);
+      const stagedTree = (yield* git(["write-tree"])).stdout;
+      const failingDriver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+        Effect.provideService(VcsProcess.VcsProcess, {
+          run: (input) =>
+            input.args.includes(failing)
+              ? liveProcess.run({
+                  ...input,
+                  // Before the pathspecs, where Git still reads it as an option.
+                  args: input.args.flatMap((arg) =>
+                    arg === failing ? [arg, "--no-such-option"] : [arg],
+                  ),
+                })
+              : liveProcess.run(input),
+        }),
+      );
+      let untouched = false;
+
+      yield* failingDriver.checkpoints
+        .restoreCheckpoint({ cwd, checkpointRef, onUntouched: () => void (untouched = true) })
+        .pipe(Effect.flip);
+
+      assert.isTrue(untouched);
+      assert.strictEqual((yield* git(["write-tree"])).stdout, stagedTree);
+      assert.strictEqual(yield* fs.readFileString(path.join(cwd, "file.txt")), "later\n");
+      assert.strictEqual(yield* fs.readFileString(path.join(cwd, "added.txt")), "new\n");
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 // The real VCS process, spawning `command` wherever the driver runs git.
 const vcsProcessSpawning = (command: string) =>
   Layer.effect(
