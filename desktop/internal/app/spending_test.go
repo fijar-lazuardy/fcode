@@ -79,8 +79,8 @@ func TestUsageShowsCostAndTokens(t *testing.T) {
 		t.Fatalf("the limits view asked for spending %d times", n)
 	}
 	h.click("Cost")
-	h.wantTexts("$29.78", "13 sessions · API estimate", "42.6% of cost · 14.9M tokens", "Hourly cost", "Cost by type",
-		"$148.90", "gemini-4-neon", "$17.10", "57.4%", "35.6M", "No price")
+	h.wantTexts("≥$29.78", "13 sessions · API estimate", "42.6% of cost · 14.9M tokens", "Hourly cost", "Cost by type",
+		"≥$148.90", "gemini-4-neon", "$17.10", "57.4%", "35.6M", "No price")
 	h.snapshot("usage-cost")
 	for _, info := range h.tt.AccessAll() {
 		if b := info.Bounds; info.Name == "Hourly cost" && b.H > 100 {
@@ -173,7 +173,7 @@ func TestUsageReplacesAnOldScan(t *testing.T) {
 	if h.b.last("server.refreshUsageRates") == nil {
 		t.Error("refreshing did not ask for current prices")
 	}
-	h.wantTexts("$29.78", "Could not read usage from box: scan broke")
+	h.wantTexts("≥$29.78", "Could not read usage from box: scan broke")
 }
 
 func TestUsageLoadsOnceTheServerConnects(t *testing.T) {
@@ -185,5 +185,5 @@ func TestUsageLoadsOnceTheServerConnects(t *testing.T) {
 	h.wantTexts("box is not connected.")
 	h.b.opts.OnState(session.State{Kind: session.Ready})
 	h.settle()
-	h.wantTexts("$29.78")
+	h.wantTexts("≥$29.78")
 }

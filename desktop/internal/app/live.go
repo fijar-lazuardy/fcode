@@ -75,6 +75,7 @@ func (a *App) reconcile() {
 	a.leaveGoneProject()
 	a.dropUsageFilters()
 	a.loadMissingSpending()
+	a.syncSpendTitles()
 	a.syncWorkFolder()
 	a.syncChanges()
 	a.markStaleComments()

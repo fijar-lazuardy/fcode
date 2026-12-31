@@ -104,6 +104,9 @@ func (a *App) goHistory(by int) {
 	case pageProject:
 		a.openProjectSettings(a.env(l.env), l.id)
 	case pageSettings:
+		if a.page == pageUsage && a.usage.settings != nil {
+			a.closeUsage() // keeps where Settings were opened from
+		}
 		a.openSettings()
 		a.showSettingsPage(l.settings)
 	case pageUsage:

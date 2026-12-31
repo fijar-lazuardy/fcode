@@ -302,9 +302,9 @@ Under **Settings → Notifications**, choose which of these events notify you. A
 
 ## Usage
 
-**Usage** in the sidebar has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. A model without a known price shows **No price**; give it one under `usagePriceOverrides` in the server's `settings.json`.
+**Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside fcode**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
 
-**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once.
+**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
 
 ## Measure memory
 

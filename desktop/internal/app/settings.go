@@ -232,10 +232,13 @@ func (a *App) settingsNav() {
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
 			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
 				ghostRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
-				for _, g := range settingsGroups {
+				for i, g := range settingsGroups {
 					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
 					if g.heading != "" {
 						gap.Children(func() { sectionLabel(g.heading).Style(fontSize(12), style.Padding(0, 10, 4, 10)) })
+					}
+					if i == len(settingsGroups)-1 {
+						ghostRow(iconGauge, "Usage", never).OnClick(a.do(a.openUsage))
 					}
 					for _, p := range g.pages {
 						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))

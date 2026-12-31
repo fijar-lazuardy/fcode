@@ -219,7 +219,7 @@ func (a *App) paletteCommands() []paletteEntry {
 		cmd(CmdForward, "Forward", "next history")
 	}
 	add("add-project", "Add project", "", "folder workspace", a.openAddProject)
-	add("usage", "Usage", "", "cost tokens limits", func() {
+	add("usage", "Usage", "", "cost tokens limits spending project thread", func() {
 		if a.page != pageUsage {
 			a.openUsage()
 		}
