@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // folders fails for a request about another folder than want, and returns the

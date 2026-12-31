@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func branchHarness(t *testing.T, others ...state.ThreadSummary) *harness {

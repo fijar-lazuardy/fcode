@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func some(v any) map[string]any { return map[string]any{"_tag": "Some", "value": v} }

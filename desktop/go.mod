@@ -1,4 +1,4 @@
-module github.com/fijar-lazuardy/fcode/desktop
+module github.com/fijar-lazuardy/lokal/desktop
 
 go 1.27.3
 

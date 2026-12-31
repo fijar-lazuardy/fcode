@@ -1,7 +1,10 @@
 {
-  "name": "fcode",
-  "identifier": "dev.fcode.desktop",
+  "name": "lokal",
+  "identifier": "dev.lazu.lokal.desktop",
   "version": "0.1.0",
   "out": "build",
-  "urlSchemes": ["fcode"]
+  "urlSchemes": ["lokal", "fcode"],
+  "macos": {
+    "icon": "icons/lokal.icns"
+  }
 }

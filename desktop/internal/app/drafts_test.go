@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // draftHarness has thread t1 open and saves drafts to disk.

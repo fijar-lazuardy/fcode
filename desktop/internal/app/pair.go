@@ -9,8 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 type pairForm struct {
@@ -54,10 +54,11 @@ func (a *App) showLink(link string) {
 	a.pair.link.Set(link)
 }
 
-// threadLink reads a copied thread link, fcode://threads/<environment>/<thread>.
+// threadLink reads a copied thread link, lokal://threads/<environment>/<thread>
+// (and legacy fcode:// or t3code:// channel variants).
 func threadLink(link string) (envID, threadID string, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || u.Scheme != "fcode" || u.Host != "threads" {
+	if err != nil || !auth.IsAppLinkScheme(u.Scheme) || strings.ToLower(u.Host) != "threads" {
 		return "", "", false
 	}
 	env, thread, _ := strings.Cut(strings.Trim(u.EscapedPath(), "/"), "/")
@@ -82,8 +83,8 @@ func (a *App) pairView() {
 		}
 	})
 	ui.Column().Style(s.Width(420), s.Gap(14), s.Padding(24)).Children(func() {
-		ui.Text("Pair with an fcode server").Style(fontSize(20), s.FontWeight(s.Bold))
-		ui.Text("On the server, run `fcode pair` and paste the link it prints. Codes expire after 5 minutes.").
+		ui.Text("Pair with a Lokal server").Style(fontSize(20), s.FontWeight(s.Bold))
+		ui.Text("On the server, run `lokal pair` and paste the link it prints. Codes expire after 5 minutes.").
 			Style(s.TextColor(s.Palette.TextMuted))
 		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(submit).
 			Label("Pairing link").Disabled(busy).Ref(&link)
@@ -157,10 +158,10 @@ func (a *App) startPairing() {
 
 func pairError(err error) string {
 	switch {
-	case errors.Is(err, auth.ErrNotFcodeServer):
-		return "That address answered, but it is not an fcode server."
+	case errors.Is(err, auth.ErrNotLokalServer):
+		return "That address answered, but it is not a Lokal server."
 	case errors.Is(err, auth.ErrCodeRejected):
-		return "The server refused the code: it expired or was already used. Run `fcode pair` again for a new one."
+		return "The server refused the code: it expired or was already used. Run `lokal pair` again for a new one."
 	case errors.Is(err, rpc.ErrVersionMismatch):
 		return "This app and the server speak different protocol versions. Update one of them. (" + err.Error() + ")"
 	case errors.Is(err, context.DeadlineExceeded):

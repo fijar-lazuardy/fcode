@@ -12,9 +12,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // teamWatch is what is known of where the work of a thread's team stands.

@@ -198,8 +198,8 @@ func diagramStyle(p colorPalette) string {
 	}
 	// The renderer sizes boxes for the widths of Helvetica's letters, which
 	// Arial shares.
-	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(fcodeTheme(ui.LightTheme(), p), p.light.card) +
-		"}@media (prefers-color-scheme:dark){:root{" + vars(fcodeTheme(ui.DarkTheme(), p), p.dark.card) + "}}</style>"
+	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(lokalTheme(ui.LightTheme(), p), p.light.card) +
+		"}@media (prefers-color-scheme:dark){:root{" + vars(lokalTheme(ui.DarkTheme(), p), p.dark.card) + "}}</style>"
 }
 
 var (

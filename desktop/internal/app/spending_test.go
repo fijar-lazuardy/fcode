@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 )
 
 func spendBucket(at time.Time, provider, model string, cost float64, input, read, write, output int) map[string]any {

@@ -84,7 +84,7 @@ func (a *app) view(c *ui.Context) {
 
 func (a *app) sidebar(c *ui.Context) {
 	ui.Sidebar(c, &a.selected, func() {
-		ui.SidebarSection(c, "fcode", nil, func() {
+		ui.SidebarSection(c, "Lokal", nil, func() {
 			for _, t := range a.threads {
 				ui.SidebarItem(c, t.id, nil, t.title).Children(func() {
 					ui.Badge(c, fmt.Sprint(len(t.messages)))
@@ -225,7 +225,7 @@ func main() {
 	}
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "fcode spike",
+			Title:     "Lokal spike",
 			Width:     1100,
 			Height:    760,
 			MinWidth:  480,

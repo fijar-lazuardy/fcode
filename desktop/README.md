@@ -1,6 +1,6 @@
-# fcode desktop
+# Lokal desktop
 
-A native desktop client for an fcode server, built with MyGo native UI (no webview). It never runs agents itself: projects, provider CLIs and threads all live on the server, and the client drives them over Tailscale. macOS and Linux.
+A native desktop client for a Lokal server, built with MyGo native UI (no webview). It never runs agents itself: projects, provider CLIs and threads all live on the server, and the client drives them over Tailscale. macOS and Linux.
 
 ## Install
 
@@ -9,10 +9,10 @@ A native desktop client for an fcode server, built with MyGo native UI (no webvi
 The quickest way is the release installer. It installs for your user, without root, and rerunning it updates:
 
 ```sh
-curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash -s -- desktop
+curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
 ```
 
-Remove it with `... | bash -s -- desktop --uninstall`. The [releases page](https://github.com/fijar-lazuardy/fcode/releases) also has `.deb`, `.rpm` and `.tar.gz` packages and the macOS `.zip`.
+Remove it with `... | bash -s -- desktop --uninstall`. The [releases page](https://github.com/fijar-lazuardy/lokal/releases) also has `.deb`, `.rpm` and `.tar.gz` packages and the macOS `.zip`.
 
 The client needs GTK 4.14 or later at runtime, and nothing else. The `.deb` and `.rpm` packages also install WebKitGTK 6.0, which MyGo lists as a dependency by default.
 
@@ -22,29 +22,29 @@ sudo apt install libgtk-4-1    # Debian, Ubuntu
 sudo dnf install gtk4          # Fedora
 ```
 
-From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `fcode://` links:
+From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `lokal://` (and legacy `fcode://`) links:
 
 ```sh
 desktop/scripts/install.sh              # rerun after a git pull to update
 desktop/scripts/install.sh --uninstall  # keeps settings and paired servers
 ```
 
-It installs the command as `fcode-desktop`, because the server installer owns `fcode`.
+It installs the command as `lokal-desktop`, because the server installer owns `lokal`.
 
 Or install one of the packages `go tool mygo build` writes to `build/linux-amd64/`:
 
-- any distro: `tar xzf fcode-<version>-linux-amd64.tar.gz && ./install.sh` (installs to `~/.local`)
-- Debian/Ubuntu: `sudo apt install ./fcode_<version>_amd64.deb`
-- Fedora: `sudo dnf install ./fcode-<version>-1.x86_64.rpm`
+- any distro: `tar xzf lokal-<version>-linux-amd64.tar.gz && ./install.sh` (installs to `~/.local`)
+- Debian/Ubuntu: `sudo apt install ./lokal_<version>_amd64.deb`
+- Fedora: `sudo dnf install ./lokal-<version>-1.x86_64.rpm`
 - Arch: `makepkg -si` next to `PKGBUILD` and the tarball
 
 ### macOS
 
-Unzip the download (or take `build/darwin-universal/fcode.app`) and copy `fcode.app` to `/Applications`. The app isn't notarized, so the first time, right-click it and choose **Open**. If macOS says the app is damaged, run:
+Unzip the download (or take `build/darwin-universal/lokal.app`) and copy `lokal.app` to `/Applications`. The app isn't notarized, so the first time, right-click it and choose **Open**. If macOS says the app is damaged, run:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/fcode.app
-codesign --force --deep -s - /Applications/fcode.app   # only if it still won't open
+xattr -dr com.apple.quarantine /Applications/lokal.app
+codesign --force --deep -s - /Applications/lokal.app   # only if it still won't open
 ```
 
 ## Build
@@ -62,8 +62,8 @@ After changing `go.mod`, run `scripts/licenses.sh`. It copies the licenses of wh
 
 ## Pair with your server over Tailscale
 
-1. On the server, run `fcode pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`fcode://pair?…`). Codes expire after 5 minutes.
-2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `fcode://`. Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
+1. On the server, run `lokal pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`lokal://pair?…`). Codes expire after 5 minutes.
+2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `lokal://` (and legacy `fcode://`). Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
 3. To add another server, or to pair again after the session expires (30 days), open **Settings** (Cmd/Ctrl+,) → **Servers**.
 
 Each device pairs on its own, and several can stay connected at once. Under **Settings → Paired devices**, you can see each server's devices and revoke them. Removing a server under **Servers** only forgets it on this device.
@@ -128,7 +128,7 @@ The agent in a side chat knows the thread up to your first message there, and wo
 
 If an agent needs a token or password, a card in the thread asks for it. What you type goes straight to the server's secret store, not into the chat. To answer with a 1Password reference instead, use another client.
 
-An agent can also ask to link another machine, so agents on this server can work there. Check the address, choose the access, and enter a code from `fcode pair` on that machine.
+An agent can also ask to link another machine, so agents on this server can work there. Check the address, choose the access, and enter a code from `lokal pair` on that machine.
 
 ## When a provider or run fails
 
@@ -312,7 +312,7 @@ Under **Settings → Notifications**, choose which of these events notify you. A
 
 ## Usage
 
-**Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside fcode**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
+**Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside Lokal**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
 
 **Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
 

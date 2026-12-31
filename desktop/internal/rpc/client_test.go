@@ -61,7 +61,7 @@ func (p *peer) nextTag(tag string) clientMsg {
 	return m
 }
 
-// serve starts a fake fcode /ws endpoint and dials it.
+// serve starts a fake Lokal /ws endpoint and dials it.
 func serve(t *testing.T, clock Clock) (*Client, *peer) {
 	t.Helper()
 	peers := make(chan *peer, 1)

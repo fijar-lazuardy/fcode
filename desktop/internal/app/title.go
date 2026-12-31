@@ -6,7 +6,7 @@ const windowSep = " — "
 // windowTitle is the title for the page on screen, reading the same status
 // words as the sidebar pills. Call it on the main thread.
 func (a *App) windowTitle() string {
-	base := "fcode"
+	base := "Lokal"
 	switch a.page {
 	case pageThread:
 		e := a.env(a.envID)

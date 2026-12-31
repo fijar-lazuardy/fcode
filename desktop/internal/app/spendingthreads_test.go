@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func threadRow(provider, thread, project string, cost float64, tokens, records, unpriced int) map[string]any {
@@ -101,7 +101,7 @@ func TestUsageByThreadAndProject(t *testing.T) {
 	h.click("Thread")
 	h.wantTexts("Rework the harvest planner so it survives a restart and a very long title", "$22.30", "Orchard",
 		"Migrate the beacon schedule", "≥$12.68", "Lighthouse", "Untitled thread", "Removed project",
-		"Try the local model", "No price", "—", "Deleted thread", "Outside fcode")
+		"Try the local model", "No price", "—", "Deleted thread", "Outside Lokal")
 	if h.tt.HasText("is not split") || h.tt.HasText("Not split") {
 		t.Error("a split summary was called unsplit")
 	}
@@ -109,7 +109,7 @@ func TestUsageByThreadAndProject(t *testing.T) {
 	if len(asked) != 1 || fmt.Sprint(asked[0]["threadIds"]) != "[arch old]" {
 		t.Errorf("titles asked %v", asked)
 	}
-	for _, label := range []string{"Open thread Deleted thread", "Open thread Outside fcode"} {
+	for _, label := range []string{"Open thread Deleted thread", "Open thread Outside Lokal"} {
 		if _, ok := h.tt.Find(label); ok {
 			t.Errorf("%q can be opened", label)
 		}
@@ -121,7 +121,7 @@ func TestUsageByThreadAndProject(t *testing.T) {
 	h.click("Cost")
 
 	h.click("Project")
-	h.wantTexts("Orchard", "$24.70", "Lighthouse", "≥$12.68", "Removed project", "$3.30", "Outside fcode", "$7.50")
+	h.wantTexts("Orchard", "$24.70", "Lighthouse", "≥$12.68", "Removed project", "$3.30", "Outside Lokal", "$7.50")
 	h.snapshot("usage-projects")
 	h.resize(480, 1500)
 	h.snapshot("usage-projects-narrow")

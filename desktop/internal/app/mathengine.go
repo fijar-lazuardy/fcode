@@ -78,7 +78,7 @@ func (m *mathEngine) load() error {
 	if _, err := vm.RunScript("mathjax.js", string(src)); err != nil {
 		return err
 	}
-	fn, ok := goja.AssertFunction(vm.Get("fcodeMath").ToObject(vm).Get("render"))
+	fn, ok := goja.AssertFunction(vm.Get("lokalMath").ToObject(vm).Get("render"))
 	if !ok {
 		return errors.New("the typesetter is broken")
 	}

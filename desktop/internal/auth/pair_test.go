@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 type fakeServer struct {
@@ -115,8 +115,8 @@ func TestPairChecksServerBeforeUsingTheCode(t *testing.T) {
 	}))
 	defer other.Close()
 	wrong, _ := ParseHostCode(other.URL, "ABC123")
-	if _, err := Pair(context.Background(), nil, wrong, Device{}); !errors.Is(err, ErrNotFcodeServer) {
-		t.Fatalf("err = %v, want ErrNotFcodeServer", err)
+	if _, err := Pair(context.Background(), nil, wrong, Device{}); !errors.Is(err, ErrNotLokalServer) {
+		t.Fatalf("err = %v, want ErrNotLokalServer", err)
 	}
 }
 

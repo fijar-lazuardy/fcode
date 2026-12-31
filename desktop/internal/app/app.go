@@ -18,11 +18,11 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/pdf"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/forward"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/pdf"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // Window is the part of *mygo.Window the app uses.
@@ -413,7 +413,7 @@ func (a *App) View() {
 		theme := func(t *ui.Theme) *ui.Theme {
 			t = t.WithPreferences(p)
 			t.FontSize *= size
-			return fcodeTheme(t, pal)
+			return lokalTheme(t, pal)
 		}
 		c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
 	})

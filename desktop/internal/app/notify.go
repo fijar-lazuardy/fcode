@@ -12,8 +12,8 @@ import (
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 const (
@@ -72,7 +72,7 @@ func (n notice) alertID() string {
 }
 
 func threadLinkURL(envID, threadID string) string {
-	return "fcode://threads/" + state.LinkSegment(envID) + "/" + state.LinkSegment(threadID)
+	return "lokal://threads/" + state.LinkSegment(envID) + "/" + state.LinkSegment(threadID)
 }
 
 func (a *App) hasNotified(k noticeKey) bool {

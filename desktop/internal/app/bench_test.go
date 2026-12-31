@@ -16,9 +16,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // The benchmarks use sizes past a heavy user's: 3 servers with 100 projects and
@@ -342,9 +342,9 @@ func BenchmarkPaletteType(b *testing.B) {
 	}
 }
 
-// TestMemoryReport prints what is held; run it with FCODE_MEMORY=1.
+// TestMemoryReport prints what is held; run it with LOKAL_MEMORY=1.
 func TestMemoryReport(t *testing.T) {
-	if os.Getenv("FCODE_MEMORY") == "" {
+	if os.Getenv("LOKAL_MEMORY") == "" {
 		t.Skip()
 	}
 	var b *bench

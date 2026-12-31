@@ -21,7 +21,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 // serveFiles has the server hold files, by path, the way the real one hands

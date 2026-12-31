@@ -19,8 +19,8 @@ if [[ ${1:-} == "-p" ]]; then
 	pid=${2:?usage: scripts/ram.sh [-p pid | binary]}
 else
 	case "$(uname -s)" in
-	Linux) bin=${1:-build/linux-amd64/fcode} ;;
-	Darwin) bin=${1:-build/darwin-universal/fcode.app/Contents/MacOS/fcode} ;;
+	Linux) bin=${1:-build/linux-amd64/lokal} ;;
+	Darwin) bin=${1:-build/darwin-universal/lokal.app/Contents/MacOS/lokal} ;;
 	*) echo "unsupported OS" >&2 && exit 1 ;;
 	esac
 	[[ -x $bin ]] || { echo "no build at $bin; run: go tool mygo build" >&2 && exit 1; }

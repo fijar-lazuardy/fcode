@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 // Matches packages/client-runtime/src/connection/supervisor.ts.

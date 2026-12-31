@@ -129,7 +129,7 @@ func (f *Forward) serve(c net.Conn) {
 	up, err := f.dial(f.ctx, f.Port)
 	if err != nil {
 		if !secure { // the browser would not read this as part of a secure page
-			refuse(c, http.StatusBadGateway, fmt.Sprintf("fcode could not open port %d: %v.", f.Port, err))
+			refuse(c, http.StatusBadGateway, fmt.Sprintf("Lokal could not open port %d: %v.", f.Port, err))
 		}
 		return
 	}

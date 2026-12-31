@@ -10,23 +10,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 )
 
 // TestRecordTurn sends one message to an existing thread, records the stream
 // until the turn settles, and saves it with a fresh snapshot for the golden test.
 // Use the free Replay (dev) provider on an isolated server where you can.
 //
-//	FCODE_TEST_PAIRING_URL=... FCODE_RECORD_THREAD=<thread id> \
+//	LOKAL_TEST_PAIRING_URL=... LOKAL_RECORD_THREAD=<thread id> \
 //	  go test -tags record -run Record -v ./internal/state/
 func TestRecordTurn(t *testing.T) {
-	link, threadID := os.Getenv("FCODE_TEST_PAIRING_URL"), os.Getenv("FCODE_RECORD_THREAD")
+	link, threadID := os.Getenv("LOKAL_TEST_PAIRING_URL"), os.Getenv("LOKAL_RECORD_THREAD")
 	if link == "" || threadID == "" {
-		t.Skip("set FCODE_TEST_PAIRING_URL and FCODE_RECORD_THREAD to record")
+		t.Skip("set LOKAL_TEST_PAIRING_URL and LOKAL_RECORD_THREAD to record")
 	}
-	text := os.Getenv("FCODE_RECORD_MESSAGE")
+	text := os.Getenv("LOKAL_RECORD_MESSAGE")
 	if text == "" {
 		text = "Reply with exactly five words."
 	}
@@ -35,7 +35,7 @@ func TestRecordTurn(t *testing.T) {
 
 	target, err := auth.ParseLink(link)
 	must(t, err)
-	cred, err := auth.Pair(ctx, nil, target, auth.Device{Label: "fcode desktop recorder", OS: "Linux"})
+	cred, err := auth.Pair(ctx, nil, target, auth.Device{Label: "Lokal desktop recorder", OS: "Linux"})
 	must(t, err)
 	socket, err := auth.SocketURL(ctx, nil, cred)
 	must(t, err)

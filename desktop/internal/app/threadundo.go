@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // undoTime is how long the way back from a thread action is offered.
@@ -141,5 +141,5 @@ func threadReference(e *Env, th state.ThreadSummary) (label, link string) {
 	if pr, ok := th.LinkedPullRequest(); ok && pr.URL != "" {
 		return "Copy PR Link", pr.URL
 	}
-	return "Copy Thread Link", "fcode://threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
+	return "Copy Thread Link", "lokal://threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
 }

@@ -1,4 +1,4 @@
-// Package forward brings web pages of a dev server on an fcode server's
+// Package forward brings web pages of a dev server on a Lokal server's
 // machine to this computer: a listener on this computer's loopback, whose
 // connections the server carries to its own.
 package forward
@@ -17,8 +17,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 var (

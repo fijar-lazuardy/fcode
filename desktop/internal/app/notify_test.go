@@ -10,8 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func TestNotifications(t *testing.T) {
@@ -35,7 +35,7 @@ func TestNotifications(t *testing.T) {
 		t.Fatalf("new request: notes %+v badges %v", h.notifications, h.badges)
 	}
 	q := h.notifications[0]
-	if q.ID != "fcode://threads/env-1/t1" || q.Group != "env-1/p1" || q.Title != "Fix login" || q.Subtitle != "App · Question" || q.Body != "Waiting for your answer." {
+	if q.ID != "lokal://threads/env-1/t1" || q.Group != "env-1/p1" || q.Title != "Fix login" || q.Subtitle != "App · Question" || q.Body != "Waiting for your answer." {
 		t.Fatalf("unexpected question notification: %+v", q)
 	}
 
@@ -319,7 +319,7 @@ func TestNotificationRichFormatting(t *testing.T) {
 			t.Fatalf("notes %+v", h.notifications)
 		}
 		n := h.notifications[0]
-		if n.ID != "fcode://threads/env-1/t1" || n.Body != "“Write tests”: Run command: rm -rf tmp" {
+		if n.ID != "lokal://threads/env-1/t1" || n.Body != "“Write tests”: Run command: rm -rf tmp" {
 			t.Fatalf("unexpected child note: %+v", n)
 		}
 	})
@@ -480,7 +480,7 @@ func TestOpenNotificationBehavior(t *testing.T) {
 			if a.startLink != "" {
 				t.Fatalf("invalid notification ID stored in startLink: %q", a.startLink)
 			}
-			a.OpenNotification("fcode://threads/env-1/t1")
+			a.OpenNotification("lokal://threads/env-1/t1")
 		}
 		h.restart()
 		if h.a.startLink != "" {
@@ -495,7 +495,7 @@ func TestOpenNotificationBehavior(t *testing.T) {
 	t.Run("cold launch missing thread closes and toasts", func(t *testing.T) {
 		h := newHarness(t, true, nil)
 		h.beforeStart = func(a *App) {
-			a.OpenNotification("fcode://threads/env-1/gone")
+			a.OpenNotification("lokal://threads/env-1/gone")
 		}
 		h.restart()
 		h.stale = true // toast is transient window state
@@ -535,7 +535,7 @@ func TestOpenNotificationBehavior(t *testing.T) {
 		h.a.setFilter(threadFilters[0]) // "Needs you" — incompatible with t2
 		h.settle()
 
-		h.a.OpenNotification("fcode://threads/env-1/t2")
+		h.a.OpenNotification("lokal://threads/env-1/t2")
 		h.flush()
 		h.stale = false
 		h.checkFresh()
@@ -560,10 +560,15 @@ func TestOpenNotificationBehavior(t *testing.T) {
 		}, 1)
 		h.a.setFilter(threadFilters[0]) // "Needs you"
 		h.settle()
-		h.a.OpenNotification("fcode://threads/env-1/t1")
+		h.a.OpenNotification("lokal://threads/env-1/t1")
 		h.flush()
 		if h.a.filter != threadFilters[0] {
 			t.Fatalf("compatible filter was cleared: %v", h.a.filter)
+		}
+		h.a.OpenNotification("fcode://threads/env-1/t1")
+		h.flush()
+		if h.a.page != pageThread || h.a.threadID != "t1" {
+			t.Fatalf("legacy notification link opened page %d thread %q", h.a.page, h.a.threadID)
 		}
 	})
 
@@ -574,7 +579,7 @@ func TestOpenNotificationBehavior(t *testing.T) {
 		sub := h.stream("t1")
 		subCount := len(h.b.subs)
 		h.a.rename.id = "thread|env-1|t1"
-		h.a.OpenNotification("fcode://threads/env-1/t1")
+		h.a.OpenNotification("lokal://threads/env-1/t1")
 		h.flush()
 		if sub.closed || len(h.b.subs) != subCount {
 			t.Fatalf("already-open thread resubscribed: closed=%v subs=%d->%d", sub.closed, subCount, len(h.b.subs))
@@ -587,12 +592,12 @@ func TestOpenNotificationBehavior(t *testing.T) {
 	t.Run("missing server and missing thread show toasts", func(t *testing.T) {
 		h := newHarness(t, true, nil)
 		h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "One", Status: "idle"}}, 1)
-		h.a.OpenNotification("fcode://threads/unknown-env/t1")
+		h.a.OpenNotification("lokal://threads/unknown-env/t1")
 		h.flush()
 		if !h.tt.HasText("That thread is on a server this computer is not paired with.") {
 			t.Fatalf("missing server toast absent: %q", h.tt.Texts())
 		}
-		h.a.OpenNotification("fcode://threads/env-1/missing")
+		h.a.OpenNotification("lokal://threads/env-1/missing")
 		h.flush()
 		if !h.tt.HasText("That thread is no longer available.") {
 			t.Fatalf("missing thread toast absent: %q", h.tt.Texts())

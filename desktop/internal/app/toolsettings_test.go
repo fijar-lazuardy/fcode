@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 const toolsCapable = `,"environment":{"serverVersion":"1","platform":{"os":"linux"},"capabilities":{"agentTools":true,"worktreesDirectory":true}}`

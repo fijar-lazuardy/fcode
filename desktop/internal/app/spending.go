@@ -17,8 +17,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // Views of the usage page, in the order of its switch.
@@ -368,7 +368,7 @@ func (a *App) spendData(r state.SpendReport) spendData {
 		case t.NotSplit:
 			item.title = "Not split"
 		case t.ThreadID == "":
-			item.title = "Outside fcode"
+			item.title = "Outside Lokal"
 		case t.Deleted:
 			item.title = "Deleted thread"
 		default:
@@ -390,7 +390,7 @@ func (a *App) spendData(r state.SpendReport) spendData {
 		case p.NotSplit:
 			item.title = "Not split"
 		case p.Outside:
-			item.title = "Outside fcode"
+			item.title = "Outside Lokal"
 		default:
 			item.title = firstNonEmpty(project(p.Env, p.ProjectID), "Removed project")
 		}

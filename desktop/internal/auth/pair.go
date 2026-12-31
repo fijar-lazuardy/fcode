@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 var (
-	ErrNotFcodeServer = errors.New("that address is not an fcode server")
+	ErrNotLokalServer = errors.New("that address is not a Lokal server")
 	ErrCodeRejected   = errors.New("pairing code is expired or already used")
 )
 
@@ -97,11 +97,11 @@ func FetchDescriptor(ctx context.Context, hc *http.Client, httpBase string) (Des
 	var syntaxErr *json.SyntaxError
 	switch {
 	case errors.As(err, &statusErr) && statusErr.Code == http.StatusNotFound, errors.As(err, &syntaxErr):
-		return Descriptor{}, ErrNotFcodeServer
+		return Descriptor{}, ErrNotLokalServer
 	case err != nil:
 		return Descriptor{}, err
 	case desc.EnvironmentID == "":
-		return Descriptor{}, ErrNotFcodeServer
+		return Descriptor{}, ErrNotLokalServer
 	case strconv.Itoa(desc.OrchestrationProtocolVersion) != rpc.ProtocolVersion:
 		return Descriptor{}, fmt.Errorf("%w: server %s speaks protocol %d, this app speaks %s",
 			rpc.ErrVersionMismatch, desc.ServerVersion, desc.OrchestrationProtocolVersion, rpc.ProtocolVersion)

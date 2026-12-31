@@ -100,7 +100,7 @@ type SpendSummary struct {
 }
 
 // spendThread is one thread's usage from one source over the whole window.
-// Without a thread ID it was used outside fcode.
+// Without a thread ID it was used outside Lokal.
 type spendThread struct {
 	Provider   string  `json:"provider"`
 	SourcePath string  `json:"sourcePath"`
@@ -211,7 +211,7 @@ type SpendRow struct {
 type SpendThread struct {
 	SpendAmount
 	Env, Server         string
-	ThreadID, ProjectID string // both empty for usage outside fcode
+	ThreadID, ProjectID string // both empty for usage outside Lokal
 	Deleted             bool
 	NotSplit            bool // of a server that does not say which thread used what
 }

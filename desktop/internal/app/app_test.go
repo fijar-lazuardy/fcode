@@ -16,10 +16,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // fakeWin queues what background work hands back, as the real window does
@@ -372,7 +372,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {
 		return auth.Credential{}, gotErr
 	})
-	if !h.tt.HasText("Pair with an fcode server") {
+	if !h.tt.HasText("Pair with a Lokal server") {
 		t.Fatalf("no pairing screen: %q", h.tt.Texts())
 	}
 	h.a.pair.host.Set("box:3773")
@@ -382,7 +382,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 		want string
 	}{
 		{auth.ErrCodeRejected, "expired or was already used"},
-		{auth.ErrNotFcodeServer, "not an fcode server"},
+		{auth.ErrNotLokalServer, "not a Lokal server"},
 		{rpc.ErrVersionMismatch, "different protocol versions"},
 	} {
 		gotErr = tc.err

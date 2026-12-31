@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func device(id, label string, current, connected bool) map[string]any {
@@ -100,7 +100,7 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {
 		t.Fatalf("after remove: creds %v envs %d page %d", creds, len(h.a.envs), h.a.page)
 	}
-	if !h.tt.HasText("Pair with an fcode server") {
+	if !h.tt.HasText("Pair with a Lokal server") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -133,7 +133,7 @@ func TestPairAgainPrefillsTheServer(t *testing.T) {
 }
 
 func TestPairingLinkOpensTheFilledForm(t *testing.T) {
-	const link = "fcode://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok"
+	const link = "lokal://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok"
 	var got []auth.Target
 	pair := func(_ context.Context, target auth.Target) (auth.Credential, error) {
 		got = append(got, target)
@@ -156,6 +156,18 @@ func TestPairingLinkOpensTheFilledForm(t *testing.T) {
 	h.settle()
 	if h.a.page != pagePair || h.a.pair.link.Peek() != link {
 		t.Fatalf("at start: page %d link %q", h.a.page, h.a.pair.link.Peek())
+	}
+
+	for _, legacy := range []string{
+		"fcode://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok",
+		"lokal-dev://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok",
+		"t3code-preview://pair?pairingUrl=http%3A%2F%2Fbox2%3A3773%2Fpair%23token%3Dtok",
+	} {
+		h.a.OpenLink(legacy)
+		h.settle()
+		if h.a.page != pagePair || h.a.pair.link.Peek() != legacy {
+			t.Fatalf("legacy %q: page %d link %q", legacy, h.a.page, h.a.pair.link.Peek())
+		}
 	}
 }
 

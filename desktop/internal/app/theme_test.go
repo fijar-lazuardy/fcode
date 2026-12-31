@@ -42,7 +42,7 @@ func TestColorPaletteContrast(t *testing.T) {
 			{"dark", ui.DarkTheme(), p.dark},
 		} {
 			t.Run(p.id+"/"+mode.name, func(t *testing.T) {
-				th := fcodeTheme(mode.base, p)
+				th := lokalTheme(mode.base, p)
 				check := func(what string, fg, bg style.Color, minRatio float64) {
 					t.Helper()
 					if got := contrastRatio(fg, bg); got < minRatio {

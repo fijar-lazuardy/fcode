@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
-// Run against an isolated server (never the live ~/.fcode or ~/.t3 state):
+// Run against an isolated server (never the live ~/.lokal, ~/.fcode or ~/.t3 state):
 //
-//	FCODE_TEST_PAIRING_URL="$(node apps/server/src/bin.ts pair --base-dir <scratch> ...)" \
+//	LOKAL_TEST_PAIRING_URL="$(node apps/server/src/bin.ts pair --base-dir <scratch> ...)" \
 //	  go test -tags integration ./internal/auth/
 func TestPairAndSubscribeAgainstRealServer(t *testing.T) {
-	link := os.Getenv("FCODE_TEST_PAIRING_URL")
+	link := os.Getenv("LOKAL_TEST_PAIRING_URL")
 	if link == "" {
-		t.Skip("FCODE_TEST_PAIRING_URL is unset; pair with an isolated server to run this")
+		t.Skip("LOKAL_TEST_PAIRING_URL is unset; pair with an isolated server to run this")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -28,7 +28,7 @@ func TestPairAndSubscribeAgainstRealServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred, err := Pair(ctx, nil, target, Device{Label: "fcode desktop integration test", OS: "Linux"})
+	cred, err := Pair(ctx, nil, target, Device{Label: "Lokal desktop integration test", OS: "Linux"})
 	if err != nil {
 		t.Fatal(err)
 	}

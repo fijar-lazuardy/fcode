@@ -14,13 +14,13 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
-// fcodeServer answers as apps/server/src/preview/PreviewTunnel.ts does. ports
+// lokalServer answers as apps/server/src/preview/PreviewTunnel.ts does. ports
 // has the loopback of its machine, by port, as addresses here.
-func fcodeServer(t *testing.T, ports map[string]string) auth.Credential {
+func lokalServer(t *testing.T, ports map[string]string) auth.Credential {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer token" || strings.Contains(r.URL.String(), "token") {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -77,7 +77,7 @@ func freePort(t *testing.T) int {
 
 func start(t *testing.T, port int) *Forward {
 	site := devSite(t)
-	dial := Tunnel(fcodeServer(t, map[string]string{fmt.Sprint(port): site.Listener.Addr().String()}))
+	dial := Tunnel(lokalServer(t, map[string]string{fmt.Sprint(port): site.Listener.Addr().String()}))
 	f, err := Start(dial, port)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestASiteThatRenamesItselfToThisComputerGetsNothing(t *testing.T) {
 }
 
 func TestAPageThatWentAwaySaysSo(t *testing.T) {
-	f, err := Start(Tunnel(fcodeServer(t, nil)), freePort(t))
+	f, err := Start(Tunnel(lokalServer(t, nil)), freePort(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestTheServersMachineIsToldApart(t *testing.T) {
 	if same, err := SameMachine(t.Context(), direct); !same || err != nil {
 		t.Errorf("this computer: %v, %v", same, err)
 	}
-	if same, err := SameMachine(t.Context(), Tunnel(fcodeServer(t, nil))); same || err != nil {
+	if same, err := SameMachine(t.Context(), Tunnel(lokalServer(t, nil))); same || err != nil {
 		t.Errorf("a machine without that port: %v, %v", same, err)
 	}
 	busy := func(context.Context, int) (net.Conn, error) {
@@ -227,7 +227,7 @@ func TestTheServersMachineIsToldApart(t *testing.T) {
 	if same, err := SameMachine(t.Context(), busy); same || err != nil {
 		t.Errorf("a machine with something else on that port: %v, %v", same, err)
 	}
-	bad := fcodeServer(t, nil)
+	bad := lokalServer(t, nil)
 	bad.AccessToken = "old"
 	if _, err := SameMachine(t.Context(), Tunnel(bad)); !errors.Is(err, rpc.ErrUnauthorized) {
 		t.Errorf("signed out: %v", err)
