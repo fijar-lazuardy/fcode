@@ -6,6 +6,19 @@ import { lokalHeadersIntegration } from "./src/headers-plugin.mjs";
 
 const linkRewriter = createDocsLinkRewriter();
 
+// The dev server does not serve public/index.html at `/`, as the built site does.
+const landingPageInDev = {
+  name: "lokal-landing-page-in-dev",
+  hooks: {
+    "astro:server:setup": ({ server }) => {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url === "/") request.url = "/index.html";
+        next();
+      });
+    },
+  },
+};
+
 export default defineConfig({
   trailingSlash: "always",
   integrations: [
@@ -75,5 +88,6 @@ export default defineConfig({
     }),
     linkRewriter.integration(),
     lokalHeadersIntegration(),
+    landingPageInDev,
   ],
 });
