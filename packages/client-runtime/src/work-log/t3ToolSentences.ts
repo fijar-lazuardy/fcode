@@ -242,50 +242,50 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nfcode threads",
+    "Create\nCreating\nCreated\nLokal threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating fcode threads} completed {Created fcode threads} failed {Failed to create fcode threads} declined {Declined to create fcode threads} stopped {Stopped creating fcode threads} other {Creating fcode threads}}",
+        "{status, select, inProgress {Creating Lokal threads} completed {Created Lokal threads} failed {Failed to create Lokal threads} declined {Declined to create Lokal threads} stopped {Stopped creating Lokal threads} other {Creating Lokal threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\nan fcode thread",
+    "Start\nStarting\nStarted\na Lokal thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting an fcode thread} completed {Started an fcode thread} failed {Failed to start an fcode thread} declined {Declined to start an fcode thread} stopped {Stopped starting an fcode thread} other {Starting an fcode thread}}",
+        "{status, select, inProgress {Starting a Lokal thread} completed {Started a Lokal thread} failed {Failed to start a Lokal thread} declined {Declined to start a Lokal thread} stopped {Stopped starting a Lokal thread} other {Starting a Lokal thread}}",
       ),
     },
   ],
   [
-    "List\nListing\nListed\nfcode threads",
+    "List\nListing\nListed\nLokal threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing fcode threads} completed {Listed fcode threads} failed {Failed to list fcode threads} declined {Declined to list fcode threads} stopped {Stopped listing fcode threads} other {Listing fcode threads}}",
+        "{status, select, inProgress {Listing Lokal threads} completed {Listed Lokal threads} failed {Failed to list Lokal threads} declined {Declined to list Lokal threads} stopped {Stopped listing Lokal threads} other {Listing Lokal threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\nan fcode thread",
+    "Read\nReading\nRead\na Lokal thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading an fcode thread} completed {Read an fcode thread} failed {Failed to read an fcode thread} declined {Declined to read an fcode thread} stopped {Stopped reading an fcode thread} other {Reading an fcode thread}}",
+        "{status, select, inProgress {Reading a Lokal thread} completed {Read a Lokal thread} failed {Failed to read a Lokal thread} declined {Declined to read a Lokal thread} stopped {Stopped reading a Lokal thread} other {Reading a Lokal thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto an fcode thread",
+    "Send\nSending\nSent\nto a Lokal thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to an fcode thread} completed {Sent to an fcode thread} failed {Failed to send to an fcode thread} declined {Declined to send to an fcode thread} stopped {Stopped sending to an fcode thread} other {Sending to an fcode thread}}",
+        "{status, select, inProgress {Sending to a Lokal thread} completed {Sent to a Lokal thread} failed {Failed to send to a Lokal thread} declined {Declined to send to a Lokal thread} stopped {Stopped sending to a Lokal thread} other {Sending to a Lokal thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor an fcode thread",
+    "Wait\nWaiting\nWaited\nfor a Lokal thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for an fcode thread} completed {Waited for an fcode thread} failed {Failed to wait for an fcode thread} declined {Declined to wait for an fcode thread} stopped {Stopped waiting for an fcode thread} other {Waiting for an fcode thread}}",
+        "{status, select, inProgress {Waiting for a Lokal thread} completed {Waited for a Lokal thread} failed {Failed to wait for a Lokal thread} declined {Declined to wait for a Lokal thread} stopped {Stopped waiting for a Lokal thread} other {Waiting for a Lokal thread}}",
       ),
     },
   ],
@@ -306,10 +306,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\nan fcode thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Lokal thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting an fcode thread} completed {Requested an interrupt of an fcode thread} failed {Failed to interrupt an fcode thread} declined {Declined to interrupt an fcode thread} stopped {Stopped interrupting an fcode thread} other {Interrupting an fcode thread}}",
+        "{status, select, inProgress {Interrupting a Lokal thread} completed {Requested an interrupt of a Lokal thread} failed {Failed to interrupt a Lokal thread} declined {Declined to interrupt a Lokal thread} stopped {Stopped interrupting a Lokal thread} other {Interrupting a Lokal thread}}",
       ),
     },
   ],
@@ -682,10 +682,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nfcode thread metadata",
+    "Update\nUpdating\nUpdated\nLokal thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating fcode thread metadata} completed {Updated fcode thread metadata} failed {Failed to update fcode thread metadata} declined {Declined to update fcode thread metadata} stopped {Stopped updating fcode thread metadata} other {Updating fcode thread metadata}}",
+        "{status, select, inProgress {Updating Lokal thread metadata} completed {Updated Lokal thread metadata} failed {Failed to update Lokal thread metadata} declined {Declined to update Lokal thread metadata} stopped {Stopped updating Lokal thread metadata} other {Updating Lokal thread metadata}}",
       ),
     },
   ],

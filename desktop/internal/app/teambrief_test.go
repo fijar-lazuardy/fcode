@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 const leadPlan = "1. Add a `form` to the **login** page.\n2. Check the password on the server.\n3. Cover both with tests."

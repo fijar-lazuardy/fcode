@@ -16,8 +16,8 @@ test(
     const environment = await runPromise(
       environmentId(`http://${MOBILE.host}:${MOBILE.serverPort}`),
     );
-    await device.openLink(`fcode-dev://threads/${environment}/${threadId}/terminal`, {
-      app: "dev.fcode.mobile.dev",
+    await device.openLink(`lokal-dev://threads/${environment}/${threadId}/terminal`, {
+      app: "dev.lazu.lokal.mobile.dev",
     });
     await device.alert("accept").catch(() => {});
 

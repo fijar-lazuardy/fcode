@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func workItemJSON(id, typ, status string, ordinal int, fields map[string]any) map[string]any {

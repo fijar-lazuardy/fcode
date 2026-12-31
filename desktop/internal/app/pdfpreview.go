@@ -11,7 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/pdf"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/pdf"
 )
 
 const (

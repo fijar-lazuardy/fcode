@@ -9,8 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // Keys of the server's settings and what confirm asks about besides a script.

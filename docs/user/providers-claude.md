@@ -1,6 +1,6 @@
 # Claude
 
-fcode uses Claude Code's login and configuration. Start with the default provider
+Lokal uses Claude Code's login and configuration. Start with the default provider
 for one account; [provider setup](./install.md#providers) covers installation and
 shared provider settings.
 
@@ -17,19 +17,18 @@ mkdir -p ~/.claude_personal
 CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
 ```
 
-Add another Claude instance in **Settings > Providers**:
+Add another Claude instance in **Settings → Providers**:
 
-| Instance        | Binary path | CLAUDE_CONFIG_DIR path |
-| --------------- | ----------- | ---------------------- |
-| Claude Work     | `claude`    | Leave empty            |
-| Claude Personal | `claude`    | `~/.claude_personal`   |
+| Name            | Program  | Home folder          |
+| --------------- | -------- | -------------------- |
+| Claude Work     | `claude` | Leave empty          |
+| Claude Personal | `claude` | `~/.claude_personal` |
 
-On mobile, tap **Add Claude account** in **Settings > Providers** and enter a name and the
+On mobile, tap **Add Claude account** in **Settings → Providers** and enter a name and the
 config folder. The login itself still happens on the environment's machine.
 
 An empty config-directory setting uses Claude Code's normal configuration. The
-custom setting changes `CLAUDE_CONFIG_DIR`, leaving `HOME` and the system keychain
-location intact. Use the same variable for the login command. Setting `HOME`
+custom setting changes `CLAUDE_CONFIG_DIR`, leaving `HOME` intact. Use the same variable for the login command. Setting `HOME`
 instead can put credentials where this provider will not find them.
 
 Check the account reported in provider settings after signing in. Existing
@@ -41,12 +40,12 @@ For presets that differ only in API keys or endpoints, use the instance's
 **Environment variables**. Variable assignments do not belong in **Launch arguments**.
 
 File paths in the `--settings` and `--append-system-prompt-file` launch arguments
-can start with `~` for the home directory of the machine running fcode. Any
+can start with `~` for the home directory of the machine running Lokal. Any
 other relative path is read from the thread's project folder, or its worktree.
 
 Claude Code's verbose mode can stay enabled when you use Claude for text generation, including
 thread titles, branch names, commit messages, and pull request descriptions. On a remote connection,
-fcode uses the Claude configuration on the connected server.
+Lokal uses the Claude configuration on the connected server.
 
 ## Compact long conversations
 
@@ -57,7 +56,7 @@ window. Leave it empty for Claude Code's default.
 
 You can also send `/compact` in an existing conversation. Claude Code also
 compacts automatically. To see context usage, see
-[commands and skills](./composer.md#commands-and-skills).
+[commands and skills](./composer.md#mention-files-models-and-commands).
 
 When you return to a large thread after Claude's prompt cache expires, a
 **Compact** chip with the thread's token count shows
@@ -65,16 +64,16 @@ next to the send button. While it is on, Enter summarizes the history first, the
 sends your message. Click the chip to switch it to **Keep** and keep the full
 history for that message. The mobile app shows the same chip, labelled with the
 token count: tap it to keep the full history for that message. The cache lasts about an hour on a Claude
-subscription and 5 minutes with an API key, Bedrock, or Vertex. See [commands and skills](./composer.md#commands-and-skills) for using
+subscription and 5 minutes with an API key, Bedrock, or Vertex. See [commands and skills](./composer.md#mention-files-models-and-commands) for using
 composer commands.
 
-**Compact idle threads** in **Settings > Providers > Advanced** controls this for threads
-over 200,000 tokens. Each Claude provider's settings can override it:
+**Compact idle threads** in the Claude provider's settings controls this for threads
+over 200,000 tokens:
 
 - **When you return** shows the **Compact** chip described above. This is the default.
 - **Before the cache expires (beta)** tries to compact an idle thread shortly before its
   prompt cache expires, while the history is still cached.
-  The compaction appears in the thread as a `/compact` turn sent by fcode.
+  The compaction appears in the thread as a `/compact` turn sent by Lokal.
   If the window is missed, such as when you enable this mode after the cache has
   expired or the server restarts before compaction runs, it falls back to
   **When you return**. Switch the chip to **Keep** to keep the full history for that message.
@@ -95,7 +94,7 @@ A steer waits until Claude finishes the tool calls it is running, then Claude re
 in the same turn. The message shows as unread until then. If Claude drops it before
 reading it, the message is sent as the next turn, after any messages queued before it.
 If Claude exits or the server restarts first, the message waits in the queue in that
-same place until you resume it. If you press Stop, fcode shows a notice with the text
+same place until you resume it. If you press Stop, Lokal shows a notice with the text
 of any steer Claude had not read.
 
 ## Skills
@@ -113,9 +112,8 @@ which refuses skills reserved for manual invocation.
 
 ## Task lists
 
-To show Claude task lists in the web and desktop apps, add
-`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` under **Variables** in the Claude instance's
-**Environment** section in **Settings > Providers**. Each update shows as a Tasks
+To show Claude task lists, add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` to the Claude instance's
+**Environment variables** in **Settings → Providers**. Each update shows as a Tasks
 row in the thread; open it to see every step.
 
 ## Sign in to an MCP server
@@ -123,27 +121,26 @@ row in the thread; open it to see every step.
 When an MCP server you added to Claude needs you to sign in, the thread shows a notice with
 **Sign in**, once per session; on mobile, tap the notice. Approve access on the page it opens. Your
 browser then goes to a page that may not load, especially when Claude runs on another machine:
-copy that page's address, paste it into fcode, and choose **Finish sign-in**. Claude keeps the
+copy that page's address, paste it into Lokal, and choose **Finish sign-in**. Claude keeps the
 sign-in and reconnects the server. Connectors you added on claude.ai are signed in on claude.ai,
-so fcode doesn't ask about them. Signing in needs permission to manage providers.
+so Lokal doesn't ask about them. Signing in needs permission to manage providers.
 
 ## Claude in Chrome
 
 Claude threads can use the Claude in Chrome extension, which works in your own
-Chrome with its sign-ins. fcode sessions load it only when asked: add `--chrome`
-to **Launch arguments** in the Claude instance's settings in **Settings > Providers**.
+Chrome with its sign-ins. Lokal sessions load it only when asked: add `--chrome`
+to **Launch arguments** in the Claude instance's settings in **Settings → Providers**.
 It applies to sessions that start after you save. Set up the extension as you would
 for Claude Code first; see Claude Code's [Chrome guide](https://code.claude.com/docs/en/chrome).
 
 The instance must be signed in with `/login` on a direct Anthropic plan. Instances
 that use an API key or a `claude setup-token` token don't get it, even with
-`--chrome`, and neither do third-party providers such as Amazon Bedrock. Claude Code
-doesn't support it in WSL.
+`--chrome`, and neither do third-party providers such as Amazon Bedrock.
 
 ## OpenRouter
 
 Create a Claude instance with its own config directory, such as
-`~/.claude_openrouter`, and keep **Binary path** set to `claude`. In that instance's
+`~/.claude_openrouter`, and keep **Program** set to `claude`. In that instance's
 **Environment variables**, use:
 
 | Variable               | Value                                     |
@@ -156,11 +153,11 @@ If that Claude config directory has a cached Anthropic login, run `/logout` in a
 Claude Code session using that directory before starting the router setup. Cached
 login credentials can conflict with the router token.
 
-Select the model you want in fcode. For an OpenRouter model outside the built-in
-list, open that Claude instance in **Settings > Providers** and add its full model
+Select the model you want in Lokal. For an OpenRouter model outside the built-in
+list, open that Claude instance in **Settings → Providers** and add its full model
 ID with **Add custom model**. Then select it in the chat model picker.
 `ANTHROPIC_DEFAULT_*_MODEL` variables map Claude Code aliases such as `sonnet`; they
-do not replace the explicit model ID selected in fcode. Custom models may have
+do not replace the explicit model ID selected in Lokal. Custom models may have
 fewer effort, thinking, or context controls than built-in models.
 
 Verify the model used in OpenRouter's activity dashboard. For current compatibility

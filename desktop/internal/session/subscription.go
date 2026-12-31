@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 // Subscription is a durable stream that follows the supervisor across sessions.

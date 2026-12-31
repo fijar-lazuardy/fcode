@@ -73,5 +73,5 @@ Unsigned `dev:desktop` cannot exercise passkeys. For renderer HMR with passkeys,
 
 ```sh
 VITE_DEV_SERVER_URL=http://127.0.0.1:5733 T3CODE_PORT=13773 \
-  "/Applications/fcode (Alpha).app/Contents/MacOS/fcode (Alpha)"
+  "/Applications/Lokal (Alpha).app/Contents/MacOS/Lokal (Alpha)"
 ```

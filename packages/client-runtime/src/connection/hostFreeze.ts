@@ -33,6 +33,6 @@ export function hostFreezeNotice(
               cpuCount,
             }),
           )
-        : resolve(msg("fcode on {host} was too busy to answer.", { host: hostLabel })),
+        : resolve(msg("Lokal on {host} was too busy to answer.", { host: hostLabel })),
   };
 }

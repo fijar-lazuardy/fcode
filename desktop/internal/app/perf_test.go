@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func TestSidebarCacheInvalidatesOnStateAndSnoozeWake(t *testing.T) {

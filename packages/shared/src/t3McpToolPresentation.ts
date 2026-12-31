@@ -227,12 +227,12 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
-  create_threads: tool(["Create", "Creating", "Created", "fcode threads"], "thread-create"),
-  t3_thread_start: tool(["Start", "Starting", "Started", "an fcode thread"], "thread-create"),
-  t3_thread_list: tool(["List", "Listing", "Listed", "fcode threads"], "thread-list"),
-  t3_thread_read: tool(["Read", "Reading", "Read", "an fcode thread"], "thread-read"),
-  t3_thread_send: tool(["Send", "Sending", "Sent", "to an fcode thread"], "thread-send"),
-  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for an fcode thread"], "thread-wait"),
+  create_threads: tool(["Create", "Creating", "Created", "Lokal threads"], "thread-create"),
+  t3_thread_start: tool(["Start", "Starting", "Started", "a Lokal thread"], "thread-create"),
+  t3_thread_list: tool(["List", "Listing", "Listed", "Lokal threads"], "thread-list"),
+  t3_thread_read: tool(["Read", "Reading", "Read", "a Lokal thread"], "thread-read"),
+  t3_thread_send: tool(["Send", "Sending", "Sent", "to a Lokal thread"], "thread-send"),
+  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a Lokal thread"], "thread-wait"),
   t3_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],
     "workflow-stop",
@@ -242,7 +242,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "background-wait",
   ),
   t3_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "an fcode thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Lokal thread"],
     "thread-interrupt",
   ),
   t3_worktree_handoff: tool(
@@ -398,7 +398,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_update: tool(
-    ["Update", "Updating", "Updated", "fcode thread metadata"],
+    ["Update", "Updating", "Updated", "Lokal thread metadata"],
     "thread-update",
   ),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
@@ -512,9 +512,8 @@ function parseT3McpToolName(value: string): string | null {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?(?:t3[-_ ]?code|fcode)(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(
-    label,
-  );
+  const prefixed =
+    /^(?:mcp[-_]{1,2})?(?:t3[-_ ]?code|lokal|fcode)(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.

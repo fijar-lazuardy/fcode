@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // gitPanel holds the git operations state for a thread's workspace.

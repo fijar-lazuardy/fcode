@@ -423,6 +423,10 @@
       "types": "./src/devHome.ts",
       "import": "./src/devHome.ts"
     },
+    "./dataHome": {
+      "types": "./src/dataHome.ts",
+      "import": "./src/dataHome.ts"
+    },
     "./usageMerge": {
       "types": "./src/usageMerge.ts",
       "import": "./src/usageMerge.ts"

@@ -27,7 +27,7 @@ if (
     !IOS_BUNDLE_IDENTIFIER_PATTERN.test(personalTeamBundleIdentifier))
 ) {
   throw new Error(
-    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.fcode when T3CODE_IOS_PERSONAL_TEAM=1.",
+    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.lokal when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
 }
 
@@ -50,31 +50,31 @@ const PREVIEW_ASSETS = {
 const RELEASE_ASSETS = {
   appIcon: "./assets/icon-prod.png",
   splashIcon: "./assets/splash-icon-prod.png",
-  androidAdaptiveBackgroundColor: "#000000",
+  androidAdaptiveBackgroundColor: "#111111",
   androidSplashIcon: "./assets/android-splash-icon-prod.png",
   androidNotificationColor: "#FFFFFF",
 } as const;
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "fcode Dev",
-    scheme: "fcode-dev",
-    iosBundleIdentifier: "dev.fcode.mobile.dev",
-    androidPackage: "dev.fcode.mobile.dev",
+    appName: "Lokal Dev",
+    scheme: ["lokal-dev", "fcode-dev"],
+    iosBundleIdentifier: "dev.lazu.lokal.mobile.dev",
+    androidPackage: "dev.lazu.lokal.mobile.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "fcode Preview",
-    scheme: "fcode-preview",
-    iosBundleIdentifier: "dev.fcode.mobile.preview",
-    androidPackage: "dev.fcode.mobile.preview",
+    appName: "Lokal Preview",
+    scheme: ["lokal-preview", "fcode-preview"],
+    iosBundleIdentifier: "dev.lazu.lokal.mobile.preview",
+    androidPackage: "dev.lazu.lokal.mobile.preview",
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "fcode",
-    scheme: "fcode",
-    iosBundleIdentifier: "dev.fcode.mobile",
-    androidPackage: "dev.fcode.mobile",
+    appName: "Lokal",
+    scheme: ["lokal", "fcode"],
+    iosBundleIdentifier: "dev.lazu.lokal.mobile",
+    androidPackage: "dev.lazu.lokal.mobile",
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -147,7 +147,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "SubscriptionUsage",
         displayName: "Subscription usage",
-        description: "Subscription quotas from your connected fcode environments.",
+        description: "Subscription quotas from your connected Lokal environments.",
         ios: {
           configuration: {
             title: "Subscription usage",
@@ -226,9 +226,9 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 const config: ExpoConfig = {
   name: variant.appName,
-  slug: "fcode",
+  slug: "lokal",
   platforms: ["ios", "android"],
-  scheme: variant.scheme,
+  scheme: [...variant.scheme],
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.3.0",
   orientation: "portrait",
   icon: variant.assets.appIcon,
@@ -251,10 +251,10 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow fcode to connect to fcode servers on your local network or tailnet.",
+        "Allow Lokal to connect to Lokal servers on your local network or tailnet.",
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
-      NSPhotoLibraryAddUsageDescription: "Allow fcode to save images to your photo library.",
+      NSPhotoLibraryAddUsageDescription: "Allow Lokal to save images to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -346,7 +346,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow fcode to use your microphone for voice input.",
+        microphonePermission: "Allow Lokal to use your microphone for voice input.",
         recordAudioAndroid: true,
         enableBackgroundPlayback: false,
         enableBackgroundRecording: false,
@@ -355,7 +355,7 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "Allow fcode to access your camera so you can scan pairing QR codes.",
+        cameraPermission: "Allow Lokal to access your camera so you can scan pairing QR codes.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,
@@ -366,7 +366,7 @@ const config: ExpoConfig = {
       {
         photosPermission: false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
-        microphonePermission: "Allow fcode to use your microphone for voice input.",
+        microphonePermission: "Allow Lokal to use your microphone for voice input.",
       },
     ],
     [

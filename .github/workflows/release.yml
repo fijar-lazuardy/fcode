@@ -1,7 +1,7 @@
 name: Release
 
 # A v*.*.* tag builds the downloads and drafts a GitHub release.
-# A manual run only builds them. See docs/operations/06_fcode-release.md.
+# A manual run only builds them. See docs/operations/06_lokal-release.md.
 on:
   push:
     tags:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   version:
     name: Version
-    if: github.repository == 'fijar-lazuardy/fcode'
+    if: github.repository == 'fijar-lazuardy/lokal'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -68,11 +68,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          persist-credentials: false
           sparse-checkout: |
             /*
             !/.repos/
           sparse-checkout-cone-mode: false
+
+      - name: Drop checkout credentials
+        uses: ./.github/actions/drop-checkout-credentials
 
       - name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y libatomic1 patchelf
@@ -98,22 +100,22 @@ jobs:
 
       - name: Smoke test
         run: |
-          archive="release-cli/fcode-$VERSION-linux-$ARCH.tar.gz"
+          archive="release-cli/lokal-$VERSION-linux-$ARCH.tar.gz"
           node scripts/smoke-cli-archive.ts --archive "$archive" --expect-version "$VERSION"
           # The smoke test matches a substring; the installer names directories after this.
           unpacked="$(mktemp -d)"
           tar -xzf "$archive" -C "$unpacked"
-          executables=("$unpacked"/*/fcode)
+          executables=("$unpacked"/*/lokal)
           reported="$("${executables[0]}" --version)"
           reported="${reported##* }"
-          [[ "${reported#v}" == "$VERSION" ]] || { echo "fcode reports $reported, not $VERSION" >&2; exit 1; }
-          mv "$archive" "release-cli/fcode-server-linux-$ARCH.tar.gz"
+          [[ "${reported#v}" == "$VERSION" ]] || { echo "lokal reports $reported, not $VERSION" >&2; exit 1; }
+          mv "$archive" "release-cli/lokal-server-linux-$ARCH.tar.gz"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: server-${{ matrix.arch }}
-          path: release-cli/fcode-server-linux-${{ matrix.arch }}.tar.gz
+          path: release-cli/lokal-server-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -128,8 +130,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          persist-credentials: false
-          sparse-checkout: desktop
+          sparse-checkout: |
+            .github/actions
+            desktop
+
+      - name: Drop checkout credentials
+        uses: ./.github/actions/drop-checkout-credentials
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -157,15 +163,15 @@ jobs:
           }
           for pair in amd64:x64 arm64:arm64; do
             dir="linux-${pair%:*}"
-            name="fcode-desktop-linux-${pair#*:}"
+            name="lokal-desktop-linux-${pair#*:}"
             one "$name.tar.gz" "$dir"/*.tar.gz
             one "$name.deb" "$dir"/*.deb
             one "$name.rpm" "$dir"/*.rpm
             # install.sh expects the executable at the top of the tarball.
-            tar -tzf "assets/$name.tar.gz" | grep -x fcode >/dev/null
+            tar -tzf "assets/$name.tar.gz" | grep -x lokal >/dev/null
           done
           # -y keeps symlinks; zip records the executable bits.
-          (cd darwin-universal && zip -qry ../assets/fcode-desktop-macos.zip fcode.app)
+          (cd darwin-universal && zip -qry ../assets/lokal-desktop-macos.zip lokal.app)
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -190,8 +196,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          persist-credentials: false
-          sparse-checkout: packaging
+          sparse-checkout: |
+            .github/actions
+            packaging
+
+      - name: Drop checkout credentials
+        uses: ./.github/actions/drop-checkout-credentials
 
       - name: Download builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -201,8 +211,8 @@ jobs:
 
       - name: Add the installer and checksums
         run: |
-          sed "s/__FCODE_RELEASE_TAG__/$TAG/" packaging/get-fcode.sh > assets/install.sh
-          if grep -q __FCODE_RELEASE_TAG__ assets/install.sh; then
+          sed "s/__LOKAL_RELEASE_TAG__/$TAG/" packaging/get-lokal.sh > assets/install.sh
+          if grep -q __LOKAL_RELEASE_TAG__ assets/install.sh; then
             echo "install.sh still holds the tag placeholder" >&2
             exit 1
           fi
@@ -224,14 +234,14 @@ jobs:
           useradd -m user
           su user -c 'bash -euo pipefail' <<'USER'
           cd
-          export FCODE_RELEASE_BASE_URL=http://127.0.0.1:8123
-          url="$FCODE_RELEASE_BASE_URL/download/$TAG/install.sh"
+          export LOKAL_RELEASE_BASE_URL=http://127.0.0.1:8123
+          url="$LOKAL_RELEASE_BASE_URL/download/$TAG/install.sh"
           curl -fsSL --retry 5 --retry-connrefused "$url" | bash -s -- --host 127.0.0.1
-          reported="$(.local/bin/fcode --version)"
+          reported="$(.local/bin/lokal --version)"
           reported="${reported##* }"
           test "${reported#v}" = "$VERSION"
           curl -fsSL "$url" | bash -s -- desktop
-          test -x .local/bin/fcode-desktop
+          test -x .local/bin/lokal-desktop
           USER
           EOF
 
@@ -240,10 +250,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          flags=(--draft --verify-tag --title "fcode $VERSION")
+          flags=(--draft --verify-tag --title "Lokal $VERSION")
           [[ "$VERSION" != *-* ]] || flags+=(--prerelease)
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          fcode is an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.
+          Lokal is an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.
 
           Server (Linux x64 or ARM64, systemd):
 

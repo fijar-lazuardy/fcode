@@ -16,7 +16,7 @@ export class NpmRelease extends Context.Service<
   }
 >()("t3/cloud/npmRelease") {}
 
-// fcode never asks the npm registry for upstream releases.
+// Lokal never asks the npm registry for upstream releases.
 export const layerDisabled = Layer.succeed(
   NpmRelease,
   NpmRelease.of({ get: Effect.fn("NpmRelease.get")(() => Effect.succeed(null)) }),

@@ -124,7 +124,7 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     JSONObject(
       mapOf(
         "enabled" to true,
-        "scheme" to "fcode-dev",
+        "scheme" to "lokal-dev",
         "environments" to JSONObject(mapOf(environment to label)),
         "addresses" to addresses?.let { JSONObject(mapOf(environment to JSONArray(it))) },
         "texts" to JSONObject(
@@ -161,7 +161,7 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     cut: Boolean = false
   ) = JSONObject()
     .put("v", 1)
-    .put("project", "fcode")
+    .put("project", "Lokal")
     .put("title", "Fix the tests")
     .put("detail", "git push\nrm -rf build")
     .apply {
@@ -271,9 +271,9 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     approve(plaintext = content(cut = true))
     val alert = shown()
     assertEquals("Fix the tests", alert.text(Notification.EXTRA_TITLE))
-    assertEquals("Needs your approval · fcode · Desk", alert.text(Notification.EXTRA_TEXT))
+    assertEquals("Needs your approval · Lokal · Desk", alert.text(Notification.EXTRA_TEXT))
     assertEquals(
-      "Needs your approval · fcode · Desk\n\nShortened here\n\ngit push\nrm -rf build",
+      "Needs your approval · Lokal · Desk\n\nShortened here\n\ngit push\nrm -rf build",
       alert.text(Notification.EXTRA_BIG_TEXT)
     )
     assertEquals(Notification.VISIBILITY_PRIVATE, alert.visibility)
@@ -283,7 +283,7 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
     assertNull(public.text(Notification.EXTRA_BIG_TEXT))
     assertEquals(emptyList<String>(), public.buttons())
     assertEquals(
-      "fcode-dev://threads/environment/thread",
+      "lokal-dev://threads/environment/thread",
       shadowOf(alert.contentIntent).savedIntent.dataString
     )
     assertEquals(listOf("say allow", "say decline"), alert.buttons())
@@ -404,7 +404,7 @@ class PhoneAlertsTest : AgentNotificationsFixture() {
       assertEquals("say $value", shown().text(Notification.EXTRA_TEXT))
       assertEquals(emptyList<String>(), shown().buttons())
       assertEquals(
-        "fcode-dev://threads/environment/thread",
+        "lokal-dev://threads/environment/thread",
         shadowOf(shown().contentIntent).savedIntent.dataString
       )
       manager.cancelAll()

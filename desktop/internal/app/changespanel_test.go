@@ -10,8 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // The changes panel opens on the thread page beside the chat, and closes again

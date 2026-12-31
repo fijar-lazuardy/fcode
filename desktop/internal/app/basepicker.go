@@ -12,7 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
 )
 
 // fetchAllTimeout outlasts a few slow remotes; the server gives each 5 minutes.

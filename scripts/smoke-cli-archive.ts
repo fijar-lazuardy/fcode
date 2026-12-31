@@ -96,7 +96,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   const contentDir = path.join(scratch, root);
-  const executable = path.join(contentDir, platform === "win32" ? "fcode.exe" : "fcode");
+  const executable = path.join(contentDir, platform === "win32" ? "lokal.exe" : "lokal");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
@@ -120,7 +120,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
       (yield* fs.realPath(loaded)) !== (yield* fs.realPath(bundledLibatomic))
     ) {
       return yield* new CliArchiveSmokeError({
-        step: "checking that fcode loads the bundled libatomic",
+        step: "checking that Lokal loads the bundled libatomic",
         detail: ldd,
       });
     }
@@ -163,7 +163,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   );
   const httpClient = yield* HttpClient.HttpClient;
   // Probes can hang during server initialization; bound each request as SSH readiness does.
-  // fcode serves no web app, so `/` is a 404.
+  // Lokal serves no web app, so `/` is a 404.
   const probeUrl = `http://127.0.0.1:${String(port)}/.well-known/t3/environment`;
   const probe = httpClient.execute(HttpClientRequest.get(probeUrl)).pipe(
     Effect.map((response) => response.status === 200),

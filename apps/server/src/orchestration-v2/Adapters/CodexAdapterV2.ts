@@ -9641,7 +9641,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   catch: () =>
                     new ProviderMcpSignInError({
                       server,
-                      detail: `Codex returned a sign-in page for ${server} that fcode can't open.`,
+                      detail: `Codex returned a sign-in page for ${server} that Lokal can't open.`,
                     }),
                 });
                 const redirectUri = params.get("redirect_uri");

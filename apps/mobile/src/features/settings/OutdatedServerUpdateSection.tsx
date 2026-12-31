@@ -30,13 +30,13 @@ export function OutdatedServerUpdateSection({
   }, [describe, environmentId]);
 
   return (
-    <SettingsSection title="fcode">
+    <SettingsSection title="Lokal">
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           {version ? gt("Version {version}", { version }) : gt("Update required")}
         </Text>
         <Text className="text-sm text-foreground-muted">
-          <T>This app needs a newer server. Update fcode on that machine.</T>
+          <T>This app needs a newer server. Update Lokal on that machine.</T>
         </Text>
       </View>
     </SettingsSection>

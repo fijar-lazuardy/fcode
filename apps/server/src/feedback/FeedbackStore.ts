@@ -170,7 +170,7 @@ const make = Effect.gen(function* () {
             user_requested: report.userRequested ? 1 : 0,
             trace: traceJson,
             source: report.source,
-            // fcode never sends reports; they stay in this table only.
+            // Lokal never sends reports; they stay in this table only.
             sent: 0,
           })}`;
         }),

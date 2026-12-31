@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func (h *harness) launched() jsonMap {

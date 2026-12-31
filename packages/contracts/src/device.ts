@@ -602,7 +602,7 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
       settings_failed: "Could not read or save device settings.",
       hub_rejected: "The device hub could not complete the request.",
       package_manager_missing:
-        "Device support needs npm, which is not on the fcode server's PATH. Install npm (it comes with Node.js from nodejs.org), restart fcode, then retry.",
+        "Device support needs npm, which is not on the Lokal server's PATH. Install npm (it comes with Node.js from nodejs.org), restart Lokal, then retry.",
     }[this.reason];
     return `Device ${this.operation} failed: ${explanation}`;
   }

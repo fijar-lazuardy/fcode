@@ -8,7 +8,7 @@ import * as CliError from "effect/cli/CliError";
 import { FetchHttpClient } from "effect/http";
 
 import * as ProcessRunner from "../processRunner.ts";
-import * as FcodeService from "../service/FcodeService.ts";
+import * as LokalService from "../service/LokalService.ts";
 
 const hostFlag = Flag.String("host").pipe(
   Flag.withDescription("Address the server listens on."),
@@ -29,7 +29,7 @@ const makePrompts = Effect.gen(function* () {
   const ask = <A>(prompt: Prompt.Prompt<A>) =>
     Prompt.run(prompt).pipe(
       Effect.provide(context),
-      Effect.mapError(() => new FcodeService.ServiceDeclinedError()),
+      Effect.mapError(() => new LokalService.ServiceDeclinedError()),
     );
   return {
     // No `default`: the prompt would pre-fill it, and typing would append to it.
@@ -45,20 +45,20 @@ const makePrompts = Effect.gen(function* () {
         }),
       ),
     confirm: (input) => ask(Prompt.Confirm(input)),
-  } satisfies FcodeService.ServicePrompts;
+  } satisfies LokalService.ServicePrompts;
 });
 
-const serviceLayer = FcodeService.layer.pipe(
+const serviceLayer = LokalService.layer.pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provide(FetchHttpClient.layer),
 );
 
 const withService = Effect.fn("cli.withService")(function* <A, R>(
   use: (
-    service: FcodeService.FcodeService["Service"],
-  ) => Effect.Effect<A, FcodeService.ServiceError, R>,
+    service: LokalService.LokalService["Service"],
+  ) => Effect.Effect<A, LokalService.ServiceError, R>,
 ) {
-  return yield* FcodeService.FcodeService.pipe(
+  return yield* LokalService.LokalService.pipe(
     Effect.flatMap(use),
     Effect.mapError((cause) => new CliError.UserError({ cause, userMessage: cause.message })),
     Effect.provide(serviceLayer),
@@ -73,7 +73,7 @@ const installCommand = Command.make("install", {
     Flag.optional,
   ),
   baseDir: Flag.String("base-dir").pipe(
-    Flag.withDescription("Data directory (default ~/.fcode)."),
+    Flag.withDescription("Data directory (default ~/.lokal, or ~/.fcode if only that exists)."),
     Flag.optional,
   ),
   activate: Flag.Boolean("activate").pipe(
@@ -122,7 +122,7 @@ const setCommand = Command.make("set", { host: hostFlag, port: portFlag, yes: ye
 
 const encodeStatus = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const formatStatus = (status: FcodeService.ServiceStatus) =>
+const formatStatus = (status: LokalService.ServiceStatus) =>
   [
     `Unit:    ${status.unitPath}`,
     `State:   ${status.state}`,
@@ -152,7 +152,7 @@ const uninstallCommand = Command.make("uninstall", {
   ),
   yes: yesFlag,
 }).pipe(
-  Command.withDescription("Stop and remove the service. Data in ~/.fcode stays."),
+  Command.withDescription("Stop and remove the service. Data in ~/.lokal stays."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const prompts = yield* makePrompts;
@@ -168,6 +168,6 @@ const uninstallCommand = Command.make("uninstall", {
 );
 
 export const serviceCommand = Command.make("service").pipe(
-  Command.withDescription("Manage the fcode systemd user service (Linux)."),
+  Command.withDescription("Manage the Lokal systemd user service (Linux)."),
   Command.withSubcommands([installCommand, statusCommand, setCommand, uninstallCommand]),
 );

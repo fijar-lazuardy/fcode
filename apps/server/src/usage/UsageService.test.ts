@@ -4518,7 +4518,7 @@ function claudeReply(
   })}\n`;
 }
 
-/** Output tokens by thread; rows outside fcode are under "". */
+/** Output tokens by thread; rows outside Lokal are under "". */
 function tokensByThread(summary: { readonly threads?: readonly UsageThreadTotals[] | undefined }) {
   const tokens: Record<string, number> = {};
   for (const row of summary.threads ?? []) {

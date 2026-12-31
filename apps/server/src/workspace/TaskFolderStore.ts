@@ -128,6 +128,24 @@ const make = Effect.gen(function* () {
       `;
   }, Effect.mapError(failed));
 
+  // The real location changes when the data folder moves and leaves a link behind.
+  yield* sql<{ root: string; realRoot: string }>`
+    SELECT root, real_root AS "realRoot" FROM task_folders
+  `.pipe(
+    Effect.flatMap(
+      Effect.forEach(({ root, realRoot }) =>
+        Effect.flatMap(realLocation(root), (current) =>
+          current === realRoot
+            ? Effect.void
+            : sql`UPDATE task_folders SET real_root = ${current} WHERE root = ${root}`,
+        ),
+      ),
+    ),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not refresh task folder locations", { cause }),
+    ),
+  );
+
   return TaskFolderStore.of({
     findContaining,
     list: listRows(undefined).pipe(Effect.mapError(failed)),

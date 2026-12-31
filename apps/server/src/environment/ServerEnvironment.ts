@@ -304,7 +304,7 @@ export const make = Effect.gen(function* () {
 
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
-    // Agent activity publishing needs a T3 Connect link, which fcode never has.
+    // Agent activity publishing needs a T3 Connect link, which Lokal never has.
     getDescriptor: Effect.succeed({
       ...descriptor,
       capabilities: { ...descriptor.capabilities, agentActivityPublishing: false },

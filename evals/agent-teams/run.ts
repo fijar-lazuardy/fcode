@@ -41,7 +41,7 @@ const worker = selection(values.worker);
 
 // This process may itself run inside a thread, whose variables would point the server at it.
 const environment = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^(T3|FCODE|CLAUDE)/.test(name)),
+  Object.entries(process.env).filter(([name]) => !/^(T3|LOKAL|FCODE|CLAUDE)/.test(name)),
 );
 
 const settingsFor = (entry: Case) => {

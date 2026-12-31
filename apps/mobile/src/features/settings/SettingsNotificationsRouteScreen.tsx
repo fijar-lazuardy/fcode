@@ -228,7 +228,7 @@ function ServerNotifications({
             ? formatEnvironmentQueryError(status.cause)
             : !keyConfigured
               ? gt("No Firebase key on this server. Run {command} on it.", {
-                  command: "fcode notifications set-key <file>",
+                  command: "lokal notifications set-key <file>",
                 })
               : gt("Ready", { $context: "server can send notifications" });
 

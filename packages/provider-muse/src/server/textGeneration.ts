@@ -149,7 +149,7 @@ async function generateMuseText(
       await host.connection.command("userInput/cancel", {
         sessionId,
         userInputId: request.userInputId,
-        reason: "fcode text generation cannot request user input.",
+        reason: "Lokal text generation cannot request user input.",
       });
     }
   };
@@ -198,7 +198,7 @@ async function generateMuseText(
   });
   host.connection.onProtocolError(rejectCompletion);
   host.connection.onServerRequest(async () => {
-    const error = new Error("fcode text generation cannot approve interactive requests.");
+    const error = new Error("Lokal text generation cannot approve interactive requests.");
     rejectCompletion(error);
     throw error;
   });

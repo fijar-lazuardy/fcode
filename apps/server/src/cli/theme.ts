@@ -91,7 +91,7 @@ export class ThemeFileInvalidError extends Schema.TaggedError<ThemeFileInvalidEr
   { filePath: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return `${this.filePath} is not a valid theme file. Use a theme exported from fcode, or a seeded file with name, appearance, canvas, and accent.`;
+    return `${this.filePath} is not a valid theme file. Use a theme exported from Lokal, or a seeded file with name, appearance, canvas, and accent.`;
   }
 }
 
@@ -168,7 +168,7 @@ export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissi
   {},
 ) {
   override get message(): string {
-    return "Provide a theme id or file, or run `fcode theme clear` to remove the theme.";
+    return "Provide a theme id or file, or run `lokal theme clear` to remove the theme.";
   }
 }
 

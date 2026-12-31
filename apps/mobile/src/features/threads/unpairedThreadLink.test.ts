@@ -33,6 +33,9 @@ beforeEach(() => {
 
 describe("thread links", () => {
   it.each([
+    "lokal://threads/other/thread",
+    "lokal-dev:///threads/other/thread?prompt=Hi",
+    "lokal-preview://threads/other/thread",
     "fcode://threads/other/thread",
     "fcode-dev:///threads/other/thread?prompt=Hi",
     "fcode-preview://threads/other/thread",
@@ -41,20 +44,24 @@ describe("thread links", () => {
     expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(message);
   });
 
-  it.each(["fcode://threads/paired/thread", "fcode://pair?pairingUrl=x", "fcode://settings/teams"])(
-    "leaves other links alone: %s",
-    (url) => {
-      expect(refuseUnpairedThreadLink(url)).toBe(false);
-      expect(mocks.alert).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "lokal://threads/paired/thread",
+    "lokal://pair?pairingUrl=x",
+    "lokal://settings/teams",
+    "fcode://threads/paired/thread",
+    "fcode://pair?pairingUrl=x",
+    "fcode://settings/teams",
+  ])("leaves other links alone: %s", (url) => {
+    expect(refuseUnpairedThreadLink(url)).toBe(false);
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
 
   it("waits for the saved servers before judging the launch link", async () => {
     mocks.set({ isReady: false, entries: new Map() });
-    const refused = refuseUnpairedLaunchLink("fcode://threads/paired/thread");
+    const refused = refuseUnpairedLaunchLink("lokal://threads/paired/thread");
     mocks.set(paired);
     expect(await refused).toBe(false);
-    expect(await refuseUnpairedLaunchLink("fcode://threads/other/thread")).toBe(true);
+    expect(await refuseUnpairedLaunchLink("lokal://threads/other/thread")).toBe(true);
     expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(message);
   });
 });

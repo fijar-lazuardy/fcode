@@ -1,0 +1,24 @@
+# Lokal server as a systemd user service. `lokal service install` writes this
+# unit for this machine, and `lokal service set` changes its address.
+# By hand:
+#   loginctl enable-linger $USER
+#   cp packaging/lokal.service ~/.config/systemd/user/   # then edit ExecStart below
+#   systemctl --user enable --now lokal
+#   lokal pair   # once per client
+#
+# ExecStart holds this machine's repo path, the server's Tailscale IP
+# (`tailscale ip -4`), and a free port. Pass them as flags, not T3CODE_* env vars,
+# which every agent and dev server started by Lokal would inherit.
+
+[Unit]
+Description=Lokal server
+
+[Service]
+# Binding fails until tailscaled has the address; Restart retries it.
+ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/lokal/apps/server/dist/bin.mjs serve --base-dir %h/.lokal --host 100.64.0.1 --port 13780
+WorkingDirectory=%h
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

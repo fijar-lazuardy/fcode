@@ -33,7 +33,7 @@ func (a *App) serverReport(e *Env, u *upkeepPage) string {
 	defer e.unlock()
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	line("fcode report, %s", time.Now().UTC().Format("2006-01-02 15:04 UTC"))
+	line("Lokal report, %s", time.Now().UTC().Format("2006-01-02 15:04 UTC"))
 	line("App: %s on %s/%s", buildName(a.opts.Version), runtime.GOOS, runtime.GOARCH)
 	line("Server: %s", firstNonEmpty(hostLine(e.config.ServerVersion, u.host), "not known"))
 	if u.database != nil {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func undoHarness(t *testing.T, th state.ThreadSummary) *harness {
@@ -77,7 +77,7 @@ func TestAFailedActionOffersNoUndoAndAFailedUndoSaysSo(t *testing.T) {
 func TestCopyLink(t *testing.T) {
 	h := undoHarness(t, state.ThreadSummary{})
 	h.menu("Fix the bug", "Copy Thread Link")
-	if got := h.tt.Clipboard(); got != "fcode://threads/env-1/t1" {
+	if got := h.tt.Clipboard(); got != "lokal://threads/env-1/t1" {
 		t.Fatalf("copied %q", got)
 	}
 	if got := state.LinkSegment("thread:a.b"); got != "thread%3Aa%2Eb" {
@@ -114,12 +114,16 @@ func TestUndoingAnArchiveOpensTheThreadAgain(t *testing.T) {
 
 func TestOpenThreadLink(t *testing.T) {
 	h := undoHarness(t, state.ThreadSummary{})
-	h.a.OpenLink("fcode://threads/env%2D1/t1")
-	h.settle()
-	if h.a.threadID != "t1" || h.a.page != pageThread {
-		t.Fatalf("opened %q on page %v", h.a.threadID, h.a.page)
+	for _, scheme := range []string{"lokal", "lokal-dev", "lokal-preview", "fcode", "fcode-dev", "fcode-preview", "t3code", "t3code-dev", "t3code-preview"} {
+		h.a.threadID = ""
+		h.a.page = pageNone
+		h.a.OpenLink(scheme + "://threads/env%2D1/t1")
+		h.settle()
+		if h.a.threadID != "t1" || h.a.page != pageThread {
+			t.Fatalf("%s: opened %q on page %v", scheme, h.a.threadID, h.a.page)
+		}
 	}
-	h.a.OpenLink("fcode://threads/elsewhere/t9")
+	h.a.OpenLink("lokal://threads/elsewhere/t9")
 	h.settle()
 	h.shows("That thread is on a server this computer is not paired with.")
 	if h.a.threadID != "t1" || h.a.page != pageThread {

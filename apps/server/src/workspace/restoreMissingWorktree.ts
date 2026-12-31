@@ -74,12 +74,15 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   const recreateScratchFolder = Effect.fn("restoreMissingWorktree.recreateScratchFolder")(
     function* (thread: WorktreeThread, folder: string) {
       if (path.resolve(folder) !== folder || (yield* fileSystem.exists(folder))) return;
+      const realPathOf = (target: string) =>
+        fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
       const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
-      if (project === undefined || path.dirname(folder) !== path.resolve(project.workspaceRoot))
+      const parentReal = yield* realPathOf(path.dirname(folder));
+      if (project === undefined || parentReal !== (yield* realPathOf(project.workspaceRoot)))
         return;
       const root = scratchFolderRoot(serverConfig.baseDir, path);
-      const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
-      if (path.dirname(folder) !== root && path.dirname(folder) !== realRoot) return;
+      const realRoot = yield* realPathOf(root);
+      if (parentReal !== realRoot) return;
       yield* Effect.logWarning("recreating missing scratch folder", {
         threadId: thread.id,
         folder,

@@ -1,3 +1,3 @@
 # Server
 
-Node.js WebSocket server for the fcode app.
+Node.js WebSocket server for the Lokal app.

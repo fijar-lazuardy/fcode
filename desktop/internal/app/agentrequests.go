@@ -12,8 +12,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/rpc"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // agentRequest is a secret_request or link_request item. Unlike an approval it
@@ -327,7 +327,7 @@ func (a *App) linkCard(e *Env, p pendingRequest, busy func() bool) {
 			}).Style(fontSize(12), s.TextColor(s.Palette.Warning))
 		})
 		a.agentButtons(e, p, "Link", link, missing, busy)
-		requestNote("Run fcode pair on that machine to get a code.")
+		requestNote("Run lokal pair on that machine to get a code.")
 	})
 }
 

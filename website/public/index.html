@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lokal: run your coding agents anywhere</title>
+    <meta
+      name="description"
+      content="Run Claude, Codex and Antigravity on your desktop, a home server or a VPS, and manage them all from one native app. No sign-in, no telemetry."
+    />
+    <link rel="canonical" href="https://lokal.lazu.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lokal.lazu.dev/" />
+    <meta property="og:image" content="https://lokal.lazu.dev/icon-512.png" />
+    <meta property="og:title" content="Lokal, but anywhere." />
+    <meta
+      property="og:description"
+      content="Run your coding agents on your desktop, a home server or a VPS. No sign-in, no telemetry."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="favicon.ico" sizes="32x32" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="manifest" href="site.webmanifest" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav wrap">
+      <a class="brand" href="#top" aria-label="Lokal home">
+        <svg viewBox="36 36 440 424" fill="currentColor" aria-hidden="true">
+          <path
+            d="M76 236 256 76 436 236"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="68"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path
+            fill-rule="evenodd"
+            d="M256 168 388 285V410a42 42 0 0 1-42 42H166a42 42 0 0 1-42-42V285ZM180.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0ZM280.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0Z"
+          />
+        </svg>
+        lokal
+      </a>
+      <nav aria-label="Main">
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/fijar-lazuardy/lokal">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero wrap" id="top">
+        <h1>Lokal, but anywhere.</h1>
+        <div class="hero-side">
+          <p>
+            Run Claude, Codex and Antigravity on your desktop, a home server or a VPS, and manage
+            them all from one native app. No sign-in, no telemetry.
+          </p>
+          <div class="actions">
+            <a class="btn" href="#install">Install Lokal</a>
+            <a class="link" href="https://github.com/fijar-lazuardy/lokal">View the source</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="wrap">
+        <picture class="shot">
+          <source
+            media="(max-width:47rem)"
+            srcset="img/app-threads.webp"
+            width="626"
+            height="930"
+          />
+          <img
+            src="img/app.webp"
+            width="2400"
+            height="1500"
+            alt="The Lokal desktop app: threads grouped by project on the left, a conversation with four delegated tasks in the middle, and the changed lines of a Go file on the right."
+          />
+        </picture>
+      </div>
+
+      <section class="privacy wrap">
+        <h2>Your code is none of our business.</h2>
+        <dl>
+          <div>
+            <dt>No sign-in</dt>
+            <dd>There is no Lokal account. You pair a device with a one-time code.</dd>
+          </div>
+          <div>
+            <dt>No telemetry</dt>
+            <dd>
+              Lokal doesn’t track what you do. It only fetches model lists and prices from GitHub.
+            </dd>
+          </div>
+          <div>
+            <dt>On your server</dt>
+            <dd>
+              Projects and threads live on the machine you choose. Prompts go only to the agents you
+              signed in to.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="team wrap">
+        <div class="copy">
+          <h2>Meet the locals.</h2>
+          <p>
+            One agent leads and hands work to the others. You choose who does what, and every task
+            keeps its own thread, so you can step in at any point.
+            <a href="/docs/agent-teams/">How agent teams work</a>
+          </p>
+        </div>
+        <div class="board" role="group" aria-label="Try assigning tasks">
+          <div class="row" data-a="claude">
+            <b class="ic"></b><span>Plan the migration</span
+            ><select aria-label="Agent for Plan the migration">
+              <option value="claude" selected>Claude</option>
+              <option value="codex">Codex</option>
+              <option value="antigravity">Antigravity</option>
+            </select>
+          </div>
+          <div class="row" data-a="codex">
+            <b class="ic"></b><span>Rewrite the queries</span
+            ><select aria-label="Agent for Rewrite the queries">
+              <option value="claude">Claude</option>
+              <option value="codex" selected>Codex</option>
+              <option value="antigravity">Antigravity</option>
+            </select>
+          </div>
+          <div class="row" data-a="antigravity">
+            <b class="ic"></b><span>Update the dashboard</span
+            ><select aria-label="Agent for Update the dashboard">
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+              <option value="antigravity" selected>Antigravity</option>
+            </select>
+          </div>
+          <div class="row" data-a="claude">
+            <b class="ic"></b><span>Review everything</span
+            ><select aria-label="Agent for Review everything">
+              <option value="claude" selected>Claude</option>
+              <option value="codex">Codex</option>
+              <option value="antigravity">Antigravity</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="remote">
+        <div class="wrap">
+          <h2>Local is wherever you run it.</h2>
+          <p class="lede">
+            The server runs your agents, and the app connects to it from wherever you are. Close
+            your laptop and the agents keep going.
+          </p>
+          <div class="net">
+            <div class="server">
+              <strong>Your server</strong>
+              <ul>
+                <li>Projects</li>
+                <li>Threads</li>
+                <li>Agents</li>
+              </ul>
+            </div>
+            <div class="wire"><span>Your network</span></div>
+            <ul class="clients">
+              <li><strong>Desk</strong>Linux app</li>
+              <li><strong>Laptop</strong>macOS app</li>
+              <li><strong>Pocket</strong>Mobile app</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="review wrap">
+        <div
+          class="pr"
+          role="img"
+          aria-label="Illustration of a pull request in Lokal: checks passed and ready to merge"
+        >
+          <div class="pr-top"><span class="open">Open</span><span>#128</span></div>
+          <h3>Add CSV export to orders</h3>
+          <p class="branch"><code>feat/csv-export</code> into <code>main</code></p>
+          <ul class="files">
+            <li><code>orders/export.go</code><em>+7 −1</em></li>
+            <li><code>orders/export_test.go</code><em>+8 −0</em></li>
+            <li><code>web/orders.html</code><em>+4 −2</em></li>
+          </ul>
+          <div class="pr-foot"><span>All checks passed</span><span class="merge">Merge</span></div>
+        </div>
+        <div class="copy">
+          <h2>From first prompt to merged, without leaving.</h2>
+          <p>
+            Read the diff for each turn, open the pull request, follow its checks and comments, and
+            merge it. The browser tab can stay closed.
+          </p>
+        </div>
+      </section>
+
+      <section class="native wrap">
+        <p class="fig"><span>6×</span> less memory</p>
+        <div class="copy">
+          <h2>More room for your agents.</h2>
+          <p>
+            Many desktop apps ship with a whole browser inside. It’s a practical way to build, but
+            it takes memory. Lokal is built with MyGo and draws its own window, so it can run in
+            about a sixth of the memory a browser-based app can take.
+          </p>
+        </div>
+      </section>
+
+      <section class="bring wrap">
+        <div>
+          <h2>Bring your own subscription.</h2>
+          <p>
+            Sign in to the agents you already pay for. Lokal adds no bill of its own, and shows what
+            is left of each plan.
+          </p>
+          <ul class="agents">
+            <li data-a="claude"><b class="ic"></b>Claude</li>
+            <li data-a="codex"><b class="ic"></b>Codex</li>
+            <li data-a="antigravity"><b class="ic"></b>Antigravity</li>
+          </ul>
+          <p class="also">
+            Also works with Cursor, OpenCode, Grok Build, Kiro, Pi and any ACP agent.
+          </p>
+        </div>
+        <div>
+          <h2>Bring your MCP servers, too.</h2>
+          <p>
+            Your agents keep the tools you have connected to them. Lokal is also an MCP server
+            itself, so an agent in your terminal can read projects, start threads and hand over
+            work.
+          </p>
+        </div>
+      </section>
+
+      <section class="install wrap" id="install">
+        <h2>Install it with one command.</h2>
+        <div class="steps">
+          <div>
+            <h3>On the server</h3>
+            <p>Linux with systemd, x64 or ARM64. Tailscale is optional.</p>
+            <div class="cmd">
+              <pre
+                tabindex="0"
+              ><code>curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash
+lokal pair</code></pre>
+              <button type="button">Copy</button>
+            </div>
+          </div>
+          <div>
+            <h3>On your Linux desktop</h3>
+            <p>
+              GTK 4.14 or newer. For macOS,
+              <a href="https://github.com/fijar-lazuardy/lokal/releases/latest">download the app</a
+              >. You can also <a href="/docs/install/#install-from-source">build from source</a>.
+            </p>
+            <div class="cmd">
+              <pre
+                tabindex="0"
+              ><code>curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
+lokal-desktop</code></pre>
+              <button type="button">Copy</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>
+        Lokal is an unofficial fork of <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. It
+        is not affiliated with or endorsed by T3 Tools, Inc. Source code under the MIT License.
+      </p>
+    </footer>
+    <script src="main.js"></script>
+  </body>
+</html>

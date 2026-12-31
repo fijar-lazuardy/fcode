@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // claudeIs is a config whose Claude has the given fields, beside a Codex that works.

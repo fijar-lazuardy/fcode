@@ -7,7 +7,7 @@ every client connected to it sees the same list.
 
 In the desktop app, open Settings → MCP servers and add either:
 
-- **A command** that fcode's server machine runs, with its arguments and environment variables.
+- **A command** that Lokal's server machine runs, with its arguments and environment variables.
 - **A URL** of an HTTP server, with any headers it needs.
 
 Secret values are not shown again. Leave a field empty to keep its value, or remove the variable
@@ -43,4 +43,4 @@ An agent that does not accept HTTP servers gets the command servers only. Codex 
 entry when `config.toml` has a server of the same name with a different kind of connection. An
 OpenCode server you run yourself (version 1) gets no extra servers.
 
-Providers also keep reading their own configuration files; fcode does not change them.
+Providers also keep reading their own configuration files; Lokal does not change them.

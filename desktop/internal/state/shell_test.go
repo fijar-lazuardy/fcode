@@ -10,10 +10,10 @@ import (
 func TestEnrichmentSnapshotKeepsThreads(t *testing.T) {
 	var s Shell
 	full := `{"kind":"snapshot","snapshot":{"schemaVersion":2,"snapshotSequence":417,"archivedThreads":[],
-		"projects":[{"id":"p1","title":"fcode","workspaceRoot":"/w"}],
+		"projects":[{"id":"p1","title":"lokal","workspaceRoot":"/w"}],
 		"threads":[{"id":"t1","projectId":"p1","title":"Fix history","status":"idle","activeRunId":null,"updatedAt":"2026-11-28T10:00:00.000Z"}]}}`
 	enrich := `{"kind":"snapshot","resolvedRepositoryIdentityRoots":["/w"],"snapshot":{"schemaVersion":2,"snapshotSequence":417,
-		"archivedThreads":[],"threads":[],"projects":[{"id":"p1","title":"fcode","workspaceRoot":"/w"}]}}`
+		"archivedThreads":[],"threads":[],"projects":[{"id":"p1","title":"lokal","workspaceRoot":"/w"}]}}`
 	for _, raw := range []string{full, enrich} {
 		if err := s.Apply(json.RawMessage(raw)); err != nil {
 			t.Fatal(err)

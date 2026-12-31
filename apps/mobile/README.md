@@ -1,7 +1,7 @@
-# fcode Mobile
+# Lokal Mobile
 
 > [!NOTE]
-> To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
+> Lokal is not in the App Store or Google Play. To get the app on your phone, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers developing it.
 
 ## Quickstart
 
@@ -10,9 +10,9 @@
 
 This app has three variants:
 
-- `development`: Expo dev client, installable side-by-side as `fcode Dev`
-- `preview`: persistent internal preview build, installable side-by-side as `fcode Preview`
-- `production`: store/release build as `fcode`
+- `development`: Expo dev client, installable side-by-side as `Lokal Dev`
+- `preview`: persistent internal preview build, installable side-by-side as `Lokal Preview`
+- `production`: store/release build as `Lokal`
 
 Run commands from `apps/mobile`.
 
@@ -88,7 +88,7 @@ push entitlement; builds without this opt-in are unchanged.
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.fcode.dev \
+T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.lokal.dev \
 vp run ios:dev
 ```
 
@@ -102,7 +102,7 @@ The Personal Team equivalent also needs a unique bundle identifier:
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.fcode \
+T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.lokal \
 vp run ios:release
 ```
 

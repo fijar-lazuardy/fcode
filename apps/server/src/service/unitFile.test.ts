@@ -26,7 +26,7 @@ Restart=always
 describe("unit file", () => {
   it("is the unit shipped in packaging/", () => {
     const shipped = NodeURL.fileURLToPath(
-      new URL("../../../../packaging/fcode.service", import.meta.url),
+      new URL("../../../../packaging/lokal.service", import.meta.url),
     );
     assert.equal(UNIT_TEMPLATE, NodeFS.readFileSync(shipped, "utf8"));
   });
@@ -78,21 +78,21 @@ describe("unit file", () => {
       before.replace("--host 1.2.3.4", "--host ::").replace("--port 1", "--port 9"),
     );
     // One program word for two: the comments stay between the line breaks.
-    const replaced = rewriteUnit(before, { program: ["/fcode"] })!;
+    const replaced = rewriteUnit(before, { program: ["/lokal"] })!;
     assert.equal(
       replaced,
-      before.replace("/n \\", "/fcode \\").replace("  /b.mjs serve", " serve"),
+      before.replace("/n \\", "/lokal \\").replace("  /b.mjs serve", " serve"),
     );
-    assert.deepEqual(readUnitSettings(replaced, "/h").program, ["/fcode"]);
+    assert.deepEqual(readUnitSettings(replaced, "/h").program, ["/lokal"]);
   });
 
   it("replaces the program prefix, quoting what systemd would split or expand", () => {
     const before = unit("-%h/old/node --max-old-space-size=1 /old/bin.mjs serve --base-dir %h/x");
-    const after = rewriteUnit(before, { program: ["/a b/100%/fcode"] })!;
-    assert.equal(after, unit('-"/a b/100%%/fcode" serve --base-dir %h/x'));
-    assert.deepEqual(readUnitSettings(after, "/home/u").program, ["/a b/100%/fcode"]);
+    const after = rewriteUnit(before, { program: ["/a b/100%/lokal"] })!;
+    assert.equal(after, unit('-"/a b/100%%/lokal" serve --base-dir %h/x'));
+    assert.deepEqual(readUnitSettings(after, "/home/u").program, ["/a b/100%/lokal"]);
     assert.equal(readUnitSettings(after, "/home/u").baseDir, "/home/u/x");
-    assert.isUndefined(rewriteUnit(unit("/wrapper.sh"), { program: ["/fcode"] }));
+    assert.isUndefined(rewriteUnit(unit("/wrapper.sh"), { program: ["/lokal"] }));
   });
 
   it("reads the address from flags and Environment=", () => {
@@ -141,12 +141,14 @@ describe("unit file", () => {
 
   it("knows which processes a restart would end", () => {
     const at = (path: string) => `0::/user.slice/user-1000.slice/user@1000.service/${path}\n`;
+    assert.isTrue(endsWithServiceRestart(at("app.slice/lokal.service")));
     assert.isTrue(endsWithServiceRestart(at("app.slice/fcode.service")));
     assert.isTrue(
       endsWithServiceRestart(
         at("app.slice/app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-ab.slice/a.scope"),
       ),
     );
+    assert.isFalse(endsWithServiceRestart(at("app.slice/lokal-service-apply-1.service")));
     assert.isFalse(endsWithServiceRestart(at("app.slice/fcode-service-apply-1.service")));
     assert.isFalse(endsWithServiceRestart(at("session.slice/konsole.scope")));
   });

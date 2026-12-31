@@ -12,7 +12,7 @@ add() { # name, file
 	chmod 644 "$out/$(tr '/ ' '__' <<<"$1").txt"
 }
 
-add fcode ../LICENSE
+add lokal ../LICENSE
 add Go "$(go env GOROOT)/LICENSE"
 while read -r module dir; do
 	license=$(find "$dir" -maxdepth 1 -iname 'LICENSE*' | sort | head -1)

@@ -1,4 +1,4 @@
-// Package rpc speaks Effect RPC's JSON websocket protocol to an fcode server.
+// Package rpc speaks Effect RPC's JSON websocket protocol to a Lokal server.
 package rpc
 
 import (

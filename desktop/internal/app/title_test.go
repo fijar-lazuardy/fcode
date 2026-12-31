@@ -3,30 +3,30 @@ package app
 import (
 	"testing"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func TestTitleFollowsNavigation(t *testing.T) {
 	h := newHarness(t, true, nil)
-	if got := h.titles[len(h.titles)-1]; got != "fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Lokal" {
 		t.Fatalf("start title %q", got)
 	}
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix login"}}, 1)
 	h.click("Fix login")
-	if got := h.titles[len(h.titles)-1]; got != "Fix login — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login — Lokal" {
 		t.Fatalf("thread title %q", got)
 	}
 	h.click("Settings")
-	if got := h.titles[len(h.titles)-1]; got != "Settings — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Settings — Lokal" {
 		t.Fatalf("settings title %q", got)
 	}
 	h.click("Back")
 	h.click("New thread")
-	if got := h.titles[len(h.titles)-1]; got != "New thread in App — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "New thread in App — Lokal" {
 		t.Fatalf("new-thread title %q", got)
 	}
 	h.click("Add project")
-	if got := h.titles[len(h.titles)-1]; got != "Add project — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Add project — Lokal" {
 		t.Fatalf("add-project title %q", got)
 	}
 }
@@ -38,7 +38,7 @@ func TestTitleStatusMatchesTheSidebarPills(t *testing.T) {
 		{ID: "t1", ProjectID: "p1", Title: "Fix login", ActiveRunID: &run},
 	}, 1)
 	h.click("Fix login")
-	if got := h.titles[len(h.titles)-1]; got != "Fix login (running) — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login (running) — Lokal" {
 		t.Fatalf("active run: %q", got)
 	}
 	// A pending request arrives while the run is still active: it wins, as in
@@ -46,13 +46,13 @@ func TestTitleStatusMatchesTheSidebarPills(t *testing.T) {
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		{ID: "t1", ProjectID: "p1", Title: "Fix login", ActiveRunID: &run, PendingRuntimeRequest: &state.PendingRequest{ID: "q1", Kind: "approval"}},
 	}, 2)
-	if got := h.titles[len(h.titles)-1]; got != "Fix login (needs you) — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login (needs you) — Lokal" {
 		t.Fatalf("pending request: %q", got)
 	}
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		{ID: "t1", ProjectID: "p1", Title: "Fix login"},
 	}, 3)
-	if got := h.titles[len(h.titles)-1]; got != "Fix login — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login — Lokal" {
 		t.Fatalf("finished: %q", got)
 	}
 }
@@ -63,7 +63,7 @@ func TestTitleUsesTheRenamedSnapshot(t *testing.T) {
 	h.click("Untitled task")
 	// The thread stream regenerates the title server-side and only invalidates.
 	h.thread("t1", threadSnap{})
-	if got := h.titles[len(h.titles)-1]; got != "Fix the bug — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix the bug — Lokal" {
 		t.Fatalf("renamed snapshot: %q", got)
 	}
 }
@@ -86,15 +86,15 @@ func TestTitleFallsBackToUntitledOrPlain(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1"}}, 1)
 	h.click("Untitled")
-	if got := h.titles[len(h.titles)-1]; got != "Untitled — fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Untitled — Lokal" {
 		t.Fatalf("empty summary title: %q", got)
 	}
-	// Selected but not in the shell (e.g. mid-reconnect): plain fcode, not
+	// Selected but not in the shell (e.g. mid-reconnect): plain Lokal, not
 	// Untitled, so a reconnect does not flash a wrong name.
 	h.a.threadID = "gone"
 	h.a.page = pageThread
 	h.settle()
-	if got := h.titles[len(h.titles)-1]; got != "fcode" {
+	if got := h.titles[len(h.titles)-1]; got != "Lokal" {
 		t.Fatalf("unknown thread: %q", got)
 	}
 }

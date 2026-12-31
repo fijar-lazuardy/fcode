@@ -430,9 +430,41 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("~someone/t3-dev"), path.resolve("~someone/t3-dev"));
         assert.equal(yield* homeFor("relative/t3-dev"), path.resolve("relative/t3-dev"));
         assert.equal(yield* homeFor("/tmp/t3-dev"), path.resolve("/tmp/t3-dev"));
-        // An explicit ~/.fcode would put state in the live userdata; leaving it implicit selects ~/.fcode/dev.
+        // An explicit ~/.lokal or ~/.fcode would put state in the live userdata; leaving it implicit selects <home>/dev.
+        assert.equal(yield* homeFor("~/.lokal"), undefined);
+        assert.equal(yield* homeFor("/home/dev/.lokal/"), undefined);
         assert.equal(yield* homeFor("~/.fcode"), undefined);
         assert.equal(yield* homeFor("/home/dev/.fcode/"), undefined);
+      }),
+    );
+
+    it.effect("treats both ~/.lokal and ~/.fcode as live homes through symlinks", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "lokal-dev-runner-live-" });
+        const lokal = path.join(home, ".lokal");
+        const legacy = path.join(home, ".fcode");
+        const alias = path.join(home, "legacy-alias");
+        yield* fs.makeDirectory(lokal);
+        yield* fs.symlink(lokal, legacy);
+        yield* fs.symlink(legacy, alias);
+
+        for (const candidate of [lokal, legacy, alias, "~/.lokal", "~/.fcode"]) {
+          const env = yield* createDevRunnerEnv({
+            baseEnv: {},
+            serverOffset: 0,
+            webOffset: 0,
+            t3Home: candidate,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+          assert.equal(env.T3CODE_HOME, undefined, candidate);
+        }
       }),
     );
 

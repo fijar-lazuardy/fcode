@@ -20,7 +20,7 @@ export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDataba
   { stateDir: Schema.String },
 ) {
   override get message(): string {
-    return `Another fcode process, usually a running server, owns ${this.stateDir}, and this CLI would change its database schema. Use the \`t3\` that matches the running server, or stop that server, then retry. The database was not changed.`;
+    return `Another Lokal process, usually a running server, owns ${this.stateDir}, and this CLI would change its database schema. Use the \`t3\` that matches the running server, or stop that server, then retry. The database was not changed.`;
   }
 }
 
@@ -46,7 +46,7 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
     reason: new SqlError.UnknownError({
       cause,
       operation: "open",
-      message: `The fcode database at ${dbPath} is damaged or is not a SQLite database, so fcode cannot start. To recover, quit fcode, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. fcode creates a new database on the next start.`,
+      message: `The Lokal database at ${dbPath} is damaged or is not a SQLite database, so Lokal cannot start. To recover, quit Lokal, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. Lokal creates a new database on the next start.`,
     }),
   });
 

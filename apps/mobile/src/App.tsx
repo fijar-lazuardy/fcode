@@ -142,7 +142,15 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 }
 
 const appLinking = {
-  prefixes: [Linking.createURL("/"), "fcode://", "fcode-dev://", "fcode-preview://"],
+  prefixes: [
+    Linking.createURL("/"),
+    "lokal://",
+    "lokal-dev://",
+    "lokal-preview://",
+    "fcode://",
+    "fcode-dev://",
+    "fcode-preview://",
+  ],
   config: { initialRouteName: "Home" },
   filter: (url: string) => shouldHandleAppLink(url) && !refuseUnpairedThreadLink(url),
   getInitialURL: async () => {

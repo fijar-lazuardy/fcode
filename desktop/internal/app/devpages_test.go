@@ -14,9 +14,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/forward"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/forward"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // devHarness opens a thread whose agent wrote reply, on a server that dial

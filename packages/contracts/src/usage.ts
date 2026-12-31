@@ -86,7 +86,7 @@ export const UsageThreadTotals = Schema.Struct({
   provider: UsageProviderKind,
   /** As `UsageBucket.sourcePath`, so clients drop the rows of a source they already counted. */
   sourcePath: Schema.optional(TrimmedNonEmptyString),
-  /** Absent with `projectId` for usage no fcode thread accounts for. */
+  /** Absent with `projectId` for usage no Lokal thread accounts for. */
   threadId: Schema.optional(ThreadId),
   projectId: Schema.optional(ProjectId),
   deleted: Schema.optional(Schema.Literal(true)),

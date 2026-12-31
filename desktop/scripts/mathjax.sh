@@ -23,7 +23,7 @@ tar -xzf "$tarball" -C "$tmp/node_modules/mathjax-full" --strip-components=1
 
 # es2020 is what the Go engine understands.
 NODE_PATH=$tmp/node_modules "$esbuild" scripts/mathjax-entry.js --bundle --minify --charset=utf8 \
-	--format=iife --global-name=fcodeMath --target=es2020 --log-level=warning \
+	--format=iife --global-name=lokalMath --target=es2020 --log-level=warning \
 	--define:PACKAGE_VERSION="\"$version\"" |
 	gzip -9 -n >internal/app/mathjax.js.gz
 {

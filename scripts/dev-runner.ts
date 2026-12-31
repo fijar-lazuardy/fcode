@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
+import { isLiveDataHome, resolveDefaultDataHome } from "@t3tools/shared/dataHome";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -43,9 +44,7 @@ const DEV_PORT_PROBE_HOSTS = ["127.0.0.1", "::1"] as const;
 // Migration prunes after copying, so large sources also need an automatic-seeding limit.
 const LARGE_DEV_DATABASE_BYTES = 500 * 1024 * 1024;
 
-export const DEFAULT_T3_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(NodeOS.homedir(), ".fcode"),
-);
+export const DEFAULT_T3_HOME = resolveDefaultDataHome(NodeOS.homedir());
 
 const MODE_ARGS = {
   dev: ["run", "--filter=@t3tools/contracts", "--filter=t3", "--parallel", "dev"],
@@ -205,7 +204,7 @@ export function resolveOffset(config: {
 
 const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
   baseDir: string | undefined,
-): Effect.fn.Return<string, never, Path.Path> {
+): Effect.fn.Return<string, never, FileSystem.FileSystem | Path.Path> {
   const path = yield* Path.Path;
   const configured = baseDir?.trim();
 
@@ -219,7 +218,7 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
     return path.resolve(configured);
   }
 
-  return yield* DEFAULT_T3_HOME;
+  return yield* resolveDefaultDataHome(yield* HostProcess.HomeDirectory);
 });
 
 interface CreateDevRunnerEnvInput {
@@ -246,7 +245,11 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   host,
   port,
   devUrl,
-}: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+}: CreateDevRunnerEnvInput): Effect.fn.Return<
+  NodeJS.ProcessEnv,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
@@ -257,10 +260,9 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     VITE_DEV_SERVER_URL: devUrl?.toString() ?? `http://localhost:${webPort}`,
   };
 
-  const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.fcode is the live
-  // install. Left implicit, dev state goes to ~/.fcode/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".fcode");
+  // The server stores an explicit home's state in userdata, which for ~/.lokal or ~/.fcode is the live
+  // install. Left implicit, dev state goes to <defaultHome>/dev.
+  const isLiveHome = yield* isLiveDataHome(resolvedBaseDir, yield* HostProcess.HomeDirectory);
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
@@ -493,8 +495,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
       }
     }
     const source = path.join(
-      yield* HostProcess.HomeDirectory,
-      ".fcode",
+      yield* resolveDefaultDataHome(yield* HostProcess.HomeDirectory),
       "userdata",
       "statev2.sqlite",
     );
@@ -709,7 +710,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   t3Home: Flag.String("home-dir").pipe(
     Flag.withDescription(
-      "Explicit fcode data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME). Inside a git worktree this defaults to that worktree's own .t3 so dev state stays off the shared home.",
+      "Explicit Lokal data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME). Inside a git worktree this defaults to that worktree's own .t3 so dev state stays off the shared home.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),

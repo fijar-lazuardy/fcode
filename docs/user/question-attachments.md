@@ -1,9 +1,8 @@
 # Files in question answers
 
-When an agent asks a question that accepts a custom answer, use **Attach files** or paste an image into the answer field. On mobile, use the attachment button to choose photos or files. You can send a file by itself, with a selected option, or with a typed answer.
+When an agent asks a question that accepts your own answer, you can add files to it. Use the paperclip
+next to the answer in the desktop app, or the attachment button on the phone. You can send a file by
+itself, or with an option or text.
 
-Each question keeps its own attachments as you move between questions. Your normal prompt draft stays separate. Wait for uploads to finish before submitting; retry or remove any failed upload. A failed response keeps the draft available to try again.
-
-Files upload to the environment running the thread, including remote environments. The agent receives paths to those saved files with your answer and can open them with its available tools. Questions that only accept predefined choices do not offer attachments. Older servers need updating before this option appears.
-
-Submitted attachments remain in the thread history. Reverting a thread removes attachments belonging to discarded answers; deleting the thread uses the same file cleanup as other attachments. You can attach up to 100 files across one set of answers, using the same file and total image size limits as the normal composer.
+The files are saved on the server, and the agent gets their paths with your answer. The limits are the
+same as for [messages](./composer.md#attach-files). A question that only offers fixed choices takes no files.

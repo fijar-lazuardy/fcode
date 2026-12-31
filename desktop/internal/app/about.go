@@ -26,14 +26,16 @@ func licenses() []license {
 	for _, f := range entries {
 		text, _ := licenseFiles.ReadFile(path.Join("licenses", f.Name()))
 		name := strings.TrimSuffix(f.Name(), ".txt")
-		if strings.Contains(name, ".") { // a module's path
+		if name == "lokal" {
+			name = "Lokal"
+		} else if strings.Contains(name, ".") { // a module's path
 			name = strings.ReplaceAll(name, "_", "/")
 		}
 		out = append(out, license{strings.ReplaceAll(name, "_", " "), strings.TrimSpace(string(text))})
 	}
 	slices.SortStableFunc(out, func(x, y license) int {
-		if (x.name == "fcode") != (y.name == "fcode") {
-			return boolOrder(x.name == "fcode")
+		if (x.name == "Lokal") != (y.name == "Lokal") {
+			return boolOrder(x.name == "Lokal")
 		}
 		return strings.Compare(strings.ToLower(x.name), strings.ToLower(y.name))
 	})
@@ -109,10 +111,10 @@ func (a *App) aboutSettings() {
 			row(false, "Server: "+s.label, func() string { return firstNonEmpty(s.version, "Not connected") })
 		})
 	})
-	ui.Text("fcode is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.").
+	ui.Text("Lokal is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.").
 		Style(muted, style.Padding(8, 4, 0, 4))
 	sectionLabel("Open-source licenses").Style(style.Padding(14, 0, 0, 4))
-	ui.Text("fcode's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
+	ui.Text("Lokal's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
 	card().Children(func() {
 		for i, l := range licenses() {
 			open := ui.NewSignal(false)

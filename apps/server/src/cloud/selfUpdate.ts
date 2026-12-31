@@ -28,9 +28,9 @@ export class ServerSelfUpdate extends Context.Service<
   }
 >()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
 
-// Upstream updates would replace the fcode fork with stock T3 Code, so fcode never self-updates.
+// Upstream updates would replace the Lokal fork with stock T3 Code, so Lokal never self-updates.
 const FC_NO_SELF_UPDATE =
-  "fcode does not self-update. Pull and rebuild fcode on the server instead.";
+  "Lokal does not self-update. Pull and rebuild Lokal on the server instead.";
 export const layerDisabled = Layer.succeed(
   ServerSelfUpdate,
   ServerSelfUpdate.of({

@@ -1,38 +1,51 @@
-# fcode docs
+# Lokal docs
 
-## Using fcode
+## Using Lokal
 
-- [Install fcode](./user/install.md)
-- [Messages and context](./user/composer.md)
+Start here:
+
+- [Install Lokal](./user/install.md)
+- [Remote access and pairing](./user/remote-access.md)
+- [Agent teams](./user/agent-teams.md)
+- [Updating Lokal](./user/updating.md)
+
+Work with agents:
+
 - [Working with threads](./user/thread-sidebar.md)
+- [Messages and context](./user/composer.md)
 - [Permission modes](./user/permission-modes.md)
-- [Terminal history](./user/terminal.md)
 - [Source control](./user/source-control.md)
 - [Project settings](./user/project-settings.md)
 - [Projects with several repositories](./user/multi-repo-projects.md)
-- [Appearance and themes](./user/appearance.md)
-- [Keyboard shortcuts](./user/keybindings.md)
-- [Voice input](./user/voice-input.md)
-- [Text generation models](./user/text-generation.md)
-- [SnapShots](./user/snap-shot.md)
 - [Visual replies](./user/html-renders.md)
-- [Import browser sessions](./user/browser-import.md)
-- [Use fcode as your default browser](./user/default-browser.md)
-- [Devices](./user/devices.md)
+- [Files in question answers](./user/question-attachments.md)
+- [Prompt links](./user/prompt-links.md)
+- [Workflows](./user/workflows.md)
+- [Scripts and outside agents](./user/outside-agents.md)
+- [Portable handoffs](./user/portable-handoffs.md)
+
+Set it up your way:
+
 - [Usage and limits](./user/usage.md)
-- [Secrets](./user/secrets.md)
-- [MCP servers and skills](./user/tools.md)
-- [Remote access](./user/remote-access.md)
 - [Mobile notifications](./user/mobile-notifications.md)
-- [Guest links](./user/guest-links.md)
-- [Outside agents (MCP)](./user/outside-agents.md)
-- [Updating fcode](./user/updating.md)
+- [Voice input](./user/voice-input.md)
+- [Terminal](./user/terminal.md)
+- [Devices](./user/devices.md)
+- [MCP servers and skills](./user/tools.md)
+- [Secrets](./user/secrets.md)
+- [Text generation models](./user/text-generation.md)
+- [Appearance](./user/appearance.md)
+- [Keyboard shortcuts](./user/keybindings.md)
+- [Managed policy](./user/managed-policy.md)
 - [Triage an issue](./user/triage.md)
-- Provider guides: [Codex](./user/providers-codex.md) · [Claude](./user/providers-claude.md) · [OpenCode](./user/providers-opencode.md) · [Antigravity](./user/providers-antigravity.md) · [Kiro](./user/providers-kiro.md) · [Pi](./user/providers-pi.md) · [Muse Code](./user/providers-muse.md) · [fx](./user/providers-fx.md)
+- [Threads from T3 Code V1](./user/thread-migration.md)
+- [Open source licenses](./user/open-source-licenses.md)
+
+Providers: [Claude](./user/providers-claude.md) · [Codex](./user/providers-codex.md) · [Antigravity](./user/providers-antigravity.md) · [Cursor](./user/cursor.md) · [OpenCode](./user/providers-opencode.md) · [Kiro](./user/providers-kiro.md) · [Pi](./user/providers-pi.md) · [Muse Code](./user/providers-muse.md) · [fx](./user/providers-fx.md) · [ACP agents](./user/providers-acp.md)
 
 ---
 
-## Working on fcode
+## Working on Lokal
 
 Start with the [development runbook](./operations/00_development.md),
 [contribution policy](../CONTRIBUTING.md), and [trademark policy](../TRADEMARK.md).
@@ -69,4 +82,4 @@ anything.
 - [03 · Release](./operations/03_release.md)
 - [04 · Observability](./operations/04_observability.md)
 - [05 · Relay observability](./operations/05_relay-observability.md)
-- [06 · fcode releases](./operations/06_fcode-release.md)
+- [06 · Lokal releases](./operations/06_lokal-release.md)

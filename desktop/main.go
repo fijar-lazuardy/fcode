@@ -1,5 +1,5 @@
-// Command desktop is the fcode desktop client: a native window onto one or
-// more paired fcode servers.
+// Command desktop is the Lokal desktop client: a native window onto one or
+// more paired Lokal servers.
 //
 //	go tool mygo dev
 package main
@@ -16,8 +16,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/app"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/app"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 )
 
 func main() {
@@ -30,10 +30,17 @@ func main() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(75)
 	}
-	// A second launch, as a clicked fcode:// link starts on Linux, hands its
-	// URL to OnOpenURL here.
+	// A second launch, as a clicked lokal:// (or legacy fcode://) link starts
+	// on Linux, hands its URL to OnOpenURL here.
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
+	}
+	if appData, err := mygo.App.Path(mygo.PathAppData); err != nil {
+		log.Printf("legacy config migration skipped: %v", err)
+	} else if migrated, err := migrateLegacyConfig(appData, mygo.App.Name()); err != nil {
+		log.Printf("legacy config migration failed: %v", err)
+	} else if migrated {
+		log.Printf("migrated legacy config into %s", filepath.Join(appData, mygo.App.Name()))
 	}
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
@@ -106,7 +113,7 @@ func main() {
 		a.OnShortcutsChanged(setMenu)
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "fcode",
+			Title:     "Lokal",
 			StateKey:  "main", // reopens where it was closed
 			Width:     1100,
 			Height:    760,
@@ -153,7 +160,7 @@ func appMenu(a *app.App) *mygo.Menu {
 	}
 	// The macOS-only roles are left out on Linux, leaving Settings and Quit.
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "fcode", Submenu: []*mygo.MenuItem{
+		{Label: "Lokal", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
 			mygo.Separator(),
 			item("Settings…", app.CmdSettings),

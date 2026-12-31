@@ -15,8 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp" // DecodeImage; MyGo registers PNG, JPEG and GIF
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/session"
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // imageState is a chat image the view asked for: decoded once, then cached.

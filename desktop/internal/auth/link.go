@@ -1,4 +1,4 @@
-// Package auth pairs the desktop client with an fcode server and keeps its credentials.
+// Package auth pairs the desktop client with a Lokal server and keeps its credentials.
 package auth
 
 import (
@@ -33,22 +33,28 @@ func supportedScheme(s string) bool {
 	return false
 }
 
-// appLinkScheme is the desktop app's own scheme, and the mobile app's
-// t3code links, which carry the same pairing URL.
-var appLinkScheme = regexp.MustCompile(`^(fcode|t3code(-[a-z]+)?)$`)
+// appLinkScheme matches Lokal, legacy fcode, and t3code link schemes
+// (including channel suffixes like -dev or -preview).
+var appLinkScheme = regexp.MustCompile(`^(lokal|fcode|t3code)(-[a-z]+)?$`)
 
-// ParseLink reads a link `fcode pair` prints: the pairing URL (token in the
+// IsAppLinkScheme reports whether scheme is a Lokal, legacy fcode, or t3code
+// custom URL scheme.
+func IsAppLinkScheme(scheme string) bool {
+	return appLinkScheme.MatchString(strings.ToLower(scheme))
+}
+
+// ParseLink reads a link `lokal pair` prints: the pairing URL (token in the
 // hash, or in the query on older servers), or an app link wrapping it as
-// `fcode://pair?pairingUrl=…`. A hosted link names the server in `host`.
+// `lokal://pair?pairingUrl=…`. A hosted link names the server in `host`.
 // Ported from packages/shared/src/remote.ts resolveRemotePairingTarget.
 func ParseLink(link string) (Target, error) {
 	link = strings.TrimSpace(link)
 	if link == "" {
 		return Target{}, ErrHostMissing
 	}
-	if u, err := url.Parse(link); err == nil && appLinkScheme.MatchString(strings.ToLower(u.Scheme)) {
+	if u, err := url.Parse(link); err == nil && IsAppLinkScheme(u.Scheme) {
 		inner := strings.TrimSpace(u.Query().Get("pairingUrl"))
-		if u.Host != "pair" || inner == "" {
+		if strings.ToLower(u.Host) != "pair" || (u.Path != "" && u.Path != "/") || inner == "" {
 			return Target{}, ErrLinkInvalid
 		}
 		link = inner
@@ -94,7 +100,7 @@ func linkToken(u *url.URL) string {
 }
 
 // normalizeHost defaults a bare address to http, unlike remote.ts (https):
-// fcode servers bind a Tailscale IP without TLS.
+// Lokal servers bind a Tailscale IP without TLS.
 func normalizeHost(raw string) (*url.URL, error) {
 	raw = strings.TrimLeft(strings.TrimSpace(raw), "/")
 	if raw == "" {

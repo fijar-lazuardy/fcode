@@ -88,7 +88,7 @@ describe("the address shown is the address contacted", () => {
     expect(buildPairingUrl(typed, "abc")).toBe(`${origin}/#token=abc`);
   });
 
-  it("reads the link fcode pair prints, without its scheme too", () => {
+  it("reads the link lokal pair prints, without its scheme too", () => {
     for (const link of [
       "http://100.64.0.1:3780/pair#token=abc",
       "100.64.0.1:3780/pair#token=abc",
@@ -107,15 +107,15 @@ describe("extractPairingUrlFromQrPayload", () => {
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "fcode://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
+        "lokal://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
   });
 });
 
 describe("parsePairingUrl", () => {
-  it("unwraps a pasted app link, including an older t3code one", () => {
-    for (const scheme of ["fcode", "t3code"]) {
+  it("unwraps a pasted app link, including older fcode and t3code ones", () => {
+    for (const scheme of ["lokal", "fcode", "t3code"]) {
       expect(
         parsePairingUrl(
           `${scheme}://pair?pairingUrl=http%3A%2F%2F100.64.0.1%3A3780%2Fpair%23token%3Dabc`,

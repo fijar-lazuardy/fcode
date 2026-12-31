@@ -1582,7 +1582,7 @@ effectIt.effect(
           failure: {
             class: "unknown",
             message:
-              "fcode could not start this turn. Send the message again; if it keeps failing, check the server logs.",
+              "Lokal could not start this turn. Send the message again; if it keeps failing, check the server logs.",
           },
         },
       ]);

@@ -42,7 +42,7 @@ type colorPalette struct {
 const defaultPaletteID = "default"
 
 // colorPalettes lists the desktop color palettes in Settings and Command
-// Palette order. Default preserves the stock fcode zinc look; High Contrast
+// Palette order. Default preserves the stock Lokal zinc look; High Contrast
 // maximizes text and surface legibility; then come well-known editor schemes.
 var colorPalettes = []colorPalette{
 	{
@@ -521,9 +521,9 @@ var pal = struct {
 
 const themeRadius = 8
 
-// fcodeTheme turns the system's light or dark theme into the chosen palette's
+// lokalTheme turns the system's light or dark theme into the chosen palette's
 // look, keeping the desktop's text scale.
-func fcodeTheme(base *ui.Theme, p colorPalette) *ui.Theme {
+func lokalTheme(base *ui.Theme, p colorPalette) *ui.Theme {
 	t := *base
 	s := p.light
 	if base.Dark {

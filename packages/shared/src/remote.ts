@@ -6,8 +6,8 @@ const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
-// Older servers print t3code links.
-const APP_LINK_PROTOCOL = /^(?:fcode|t3code)(?:-[a-z]+)?:$/;
+// Older servers and builds print fcode or t3code links.
+const APP_LINK_PROTOCOL = /^(?:lokal|fcode|t3code)(?:-[a-z]+)?:$/;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
 const readHashParams = (url: URL): URLSearchParams =>
@@ -185,9 +185,9 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
   };
 };
 
-/** Wraps a pairing URL in the `fcode://pair` link that desktop opens and mobile scans. */
+/** Wraps a pairing URL in the `lokal://pair` link that desktop opens and mobile scans. */
 export const buildPairingAppLink = (pairingUrl: string): string =>
-  `fcode://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
+  `lokal://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 
 /** Reads the pairing URL from a `pair` app link on any app channel scheme. */
 export const readPairingAppLink = (value: string): string | null => {

@@ -35,28 +35,39 @@ describe("pairingFormPath", () => {
 });
 
 describe("shouldHandleAppLink", () => {
-  it.each(["fcode://", "fcode:///", "fcode-dev://", "fcode-preview://"])(
-    "ignores scheme-only URL %s",
-    (url) => {
-      expect(shouldHandleAppLink(url)).toBe(false);
-    },
-  );
+  it.each([
+    "lokal://",
+    "lokal:///",
+    "lokal-dev://",
+    "lokal-preview://",
+    "fcode://",
+    "fcode:///",
+    "fcode-dev://",
+    "fcode-preview://",
+  ])("ignores scheme-only URL %s", (url) => {
+    expect(shouldHandleAppLink(url)).toBe(false);
+  });
 
   it.each([
+    "lokal://threads/env-1/thread-1",
+    "lokal://pair?pairingUrl=x",
+    "lokal-dev://settings/usage?tab=limits",
+    "lokal://threads/env/thread?prompt=Fix%20expo-development-client%20and%20lokal://expo-sharing",
     "fcode://threads/env-1/thread-1",
     "fcode://pair?pairingUrl=x",
     "fcode-dev://settings/usage?tab=limits",
-    "fcode://threads/env/thread?prompt=Fix%20expo-development-client%20and%20fcode://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(true);
   });
 
-  it.each(["fcode://expo-development-client/?url=x", "fcode://expo-sharing/anything"])(
-    "ignores lifecycle URL %s",
-    (url) => {
-      expect(shouldHandleAppLink(url)).toBe(false);
-    },
-  );
+  it.each([
+    "lokal://expo-development-client/?url=x",
+    "lokal://expo-sharing/anything",
+    "fcode://expo-development-client/?url=x",
+    "fcode://expo-sharing/anything",
+  ])("ignores lifecycle URL %s", (url) => {
+    expect(shouldHandleAppLink(url)).toBe(false);
+  });
 });
 
 describe("draft deep links", () => {

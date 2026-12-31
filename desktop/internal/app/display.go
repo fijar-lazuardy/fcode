@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // zooms are the sizes to choose from, in percent.
