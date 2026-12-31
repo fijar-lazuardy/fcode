@@ -863,7 +863,11 @@ export const layer: Layer.Layer<
           if (!exists) return yield* Effect.flip(failed(target, "Checkpoint ref is unavailable."));
         }
         const nested = yield* resolveNestedScopePaths(input.scopes);
-        const snapshots: Array<Omit<CheckpointStore.RestoreCheckpointInput, "fallbackToHead">> = [];
+        const snapshots: Array<{
+          readonly input: Omit<CheckpointStore.RestoreCheckpointInput, "fallbackToHead">;
+          readonly kept: boolean;
+          untouched: boolean;
+        }> = [];
         // A snapshot that could not be put back is the only copy of the folder's pre-rewind state.
         const unrecovered = new Set<string>();
         yield* Effect.forEach(
@@ -891,13 +895,22 @@ export const layer: Layer.Layer<
                     checkpointRef: preRewindRef,
                   });
                 }
-                snapshots.push({ ...folder, checkpointRef: preRewindRef });
+                const snapshot = {
+                  input: { ...folder, checkpointRef: preRewindRef },
+                  kept,
+                  untouched: true,
+                };
+                snapshots.push(snapshot);
                 // What this process knew of the folder no longer holds.
                 repositoryStates.delete(target.scope.id);
+                snapshot.untouched = false;
                 const restored = yield* checkpointStore.restoreCheckpoint({
                   ...folder,
                   checkpointRef: target.checkpoint.ref,
                   fallbackToHead: false,
+                  onUntouched: () => {
+                    snapshot.untouched = true;
+                  },
                 });
                 if (!restored) return yield* Effect.fail("Checkpoint ref is unavailable.");
               }),
@@ -906,7 +919,11 @@ export const layer: Layer.Layer<
         ).pipe(
           Effect.onError(() =>
             Effect.forEach(
-              snapshots.toReversed(),
+              // Putting back a folder the rewind never changed would only drop its staged changes.
+              snapshots
+                .filter((snapshot) => !snapshot.untouched)
+                .toReversed()
+                .map((snapshot) => snapshot.input),
               (snapshot) =>
                 withWorkspaceLock(snapshot.cwd, checkpointStore.restoreCheckpoint(snapshot)).pipe(
                   Effect.catchCause((cause) => {
@@ -924,7 +941,11 @@ export const layer: Layer.Layer<
           Effect.ensuring(
             Effect.suspend(() =>
               Effect.forEach(
-                snapshots.filter((snapshot) => !unrecovered.has(snapshot.checkpointRef)),
+                snapshots
+                  // An untouched folder's earlier snapshot is still the only copy of its old state.
+                  .filter((snapshot) => !snapshot.untouched || !snapshot.kept)
+                  .map((snapshot) => snapshot.input)
+                  .filter((snapshot) => !unrecovered.has(snapshot.checkpointRef)),
                 (snapshot) =>
                   checkpointStore
                     .deleteCheckpointRefs({

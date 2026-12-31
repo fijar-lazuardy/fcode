@@ -4,7 +4,8 @@ Open **Usage** from the sidebar or the command palette, or press `mod+u` on web 
 desktop when the terminal is not focused. Press it again to close Usage. Customize **Usage: Toggle** in
 **Settings → Keybindings**.
 
-On mobile, choose **Usage** in the workspace navigation.
+On mobile, choose **Usage** in the workspace navigation. In the desktop app you can also open
+**Usage** from **Settings**; closing it takes you back there.
 
 ## Understand your usage
 
@@ -14,6 +15,15 @@ cost, split by token type and by speed. These estimates are not your subscriptio
 **Premium** is what Fast and Ultrafast requests cost above standard rates. Cost that cannot be
 split, such as a provider-reported cost for a model without public rates, shows as **Other**.
 Select a model under **Breakdown** to see its trend, cache hit rate, and cost per million tokens.
+
+In the desktop app, **Breakdown** also splits cost and tokens by **Project** and by **Thread**.
+Choose a thread to open it. Subagents and delegated tasks count toward the thread that started
+them; a fork counts on its own. History that no thread accounts for shows as **Outside fcode**.
+A server too old to say which thread used what shows its usage as **Not split**.
+
+A cost marked **≥** is a minimum, because some of that usage has no known price. **No price**
+means no price is known for any of it. In the desktop app, a limit that is 90% used or more is
+marked on **Limits**.
 
 Totals depend on the history available on each server. Grok turns without a saved completed-turn
 record are missing from the totals.

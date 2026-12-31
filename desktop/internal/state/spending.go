@@ -95,6 +95,22 @@ type SpendSummary struct {
 	ReadAt          string        `json:"readAt"`
 	Buckets         []spendBucket `json:"buckets"`
 	Sources         []spendSource `json:"sources"`
+	// Nil from a server that did not split the usage, empty when nothing was used.
+	Threads []spendThread `json:"threads"`
+}
+
+// spendThread is one thread's usage from one source over the whole window.
+// Without a thread ID it was used outside fcode.
+type spendThread struct {
+	Provider   string  `json:"provider"`
+	SourcePath string  `json:"sourcePath"`
+	ThreadID   string  `json:"threadId"`
+	ProjectID  string  `json:"projectId"`
+	Deleted    bool    `json:"deleted"`
+	Tokens     int64   `json:"totalTokens"`
+	Cost       float64 `json:"costUsd"`
+	Records    int     `json:"records"`
+	Unpriced   int     `json:"unpricedRecords"`
 }
 
 type spendBucket struct {
@@ -143,35 +159,68 @@ func (s *SpendSummary) Refreshing() bool {
 
 // SpendRead is a summary with the server and the window it was asked for.
 type SpendRead struct {
+	Env     string // environment ID
 	Server  string
 	Window  SpendWindow
 	Summary *SpendSummary
+	Loading bool // a newer summary is on the way
 }
 
 type SpendAmount struct {
 	Cost   float64
 	Tokens int64
+	// Records counts the requests behind it, Unpriced those without a known price.
+	Records, Unpriced int
 }
 
-func (a *SpendAmount) add(cost float64, tokens int64) {
-	a.Cost += cost
-	a.Tokens += tokens
+// Add sums two amounts.
+func (a *SpendAmount) Add(b SpendAmount) {
+	a.Cost += b.Cost
+	a.Tokens += b.Tokens
+	a.Records += b.Records
+	a.Unpriced += b.Unpriced
+}
+
+// NoPrice reports an amount whose cost is not known at all.
+func (a SpendAmount) NoPrice() bool {
+	return a.Unpriced > 0 && (a.Unpriced >= a.Records || a.Cost < 0.005)
+}
+
+// Partial reports a cost that is only a minimum.
+func (a SpendAmount) Partial() bool { return a.Unpriced > 0 && !a.NoPrice() }
+
+// CostText is the cost in dollars, "≥" when some of it has no known price.
+func (a SpendAmount) CostText() string {
+	switch {
+	case a.NoPrice():
+		return "No price"
+	case a.Partial():
+		return "≥" + FormatUSD(a.Cost)
+	}
+	return FormatUSD(a.Cost)
 }
 
 // SpendRow is what one provider, or one of its models, used.
 type SpendRow struct {
 	SpendAmount
-	Provider, Model   string
-	Sessions          int // of a provider; models do not count theirs
-	records, unpriced int
+	Provider, Model string
+	Sessions        int // of a provider; models do not count theirs
 }
 
-// CostText is the cost in dollars, unless no price is known for any of it.
-func (r SpendRow) CostText() string {
-	if r.records > 0 && r.unpriced >= r.records {
-		return "No price"
-	}
-	return FormatUSD(r.Cost)
+// SpendThread is what one thread of one server used.
+type SpendThread struct {
+	SpendAmount
+	Env, Server         string
+	ThreadID, ProjectID string // both empty for usage outside fcode
+	Deleted             bool
+	NotSplit            bool // of a server that does not say which thread used what
+}
+
+// SpendProject is what the threads of one project used.
+type SpendProject struct {
+	SpendAmount
+	Env, Server, ProjectID string
+	Outside, NotSplit      bool
 }
 
 // SpendPoint is an hour or a day of the chart.
@@ -195,7 +244,10 @@ type SpendReport struct {
 	Providers  []SpendRow // in SpendKinds order
 	Models     []SpendRow // most expensive first
 	Points     []SpendPoint
-	Notes      []string // why numbers may be incomplete
+	Threads    []SpendThread  // most expensive first
+	Projects   []SpendProject // most expensive first
+	NotSplit   []string       // servers whose usage is not split by thread
+	Notes      []string       // why numbers may be incomplete
 }
 
 // MergeSpending adds up the servers' summaries. keep picks the providers. A
@@ -263,14 +315,23 @@ func MergeSpending(w SpendWindow, reads []SpendRead, keep func(provider string) 
 			}
 		}
 	}
+	threads := map[SpendThread]*SpendAmount{} // keyed with a zero amount
+	spend := func(key SpendThread, amount SpendAmount) {
+		if threads[key] == nil {
+			threads[key] = &SpendAmount{}
+		}
+		threads[key].Add(amount)
+	}
 	for i, r := range reads {
+		var all SpendAmount
 		for _, b := range r.Summary.Buckets {
 			if !counted[sourceRef{i, b.Provider, b.SourcePath}] {
 				continue
 			}
 			t, c := b.Totals, b.CategoryCost
-			tokens := t.Input + t.CacheRead + t.CacheWrite + t.Output
-			out.add(b.Cost, tokens)
+			amount := SpendAmount{Cost: b.Cost, Tokens: t.Input + t.CacheRead + t.CacheWrite + t.Output, Records: b.Records, Unpriced: b.Unpriced}
+			all.Add(amount)
+			out.Add(amount)
 			out.Savings += b.Savings
 			out.TokenSplit.Input += float64(t.Input)
 			out.TokenSplit.CacheRead += float64(t.CacheRead)
@@ -281,19 +342,14 @@ func MergeSpending(w SpendWindow, reads []SpendRead, keep func(provider string) 
 			out.CostSplit.CacheWrite += c.CacheWrite
 			out.CostSplit.Output += c.Output
 
-			row := provider(b.Provider)
-			row.add(b.Cost, tokens)
-			row.records += b.Records
-			row.unpriced += b.Unpriced
+			provider(b.Provider).Add(amount)
 			key := [2]string{b.Provider, b.Model}
 			m := models[key]
 			if m == nil {
 				m = &SpendRow{Provider: b.Provider, Model: b.Model}
 				models[key] = m
 			}
-			m.add(b.Cost, tokens)
-			m.records += b.Records
-			m.unpriced += b.Unpriced
+			m.Add(amount)
 
 			// Servers asked a minute apart count hours from different minutes, so hours go by the read's own window.
 			window := w
@@ -305,12 +361,52 @@ func MergeSpending(w SpendWindow, reads []SpendRead, keep func(provider string) 
 				continue
 			}
 			p := &out.Points[at]
-			p.add(b.Cost, tokens)
+			p.Add(amount)
 			by := p.By[b.Provider]
-			by.add(b.Cost, tokens)
+			by.Add(amount)
 			p.By[b.Provider] = by
 		}
+
+		if r.Summary.Threads == nil {
+			if all.Tokens > 0 || all.Cost > 0 {
+				spend(SpendThread{Env: r.Env, Server: r.Server, NotSplit: true}, all)
+				if !r.Loading {
+					out.NotSplit = append(out.NotSplit, r.Server)
+				}
+			}
+			continue
+		}
+		for _, t := range r.Summary.Threads {
+			if !counted[sourceRef{i, t.Provider, t.SourcePath}] {
+				continue
+			}
+			spend(SpendThread{Env: r.Env, Server: r.Server, ThreadID: t.ThreadID, ProjectID: t.ProjectID, Deleted: t.Deleted},
+				SpendAmount{Cost: t.Cost, Tokens: t.Tokens, Records: t.Records, Unpriced: t.Unpriced})
+		}
 	}
+	slices.Sort(out.NotSplit)
+	projects := map[SpendProject]*SpendAmount{}
+	for key, amount := range threads {
+		row := key
+		row.SpendAmount = *amount
+		out.Threads = append(out.Threads, row)
+		p := SpendProject{Env: key.Env, Server: key.Server, ProjectID: key.ProjectID, Outside: key.ThreadID == "" && !key.NotSplit, NotSplit: key.NotSplit}
+		if projects[p] == nil {
+			projects[p] = &SpendAmount{}
+		}
+		projects[p].Add(*amount)
+	}
+	for key, amount := range projects {
+		row := key
+		row.SpendAmount = *amount
+		out.Projects = append(out.Projects, row)
+	}
+	slices.SortFunc(out.Threads, func(x, y SpendThread) int {
+		return cmp.Or(costliest(x.SpendAmount, y.SpendAmount), cmp.Compare(x.Env, y.Env), cmp.Compare(x.ThreadID, y.ThreadID), cmp.Compare(x.ProjectID, y.ProjectID))
+	})
+	slices.SortFunc(out.Projects, func(x, y SpendProject) int {
+		return cmp.Or(costliest(x.SpendAmount, y.SpendAmount), cmp.Compare(x.Env, y.Env), cmp.Compare(x.ProjectID, y.ProjectID), cmp.Compare(boolInt(x.Outside), boolInt(y.Outside)))
+	})
 	s := out.CostSplit
 	// Less than a cent is rounding, not an amount without a type.
 	if other := out.Cost - s.Input - s.CacheRead - s.CacheWrite - s.Output; other >= 0.005 {
@@ -322,12 +418,23 @@ func MergeSpending(w SpendWindow, reads []SpendRead, keep func(provider string) 
 		}
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(models), func(a, b [2]string) int {
-		x, y := models[a], models[b]
-		return cmp.Or(cmp.Compare(y.Cost, x.Cost), cmp.Compare(y.Tokens, x.Tokens), cmp.Compare(a[0]+a[1], b[0]+b[1]))
+		return cmp.Or(costliest(models[a].SpendAmount, models[b].SpendAmount), cmp.Compare(a[0]+a[1], b[0]+b[1]))
 	}) {
 		out.Models = append(out.Models, *models[key])
 	}
 	return out
+}
+
+// costliest orders amounts by cost, then tokens, largest first.
+func costliest(x, y SpendAmount) int {
+	return cmp.Or(cmp.Compare(y.Cost, x.Cost), cmp.Compare(y.Tokens, x.Tokens))
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // FormatUSD writes dollars and cents, "$1,234.50".

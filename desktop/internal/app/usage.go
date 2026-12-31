@@ -26,12 +26,15 @@ const (
 )
 
 type usagePage struct {
-	back       string          // sidebar item to return to
-	view       *ui.Signal[int] // usageCost, usageTokens or usageLimits
-	window     *ui.Signal[int] // index into spendingDays
-	breakdown  *ui.Signal[int] // by model, or by hour or day
+	back       string           // sidebar item to return to
+	view       *ui.Signal[int]  // usageCost, usageTokens or usageLimits
+	window     *ui.Signal[int]  // index into spendingDays
+	breakdown  *ui.Signal[int]  // breakModel, breakProject, breakThread or breakTime
+	all        *ui.Signal[bool] // every project or thread, not only the top ones
 	reads      map[spendKey]*spendRead
-	server     *ui.Signal[string] // label picked in the filter
+	titles     map[string]map[string]string // env id to thread id to title, "" while asked
+	settings   *settingsReturn              // the page of settings to close back to
+	server     *ui.Signal[string]           // label picked in the filter
 	provider   *ui.Signal[string]
 	refreshing map[string]bool // env ids being refreshed
 	refreshed  map[string]time.Time
@@ -42,9 +45,12 @@ func newUsagePage() usagePage {
 	return usagePage{
 		server: ui.NewSignal(allServers), provider: ui.NewSignal(allProviders),
 		view: ui.NewSignal(usageLimits), window: ui.NewSignal(0), breakdown: ui.NewSignal(0),
-		reads: map[spendKey]*spendRead{},
+		all: ui.NewSignal(false), reads: map[spendKey]*spendRead{}, titles: map[string]map[string]string{},
 	}
 }
+
+// settingsReturn is where Settings were when they opened the usage page.
+type settingsReturn struct{ page, returnTo string }
 
 // usageAccount is one subscription, with every server signed in to it.
 type usageAccount struct {
@@ -53,11 +59,16 @@ type usageAccount struct {
 }
 
 func (a *App) openUsage() {
-	back := a.selected
+	u := &a.usage
+	if a.page != pageUsage {
+		u.back, u.settings = a.selected, nil
+		if a.page == pageSettings {
+			u.settings = &settingsReturn{a.settings.page, a.settings.returnTo}
+		}
+	}
 	a.leavePage()
 	a.page, a.selected = pageUsage, ""
-	u := &a.usage
-	u.back = back
+	u.all.Set(false)
 	u.server.Set(allServers)
 	u.provider.Set(allProviders)
 	if u.refreshing == nil {
@@ -67,6 +78,12 @@ func (a *App) openUsage() {
 }
 
 func (a *App) closeUsage() {
+	if from := a.usage.settings; from != nil {
+		a.openSettings()
+		a.settings.returnTo = from.returnTo
+		a.showSettingsPage(from.page)
+		return
+	}
 	if a.usage.back != "" {
 		a.choose(a.usage.back)
 		return
@@ -386,6 +403,7 @@ func (a *App) usageSection(section func() usageSection) {
 // usageReading is a window as a card shows it at one moment.
 type usageReading struct {
 	label, driver string
+	used          float64 // percentage, 0 for a window past its reset
 	remaining     int
 	left          float64 // percentage of the window still to come
 	timed         bool    // the window has a clock, so left counts
@@ -396,7 +414,29 @@ type usageReading struct {
 func readUsage(w state.UsageWindow, driver string, credits int, now time.Time) usageReading {
 	r := usageReading{label: w.Label, driver: driver, remaining: w.Remaining(), pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
 	r.left, r.timed = w.TimeLeft(now)
+	// A window that refilled since the server looked warns of nothing.
+	if at, err := time.Parse(time.RFC3339, w.ResetsAt); err != nil || at.After(now) {
+		r.used = w.UsedPercent
+	}
 	return r
+}
+
+// warning says that a limit is nearly used up, "" otherwise.
+func (r usageReading) warning() string {
+	switch {
+	case r.used >= 100:
+		return "Used up"
+	case r.used >= limitWarning:
+		return "Nearly used up"
+	}
+	return ""
+}
+
+func (r usageReading) warningColor() s.Color {
+	if r.used >= 100 {
+		return s.Palette.Danger
+	}
+	return s.Palette.Warning
 }
 
 func (r usageReading) creditText() string {
@@ -421,13 +461,22 @@ func (r usageReading) summary() string {
 	if r.credits > 0 {
 		out += ", " + r.creditText()
 	}
+	if w := r.warning(); w != "" {
+		out += ", " + strings.ToLower(w)
+	}
 	return out
 }
 
 func (a *App) usageCard(read func() usageReading) {
 	r := ui.NewMemo(read)
 	// The bar drops below the numbers when the window is narrow.
-	ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12), s.Padding(14), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+	border := s.Dynamic(func() s.Attr {
+		if r.Get().warning() != "" {
+			return s.BorderColor(r.Get().warningColor())
+		}
+		return s.BorderColor(s.Palette.Border)
+	})
+	ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12), s.Padding(14), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), border).Children(func() {
 		ui.Column().Style(s.Width(scaled(164)), s.Gap(4)).Children(func() {
 			ui.Text(func() string { return r.Get().label }).Style(s.FontWeight(500))
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -444,6 +493,16 @@ func (a *App) usageCard(read func() usageReading) {
 						icon, tip = iconTrendingDown, "Under pace: headroom left for the rest of the window"
 					}
 					ui.Icon(icon).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
+				})
+			})
+			ui.DynamicOn(func() string { return r.Get().warning() }, func(text string) {
+				if text == "" {
+					return
+				}
+				color := s.Dynamic(func() s.Attr { return s.TextColor(r.Get().warningColor()) })
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconTriangleAlert).Style(fontSize(13), color)
+					ui.Text(text).Style(fontSize(12), s.FontWeight(600), color)
 				})
 			})
 		})
