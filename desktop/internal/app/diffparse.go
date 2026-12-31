@@ -109,6 +109,12 @@ func parseDiffSection(section string) parsedFileDiff {
 		switch {
 		case line == "" || line == "diff --git ":
 			// nothing
+		case strings.HasPrefix(line, "@@"):
+			oldL, newL = hunkLineStart(line)
+			inHunk = true
+		case inHunk:
+			// A changed line may read like a header, as a deleted "-- x" does.
+			f.Lines, oldL, newL = appendHunkLine(f.Lines, line, oldL, newL)
 		case strings.HasPrefix(line, "diff --git "):
 			oldName, newName = gitDiffPaths(line)
 		case strings.HasPrefix(line, "rename from "):
@@ -134,24 +140,6 @@ func parseDiffSection(section string) parsedFileDiff {
 			} else if newName == "" {
 				newName = p
 			}
-		case strings.HasPrefix(line, "@@"):
-			oldL, newL = hunkLineStart(line)
-			inHunk = true
-		case !inHunk:
-			// noise before the first hunk
-		case strings.HasPrefix(line, `\`):
-			// "\ No newline at end of file": keep it out of the line numbers
-			// so the comment reference stays exact.
-			f.Lines = append(f.Lines, diffLine{Text: line, Kind: 'b'})
-		case strings.HasPrefix(line, "+"):
-			f.Lines = append(f.Lines, diffLine{Text: line, New: newL, Kind: '+'})
-			newL++
-		case strings.HasPrefix(line, "-"):
-			f.Lines = append(f.Lines, diffLine{Text: line, Old: oldL, Kind: '-'})
-			oldL++
-		default:
-			f.Lines = append(f.Lines, diffLine{Text: line, Old: oldL, New: newL, Kind: ' '})
-			oldL, newL = oldL+1, newL+1
 		}
 	}
 
@@ -165,6 +153,21 @@ func parseDiffSection(section string) parsedFileDiff {
 		f.Change = "rename"
 	}
 	return f
+}
+
+// appendHunkLine adds a line of a hunk, and returns the numbers of the next.
+func appendHunkLine(lines []diffLine, line string, oldL, newL int) ([]diffLine, int, int) {
+	switch line[0] {
+	case '\\':
+		// "\ No newline at end of file": keep it out of the line numbers
+		// so the comment reference stays exact.
+		return append(lines, diffLine{Text: line, Kind: 'b'}), oldL, newL
+	case '+':
+		return append(lines, diffLine{Text: line, New: newL, Kind: '+'}), oldL, newL + 1
+	case '-':
+		return append(lines, diffLine{Text: line, Old: oldL, Kind: '-'}), oldL + 1, newL
+	}
+	return append(lines, diffLine{Text: line, Old: oldL, New: newL, Kind: ' '}), oldL + 1, newL + 1
 }
 
 // gitDiffPaths pulls the a/ and b/ paths out of "diff --git a/path b/path".

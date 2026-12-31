@@ -18,7 +18,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
 		e := h.a.env(h.a.envID)
 		pp := h.a.getPRPanel(e, "p1")
-		pp.open = true
+		pp.open.Set(true)
 		h.a.loadPRDetail(e, "p1", prListEntry{ProjectID: "p1", Repository: "acme/app", Number: 42})
 		h.settle()
 		return pp
@@ -30,7 +30,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		}
 		e := h.a.env(h.a.envID)
 		ip := h.a.getIssuePanel(e, "p1")
-		ip.open = true
+		ip.open.Set(true)
 		h.a.loadIssueDetail(e, "p1", issueListEntry{ProjectID: "p1", Tracker: "jira", Scope: "ENG", Key: "ENG-7"})
 		h.settle()
 		return ip
@@ -43,33 +43,34 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		{"pull request author", func(h *harness) func() bool {
 			h.click("Pull requests")
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
-			return func() bool { return pp.authorPickerOpen }
+			return func() bool { return pp.authorPickerOpen.Peek() }
 		}, []string{"Anyone", "Mine"}},
 		{"merge method", func(h *harness) func() bool {
 			// A merge that works closes the menu on its own.
 			h.b.reply["pullRequests.runAction"] = func(map[string]any) (any, error) { return nil, errors.New("boom") }
 			pp := openPR(h)
-			return func() bool { return pp.mergeMenuOpen }
+			return func() bool { return pp.mergeMenuOpen.Peek() }
 		}, []string{"Merge…", "Squash and merge"}},
 		{"issue state", func(h *harness) func() bool {
 			ip := openIssue(h)
-			return func() bool { return ip.statePickerOpen }
+			return func() bool { return ip.statePickerOpen.Peek() }
 		}, []string{"In Progress", "Done"}},
 		{"issue labels", func(h *harness) func() bool {
 			ip := openIssue(h)
-			return func() bool { return ip.labelPickerOpen }
+			return func() bool { return ip.labelPickerOpen.Peek() }
 		}, []string{"Edit labels", "ui", "Apply"}},
 		{"issue assignees", func(h *harness) func() bool {
 			ip := openIssue(h)
-			return func() bool { return ip.assigneePickerOpen }
+			return func() bool { return ip.assigneePickerOpen.Peek() }
 		}, []string{"Edit", "Linus", "Apply"}},
 		{"new issue scope", func(h *harness) func() bool {
 			ip := h.a.getIssuePanel(h.a.env(h.a.envID), "p1")
 			ip.scopes = []issueScopeRef{{Tracker: "jira", Scope: "ENG"}, {Tracker: "jira", Scope: "OPS"}}
 			ip.entries = []issueListEntry{}
-			ip.open, ip.composing, ip.createScope = true, true, "ENG"
+			ip.composing, ip.createScope = true, "ENG"
+			ip.open.Set(true)
 			h.settle()
-			return func() bool { return ip.scopePickOpen }
+			return func() bool { return ip.scopePickOpen.Peek() }
 		}, []string{"ENG", "OPS"}},
 		{"tracker scope", func(h *harness) func() bool {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
@@ -78,7 +79,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 			}
 			h.openSettingsPage("Source control & issues")
 			s := h.a.getITSettings(h.a.env(h.a.envID))
-			return func() bool { return s.pickerOpen["jira/p1"] }
+			return func() bool { return s.picker("jira", "p1").Peek() }
 		}, []string{"Not bound", "ENG · Engineering"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

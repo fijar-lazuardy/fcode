@@ -1,26 +1,40 @@
-import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 
-import type {
-  AgentActivityPhase,
-  AgentActivityProps,
-  AgentActivityRowProps,
-} from "../../widgets/AgentActivity";
+type AgentActivityPhase =
+  | "starting"
+  | "running"
+  | "waiting_for_approval"
+  | "waiting_for_input"
+  | "stale"
+  | "completed"
+  | "failed";
+
+interface AgentActivityRowProps {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly projectTitle: string;
+  readonly threadTitle: string;
+  readonly phase: AgentActivityPhase;
+  readonly status: string;
+  readonly deepLink: string;
+}
+
+export interface AgentActivityProps {
+  readonly activeCount: number;
+  readonly activities: ReadonlyArray<AgentActivityRowProps>;
+}
 
 const SHOWCASE_AGENT_ACTIVITY_ROWS = [
-  { threadId: "pocket-command-center", phase: "waiting_for_approval", minutesAgo: 1 },
-  { threadId: "beautiful-boot", phase: "waiting_for_input", minutesAgo: 4 },
-  { threadId: "buttery-suspense", phase: "running", minutesAgo: 2 },
-  { threadId: "remote-command-center", phase: "completed", minutesAgo: 3 },
+  { threadId: "pocket-command-center", phase: "waiting_for_approval" },
+  { threadId: "beautiful-boot", phase: "waiting_for_input" },
+  { threadId: "buttery-suspense", phase: "running" },
+  { threadId: "remote-command-center", phase: "completed" },
 ] as const satisfies ReadonlyArray<{
   readonly threadId: string;
   readonly phase: AgentActivityPhase;
-  readonly minutesAgo: number;
 }>;
 
 const STATUS_BY_PHASE: Record<AgentActivityPhase, string> = {
@@ -44,7 +58,6 @@ const ACTIVE_PHASES: ReadonlySet<AgentActivityPhase> = new Set([
 export function buildShowcaseAgentActivity(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   projects: ReadonlyArray<EnvironmentProject>,
-  now: number,
 ): AgentActivityProps | null {
   const rows: AgentActivityRowProps[] = [];
   for (const definition of SHOWCASE_AGENT_ACTIVITY_ROWS) {
@@ -62,18 +75,13 @@ export function buildShowcaseAgentActivity(
       threadId: definition.threadId,
       projectTitle: project.title,
       threadTitle: thread.title,
-      modelTitle: "",
       phase: definition.phase,
       status: STATUS_BY_PHASE[definition.phase],
-      updatedAt: new Date(now - definition.minutesAgo * 60_000).toISOString(),
       deepLink: `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(definition.threadId)}`,
     });
   }
   return {
-    title: "T3 Code",
-    subtitle: m(msg("Agent work in progress")),
     activeCount: rows.filter((row) => ACTIVE_PHASES.has(row.phase)).length,
-    updatedAt: new Date(now).toISOString(),
     activities: rows,
   };
 }
@@ -90,7 +98,7 @@ function showcaseAgentAlert(activity: AgentActivityProps) {
   };
 }
 
-/** Matches the relay's androidActivityData FCM map for native rendering. */
+/** The data map the Android notification module renders. */
 export function showcaseAndroidActivityData(
   activity: AgentActivityProps,
   now: number,

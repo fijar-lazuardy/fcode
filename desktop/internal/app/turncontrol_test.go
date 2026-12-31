@@ -132,7 +132,7 @@ func TestModelPickerSetsTheThreadModel(t *testing.T) {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.pickModel("Claude Sonnet")
-	if !h.a.picker.open {
+	if !h.a.picker.open.Peek() {
 		t.Fatal("picker closed after model selection; it should stay open")
 	}
 	cmd := h.b.last("dispatch")
@@ -214,7 +214,7 @@ func TestPickerSetsReasoningAndSpeed(t *testing.T) {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.click("Low")
-	if !h.a.picker.open {
+	if !h.a.picker.open.Peek() {
 		t.Fatal("a reasoning pick closes the picker")
 	}
 	opts := func() []any {
@@ -253,7 +253,7 @@ func TestPickerSearchAndShortcuts(t *testing.T) {
 	if sel["instanceId"] != "codex" || sel["model"] != "gpt" {
 		t.Fatalf("Cmd+1 picked %v", sel)
 	}
-	if !h.a.picker.open {
+	if !h.a.picker.open.Peek() {
 		t.Fatal("picker closed after shortcut; it should stay open")
 	}
 }

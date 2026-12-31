@@ -72,14 +72,16 @@ async function connect(pairingUrl: string) {
 
 /**
  * `routeFor` makes a pairing an "Add route" to a saved environment, which skips the guard against
- * a pairing taking over that environment's id. Only in-app navigation may set it, never a link.
+ * a pairing taking over that environment's id; `linked` does the same through the app's prefill.
+ * Only in-app navigation may set them, never a link.
  */
 export function withoutPairingTarget(
   state: PartialState<NavigationState> | undefined,
 ): PartialState<NavigationState> | undefined {
   return updateLinkedRoute(state, PAIRING_FORM_ROUTES, (route) => {
-    if (route.params === undefined || !("routeFor" in route.params)) return route;
-    const { routeFor: _routeFor, ...params } = route.params as { readonly routeFor?: unknown };
+    const current = route.params as { readonly routeFor?: unknown; readonly linked?: unknown };
+    if (current === undefined || !("routeFor" in current || "linked" in current)) return route;
+    const { routeFor: _routeFor, linked: _linked, ...params } = current;
     return { ...route, params };
   });
 }

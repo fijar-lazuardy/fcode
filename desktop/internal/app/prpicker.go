@@ -1,0 +1,185 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// prPicker is the list behind the pencil beside a pull request's labels or
+// reviewers. A click on a row adds or removes it at once.
+type prPicker struct {
+	open      *ui.Signal[bool]
+	query     *ui.Signal[string]
+	items     []prChoice
+	loading   bool
+	err       string
+	truncated bool
+}
+
+type prChoice struct {
+	id, name, login string
+	kind            string // of a reviewer: "user" or "team"
+	on              bool
+}
+
+func newPRPicker() *prPicker {
+	return &prPicker{open: ui.NewSignal(false), query: ui.NewSignal("")}
+}
+
+// loadPRChoices fills a picker as it opens; tag is the RPC that lists them.
+func (a *App) loadPRChoices(e *Env, pp *prPanel, pk *prPicker, tag string) {
+	if pk.loading {
+		return
+	}
+	pk.loading, pk.err = true, ""
+	ref := prRef(pp.selected)
+	later(a, func(ctx context.Context) (json.RawMessage, error) { return e.backend.Call(ctx, tag, ref) }, func(raw json.RawMessage, err error) {
+		pk.loading = false
+		var res struct {
+			Candidates []struct {
+				prActor
+				ID          string `json:"id"`
+				Kind        string `json:"kind"`
+				IsRequested bool   `json:"isRequested"`
+				IsApplied   bool   `json:"isApplied"`
+			} `json:"candidates"`
+			Truncated bool `json:"truncated"`
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, &res)
+		}
+		if err != nil {
+			pk.err = friendly(err)
+			return
+		}
+		pk.items, pk.truncated = nil, res.Truncated
+		for _, c := range res.Candidates {
+			it := prChoice{id: c.ID, name: c.label(), login: c.Login, kind: c.Kind, on: c.IsRequested || c.IsApplied}
+			if it.id == "" { // a label is known by its name
+				it.id = it.name
+			}
+			pk.items = append(pk.items, it)
+		}
+	})
+}
+
+func (pk *prPicker) set(id string, on bool) {
+	pk.items = slices.Clone(pk.items)
+	for i := range pk.items {
+		if pk.items[i].id == id {
+			pk.items[i].on = on
+		}
+	}
+}
+
+// prLabels shows the labels, with a pencil where the user may change them.
+func (a *App) prLabels(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	can := func() bool { return d().canLabel() }
+	ui.Show(func() bool { return len(d().Labels) > 0 || can() }, func() {
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			a.prPickerHead("Labels", can, pp, pp.labels, "Edit labels", func() { a.loadPRChoices(e, pp, pp.labels, "pullRequests.labelCandidates") }, func(it prChoice) {
+				pk := pp.labels
+				a.postPR(e, projectID, prPost{tag: "pullRequests.setLabels", fields: map[string]any{"labels": []string{it.id}, "applied": !it.on}, done: func() { pk.set(it.id, !it.on) }})
+			})
+			ui.Show(func() bool { return len(d().Labels) > 0 }, func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.For(func() []prLabel { return d().Labels }, func(l prLabel) string { return l.Name }, prLabelChip)
+				})
+			}, func() { prNote("None") })
+		})
+	})
+}
+
+// prReviewers shows who was asked for a review, with a pencil where the user
+// may ask others.
+func (a *App) prReviewers(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
+	can := func() bool { return d().canAskReviewers() }
+	ui.Show(func() bool { return len(d().Reviewers) > 0 || can() }, func() {
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			a.prPickerHead("Reviewers", can, pp, pp.reviewers, "Edit reviewers", func() { a.loadPRChoices(e, pp, pp.reviewers, "pullRequests.reviewerCandidates") }, func(it prChoice) {
+				pk := pp.reviewers
+				a.postPR(e, projectID, prPost{tag: "pullRequests.requestReviewers", fields: map[string]any{
+					"reviewers": []any{map[string]any{"id": it.id, "kind": it.kind}}, "requested": !it.on,
+				}, done: func() { pk.set(it.id, !it.on) }})
+			})
+			ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.For(func() []prActor { return d().Reviewers }, func(r prActor) string { return r.Login }, func(r prActor) {
+						ui.Text(r.label()).Style(fontSize(11), style.TextColor(style.Palette.Text), style.NoWrap(true))
+					})
+				})
+			}, func() { prNote("None") })
+		})
+	})
+}
+
+// prPickerHead heads a section and holds its picker.
+func (a *App) prPickerHead(title string, can func() bool, pp *prPanel, pk *prPicker, edit string, load func(), toggle func(prChoice)) {
+	ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+		sectionLabel(title)
+		ui.Show(can, func() {
+			pencil := ui.ButtonBase().Label(edit).Tooltip(edit).
+				Style(style.Padding(4), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
+				Children(func() { ui.Icon(iconPencil).Style(fontSize(12), style.TextColor(style.Palette.TextMuted)) }).
+				OnClick(a.do(func() {
+					pk.open.Set(!pk.open.Peek())
+					if pk.open.Peek() {
+						pk.query.Set("")
+						load()
+					}
+				}))
+			ui.PopoverBase(pencil, pk.open, func(panel ui.Element) {
+				panel.Style(style.Width(fitWindow(260)), caret)
+				card().Style(style.Gap(4), style.Padding(6)).Children(func() { a.prPickerList(pp, pk, toggle) })
+			}, ui.Placement{Offset: 4})
+		})
+	})
+}
+
+func (a *App) prPickerList(pp *prPanel, pk *prPicker, toggle func(prChoice)) {
+	ui.TextInputBase(pk.query).Placeholder("Filter…").Label("Filter").AutoFocus()
+	ui.Show(live(a, func() bool { return pk.loading && len(pk.items) == 0 }), func() { ui.Spinner() })
+	failure := live(a, func() string { return firstNonEmpty(pk.err, pp.writeErr) })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger))
+	})
+	shown := live(a, func() []prChoice {
+		query := strings.ToLower(strings.TrimSpace(pk.query.Get()))
+		var out []prChoice
+		for _, it := range pk.items {
+			if strings.Contains(strings.ToLower(it.name+" "+it.login+" "+it.id), query) {
+				out = append(out, it)
+			}
+		}
+		return out
+	})
+	ui.List(shown, func(it prChoice) string { return it.id }, func(it prChoice, _ ui.ListRow) {
+		menuRow("", it.name).Checked(it.on).Disabled(live(a, func() bool { return pp.writing })).Children(func() {
+			ui.Text(it.name).Style(fontSize(12), style.SingleLine(true), style.Grow(1))
+			if it.on {
+				ui.Icon(iconCheck).Style(fontSize(14))
+			}
+		}).OnClick(a.do(func() { toggle(it) }))
+	}).Style(style.MaxHeight(220))
+	ui.Show(live(a, func() bool { return !pk.loading && pk.err == "" }), func() {
+		ui.Show(func() bool { return len(shown()) == 0 }, func() {
+			ui.Column().Style(style.Padding(2, 6)).Children(func() { prNote("Nothing found.") })
+		})
+		ui.Show(live(a, func() bool { return pk.truncated }), func() {
+			ui.Column().Style(style.Padding(2, 6)).Children(func() { prNote("There are more than are listed here.") })
+		})
+	})
+}
+
+func (d *prDetail) canLabel() bool {
+	return d.Capabilities.Labels && (d.ViewerPerms.Labels == nil || *d.ViewerPerms.Labels)
+}
+
+func (d *prDetail) canAskReviewers() bool {
+	return d.Capabilities.Reviewers.Request && d.Capabilities.Reviewers.ListCandidates && d.ViewerPerms.RequestReviewers
+}

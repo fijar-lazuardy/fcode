@@ -3,7 +3,7 @@ import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -42,6 +42,9 @@ import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmpty
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 
+// Once per launch, so closing the form or removing the last server does not bring it back.
+let firstRunPairingChecked = process.env.EXPO_PUBLIC_SHOWCASE === "1";
+
 export function HomeRouteScreen() {
   const gt = useGT();
   const m = useMessages();
@@ -58,6 +61,15 @@ export function HomeRouteScreen() {
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens pairing on the first run, once the saved connections have been read
+  useEffect(() => {
+    if (firstRunPairingChecked || catalogState.isLoadingConnections) return;
+    firstRunPairingChecked = true;
+    // A link that opened another screen keeps it.
+    if (!catalogState.hasConnections && navigation.isFocused()) {
+      navigation.navigate("ConnectionsNew");
+    }
+  }, [catalogState.isLoadingConnections, catalogState.hasConnections, navigation]);
   const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabs();
   const [localSearchQuery, setLocalSearchQuery] = useState("");
@@ -164,7 +176,7 @@ export function HomeRouteScreen() {
     <AndroidHomeFabLayout onStartNewTask={startNewTask}>
       <>
         <WorkspaceListHeader
-          accessibilityLabel={gt("T3 Code, Threads")}
+          accessibilityLabel={gt("fcode, Threads")}
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           search={{
             value: searchQuery,

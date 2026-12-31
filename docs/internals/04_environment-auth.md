@@ -75,6 +75,13 @@ The environment issues its own sessions and enforces their capabilities. See
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+- **Notification answer tokens are not sessions.** A phone notification's Allow and Decline
+  buttons post a single-use token to
+  [an unauthenticated route](../../apps/server/src/notifications/http.ts). The token travels only
+  inside the alert text sealed with a key the phone gave its own server, names one pending request
+  and one decision, and is rechecked against the phone's session scopes and what the request
+  showed. Never widen it to another action: whoever holds it holds no other authority.
+
 ### Reusable dev credential
 
 Development servers can accept a fixed `T3CODE_DEV_AUTH_TOKEN` across worktrees and ports on one

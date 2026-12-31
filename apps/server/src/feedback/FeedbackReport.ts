@@ -66,7 +66,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in T3 Code under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in fcode under Settings > Labs, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -129,6 +129,10 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 help",
   "t3 serve",
   "t3 app",
+  "t3 notifications",
+  "t3 notifications set-key",
+  "t3 notifications clear-key",
+  "t3 notifications status",
   "t3 pair",
   "t3 auth",
   "t3 auth pairing",
@@ -169,6 +173,11 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 workflow store list",
   "t3 workflow store set",
   "t3 workflow store delete",
+  "t3 service",
+  "t3 service install",
+  "t3 service status",
+  "t3 service set",
+  "t3 service uninstall",
   "t3 install",
   "t3 uninstall",
   "t3 theme",

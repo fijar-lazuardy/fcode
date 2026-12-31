@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
@@ -57,6 +59,17 @@ func (h *harness) itemFetches() (n int) {
 	return n
 }
 
+// copy clicks a button that copies. The toast is an event, not state, so a view
+// made anew does not show it.
+func (h *harness) copy(label string) {
+	h.t.Helper()
+	h.stale = true
+	h.click(label)
+	h.tt.Advance(10 * time.Second)
+	h.stale = false
+	h.settle()
+}
+
 // The stream carries no command output, so a row must say what failed on its
 // own line and get the output only when the user asks for it.
 func TestFailedCommandOpensToItsOutputAndExitCode(t *testing.T) {
@@ -79,7 +92,7 @@ func TestFailedCommandOpensToItsOutputAndExitCode(t *testing.T) {
 			t.Errorf("missing %q in %q", want, h.tt.Texts())
 		}
 	}
-	h.click("Copy output")
+	h.copy("Copy output")
 	if got := h.tt.Clipboard(); got != "FAIL thread_test.go:12" {
 		t.Errorf("copied %q", got)
 	}
@@ -125,19 +138,23 @@ func TestOpenRowSurvivesScrolling(t *testing.T) {
 		items = append(items, map[string]any{"id": fmt.Sprintf("m%d", i), "type": "assistant_message", "threadId": "t1", "ordinal": i, "text": "Filler"})
 	}
 	h := workHarness(t, items...)
-	list := h.a.listState(envID + "/t1")
-	list.ScrollTo(0, ui.Start)
+	h.stale = true // a view made anew shows the end
+	list := h.a.refs.timeline
+	list.ScrollTo(0, style.Start)
 	h.settle()
 	h.click("Thinking: First thought")
 	if !h.tt.HasText("and its conclusion") {
 		t.Fatalf("the thought did not open: %q", h.tt.Texts())
+	}
+	if err := h.tt.Focus("Thread actions"); err != nil { // the list keeps a row that has the focus
+		t.Fatal(err)
 	}
 	list.ScrollToEnd()
 	h.settle()
 	if h.tt.HasText("First thought") {
 		t.Fatal("the row is still built; the test proves nothing")
 	}
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	h.settle()
 	if !h.tt.HasText("and its conclusion") {
 		t.Fatalf("scrolling closed the row: %q", h.tt.Texts())
@@ -153,11 +170,14 @@ func TestOpeningTheLastRowShowsItsDetails(t *testing.T) {
 	}
 	h := workHarness(t, append(items, workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "outputOmitted": true, "exitCode": 0}))...)
 	h.serveItems(map[string]map[string]any{"c1": workItemJSON("c1", "command_execution", "completed", 50, map[string]any{"input": "make", "output": strings.Repeat("step\n", 60), "exitCode": 0})})
+	h.stale = true // a view made anew shows the end
 	h.click("Ran: make")
+	h.tt.Advance(50 * time.Millisecond) // it scrolls once a frame laid the details out
 	row, _ := h.tt.Find("Ran: make")
 	end, _ := h.tt.Find("Exit code 0")
-	if row.H == 0 || end.H == 0 {
-		t.Fatalf("out of view: row %+v, exit code %+v", row, end)
+	view := h.a.refs.timeline.Bounds()
+	if row.H == 0 || end.H == 0 || row.Y < view.Y || end.Y+end.H > view.Y+view.H {
+		t.Fatalf("out of view: row %+v, exit code %+v in %+v", row, end, view)
 	}
 }
 
@@ -189,7 +209,7 @@ func TestHugeOutputIsCapped(t *testing.T) {
 	if h.tt.HasText("output truncated for transport") {
 		t.Error("the server's marker is shown as if the command printed it")
 	}
-	h.click("Copy output")
+	h.copy("Copy output")
 	if got := h.tt.Clipboard(); !strings.Contains(got, "line 10000\n") || !strings.HasSuffix(got, "the error") {
 		t.Errorf("copying lost output: %d bytes", len(got))
 	}
@@ -298,9 +318,10 @@ func TestWorkLogLayout(t *testing.T) {
 	})
 	h.snapshot("worklog-closed")
 	h.click("Thinking: The test fails first.")
+	h.stale = true // the row opened stays where it was; a list made anew starts at its end
 	h.click("Ran: " + cmd["input"].(string))
 	h.snapshot("worklog-command")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	// A long line wraps inside its box instead of widening the timeline.
 	for _, name := range []string{"Copy output", "Ran: " + cmd["input"].(string)} {
 		b, ok := h.tt.AccessByRole(ui.RoleButton, name)
@@ -309,12 +330,228 @@ func TestWorkLogLayout(t *testing.T) {
 		}
 	}
 	h.snapshot("worklog-command-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 	h.click("Ran: " + cmd["input"].(string))
 	h.click("Searched files: HoldPlace")
 	h.click("Tool: read_issue")
 	h.snapshot("worklog-tools")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("worklog-tools-narrow")
+}
+
+func (h *harness) cmdSubs() []*fakeSub {
+	var out []*fakeSub
+	for _, s := range h.b.subs {
+		if s.tag == state.SubscribeCommandOutputRPC {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func TestLiveCommandOutputStreamsAndCloses(t *testing.T) {
+	// Single-line running command without outputOmitted must still expand.
+	cmd := workItemJSON("c1", "command_execution", "running", 1, map[string]any{"input": "npm test"})
+	h := workHarness(t, cmd)
+
+	if len(h.cmdSubs()) != 0 {
+		t.Fatalf("subscribed before opening row: %d", len(h.cmdSubs()))
+	}
+	h.click("Ran: npm test")
+	subs := h.cmdSubs()
+	if len(subs) != 1 || subs[0].closed {
+		t.Fatalf("expected one open command output sub, got %d", len(subs))
+	}
+	if p := asMap(subs[0].payload()); p["threadId"] != "t1" || p["itemId"] != "c1" {
+		t.Fatalf("unexpected subscribe payload: %v", p)
+	}
+
+	h.b.push(t, state.SubscribeCommandOutputRPC, map[string]any{
+		"kind": "replace", "text": "progress 10%", "truncated": false, "running": true,
+	})
+	h.settle()
+	if !h.tt.HasText("progress 10%") {
+		t.Fatalf("missing initial live output: %q", h.tt.Texts())
+	}
+	if h.tt.HasText("Still running. The rest shows when it finishes.") {
+		t.Fatalf("stale waiting note shown during live stream: %q", h.tt.Texts())
+	}
+
+	h.b.push(t, state.SubscribeCommandOutputRPC, map[string]any{
+		"kind": "append", "text": "\rprogress 90%", "truncated": false, "running": true,
+	})
+	h.settle()
+	if !h.tt.HasText("progress 90%") || h.tt.HasText("progress 10%") {
+		t.Fatalf("carriage return overwrite did not update output: %q", h.tt.Texts())
+	}
+
+	// Closing the row closes the subscription.
+	h.click("Ran: npm test")
+	if !subs[0].closed {
+		t.Fatal("closing row did not close command output subscription")
+	}
+
+	// Reopening subscribes again; running: false closes it automatically.
+	h.click("Ran: npm test")
+	subs = h.cmdSubs()
+	if len(subs) != 2 || subs[1].closed {
+		t.Fatalf("expected second open sub after reopen, got %d", len(subs))
+	}
+	h.b.push(t, state.SubscribeCommandOutputRPC, map[string]any{
+		"kind": "append", "text": "\ndone", "truncated": false, "running": false,
+	})
+	h.settle()
+	if !subs[1].closed {
+		t.Fatal("running: false did not close command output subscription")
+	}
+	if !h.tt.HasText("done") {
+		t.Fatalf("missing final live output: %q", h.tt.Texts())
+	}
+
+	// Navigating away closes an active subscription.
+	h.click("Ran: npm test") // close
+	h.click("Ran: npm test") // reopen & resubscribe
+	subs = h.cmdSubs()
+	if len(subs) != 3 || subs[2].closed {
+		t.Fatalf("expected third open sub, got %d", len(subs))
+	}
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Fix the bug"},
+		{ID: "t2", ProjectID: "p1", Title: "Other thread"},
+	}, 2)
+	h.click("Other thread")
+	if !subs[2].closed {
+		t.Fatal("navigating away did not close command output subscription")
+	}
+}
+
+func TestDynamicToolRendersInlineImagesAndOpensViewer(t *testing.T) {
+	h := workHarness(t, workItemJSON("d1", "dynamic_tool", "completed", 1, map[string]any{
+		"toolName": "screenshot",
+		"input":    map[string]any{},
+		"output": map[string]any{
+			"content": []any{
+				map[string]any{"type": "text", "text": "Captured view"},
+				map[string]any{"type": "image", "mimeType": "image/png"},
+			},
+		},
+	}))
+	h.a.opts.HTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: 200,
+			Body:       bytesBody(pngBytes(t)),
+			Header:     http.Header{"Content-Type": {"image/png"}},
+		}, nil
+	})}
+	h.b.reply["assets.createUrl"] = func(map[string]any) (any, error) {
+		return map[string]any{"relativeUrl": "/api/assets/tok.sig/tool.png", "expiresAt": 1}, nil
+	}
+
+	h.click("Tool: screenshot")
+	h.settle()
+	if !h.tt.HasText("Captured view") {
+		t.Fatalf("missing tool text: %q", h.tt.Texts())
+	}
+	if h.tt.HasText("[image]") {
+		t.Fatalf("redundant [image] placeholder shown: %q", h.tt.Texts())
+	}
+	res := asMap(h.b.last("assets.createUrl")["resource"])
+	if res["_tag"] != "tool-output-image" || res["threadId"] != "t1" || res["itemId"] != "d1" || res["index"] != float64(0) {
+		t.Fatalf("unexpected asset resource: %v", res)
+	}
+	h.click("Open Tool image 1")
+	h.settle()
+	h.stale = true
+	if got := h.a.viewing.Peek(); got.toolItem != "d1" || got.toolIndex != 0 {
+		t.Fatalf("viewer did not open tool image: %+v", got)
+	}
+}
+
+func TestDynamicToolImageOnlyOutputAndSVGRules(t *testing.T) {
+	// Image-only completed tool is expandable and has no redundant Result text.
+	r := newWorkRow(mustTurnItem(t, workItemJSON("d1", "dynamic_tool", "completed", 1, map[string]any{
+		"toolName": "shot",
+		"input":    map[string]any{},
+		"output":   []any{map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/webp"}}},
+	})))
+	if !r.expandable() || len(r.images) != 1 || len(r.sections) != 0 {
+		t.Fatalf("unexpected image-only row: expandable=%v images=%d sections=%+v", r.expandable(), len(r.images), r.sections)
+	}
+	// SVG is not previewed inline and keeps its [image] marker.
+	svgRow := newWorkRow(mustTurnItem(t, workItemJSON("d2", "dynamic_tool", "completed", 2, map[string]any{
+		"toolName": "icon",
+		"input":    map[string]any{},
+		"output":   []any{map[string]any{"type": "image", "mimeType": "image/svg+xml"}},
+	})))
+	if len(svgRow.images) != 0 || len(svgRow.sections) != 1 || svgRow.sections[0].text != "[image]" {
+		t.Fatalf("unexpected svg row: images=%d sections=%+v", len(svgRow.images), svgRow.sections)
+	}
+}
+
+func mustTurnItem(t *testing.T, m map[string]any) state.TurnItem {
+	t.Helper()
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var it state.TurnItem
+	if err := json.Unmarshal(raw, &it); err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+func TestLinkedWorkItemsNavigateToExistingThreads(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		{ID: "t1", ProjectID: "p1", Title: "Main"},
+		{ID: "t-child", ProjectID: "p1", Title: "Child worker"},
+		{ID: "t-created", ProjectID: "p1", Title: "Spawned"},
+		{ID: "t-fork", ProjectID: "p1", Title: "Forked branch"},
+	}, 1)
+	h.click("Main")
+	h.thread("t1", threadSnap{items: []any{
+		workItemJSON("n1", "notification", "completed", 1, map[string]any{
+			"source":  map[string]any{"kind": "subagent", "childThreadId": "t-child"},
+			"outcome": "completed", "summary": "Worker done", "detail": "All checks passed",
+		}),
+		workItemJSON("n2", "notification", "completed", 2, map[string]any{
+			"source":  map[string]any{"kind": "subagent", "childThreadId": "t-missing"},
+			"outcome": "completed", "summary": "Gone worker",
+		}),
+		workItemJSON("tc1", "thread_created", "completed", 3, map[string]any{
+			"targetThreadId": "t-created", "targetModel": "claude-sonnet-4-5",
+		}),
+		workItemJSON("f1", "fork", "completed", 4, map[string]any{
+			"targetThreadId": "t-fork",
+			"source":         map[string]any{"type": "run", "threadId": "t1"},
+		}),
+	}})
+
+	if !h.tt.HasText("Notification: Worker done") || !h.tt.HasText("Created thread: claude-sonnet-4-5") || !h.tt.HasText("Forked thread") {
+		t.Fatalf("missing friendly linked labels: %q", h.tt.Texts())
+	}
+	// Exactly 3 Open buttons (t-missing has none).
+	var openBtns int
+	for _, el := range h.tt.AccessAll() {
+		if el.Role == ui.RoleButton && el.Name == "Open thread" {
+			openBtns++
+		}
+	}
+	if openBtns != 3 {
+		t.Fatalf("got %d Open thread buttons, want 3", openBtns)
+	}
+
+	// Notification detail expands cleanly.
+	h.click("Notification: Worker done")
+	if !h.tt.HasText("All checks passed") {
+		t.Fatalf("notification detail did not expand: %q", h.tt.Texts())
+	}
+
+	// Clicking Open navigates to the target thread.
+	h.click("Open thread")
+	if h.a.threadID != "t-child" {
+		t.Fatalf("navigated to %q, want %q", h.a.threadID, "t-child")
+	}
 }

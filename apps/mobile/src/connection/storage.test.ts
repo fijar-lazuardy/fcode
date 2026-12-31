@@ -94,4 +94,75 @@ describe("mobile connection catalog storage", () => {
       expect(memory.values.has(LEGACY_CONNECTIONS_KEY)).toBe(false);
     }),
   );
+
+  it.effect("keeps every direct connection of a catalog that also holds relay entries", () =>
+    Effect.gen(function* () {
+      const bearer = (environmentId: string, connectionId: string) => ({
+        _tag: "BearerConnectionTarget",
+        environmentId,
+        label: environmentId,
+        connectionId,
+      });
+      const profile = (environmentId: string, connectionId: string) => ({
+        _tag: "BearerConnectionProfile",
+        connectionId,
+        environmentId,
+        label: environmentId,
+        httpBaseUrl: `https://${environmentId}.example.test/`,
+        wsBaseUrl: `wss://${environmentId}.example.test/`,
+      });
+      const relay = (environmentId: string) => ({
+        _tag: "RelayConnectionTarget",
+        environmentId,
+        label: environmentId,
+      });
+      const memory = makeStorage({
+        [CONNECTION_CATALOG_KEY]: JSON.stringify({
+          schemaVersion: 1,
+          targets: [
+            bearer("paired", "bearer:paired"),
+            relay("paired"),
+            bearer("paired", "learned:paired"),
+            relay("cloud-only"),
+            bearer("other", "bearer:other"),
+          ],
+          profiles: [
+            profile("paired", "bearer:paired"),
+            { ...profile("paired", "learned:paired"), learned: true, authorization: "t3-connect" },
+            profile("other", "bearer:other"),
+          ],
+          credentials: [
+            {
+              connectionId: "bearer:paired",
+              credential: { _tag: "BearerConnectionCredential", token: "paired-token" },
+            },
+            {
+              connectionId: "bearer:other",
+              credential: {
+                _tag: "DpopConnectionCredential",
+                accessToken: "other-token",
+                expiresAtEpochMs: 1,
+              },
+            },
+          ],
+          remoteDpopTokens: [{ environmentId: "cloud-only" }],
+        }),
+      });
+      const catalog = yield* make().pipe(
+        Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+      );
+      const document = yield* catalog.read;
+
+      expect(document.targets.map((target) => [target.environmentId, target._tag])).toEqual([
+        ["paired", "BearerConnectionTarget"],
+        ["other", "BearerConnectionTarget"],
+      ]);
+      expect(document.profiles.map((value) => value.connectionId)).toEqual([
+        "bearer:paired",
+        "bearer:other",
+      ]);
+      expect(document.credentials).toHaveLength(2);
+      expect(memory.deleted).toEqual([]);
+    }),
+  );
 });

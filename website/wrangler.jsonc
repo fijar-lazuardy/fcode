@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fcode-website",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // Static assets only: no `main`, so no Worker script runs.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+  },
+}

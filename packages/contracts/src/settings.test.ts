@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  AntigravitySettings,
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
@@ -457,6 +458,36 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
+describe("ServerSettings agent teams", () => {
+  const lead = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
+
+  it("fills a team's defaults and drops only the team it cannot read", () => {
+    const settings = decodeServerSettings({
+      agentTeams: { good: { name: "Good", lead, roles: {} }, bad: { name: "Bad" } },
+      defaultAgentTeamId: "good",
+      defaultAutoPull: true,
+    });
+
+    expect(settings.agentTeams).toEqual({
+      good: {
+        name: "Good",
+        lead,
+        roles: {},
+        flow: "auto",
+        steps: ["research", "plan", "implementation", "review"],
+        planApproval: true,
+        maxParallel: 4,
+        maxReviewRounds: 2,
+      },
+    });
+    expect(settings.defaultAutoPull).toBe(true);
+  });
+
+  it("refuses a client's unreadable team instead of dropping it", () => {
+    expect(() => decodeServerSettingsPatch({ agentTeams: { bad: { name: "Bad" } } })).toThrow();
+  });
+});
+
 describe("ServerSettings project overrides across versions", () => {
   it("sends back an override key from a newer server when an older client edits the entry", () => {
     const projectId = ProjectId.make("project-a");
@@ -553,5 +584,13 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+describe("AntigravitySettings", () => {
+  it("keeps usage limits off for saved settings that predate the switch", () => {
+    const decode = Schema.decodeUnknownSync(AntigravitySettings);
+    expect(decode({ enabled: true, authMethod: "oauth-personal" }).showUsageLimits).toBe(false);
+    expect(decode({ showUsageLimits: true }).showUsageLimits).toBe(true);
   });
 });

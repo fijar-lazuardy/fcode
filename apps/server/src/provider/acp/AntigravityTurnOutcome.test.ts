@@ -50,6 +50,10 @@ const MISSING_SIGNATURE_ERROR = errorPayload(
 const INVALID_SIGNATURE_ERROR = errorPayload(
   'Error 400, Message: {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block"}}, Status: INVALID_ARGUMENT, Details: []',
 );
+// Trimmed from Antigravity 1.5.31 after one turn read two videos with read_file.
+const MEDIA_BUDGET_ERROR = errorPayload(
+  "generating and executing: resolving message[47] media: mediaresolve: request inline media budget exceeded: request media exceeds limit 25165824",
+);
 const NOT_FOUND_ERROR = errorPayload(
   "Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []",
 );
@@ -67,12 +71,29 @@ const STATUS_QUOTA_ERROR = Buffer.concat([
     "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
   ),
 ]);
+// Transport errors trimmed from Antigravity 1.5.27 when a network switch or drop breaks SSE.
+// Protobuf field tag 0x32 ('2') follows the message string directly in the native step blob.
+const NETWORK_BANNER_EOF_ERROR = Buffer.from(
+  'There was a network issue connecting to the server, please try again.\u0012agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": EOF',
+);
+const REQUEST_EOF_ERROR = Buffer.from(
+  'API error (attempt 1): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": EOF2&419c72e6-5854-4d01-8691-a181bc37a8e0-1',
+);
+const STREAM_UNEXPECTED_EOF_ERROR = Buffer.from(
+  "API error (attempt 1): stream reading error: unexpected EOF2'778b0295-6b4e-4b03-b65f-932f3d10dc43-72",
+);
+const STREAM_IDLE_TIMEOUT_ERROR = Buffer.from(
+  "API error (attempt 1): request failed: stream idle timeout (5m0s): context deadline exceeded2(5a73b415-4a99-488e-8134-6f9bbc556d6f-213",
+);
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
 );
 const reusable = (failure: OrchestrationV2ProviderFailure) =>
   ({ failure, threadDisposition: "reusable" }) as const;
+
+const failureOf = <A>(outcome: A | "completed") =>
+  outcome === "completed" ? assert.fail("expected no completed outcome") : outcome;
 
 describe("watchAntigravityPromptOutcome", () => {
   it.effect("fails only turns whose own steps end in an upstream error", () =>
@@ -104,7 +125,7 @@ describe("watchAntigravityPromptOutcome", () => {
         Effect.gen(function* () {
           const check = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId);
           appendSteps(steps);
-          return yield* check(result, options);
+          return failureOf(yield* check(result, options));
         });
       const input = Buffer.from("Run the fixture.");
       const reply = Buffer.from("FIXTURE_OK");
@@ -236,13 +257,38 @@ describe("watchAntigravityPromptOutcome", () => {
         ]))?.failure.retryable,
         false,
       );
-      // A saved thinking block without a valid signature fails every later prompt.
-      for (const error of [MISSING_SIGNATURE_ERROR, INVALID_SIGNATURE_ERROR]) {
+      // A transport drop is retryable, and resumes once the turn has reached the model.
+      for (const [error, code] of [
+        [NETWORK_BANNER_EOF_ERROR, "NETWORK_ERROR"],
+        [REQUEST_EOF_ERROR, "NETWORK_ERROR"],
+        [STREAM_UNEXPECTED_EOF_ERROR, "NETWORK_ERROR"],
+        [STREAM_IDLE_TIMEOUT_ERROR, "STREAM_IDLE_TIMEOUT"],
+      ] as const) {
+        const dropped = yield* turn([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+          [ERROR_MESSAGE, error],
+        ]);
+        assert.deepInclude(dropped?.failure, { class: "transport_error", code, retryable: true });
+        assert.equal(dropped?.resumeWith, "continue");
+      }
+      assert.isUndefined(
+        (yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, REQUEST_EOF_ERROR],
+        ]))?.resumeWith,
+      );
+      // Saved history the harness or the model refuses fails every later prompt.
+      for (const [error, code] of [
+        [MISSING_SIGNATURE_ERROR, "INVALID_THINKING_SIGNATURE"],
+        [INVALID_SIGNATURE_ERROR, "INVALID_THINKING_SIGNATURE"],
+        [MEDIA_BUDGET_ERROR, "INLINE_MEDIA_BUDGET_EXCEEDED"],
+      ] as const) {
         const outcome = yield* turn([
           [USER_INPUT, input],
           [ERROR_MESSAGE, error],
         ]);
-        assert.equal(outcome?.failure.code, "INVALID_THINKING_SIGNATURE");
+        assert.equal(outcome?.failure.code, code);
         assert.equal(outcome?.threadDisposition, "broken");
       }
       // A completed tool keeps its usage, and the turn still fails.
@@ -312,7 +358,10 @@ describe("watchAntigravityPromptOutcome", () => {
       const linked = yield* watchAntigravityPromptOutcome(profileDirectory, own);
       append(peer, ERROR_MESSAGE, QUOTA_ERROR);
       assert.isUndefined(yield* linked({ stopReason: "end_turn" }));
-      assert.equal((yield* linked({ stopReason: "refusal" }))?.failure.class, "usage_limit");
+      assert.equal(
+        failureOf(yield* linked({ stopReason: "refusal" }))?.failure.class,
+        "usage_limit",
+      );
 
       // An unreadable log gives no evidence, but the agent's typed refusal still fails the turn.
       yield* fs.remove(path.join(conversations, `${own}.db`));

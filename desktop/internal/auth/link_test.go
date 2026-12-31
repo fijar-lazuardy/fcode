@@ -28,7 +28,7 @@ func TestParseLink(t *testing.T) {
 		},
 		{
 			"hosted link names the server in host",
-			"https://app.t3.codes/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%3A44342%2F#token=pairing-token",
+			"https://pair.example.com/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%3A44342%2F#token=pairing-token",
 			Target{"pairing-token", "https://desktop.tailnet.ts.net:44342/", "wss://desktop.tailnet.ts.net:44342/"},
 		},
 		{

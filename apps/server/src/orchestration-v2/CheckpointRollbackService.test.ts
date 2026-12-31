@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  AgentTeamId,
   CheckpointId,
   CheckpointRef,
   EventId,
@@ -35,6 +36,11 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import { resolveCodexRollbackTurnCount } from "./Adapters/CodexAdapterV2.ts";
+import {
+  isTeamBriefApproved,
+  latestActiveOrCompletedRunId,
+  teamBriefApprovalRefusal,
+} from "./agentTeamBrief.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -997,6 +1003,47 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
               .filter((checkpoint) => checkpoint.status === "ready")
               .map((checkpoint) => checkpoint.id),
             [history.checkpointId(0), history.checkpointId(8)],
+          );
+        }),
+    );
+
+    it.effect(
+      "voids a team plan approval when rollback rewinds past the latest non-cancelled run",
+      () =>
+        Effect.gen(function* () {
+          const history = yield* seedRollbackHistory;
+          const teamId = AgentTeamId.make("team-rollback");
+          const before = yield* history.store.getThreadRecords(history.threadId, ["runs"]);
+          // Run 6 is cancelled and run 7 is rolled_back, so approval anchors to run 5 (failed).
+          const afterRunId = latestActiveOrCompletedRunId(before.runs);
+          assert.equal(afterRunId, history.runId(5));
+          const brief = {
+            revisionId: "rev-rollback",
+            goal: "Ship it",
+            doneWhen: ["Tests pass"],
+            plan: "1. Change code",
+            updatedAt: DateTime.formatIso(history.now),
+            decision: {
+              revisionId: "rev-rollback",
+              status: "approved",
+              decidedAt: DateTime.formatIso(history.now),
+              teamId,
+              afterRunId,
+            },
+          };
+          assert.isTrue(isTeamBriefApproved(brief, teamId, before.runs));
+
+          yield* history.rollback(2);
+
+          const after = yield* history.store.getThreadRecords(history.threadId, ["runs"]);
+          assert.equal(
+            after.runs.find((run) => run.id === history.runId(5))?.status,
+            "rolled_back",
+          );
+          assert.isFalse(isTeamBriefApproved(brief, teamId, after.runs));
+          assert.equal(
+            teamBriefApprovalRefusal(brief, teamId, after.runs),
+            "The current plan is not approved. Call team_brief again to ask the user.",
           );
         }),
     );

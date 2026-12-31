@@ -1,8 +1,7 @@
 # Security policy
 
-Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
-[security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had
-a reasonable opportunity to investigate and remediate them.
+fcode is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3
+Tools, Inc., so do not send fcode reports to T3 Tools.
 
-See the [full security policy](https://t3.codes/security-policy) for reporting details, scope,
-and safe harbor terms for good-faith research.
+Do not describe a vulnerability in a public issue. Contact the maintainer,
+[@fijar-lazuardy](https://github.com/fijar-lazuardy), and ask for a private channel first.

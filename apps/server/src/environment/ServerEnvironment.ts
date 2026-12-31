@@ -223,6 +223,7 @@ export const make = Effect.gen(function* () {
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       issueTrackerAccounts: true,
+      agentTools: true,
       sideChats: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
@@ -284,6 +285,7 @@ export const make = Effect.gen(function* () {
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
       peerLinks: true,
+      threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,
@@ -295,6 +297,8 @@ export const make = Effect.gen(function* () {
       shellThreadFamilies: true,
       shellOlderSettled: true,
       agentFeedback: true,
+      agentTeams: true,
+      phoneNotifications: true,
     },
   };
 

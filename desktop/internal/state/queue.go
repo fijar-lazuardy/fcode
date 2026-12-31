@@ -20,6 +20,7 @@ type UserMessage struct {
 			Name string `json:"name"`
 			Text string `json:"text"`
 		} `json:"guest"`
+		Records []json.RawMessage `json:"records"`
 	} `json:"context"`
 	DelegatedCompletion *struct{} `json:"delegatedCompletion"`
 	Notification        *struct{} `json:"notification"`
@@ -65,9 +66,11 @@ func (p ProviderThread) placeholder() bool {
 }
 
 type ProviderTurn struct {
-	ID           string  `json:"id"`
-	RunAttemptID *string `json:"runAttemptId"`
-	Status       string  `json:"status"`
+	ID               string      `json:"id"`
+	RunAttemptID     *string     `json:"runAttemptId"`
+	Status           string      `json:"status"`
+	ProviderThreadID string      `json:"providerThreadId"`
+	TokenUsage       *TokenUsage `json:"tokenUsage"`
 }
 
 // QueuedMessage is a waiting run and the message it will send.

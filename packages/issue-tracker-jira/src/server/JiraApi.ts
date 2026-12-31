@@ -279,7 +279,7 @@ export const make = Effect.gen(function* () {
     const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => null));
     return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
       Effect.mapError((cause) =>
-        fail(operation, "failed", "Jira returned a reply T3 Code couldn't read.", { cause }),
+        fail(operation, "failed", "Jira returned a reply fcode couldn't read.", { cause }),
       ),
     );
   });

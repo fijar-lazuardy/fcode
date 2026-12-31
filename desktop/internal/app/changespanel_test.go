@@ -1,13 +1,16 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/fijar-lazuardy/fcode/desktop/internal/rpc"
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
 
@@ -341,10 +344,9 @@ func TestComposerStaysVisibleWithPanelOpen(t *testing.T) {
 	const winH = 760.0
 	// A short window, as on a small laptop: the panel must still leave the
 	// composer on screen.
-	h.tt.SetSize(900, int(winH))
-	h.settle()
+	h.resize(900, winH)
 
-	beforeInfo, ok := h.tt.Access("Message")
+	beforeInfo, ok := h.tt.AccessNamed("Message")
 	if !ok {
 		t.Fatalf("composer not found; texts %q", h.tt.Texts())
 	}
@@ -355,7 +357,7 @@ func TestComposerStaysVisibleWithPanelOpen(t *testing.T) {
 
 	h.click("Show changes panel")
 	h.settle()
-	afterInfo, ok := h.tt.Access("Message")
+	afterInfo, ok := h.tt.AccessNamed("Message")
 	if !ok {
 		t.Fatalf("composer gone with panel open; texts %q", h.tt.Texts())
 	}
@@ -382,7 +384,8 @@ func TestThreadDiffUsesNewestCompletedRunOrdinal(t *testing.T) {
 		}, nil
 	}
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
-	gp.source, gp.sourceIdx = "thread", 1
+	gp.source = "thread"
+	gp.sourceIdx.Set(1)
 	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
 	h.settle()
 	p := h.b.last("orchestration.getFullThreadDiff")
@@ -405,7 +408,8 @@ func TestThreadDiffUsesNewestCompletedRunOrdinal(t *testing.T) {
 func TestThreadDiffWithoutCompletedRunSkipsRPC(t *testing.T) {
 	h := openThread(t, threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "running"}}})
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
-	gp.source, gp.sourceIdx = "thread", 1
+	gp.source = "thread"
+	gp.sourceIdx.Set(1)
 	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
 	h.settle()
 	if h.b.last("orchestration.getFullThreadDiff") != nil {
@@ -416,17 +420,17 @@ func TestThreadDiffWithoutCompletedRunSkipsRPC(t *testing.T) {
 	}
 }
 
-// Branch source compares committed changes against the chosen base branch:
-// the picker loads local branches defaulting to the repository default, and
-// the preview goes out as sourceKind branch-range with that baseRef.
+// Branch source compares the chosen base branch's merge base with the working
+// tree: the default base is the server's, so the request leaves it out, and a
+// picked one goes as a full ref.
 func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
 	h := openThread(t, threadSnap{})
-	h.b.reply["vcs.listRefs"] = refs("main", "feature", "develop")
-	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+	h.b.reply["review.getDiffPreview"] = func(p map[string]any) (any, error) {
+		base, _ := p["baseRef"].(string)
 		return map[string]any{"cwd": "/home/u/app", "generatedAt": "2026-12-13T00:00:00Z", "sources": []any{
 			map[string]any{
-				"id": "branch-range", "kind": "branch-range", "title": "Changes vs develop",
-				"baseRef": "develop", "headRef": "feature",
+				"id": "branch-range", "kind": "branch-range", "title": "Changes",
+				"baseRef": cmp.Or(base, "origin/main"), "headRef": "feature",
 				"diff":     "diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n",
 				"diffHash": "x", "truncated": false,
 				"files": []any{map[string]any{"path": "src/main.go", "previousPath": nil, "additions": 1, "deletions": 1}},
@@ -434,22 +438,21 @@ func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
 		}}, nil
 	}
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
-	gp.source, gp.sourceIdx = "branch", 2
+	gp.source = "branch"
+	gp.sourceIdx.Set(2)
 	env := h.a.env(h.a.envID)
-	h.a.loadBranchRefs(env, "/home/u/app")
-	h.settle()
-	if gp.baseRef != "main" {
-		t.Fatalf("baseRef = %q, want repository default main", gp.baseRef)
-	}
-	if len(gp.branchRefs) != 3 {
-		t.Fatalf("branchRefs = %v", gp.branchRefs)
-	}
-	// Pick develop, as the Select would.
-	gp.baseRef = "develop"
 	h.a.loadBranchDiff(env, "/home/u/app")
 	h.settle()
 	p := h.b.last("review.getDiffPreview")
-	if p == nil || p["sourceKind"] != "branch-range" || p["baseRef"] != "develop" {
+	if _, sent := p["baseRef"]; sent || p["sourceKind"] != "branch-range" {
+		t.Fatalf("diff preview payload %v", p)
+	}
+	if gp.baseRef != "" || gp.resolvedBaseRef != "origin/main" {
+		t.Fatalf("base %q, resolved %q", gp.baseRef, gp.resolvedBaseRef)
+	}
+	h.a.chooseBase(env, gp, "/home/u/app", "refs/heads/develop")
+	h.settle()
+	if p = h.b.last("review.getDiffPreview"); p["baseRef"] != "refs/heads/develop" {
 		t.Fatalf("diff preview payload %v", p)
 	}
 	if len(gp.branchDiffFiles) != 1 || gp.branchDiffFiles[0].Path != "src/main.go" {
@@ -477,8 +480,8 @@ func TestChangesEmptyMessageNamesTheComparison(t *testing.T) {
 	if msg := thread.changesEmptyMessage(); msg != "turn range unavailable" {
 		t.Fatalf("thread error message %q", msg)
 	}
-	branch := &gitPanel{source: "branch", baseRef: "develop"}
-	if msg := branch.changesEmptyMessage(); !strings.Contains(msg, "develop") || !strings.Contains(msg, "merge-base") {
+	branch := &gitPanel{source: "branch", baseRef: "refs/heads/develop"}
+	if msg := branch.changesEmptyMessage(); !strings.Contains(msg, "develop") || !strings.Contains(msg, "merge base") || !strings.Contains(msg, "uncommitted") {
 		t.Fatalf("branch message %q", msg)
 	}
 }
@@ -489,8 +492,7 @@ func TestChangesEmptyMessageNamesTheComparison(t *testing.T) {
 func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	const winW, winH = 1200.0, 760.0
-	h.tt.SetSize(int(winW), int(winH))
-	h.settle()
+	h.resize(winW, winH)
 	h.click("Show changes panel")
 	h.settle()
 
@@ -509,7 +511,7 @@ func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 		return best
 	}
 	msgBounds := func() (b ui.Rect) {
-		info, ok := h.tt.Access("Message")
+		info, ok := h.tt.AccessNamed("Message")
 		if !ok {
 			t.Fatalf("composer not found; texts %q", h.tt.Texts())
 		}
@@ -518,21 +520,21 @@ func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 
 	before := findDivider()
 	beforeMsg := msgBounds()
-	w0 := h.a.rightPanelW
+	w0 := h.a.rightPanelW.Peek()
 
 	// Drag the divider 120 DIPs left: the panel (on the right) widens.
-	h.tt.Press(before, winH/2)
-	h.tt.Move(before-120, winH/2)
+	h.tt.Press(ui.Point{X: before, Y: winH / 2}, 0)
+	h.tt.MoveTo(ui.Point{X: before - 120, Y: winH / 2})
 	h.settle()
-	h.tt.Release(before-120, winH/2)
+	h.tt.Release(ui.Point{X: before - 120, Y: winH / 2})
 	h.settle()
 
 	afterLeft := findDivider()
 	if afterLeft >= before-60 {
 		t.Fatalf("drag left did not move divider left: before %v after %v", before, afterLeft)
 	}
-	if h.a.rightPanelW <= w0+60 {
-		t.Fatalf("drag left did not widen panel: width %v -> %v", w0, h.a.rightPanelW)
+	if h.a.rightPanelW.Peek() <= w0+60 {
+		t.Fatalf("drag left did not widen panel: width %v -> %v", w0, h.a.rightPanelW.Peek())
 	}
 	msgAfterLeft := msgBounds()
 	// The composer is centered in the pane at up to 780 wide: narrowing the
@@ -546,17 +548,17 @@ func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 	}
 
 	// Drag back right past the start: the panel narrows again.
-	h.tt.Press(afterLeft, winH/2)
-	h.tt.Move(afterLeft+240, winH/2)
+	h.tt.Press(ui.Point{X: afterLeft, Y: winH / 2}, 0)
+	h.tt.MoveTo(ui.Point{X: afterLeft + 240, Y: winH / 2})
 	h.settle()
-	h.tt.Release(afterLeft+240, winH/2)
+	h.tt.Release(ui.Point{X: afterLeft + 240, Y: winH / 2})
 	h.settle()
 	afterRight := findDivider()
 	if afterRight <= before {
 		t.Fatalf("drag right did not move divider right past start: before %v after %v", before, afterRight)
 	}
-	if h.a.rightPanelW >= w0 {
-		t.Fatalf("drag right did not narrow panel below start: width %v -> %v", w0, h.a.rightPanelW)
+	if h.a.rightPanelW.Peek() >= w0 {
+		t.Fatalf("drag right did not narrow panel below start: width %v -> %v", w0, h.a.rightPanelW.Peek())
 	}
 	h.snapshot("panel-resized")
 }
@@ -567,21 +569,19 @@ func TestPanelResizeMovesComposerAndDragsNaturally(t *testing.T) {
 func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	h.click("Show changes panel")
-	win := func(w, height int) {
-		h.tt.SetSize(w, height)
-		h.settle()
-	}
+	win := h.resize
 	divider := func() (x float32) {
 		for _, info := range h.tt.AccessAll() {
-			if info.Name == "Divider" {
-				x = max(x, info.Bounds.X)
+			if info.Name == "Divider" { // bounded by its handle, wider than the line
+				x = max(x, info.Bounds.X+(info.Bounds.W-1)/2)
 			}
 		}
 		return x
 	}
 	check := func(what string, winW, want float32) {
 		t.Helper()
-		if got := winW - divider() - 1; got < want-1 || got > want+1 {
+		// Less the margin and border of the page's panel.
+		if got := winW - divider() - 1 - 9; got < want-1 || got > want+1 {
 			t.Errorf("%s: the panel is %v wide, want %v", what, got, want)
 		}
 	}
@@ -594,26 +594,511 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 
 	win(1100, 760)
 	x := divider()
-	h.tt.Press(x, 380)
-	h.tt.Move(x-100, 380)
-	h.tt.Release(x-100, 380)
+	h.tt.Press(ui.Point{X: x, Y: 380}, 0)
+	h.tt.MoveTo(ui.Point{X: x - 100, Y: 380})
+	h.tt.Release(ui.Point{X: x - 100, Y: 380})
 	h.settle()
 	check("dragged", 1100, 520)
 	win(900, 760)
 	h.snapshot("wide-panel-900")
-	check("dragged, less room", 900, 900-260-2-panelMinChatW)
+	check("dragged, less room", 900, 900-260-11-panelMinChatW)
 	win(1100, 760)
 	check("dragged, room again", 1100, 520)
 
 	x = divider()
-	h.tt.ClickAt(x, 380)
-	h.tt.ClickAt(x, 380)
+	h.tt.ClickCount(ui.Point{X: x, Y: 380}, 2)
 	h.settle()
 	check("reset", 1100, 420)
 
 	for _, w := range []float32{-300, 0, 40, 5000} { // what the wrong measure could have left behind
-		h.a.rightPanelW = w
+		h.a.rightPanelW.Set(w)
 		h.settle()
-		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-2-panelMinChatW))
+		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-11-panelMinChatW))
+	}
+}
+
+// panelThread opens the changes panel on a workspace with a folder and a file.
+func panelThread(t *testing.T) (*harness, *gitPanel) {
+	h := openThread(t, threadSnap{})
+	h.b.reply["projects.listEntries"] = func(p map[string]any) (any, error) {
+		if p["directoryPath"] == "src" {
+			return map[string]any{"truncated": true, "entries": []any{map[string]any{"path": "src/deep.go", "kind": "file"}}}, nil
+		}
+		return map[string]any{"entries": []any{map[string]any{"path": "src", "kind": "directory"}, map[string]any{"path": "main.go", "kind": "file"}}}, nil
+	}
+	h.b.reply["projects.readFile"] = func(p map[string]any) (any, error) {
+		return map[string]any{"contents": "package " + strings.TrimSuffix(p["relativePath"].(string), ".go")}, nil
+	}
+	h.click("Show changes panel")
+	return h, h.a.getGitPanel(h.a.env(h.a.envID))
+}
+
+// The tree loads a folder as it first opens, by click or key, and is as it was
+// after looking at a file or another view.
+func TestFileTreeOpensFoldersAndFiles(t *testing.T) {
+	h, gp := panelThread(t)
+	h.click("Files")
+	if h.tt.HasText("deep.go") || !h.tt.HasText("main.go") {
+		t.Fatalf("closed tree: %q", h.tt.Texts())
+	}
+	h.click("src")
+	if !h.tt.HasText("deep.go") || !h.tt.HasText("list truncated") {
+		t.Fatalf("open folder: %q", h.tt.Texts())
+	}
+	h.tt.Key(0, ui.KeyLeft)
+	h.settle()
+	if h.tt.HasText("deep.go") {
+		t.Fatal("Left did not close the folder")
+	}
+	h.tt.Key(0, ui.KeyRight)
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if gp.fileView.Path != "main.go" && gp.fileView.Path != "src/deep.go" {
+		t.Fatalf("Enter opened %q", gp.fileView.Path)
+	}
+	h.snapshot("file-viewer")
+	h.click("Back to tree")
+	if !h.tt.HasText("deep.go") {
+		t.Fatalf("the folder closed behind the file: %q", h.tt.Texts())
+	}
+	h.click("Refresh")
+	if !h.tt.HasText("deep.go") {
+		t.Fatalf("refresh lost the open folder: %q", h.tt.Texts())
+	}
+}
+
+const twoFileDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old a\n+new a\n" +
+	"diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -1 +1 @@\n-old b\n+new b\n"
+
+// A diff is parsed once, not on every change of the app's state, and again as
+// soon as it or the file chosen changes.
+func TestSelectedDiffIsParsedOnce(t *testing.T) {
+	gp := &gitPanel{source: "thread", selectedFile: "a.go", turnDiffText: twoFileDiff}
+	first := gp.selectedDiff()
+	if first == nil || first.Path() != "a.go" {
+		t.Fatalf("selected %+v", first)
+	}
+	if gp.selectedDiff() != first {
+		t.Fatal("the same diff was parsed again")
+	}
+	gp.selectedFile = "b.go"
+	if fd := gp.selectedDiff(); fd == nil || fd.Path() != "b.go" {
+		t.Fatalf("after another file: %+v", fd)
+	}
+	gp.turnDiffText = strings.ReplaceAll(twoFileDiff, "new b", "newer b")
+	if fd := gp.selectedDiff(); fd == nil || !strings.Contains(fd.RawDiff(), "newer b") {
+		t.Fatalf("after another diff: %+v", fd)
+	}
+}
+
+// The chat opens the panel on a file of the thread's diff: the source it
+// switches to must not count as the user's own pick, which drops the file.
+func TestOpenDiffKeepsItsFileAndPickingASourceDropsIt(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["orchestration.getFullThreadDiff"] = func(map[string]any) (any, error) {
+		return map[string]any{"diff": twoFileDiff}, nil
+	}
+	h.thread("t1", threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "completed"}}})
+	shows := func(text string) bool {
+		for _, info := range h.tt.AccessAll() {
+			if info.Role == ui.RoleInsertion && strings.Contains(info.Name, text) {
+				return true
+			}
+		}
+		return false
+	}
+	h.a.openDiffFor(h.a.env(h.a.envID), "b.go")
+	h.settle()
+	if gp.selectedFile != "b.go" || !h.tt.HasText("Back to files") || !shows("new b") {
+		t.Fatalf("selected %q; texts %q", gp.selectedFile, h.tt.Texts())
+	}
+	h.a.openDiffFor(h.a.env(h.a.envID), "a.go")
+	h.settle()
+	if !shows("new a") || shows("new b") {
+		t.Fatalf("the viewer kept the last file: %q", h.tt.Texts())
+	}
+	h.click("Branch")
+	if gp.source != "branch" || gp.selectedFile != "" {
+		t.Fatalf("source %q, selected %q", gp.source, gp.selectedFile)
+	}
+	if p := h.b.last("review.getDiffPreview"); p["sourceKind"] != "branch-range" {
+		t.Fatalf("loaded %v", p)
+	}
+}
+
+// The picker offers local and remote branches, sends the full ref of the one
+// picked, and Default goes back to the server's own base.
+func TestPickingABaseBranchComparesWithIt(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop", "origin/develop")
+	h.click("Branch")
+	h.click("Base branch")
+	want := map[string]any{"cwd": "/home/u/app", "limit": 200.0, "includeMatchingRemoteRefs": true}
+	if got := h.b.last("vcs.listRefs"); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asked %v, want %v", got, want)
+	}
+	h.click("Compare with origin/develop (remote)")
+	if p := h.b.last("review.getDiffPreview"); gp.baseRef != "refs/remotes/origin/develop" || p["baseRef"] != gp.baseRef {
+		t.Fatalf("base %q, loaded %v", gp.baseRef, p)
+	}
+	h.shows("origin/develop")
+	h.snapshot("changes-branch")
+
+	h.click("Base branch")
+	h.click("Compare with Default")
+	if _, sent := h.b.last("review.getDiffPreview")["baseRef"]; sent || gp.baseRef != "" {
+		t.Fatalf("base %q, loaded %v", gp.baseRef, h.b.last("review.getDiffPreview"))
+	}
+}
+
+// Typing searches on the server, and Enter picks the first match.
+func TestBasePickerSearches(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop")
+	h.click("Branch")
+	h.click("Base branch")
+	h.b.reply["vcs.listRefs"] = branchRefs("origin/topic")
+	h.tt.Type("  topic ")
+	h.settle()
+	if got := h.b.last("vcs.listRefs"); got["query"] != "topic" {
+		t.Fatalf("asked %v", got)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if gp.baseRef != "refs/remotes/origin/topic" || gp.bases.open.Peek() {
+		t.Fatalf("base %q, open %v", gp.baseRef, gp.bases.open.Peek())
+	}
+	h.click("Base branch")
+	h.tt.Key(0, ui.KeyEscape)
+	h.settle()
+	if gp.bases.open.Peek() {
+		t.Fatal("Escape left the picker open")
+	}
+}
+
+// Fetch reads the branches and the diff again, names what failed, and says so
+// when the picked base is gone rather than switching to another.
+func TestBasePickerFetches(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "origin/gone")
+	h.click("Branch")
+	h.click("Base branch")
+	h.click("Compare with origin/gone (remote)")
+
+	h.b.reply["vcs.fetchAll"] = func(map[string]any) (any, error) {
+		return map[string]any{"fetchedRemotes": []string{"origin"}, "failedRemotes": []any{
+			map[string]any{"remoteName": "fork", "detail": "could not reach the remote"},
+		}}, nil
+	}
+	h.b.reply["vcs.listRefs"] = branchRefs("main", "origin/new")
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return nil, errors.New("Could not find a common commit")
+	}
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.click("Fetch")
+	h.shows("Could not fetch fork: could not reach the remote",
+		"origin/gone no longer exists. Pick another base, or Default.", "origin/new")
+	var refreshed, diffed bool
+	for _, c := range h.b.sent[before:] {
+		refreshed = refreshed || c.tag == "vcs.listRefs" && c.payload["refresh"] == true && c.payload["query"] == nil
+		diffed = diffed || c.tag == "review.getDiffPreview"
+	}
+	if !refreshed || !diffed || gp.baseRef != "refs/remotes/origin/gone" {
+		t.Fatalf("refreshed %v, diffed %v, base %q", refreshed, diffed, gp.baseRef)
+	}
+	h.snapshot("base-picker-fetch-failed")
+	gp.selectedFile = "a.go" // its diff was open as the base went
+	h.settle()
+	h.hides("File not found in this diff")
+}
+
+// A fetch that did not run leaves the branches and the diff as they were.
+func TestFailedFetchKeepsTheDiff(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": "main", "diff": "x"}}}, nil
+	}
+	h.b.reply["vcs.fetchAll"] = func(map[string]any) (any, error) { return nil, errors.New("offline") }
+	h.click("Branch")
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.click("Fetch")
+	h.shows("Fetch failed: offline")
+	if sent := h.b.sent[before:]; len(sent) != 1 || gp.branchDiffText != "x" {
+		t.Fatalf("sent %v, diff %q", sent, gp.branchDiffText)
+	}
+}
+
+func TestBasePickerRefusesALongSearchAndClosesOnRefresh(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.click("Branch")
+	h.click("Base branch")
+	before := len(h.b.sent)
+	h.tt.Type(strings.Repeat("x", fileSearchMax+1))
+	h.settle()
+	h.shows("Search for 256 characters at most.")
+	if sent := h.b.sent[before:]; len(sent) != 0 {
+		t.Fatalf("sent %v", sent)
+	}
+	h.a.refreshChanges(h.a.env(h.a.envID), "/home/u/app")
+	h.settle()
+	if gp.bases.open.Peek() {
+		t.Fatal("left open with no branches")
+	}
+}
+
+func TestBasePickerSaysWhenItCannotFetch(t *testing.T) {
+	for _, tc := range []struct {
+		want  string
+		reply func(map[string]any) (any, error)
+	}{
+		{"Update the server to fetch from here.", func(map[string]any) (any, error) {
+			return nil, &rpc.DefectError{Raw: json.RawMessage(`"Unknown request tag: vcs.fetchAll"`)}
+		}},
+		{"This repository has no remotes.", func(map[string]any) (any, error) {
+			return map[string]any{"fetchedRemotes": []any{}, "failedRemotes": []any{}}, nil
+		}},
+		{"Fetch failed: no disk", func(map[string]any) (any, error) { return nil, errors.New("no disk") }},
+	} {
+		h, _ := panelThread(t)
+		h.b.reply["vcs.listRefs"] = branchRefs("main")
+		h.b.reply["vcs.fetchAll"] = tc.reply
+		h.click("Branch")
+		h.click("Base branch")
+		h.click("Fetch")
+		h.shows(tc.want)
+	}
+}
+
+// The reply may land after the popover closed, or the thread moved to another
+// folder, whose panel it is not about.
+func TestFetchReplyAfterThePanelMovedOn(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.listRefs"] = branchRefs("main")
+	h.click("Branch")
+	env := h.a.env(h.a.envID)
+	h.a.fetchRemotes(env, gp, "/home/u/elsewhere")
+	before := len(h.b.sent)
+	h.settle()
+	if len(h.b.sent) != before || gp.bases.fetching {
+		t.Fatalf("asked %v", h.b.sent[before:])
+	}
+}
+
+// A diff cut by the server is said to be, also where a file is missing from it.
+func TestCutDiffSaysSo(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "workingTree": map[string]any{"files": []any{
+			map[string]any{"path": "a.go"}, map[string]any{"path": "z.go"},
+		}}}, nil
+	}
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"sources": []any{map[string]any{"kind": "working-tree", "truncated": true,
+			"diff": "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n\n\n[truncated]"}}}, nil
+	}
+	h.click("Refresh")
+	h.shows(truncatedText)
+	if strings.Contains(gp.diffText, "[truncated]") {
+		t.Fatalf("diff %q", gp.diffText)
+	}
+	gp.selectedFile = "z.go"
+	h.settle()
+	h.shows("This file is left out: the diff is too large to show in full.")
+}
+
+// The filter narrows the list; the totals stay those of every change.
+func TestFilteringTheChangedFiles(t *testing.T) {
+	h, _ := panelThread(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "workingTree": map[string]any{"insertions": 3, "files": []any{
+			map[string]any{"path": "docs/readme.md", "insertions": 1},
+			map[string]any{"path": "src/app/main.go", "insertions": 1},
+			map[string]any{"path": "src/map.go", "insertions": 1},
+		}}}, nil
+	}
+	h.click("Refresh")
+	h.typeInto("Filter changed files", "mgo")
+	h.shows("main.go", "map.go", "3 files changed  (+3 / -0)")
+	h.hides("readme.md")
+	h.snapshot("changes-filtered")
+	h.typeInto("Filter changed files", "zzz")
+	h.shows("No files match.", "3 files changed  (+3 / -0)")
+}
+
+// The best matches come first; equal ones keep the order they came in.
+func TestFuzzyFilter(t *testing.T) {
+	var files []changedFile
+	for _, p := range []string{"cmd/gopher/readme.md", "src/big_old.ts", "src/GitOps.ts", "a/go.mod", "b/go.mod"} {
+		files = append(files, changedFile{Path: p})
+	}
+	for query, want := range map[string]string{
+		"go":     "a/go.mod b/go.mod src/GitOps.ts cmd/gopher/readme.md src/big_old.ts",
+		"GTP":    "src/GitOps.ts",
+		"src ts": "src/big_old.ts src/GitOps.ts",
+		"xyz":    "",
+	} {
+		var got []string
+		for _, f := range fuzzyFilter(files, query) {
+			got = append(got, f.Path)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, want %q", query, got, want)
+		}
+	}
+}
+
+// Another thread and back, or a file and back, leaves every part of the panel
+// scrolled where it was. The parts scroll inside the panel, below its tabs.
+func TestPanelKeepsItsPlace(t *testing.T) {
+	h, gp := panelThread(t)
+	h.stale = true // virtual lists scrolled; and the fresh view would take over the diff's state
+	var entries, changed []any
+	diff := "diff --git a/z.go b/z.go\n--- a/z.go\n+++ b/z.go\n@@ -0,0 +1,200 @@\n"
+	for i := range 200 {
+		entries = append(entries, map[string]any{"path": fmt.Sprintf("f%03d.go", i), "kind": "file"})
+		changed = append(changed, map[string]any{"path": fmt.Sprintf("c%03d.go", i), "insertions": 1})
+		diff += fmt.Sprintf("+line %d\n", i)
+	}
+	h.b.reply["projects.listEntries"] = func(map[string]any) (any, error) { return map[string]any{"entries": entries}, nil }
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "workingTree": map[string]any{"files": changed}}, nil
+	}
+	h.b.reply["review.getDiffPreview"] = func(map[string]any) (any, error) {
+		return map[string]any{"sources": []any{map[string]any{"diff": diff}}}, nil
+	}
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}, {ID: "t2", ProjectID: "p1", Title: "Add login"}}, 2)
+	h.click("Refresh")
+	scrolled := func(what string, y func() float64) {
+		t.Helper()
+		h.tt.Wheel(ui.Point{X: 900, Y: 400}, 0, 600, true, 0)
+		h.settle()
+		at := y()
+		if at < 500 {
+			t.Fatalf("%s scrolled to %v", what, at)
+		}
+		h.click("Add login")
+		h.click("Fix the bug")
+		h.tt.Frame()
+		if got := y(); got != at {
+			t.Errorf("%s: at %v after another thread, was at %v", what, got, at)
+		}
+	}
+	scrolled("files changed", func() float64 { return float64(gp.listScroll.Y()) })
+	h.click("Files")
+	scrolled("tree", func() float64 { return float64(gp.treeScroll.Y()) })
+	tabs, _ := h.tt.Find("Files")
+	if !h.blank(ui.Rect{X: tabs.X - 60, Y: tabs.Y + tabs.H + 5, W: 60, H: 3}) { // the padding above the rows
+		t.Error("the tree is drawn over the tabs")
+	}
+	at := gp.treeScroll.Y()
+	h.click("f040.go")
+	h.click("Back to tree")
+	h.tt.Frame()
+	if got := gp.treeScroll.Y(); got != at {
+		t.Errorf("tree: at %v after a file, was at %v", got, at)
+	}
+	h.click("Changes")
+	gp.selectedFile = "z.go"
+	h.settle()
+	h.tt.Frame()
+	scrolled("diff", func() float64 { return gp.diffViewer.ScrollY() })
+}
+
+// A folder opened with the keyboard has its files loaded, as one clicked, and
+// what is in it starts further in.
+func TestRightKeyLoadsTheFolderAndItsFilesAreIndented(t *testing.T) {
+	h, gp := panelThread(t)
+	h.click("Files")
+	h.click("main.go")
+	h.click("Back to tree")
+	h.click("src")
+	h.click("src") // focused and closed
+	delete(gp.treeChildren, "src")
+	h.tt.Key(0, ui.KeyRight)
+	h.settle()
+	inner, ok := h.tt.Find("deep.go")
+	if !ok {
+		t.Fatalf("Right opened an empty folder: %q", h.tt.Texts())
+	}
+	outer, _ := h.tt.Find("main.go")
+	if inner.X < outer.X+10 {
+		t.Errorf("deep.go at %v is not indented below main.go at %v", inner.X, outer.X)
+	}
+	h.snapshot("file-tree")
+}
+
+func TestOpenDiffLeavesTheFilesView(t *testing.T) {
+	h, gp := panelThread(t)
+	h.b.reply["orchestration.getFullThreadDiff"] = func(map[string]any) (any, error) {
+		return map[string]any{"diff": twoFileDiff}, nil
+	}
+	h.thread("t1", threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "completed"}}})
+	h.click("Files")
+	h.a.openDiffFor(h.a.env(h.a.envID), "b.go")
+	h.settle()
+	if gp.selectedFile != "b.go" || !h.tt.HasText("Back to files") {
+		t.Fatalf("selected %q; texts %q", gp.selectedFile, h.tt.Texts())
+	}
+	h.click("Files")
+	if !h.tt.HasText("main.go") {
+		t.Fatalf("Files does not open again: %q", h.tt.Texts())
+	}
+}
+
+func TestRefreshReloadsTheFileBeingViewed(t *testing.T) {
+	h, gp := panelThread(t)
+	h.click("Files")
+	h.click("main.go")
+	h.b.reply["projects.readFile"] = func(map[string]any) (any, error) {
+		return map[string]any{"contents": "package changed"}, nil
+	}
+	h.click("Refresh")
+	if gp.fileView.Path != "main.go" || gp.fileView.Contents != "package changed" || gp.fileEditorText != "package changed" {
+		t.Fatalf("after refresh: %+v, editor %q", gp.fileView, gp.fileEditorText)
+	}
+}
+
+// The base picked last wins, whichever reply lands last.
+func TestPickingABaseBranchWhileADiffLoads(t *testing.T) {
+	for _, newestFirst := range []bool{false, true} {
+		h, gp := panelThread(t)
+		h.b.reply["vcs.listRefs"] = refs("main", "develop")
+		h.b.reply["review.getDiffPreview"] = func(p map[string]any) (any, error) {
+			base := p["baseRef"]
+			return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": base,
+				"files": []any{map[string]any{"path": fmt.Sprint("vs-", base)}}}}}, nil
+		}
+		h.click("Branch")
+		h.a.loadBranchDiff(h.a.env(h.a.envID), "/home/u/app") // its reply is on the way
+		h.a.chooseBase(h.a.env(h.a.envID), gp, "/home/u/app", "refs/heads/develop")
+		h.tt.Frame()
+		h.deliver(newestFirst)
+		if gp.baseRef != "refs/heads/develop" || gp.branchDiffLoading || !h.tt.HasText("vs-refs/heads/develop") {
+			t.Errorf("newest first %v: base %q, loading %v, texts %q", newestFirst, gp.baseRef, gp.branchDiffLoading, h.tt.Texts())
+		}
+	}
+}
+
+// The file opened last is the one shown, whichever reply lands last.
+func TestOpeningAFileWhileAnotherLoads(t *testing.T) {
+	for _, newestFirst := range []bool{false, true} {
+		h, gp := panelThread(t)
+		h.b.reply["projects.readFile"] = func(p map[string]any) (any, error) {
+			return map[string]any{"contents": fmt.Sprint("text of ", p["relativePath"])}, nil
+		}
+		h.click("Files")
+		e := h.a.env(h.a.envID)
+		h.a.loadFileViewer(e, "/home/u/app", "first.go") // its reply is on the way
+		h.a.loadFileViewer(e, "/home/u/app", "second.go")
+		h.deliver(newestFirst)
+		if gp.fileView.Path != "second.go" || gp.fileView.Contents != "text of second.go" || gp.fileEditorText != "text of second.go" || gp.fileView.Loading {
+			t.Errorf("newest first %v: %+v, editor %q", newestFirst, gp.fileView, gp.fileEditorText)
+		}
 	}
 }

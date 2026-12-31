@@ -403,12 +403,32 @@ func (s *Stream) push(item streamItem) {
 	}
 }
 
+// pop takes the oldest item, leaving no reference to it in the queue: its values
+// are whole snapshots, which the backing array would otherwise keep.
+func (s *Stream) pop() (streamItem, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.queue) == 0 {
+		return streamItem{}, false
+	}
+	item := s.queue[0]
+	s.queue[0] = streamItem{}
+	if s.queue = s.queue[1:]; len(s.queue) == 0 {
+		s.queue = nil
+	}
+	return item, true
+}
+
 func (s *Stream) run(out chan<- json.RawMessage) {
-	defer close(out)
-	for {
+	defer func() {
 		s.mu.Lock()
-		if len(s.queue) == 0 {
-			s.mu.Unlock()
+		s.queue = nil
+		s.mu.Unlock()
+		close(out)
+	}()
+	for {
+		item, ok := s.pop()
+		if !ok {
 			select {
 			case <-s.wake:
 				continue
@@ -417,9 +437,6 @@ func (s *Stream) run(out chan<- json.RawMessage) {
 				return
 			}
 		}
-		item := s.queue[0]
-		s.queue = s.queue[1:]
-		s.mu.Unlock()
 		for _, v := range item.values {
 			select {
 			case out <- v:

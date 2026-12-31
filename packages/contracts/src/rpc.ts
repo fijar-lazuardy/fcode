@@ -166,6 +166,8 @@ import {
   VcsPullInput,
   GitPullRequestRefInput,
   VcsPullResult,
+  VcsFetchAllInput,
+  VcsFetchAllResult,
   VcsRemoveWorktreeInput,
   GitResolvePullRequestResult,
   GitRunStackedActionInput,
@@ -281,6 +283,8 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
   OrchestrationV2GetNativeChildWorkError,
+  OrchestrationV2AnswerTeamBriefError,
+  OrchestrationV2SetTeamStepSkippedError,
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2DispatchCommandError,
@@ -459,6 +463,12 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  PhoneNotificationError,
+  PhoneNotificationRegisterInput,
+  PhoneNotificationStatus,
+  PhoneNotificationTestError,
+} from "./phoneNotifications.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -540,6 +550,7 @@ export const WS_METHODS = {
   providerInstallRemove: "provider.install.remove",
 
   vcsPull: "vcs.pull",
+  vcsFetchAll: "vcs.fetchAll",
   vcsRefreshStatus: "vcs.refreshStatus",
   vcsListRefs: "vcs.listRefs",
   vcsCreateWorktree: "vcs.createWorktree",
@@ -656,6 +667,12 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
+
+  // Notifications to the user's phone, sent by this server
+  phoneNotificationsGetStatus: "phoneNotifications.getStatus",
+  phoneNotificationsRegister: "phoneNotifications.register",
+  phoneNotificationsUnregister: "phoneNotifications.unregister",
+  phoneNotificationsSendTest: "phoneNotifications.sendTest",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -1851,6 +1868,12 @@ const WsVcsPullRpc = Rpc.make(WS_METHODS.vcsPull, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsVcsFetchAllRpc = Rpc.make(WS_METHODS.vcsFetchAll, {
+  payload: VcsFetchAllInput,
+  success: VcsFetchAllResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsVcsRefreshStatusRpc = Rpc.make(WS_METHODS.vcsRefreshStatus, {
   payload: Schema.Struct({
     ...VcsStatusInput.fields,
@@ -2227,6 +2250,27 @@ const WsOrchestrationV2ForceStopThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2ForceStopThreadError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2AnswerTeamBriefRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.answerTeamBrief, {
+  payload: OrchestrationV2RpcSchemas.answerTeamBrief.input,
+  success: OrchestrationV2RpcSchemas.answerTeamBrief.output,
+  error: Schema.Union([OrchestrationV2AnswerTeamBriefError, EnvironmentAuthorizationError]),
+});
+
+const WsOrchestrationV2SetTeamStepSkippedRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped,
+  {
+    payload: OrchestrationV2RpcSchemas.setTeamStepSkipped.input,
+    success: OrchestrationV2RpcSchemas.setTeamStepSkipped.output,
+    error: Schema.Union([OrchestrationV2SetTeamStepSkippedError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2GetTeamProgressRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTeamProgress, {
+  payload: OrchestrationV2RpcSchemas.getTeamProgress.input,
+  success: OrchestrationV2RpcSchemas.getTeamProgress.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
   {
@@ -2438,6 +2482,31 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsPhoneNotificationsGetStatusRpc = Rpc.make(WS_METHODS.phoneNotificationsGetStatus, {
+  payload: Schema.Struct({}),
+  success: PhoneNotificationStatus,
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsRegisterRpc = Rpc.make(WS_METHODS.phoneNotificationsRegister, {
+  payload: PhoneNotificationRegisterInput,
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsUnregisterRpc = Rpc.make(WS_METHODS.phoneNotificationsUnregister, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([PhoneNotificationError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneNotificationsSendTestRpc = Rpc.make(WS_METHODS.phoneNotificationsSendTest, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([
+    PhoneNotificationTestError,
+    PhoneNotificationError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2574,6 +2643,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsPhoneNotificationsGetStatusRpc,
+  WsPhoneNotificationsRegisterRpc,
+  WsPhoneNotificationsUnregisterRpc,
+  WsPhoneNotificationsSendTestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
@@ -2665,6 +2738,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,
+  WsVcsFetchAllRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
@@ -2717,6 +2791,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
+  WsOrchestrationV2AnswerTeamBriefRpc,
+  WsOrchestrationV2SetTeamStepSkippedRpc,
+  WsOrchestrationV2GetTeamProgressRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

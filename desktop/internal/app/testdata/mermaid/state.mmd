@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Running: start turn
+    state Running {
+        [*] --> Thinking
+        Thinking --> Writing
+        Writing --> Thinking: tool call
+        Writing --> [*]
+    }
+    Running --> Idle: finished
+    Running --> Failed: error
+    Failed --> [*]
+    note right of Failed: Shown in red

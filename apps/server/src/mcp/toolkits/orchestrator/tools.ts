@@ -11,6 +11,8 @@ import {
   OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpTeamBriefInput,
+  OrchestratorMcpTeamBriefResult,
   OrchestratorMcpDeleteScheduledTaskInput,
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpEnvironmentTarget,
@@ -85,6 +87,21 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
+
+const TeamBriefTool = Tool.make("team_brief", {
+  description:
+    "Record the team goal, doneWhen checks, optional limits and plan before handing out team work.",
+  parameters: OrchestratorMcpTeamBriefInput,
+  success: OrchestratorMcpTeamBriefResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Record team brief")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutAgentTeams);
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
@@ -364,6 +381,7 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
 
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
+  TeamBriefTool,
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,

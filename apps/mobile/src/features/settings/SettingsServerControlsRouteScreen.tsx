@@ -6,6 +6,7 @@ import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/sess
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
+  type AgentTeamId,
   type ResponseStreamingMode,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -27,6 +28,14 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
+import {
+  agentTeamById,
+  sortAgentTeams,
+  supportsAgentTeams,
+} from "@t3tools/client-runtime/state/agent-teams";
+import { agentTeamSummary } from "../../lib/agentTeams";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { IssueTrackerSection } from "./components/IssueTrackerSection";
@@ -63,6 +72,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
+    "defaultAgentTeamId",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
   worktrees: [
@@ -273,6 +283,30 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
     });
   };
+  // One checkout's override alone: a team belongs to its server, so it can't go to the others.
+  const writeTeamDefault = (
+    target: ScopedMobileSettingsTarget,
+    teamId: AgentTeamId | null | undefined,
+  ) => {
+    if (
+      writeInFlight.current ||
+      !readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope)
+    )
+      return;
+    const writes =
+      teamId === undefined
+        ? planMobileScopedSettingsClear([target], ["defaultAgentTeamId"])
+        : planMobileScopedSettingsPatch([target], true, { defaultAgentTeamId: teamId });
+    writeInFlight.current = true;
+    setPendingTargets(targets);
+    setPendingWrites((count) => count + 1);
+    void writeSettings(targets, writes).finally(() => {
+      writeInFlight.current = false;
+      queuedPatch.current = null;
+      setPendingTargets(null);
+      setPendingWrites((count) => count - 1);
+    });
+  };
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
@@ -408,6 +442,17 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {projectSelected
+                  ? displayTargets.map((target) => (
+                      <ProjectTeamSection
+                        key={`${target.environment.environmentId}:${target.projectId}`}
+                        target={target}
+                        disabled={disabled}
+                        managedReason={managedSettingReason([target], ["defaultAgentTeamId"], m)}
+                        onChange={(teamId) => writeTeamDefault(target, teamId)}
+                      />
+                    ))
+                  : null}
               </>
             ) : null}
 
@@ -602,6 +647,58 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         )}
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+/** The team new threads of a project lead on one server; hidden where there are no teams. */
+function ProjectTeamSection(props: {
+  readonly target: ScopedMobileSettingsTarget;
+  readonly disabled: boolean;
+  readonly managedReason: string | undefined;
+  /** Null is no team, undefined follows the server. */
+  readonly onChange: (teamId: AgentTeamId | null | undefined) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environment, settings, sources } = props.target;
+  const config = useEnvironmentServerConfig(environment.environmentId);
+  const teams = sortAgentTeams(settings.agentTeams);
+  if (!supportsAgentTeams(config) || teams.length === 0) return null;
+  const custom = sources.defaultAgentTeamId === "project";
+  const locked = props.disabled || props.managedReason !== undefined;
+  const selected = agentTeamById(settings.agentTeams, settings.defaultAgentTeamId)
+    ? settings.defaultAgentTeamId
+    : null;
+  return (
+    <SettingsSection
+      title={gt("Team on {environment}", { environment: environment.label })}
+      footer={[custom ? gt("Custom for this project") : gt("Following server"), props.managedReason]
+        .filter(Boolean)
+        .join(" · ")}
+    >
+      {[null, ...teams].map((entry, index) => (
+        <SettingsChoiceRow
+          key={entry?.id ?? ""}
+          label={entry?.team.name ?? gt("No team")}
+          description={
+            entry ? agentTeamSummary(entry.team, config, m) : gt("One model does everything.")
+          }
+          selected={selected === (entry?.id ?? null)}
+          separated={index > 0}
+          disabled={locked}
+          onPress={() => props.onChange(entry?.id ?? null)}
+        />
+      ))}
+      {custom ? (
+        <View className="border-t border-border-subtle">
+          <SettingsActionRow
+            label={gt("Follow server")}
+            disabled={locked}
+            onPress={() => props.onChange(undefined)}
+          />
+        </View>
+      ) : null}
+    </SettingsSection>
   );
 }
 

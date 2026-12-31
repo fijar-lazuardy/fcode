@@ -64,7 +64,7 @@ export function SettingsClientStorageRouteScreen() {
     Dialog.confirm({
       title: gt("Clear all client caches?"),
       message: gt(
-        "This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.",
+        "This removes offline data for every environment. Connections, credentials, and app preferences stay intact.",
       ),
       confirmText: gt("Clear All Caches"),
       destructive: true,

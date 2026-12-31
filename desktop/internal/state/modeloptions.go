@@ -89,6 +89,21 @@ func (m Model) SelectOptions() []OptionDescriptor {
 	return out
 }
 
+// Options are all the settings a model has, its reasoning first.
+func (m Model) Options() []OptionDescriptor {
+	var out []OptionDescriptor
+	if d := m.Reasoning(); d != nil {
+		out = append(out, *d)
+	}
+	out = append(out, m.SelectOptions()...)
+	for _, d := range m.descriptors() {
+		if d.Type == "boolean" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // DisplayName is the model's name without its provider's family, as
 // "Opus 5.5" for "Claude Opus 5.5".
 func (m Model) DisplayName() string {

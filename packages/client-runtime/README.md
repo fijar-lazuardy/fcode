@@ -14,7 +14,7 @@ subpath. The package intentionally has no root export.
 | `operations`          | Multi-step application workflows                                  |
 | `operations/projects` | Multi-step project creation workflows                             |
 | `platform`            | Platform capability and persistence service contracts             |
-| `relay`               | Managed relay API and environment discovery                       |
+| `relay`               | Text for the relay's refusals, read by its tests                  |
 | `rpc`                 | HTTP/RPC clients, protocol, sessions, and subscriptions           |
 | `state/<domain>`      | Focused shared state, retention, reducers, and Atom constructors  |
 | `voice-input`         | Recording lifecycle, transcription contracts, and draft insertion |
@@ -22,7 +22,7 @@ subpath. The package intentionally has no root export.
 ## Dependency direction
 
 Platform applications provide `platform` services. `connection` composes those
-capabilities with `authorization`, `relay`, and `rpc` to supervise environment
+capabilities with `authorization` and `rpc` to supervise environment
 sessions. Independent `state` modules consume the connection registry and expose
 focused state or Atom constructors to application-owned runtimes.
 

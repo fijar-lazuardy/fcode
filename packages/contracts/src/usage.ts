@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { ForwardCompatibleArray, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
@@ -71,6 +77,30 @@ export const UsageBucket = Schema.Struct({
   sessions: NonNegativeInt,
 });
 export type UsageBucket = typeof UsageBucket.Type;
+
+/**
+ * One thread's usage from one source over the whole window. The rows add up to the buckets.
+ * Subagents, delegated tasks and side chats count toward the listed thread they belong to.
+ */
+export const UsageThreadTotals = Schema.Struct({
+  provider: UsageProviderKind,
+  /** As `UsageBucket.sourcePath`, so clients drop the rows of a source they already counted. */
+  sourcePath: Schema.optional(TrimmedNonEmptyString),
+  /** Absent with `projectId` for usage no fcode thread accounts for. */
+  threadId: Schema.optional(ThreadId),
+  projectId: Schema.optional(ProjectId),
+  deleted: Schema.optional(Schema.Literal(true)),
+  /** Uncached input, cache reads, cache writes and output. */
+  totalTokens: NonNegativeInt,
+  costUsd: Schema.Number,
+  /** As on buckets: `modelPriced` when any part is estimated, or priced and unpriced records mix. */
+  costSource: UsageCostSource,
+  records: NonNegativeInt,
+  /** Above zero, `costUsd` is a minimum. */
+  unpricedRecords: NonNegativeInt,
+  sessions: NonNegativeInt,
+});
+export type UsageThreadTotals = typeof UsageThreadTotals.Type;
 
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
@@ -145,6 +175,8 @@ export const UsageSummaryInput = Schema.Struct({
   /** Accept an immediate answer from the last scan; its sources are marked refreshing. */
   provisional: Schema.optional(Schema.Boolean),
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Also return `threads`. */
+  threadBreakdown: Schema.optional(Schema.Boolean),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
 
@@ -155,6 +187,8 @@ export const UsageSummary = Schema.Struct({
   sinceDay: UsageDay,
   untilDay: UsageDay,
   buckets: ForwardCompatibleArray(UsageBucket),
+  /** Absent when not asked for, from older servers, or when thread records could not be read. */
+  threads: Schema.optional(ForwardCompatibleArray(UsageThreadTotals)),
   sources: ForwardCompatibleArray(UsageSource),
   pricing: UsagePricing,
   scanDurationMs: NonNegativeInt,

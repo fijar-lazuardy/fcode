@@ -1,0 +1,18 @@
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant C as Client
+    participant S as Server
+    U->>+C: Types a prompt
+    C->>+S: thread.send
+    Note over C,S: over one WebSocket
+    loop every token
+        S-->>C: delta
+    end
+    alt finished
+        S-->>C: done
+    else failed
+        S--xC: error
+    end
+    deactivate S
+    C-->>-U: Shows the reply

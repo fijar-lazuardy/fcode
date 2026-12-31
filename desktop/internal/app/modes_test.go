@@ -168,10 +168,10 @@ func TestMessageIsNotSentWhenThePermissionChangeFails(t *testing.T) {
 	if got := h.commands(); !slices.Equal(got, []string{"thread.runtime-mode.set"}) {
 		t.Fatalf("ran under the old mode: %v", got)
 	}
-	if h.a.drafts[envID+"/t1"] != "delete the old files" || h.a.sending {
-		t.Fatalf("draft %q, sending %v", h.a.drafts[envID+"/t1"], h.a.sending)
+	if h.a.draftText(envID+"/t1") != "delete the old files" || len(h.a.sending) != 0 {
+		t.Fatalf("draft %q, sending %v", h.a.draftText(envID+"/t1"), h.a.sending)
 	}
-	if !h.tt.HasText("Not sent: the thread's mode did not change. background work is running") {
+	if !h.tt.HasText("Not sent: the thread's settings did not change. background work is running") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -201,7 +201,7 @@ func TestOnlyTheProvidersPermissionModesAreOffered(t *testing.T) {
 	}
 	// The server runs a mode the provider lacks as Supervised, so that is what it says.
 	h.thread("t1", modeSnap{provider: "muse", runtime: state.Auto}.snap())
-	if _, ok := h.tt.Access("Permissions: Supervised"); !ok {
+	if _, ok := h.tt.AccessNamed("Permissions: Supervised"); !ok {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -301,7 +301,7 @@ func TestNewThreadUsesTheServersDefaultPermissions(t *testing.T) {
 		{"above the policy", ``, acme, "auto-accept-edits"},
 	} {
 		h := openNewThread(t, modeConfig(tc.settings, tc.rest))
-		if _, ok := h.tt.Access("Permissions: " + permission(tc.want).label); !ok {
+		if _, ok := h.tt.AccessNamed("Permissions: " + permission(tc.want).label); !ok {
 			t.Errorf("%s: texts %q", tc.name, h.tt.Texts())
 		}
 		if got := h.launchModes(); got[0] != tc.want {
@@ -316,7 +316,7 @@ func TestPermissionControlFitsANarrowWindow(t *testing.T) {
 		state.TurnItem{ID: "i1", Type: "assistant_message", Text: "Done."},
 	}}})
 	h.snapshot("permissions")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.settle()
 	h.snapshot("permissions-narrow")
 	for _, label := range []string{"Auto-accept edits", "Haiku"} {

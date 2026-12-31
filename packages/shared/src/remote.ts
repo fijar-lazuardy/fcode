@@ -6,10 +6,11 @@ const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
-const APP_LINK_PROTOCOL = /^t3code(?:-[a-z]+)?:$/;
+// Older servers print t3code links.
+const APP_LINK_PROTOCOL = /^(?:fcode|t3code)(?:-[a-z]+)?:$/;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
-export const readHashParams = (url: URL): URLSearchParams =>
+const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
 
 export class RemoteBackendUrlMissingError extends Schema.TaggedError<RemoteBackendUrlMissingError>()(
@@ -76,19 +77,38 @@ export type RemotePairingTargetError = typeof RemotePairingTargetError.Type;
 const hasSupportedRemoteBackendProtocol = (url: URL): boolean =>
   SUPPORTED_REMOTE_BACKEND_PROTOCOLS.has(url.protocol);
 
+// The URL parser drops these, so they must not hide a scheme or slashes from the tests below.
+const IGNORED_BY_URL = /[\t\n\r]|^[\u0000- ]+|[\u0000- ]+$/g;
+
+/** A typed or linked server address with the scheme a URL parser needs; "" when it is empty. */
+export function withRemoteScheme(
+  address: string,
+  defaultScheme: (bareAddress: string) => "http" | "https",
+): string {
+  const bare = address.replace(IGNORED_BY_URL, "").replace(/^[/\\]+/, "");
+  if (!bare) return "";
+  return /^(?:(?:https?|wss?):|[a-z][a-z\d+.-]*:\/\/)/i.test(bare)
+    ? bare
+    : `${defaultScheme(bare)}://${bare}`;
+}
+
+const stripToOrigin = (url: URL): void => {
+  url.username = "";
+  url.password = "";
+  url.pathname = "/";
+  url.search = "";
+  url.hash = "";
+};
+
 const normalizeRemoteBaseUrl = (
   rawValue: string,
   source: RemoteBackendUrlInvalidError["source"],
 ): URL => {
-  const trimmed = rawValue.trim();
-  if (!trimmed) {
+  const normalizedInput = withRemoteScheme(rawValue, () => "https");
+  if (!normalizedInput) {
     throw new RemoteBackendUrlMissingError();
   }
 
-  const withoutLeadingSlashes = trimmed.replace(/^\/+/, "");
-  const normalizedInput = /^[a-zA-Z][a-zA-Z\d+-]*:\/\//.test(withoutLeadingSlashes)
-    ? withoutLeadingSlashes
-    : `https://${withoutLeadingSlashes}`;
   let url: URL;
   try {
     url = new URL(normalizedInput);
@@ -101,9 +121,7 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
-  url.search = "";
-  url.hash = "";
+  stripToOrigin(url);
   return url;
 };
 
@@ -114,9 +132,7 @@ const toHttpBaseUrl = (url: URL): string => {
   } else if (next.protocol === "wss:") {
     next.protocol = "https:";
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  stripToOrigin(next);
   return next.toString();
 };
 
@@ -127,9 +143,7 @@ const toWsBaseUrl = (url: URL): string => {
   } else if (next.protocol === "https:") {
     next.protocol = "wss:";
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  stripToOrigin(next);
   return next.toString();
 };
 
@@ -171,15 +185,11 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
   };
 };
 
-/** Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. */
+/** Wraps a pairing URL in the `fcode://pair` link that desktop opens and mobile scans. */
 export const buildPairingAppLink = (pairingUrl: string): string =>
-  `t3code://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
-
-/** The Go desktop client registers `fcode://`; it reads the same `pair` link. */
-export const buildDesktopPairingLink = (pairingUrl: string): string =>
   `fcode://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 
-/** Reads the pairing URL from a `t3code://pair` link on any app channel scheme. */
+/** Reads the pairing URL from a `pair` app link on any app channel scheme. */
 export const readPairingAppLink = (value: string): string | null => {
   const url = parseUrl(value);
   if (!url) return null;

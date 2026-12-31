@@ -7,6 +7,7 @@ import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -35,11 +36,42 @@ function catalogError(operation: keyof typeof CATALOG_ERROR_MESSAGES, cause: unk
 }
 
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
-const decodeConnectionCatalogDocument = Schema.decodeEffect(ConnectionCatalogDocumentJson);
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocument);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
 
+/**
+ * Catalogs saved while T3 Connect existed hold routes this app cannot use. They
+ * are dropped before decoding, so they never cost the direct connections beside them.
+ */
+function withoutRelayRoutes(document: unknown): unknown {
+  if (
+    !Predicate.isObject(document) ||
+    !Array.isArray(document.targets) ||
+    !Array.isArray(document.profiles)
+  ) {
+    return document;
+  }
+  const isRelayProfile = (profile: unknown) =>
+    Predicate.isObject(profile) && profile.authorization === "t3-connect";
+  const relayProfileIds = new Set(
+    document.profiles.filter(isRelayProfile).map((profile) => profile.connectionId),
+  );
+  const targets = document.targets.filter(
+    (target: unknown) =>
+      !Predicate.isObject(target) ||
+      (target._tag !== "RelayConnectionTarget" && !relayProfileIds.has(target.connectionId)),
+  );
+  return {
+    ...document,
+    targets,
+    profiles: document.profiles.filter((profile: unknown) => !isRelayProfile(profile)),
+  };
+}
+
 const decodeCatalog = Effect.fn("mobile.connectionStorage.decodeCatalog")(function* (raw: string) {
-  return yield* decodeConnectionCatalogDocument(raw).pipe(
+  return yield* decodeJson(raw).pipe(
+    Effect.flatMap((document) => decodeConnectionCatalogDocument(withoutRelayRoutes(document))),
     Effect.mapError((cause) => catalogError("decode", cause)),
   );
 });

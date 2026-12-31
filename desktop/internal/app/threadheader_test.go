@@ -41,8 +41,7 @@ func TestThreadHeaderFitsItsPane(t *testing.T) {
 			}})
 			h.a.loadGitStatus(h.a.env(h.a.envID), tc.root)
 			h.settle()
-			h.tt.SetSize(tc.width, 760)
-			h.settle()
+			h.resize(float32(tc.width), 760)
 			h.snapshot("header-" + tc.name)
 
 			h.inOrder(float32(tc.width), tc.title, "Git operations", "Pull requests", "Issues", "Show changes panel", "Thread actions")

@@ -3,8 +3,12 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The PR browser must list a project's pull requests from the server's
@@ -52,7 +56,7 @@ func TestPullRequestBrowserListsAndOpensDetail(t *testing.T) {
 	h.settle()
 
 	pp := h.a.getPRPanel(e, "p1")
-	if !pp.open {
+	if !pp.open.Peek() {
 		t.Fatal("PR popover did not open")
 	}
 	if got := h.b.last("pullRequests.list"); got == nil || got["state"] != "open" || got["projectId"] != "p1" {
@@ -103,7 +107,7 @@ func TestPullRequestFilterRequeries(t *testing.T) {
 	h.settle()
 
 	pp := h.a.getPRPanel(e, "p1")
-	pp.stateIdx = 3 // "merged"
+	pp.stateIdx.Set(3) // "merged"
 	pp.entries = nil
 	h.a.loadPRList(e, "p1")
 	h.settle()
@@ -197,14 +201,14 @@ func TestPullRequestCommentReviewAndActions(t *testing.T) {
 		return json.RawMessage(`{"commentCount":0,"commentsTruncated":false,"reviewThreads":[],"commits":[],"comments":[]}`), nil
 	}
 
-	pp.commentDraft = "Nice work."
+	pp.commentDraft.Set("Nice work.")
 	h.a.addPRComment(e, "p1", "Nice work.")
 	h.settle()
 	if got := h.b.last("pullRequests.comment"); got == nil || got["repository"] != "acme/app" || got["number"] != float64(42) || got["body"] != "Nice work." {
 		t.Fatalf("comment payload %v", got)
 	}
-	if pp.commentDraft != "" {
-		t.Fatalf("comment draft should clear, got %q", pp.commentDraft)
+	if pp.commentDraft.Peek() != "" {
+		t.Fatalf("comment draft should clear, got %q", pp.commentDraft.Peek())
 	}
 	if h.b.last("pullRequests.detail") == nil {
 		t.Fatal("comment should refresh the detail")
@@ -350,5 +354,75 @@ func TestPullRequestListDoesNotLoadTwice(t *testing.T) {
 	h.click("Refresh")
 	if n := count(); n != 2 {
 		t.Fatalf("%d list requests after Refresh, want 2", n)
+	}
+}
+
+// Going back from a pull request shows the list where it was left, and another
+// filter's list from its top.
+func TestPullRequestListKeepsItsPlace(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.stale = true // a second view would take the list's scroll state over
+	h.b.reply["pullRequests.list"] = func(map[string]any) (any, error) {
+		var entries []any
+		for i := range 60 {
+			entries = append(entries, map[string]any{"projectId": "p1", "repository": "acme/app", "number": i, "title": fmt.Sprint("Change ", i)})
+		}
+		return map[string]any{"entries": entries}, nil
+	}
+	h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
+	h.click("Pull requests")
+	row, ok := h.tt.Find("Change 3")
+	if !ok {
+		t.Fatalf("no row; texts %q", h.tt.Texts())
+	}
+	h.tt.Scroll(ui.Point{X: row.X + 20, Y: row.Y + 5}, 0, 800)
+	h.settle()
+	left, ok := h.tt.Find("Change 25")
+	if !ok {
+		t.Fatalf("did not scroll; texts %q", h.tt.Texts())
+	}
+	h.click("Change 25")
+	h.click("Back")
+	if back, ok := h.tt.Find("Change 25"); !ok || back != left {
+		t.Errorf("Change 25 is at %+v after Back, was at %+v", back, left)
+	}
+	h.click("Merged")
+	if top, ok := h.tt.Find("Change 0"); !ok || top.Y != row.Y-3*(row.H+2) {
+		t.Errorf("another filter starts at %+v, texts %q", top, h.tt.Texts())
+	}
+}
+
+// A refresh, as after the user's own comment, shows what changed and leaves a
+// review being written alone.
+func TestPullRequestRefreshKeepsTheReviewBeingWritten(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	listByFilter(h)
+	detail := prWritableDetail
+	h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(detail), nil }
+	h.click("Pull requests")
+	h.click("open by anyone")
+	h.click("Add a review")
+	h.click("Leave a review comment (optional)…")
+	h.tt.Type("Looks ")
+	h.settle()
+
+	detail = strings.NewReplacer("Add dark mode", "Add night mode", `"checks":[]`,
+		`"checks":[{"name":"build","status":"failure"},{"name":"build","status":"success"},{"name":"lint","placeholder":true}]`).Replace(detail)
+	e := h.a.env(h.a.envID)
+	h.a.refreshPRDetail(e, "p1")
+	h.settle()
+	h.tt.Type("good")
+	h.settle()
+	if got := h.a.getPRPanel(e, "p1").reviewBody.Peek(); got != "Looks good" {
+		t.Errorf("the review reads %q", got)
+	}
+	builds := 0
+	for _, text := range h.tt.Texts() {
+		if text == "build" {
+			builds++
+		}
+	}
+	if builds != 2 || h.tt.HasText("lint") || !h.tt.HasText("#42  Add night mode") {
+		t.Errorf("want both build checks and the new title in %q", h.tt.Texts())
 	}
 }

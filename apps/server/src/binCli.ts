@@ -13,6 +13,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
 import { authCommand } from "./cli/auth.ts";
 import { environmentCommand } from "./cli/environment.ts";
+import { notificationsCommand } from "./cli/notifications.ts";
 import { appCommand } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
 import { pairCommand } from "./cli/pair.ts";
@@ -27,6 +28,7 @@ import { installCommand } from "./cli/install.ts";
 import { uninstallCommand } from "./cli/uninstall.ts";
 import { speechWorkerCommand } from "./cli/speechWorker.ts";
 import { claudeHistoryCommand } from "./cli/claudeHistory.ts";
+import { serviceCommand } from "./cli/service.ts";
 import { sshHelperCommand } from "./cli/sshHelper.ts";
 import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
@@ -52,12 +54,14 @@ export const makeCli = () =>
       appCommand,
       pairCommand,
       authCommand,
+      notificationsCommand,
       environmentCommand,
       browserCommand,
       projectCommand,
       threadCommand,
       feedbackCommand,
       workflowCommand,
+      serviceCommand,
       installCommand,
       uninstallCommand,
       claudeHistoryCommand,

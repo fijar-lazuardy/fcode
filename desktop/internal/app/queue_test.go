@@ -3,6 +3,7 @@ package app
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -67,9 +68,9 @@ func TestQueueShowsDeliveryOrderAndSendsCommands(t *testing.T) {
 		t.Fatal("Resume shown for a queue that is not held")
 	}
 	h.snapshot("queue")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 
 	h.click("Move up message 3")
@@ -124,9 +125,9 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 		t.Fatal("the composer still acts as if a turn runs")
 	}
 	h.snapshot("queue-held")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-held-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 
 	h.click("Send now: message 2")
@@ -169,9 +170,9 @@ func TestEditKeepsAttachmentsByLeavingThemOut(t *testing.T) {
 	h := openThread(t, queueSnap(activeRun, queuedRun("qb", 1, false)))
 	h.startEdit("Shorter changelog")
 	h.snapshot("queue-edit")
-	h.tt.SetSize(480, 760)
+	h.resize(480, 760)
 	h.snapshot("queue-edit-narrow")
-	h.tt.SetSize(1100, 760)
+	h.resize(1100, 760)
 	h.settle()
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
@@ -181,8 +182,23 @@ func TestEditKeepsAttachmentsByLeavingThemOut(t *testing.T) {
 	}
 	h.tt.Type("next") // the keyboard goes back to the composer
 	h.settle()
-	if got := h.a.drafts[envID+"/t1"]; got != "next" {
+	if got := h.a.draftText(envID + "/t1"); got != "next" {
 		t.Fatalf("draft %q after the save", got)
+	}
+}
+
+// The server takes such an edit, and the turn then fails.
+func TestTooLongEditIsNotSaved(t *testing.T) {
+	h := openThread(t, queueSnap(activeRun, queuedRun("qb", 1, false)))
+	h.stale = true // a view made anew is not scrolled
+	h.startEdit("x")
+	h.a.queueEdits[draftKeyT1].text.Set(strings.Repeat("abcd ", maxMessageChars/5) + "e")
+	h.settle()
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	h.shows("This message is 1 character over the limit")
+	if h.b.last("dispatch") != nil || h.a.queueEdits[draftKeyT1] == nil {
+		t.Fatal("the edit was saved")
 	}
 }
 
@@ -207,19 +223,24 @@ func TestRunStartingDuringAnEditMovesTheTextToTheComposer(t *testing.T) {
 	h.settle()
 	h.startEdit("Run only the unit tests")
 	h.thread("t1", queueSnap(started))
-	if got := h.a.drafts[envID+"/t1"]; got != "my draft\n\nRun only the unit tests" {
+	if got := h.a.draftText(envID + "/t1"); got != "my draft\n\nRun only the unit tests" {
 		t.Fatalf("draft %q", got)
 	}
 	if !h.tt.HasText("left the queue before your edit was saved") {
 		t.Fatalf("not told: %q", h.tt.Texts())
 	}
 	h.snapshot("queue-edit-rescued")
+	h.tt.Type("!")
+	h.settle()
+	if got := h.a.draftText(envID + "/t1"); got != "my draft\n\nRun only the unit tests!" {
+		t.Fatalf("writing on gives %q", got)
+	}
 
 	// Opening the editor without typing leaves nothing to keep.
 	h = openThread(t, queueSnap(activeRun, queuedRun("qa", 1, false)))
 	h.click("Edit message 1")
 	h.thread("t1", queueSnap(started))
-	if got := h.a.drafts[envID+"/t1"]; got != "" || h.tt.HasText("left the queue") {
+	if got := h.a.draftText(envID + "/t1"); got != "" || h.tt.HasText("left the queue") {
 		t.Fatalf("draft %q, texts %q", got, h.tt.Texts())
 	}
 }
@@ -235,11 +256,11 @@ func TestRefusedEditIsNotLost(t *testing.T) {
 		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "Run qa is not queued."}
 	}
 	h.click("Save")
-	if !h.tt.HasText("Not saved: Run qa is not queued.") || h.a.queueEdits[envID+"/t1"].text != "Run only the unit tests" {
+	if !h.tt.HasText("Not saved: Run qa is not queued.") || h.a.queueEdits[envID+"/t1"].text.Peek() != "Run only the unit tests" {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.thread("t1", queueSnap(started))
-	if got := h.a.drafts[envID+"/t1"]; got != "Run only the unit tests" {
+	if got := h.a.draftText(envID + "/t1"); got != "Run only the unit tests" {
 		t.Fatalf("draft %q", got)
 	}
 }
@@ -260,14 +281,14 @@ func TestSaveInFlightDecidesTheRace(t *testing.T) {
 		t.Fatal("no reply pending")
 	}
 	h.thread("t1", queueSnap(started))
-	if got := h.a.drafts[envID+"/t1"]; got != "" {
+	if got := h.a.draftText(envID + "/t1"); got != "" {
 		t.Fatalf("took the text back before the reply: %q", got)
 	}
 	for _, fn := range reply {
 		fn()
 	}
 	h.settle()
-	if got := h.a.drafts[envID+"/t1"]; got != "" || h.a.queueEdits[envID+"/t1"] != nil {
+	if got := h.a.draftText(envID + "/t1"); got != "" || h.a.queueEdits[envID+"/t1"] != nil {
 		t.Fatalf("draft %q after a save that worked", got)
 	}
 }

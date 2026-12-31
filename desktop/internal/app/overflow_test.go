@@ -92,7 +92,8 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		}, [][]string{{longFile, "+21", "-12", "Comment on " + longFile}}},
 		{"diff", func(t *testing.T) *harness {
 			h, gp := panel(t)
-			gp.source, gp.sourceIdx, gp.selectedFile = "thread", 1, longPath
+			gp.source, gp.selectedFile = "thread", longPath
+			gp.sourceIdx.Set(1)
 			gp.turnDiffText = fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1 +1 @@\n-old\n+new\n", longPath)
 			h.a.parseThreadDiffFiles(gp)
 			return h
@@ -129,7 +130,8 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		{"check", func(t *testing.T) *harness {
 			h := thread(t)
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
-			pp.open, pp.selected = true, &prListEntry{ProjectID: "p1", Number: 1}
+			pp.open.Set(true)
+			pp.selected = &prListEntry{ProjectID: "p1", Number: 1}
 			pp.detail = &prDetail{Number: 1, Title: "x", State: "open", HeadBranch: longFile, BaseBranch: "main",
 				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
 			pp.activity = &prActivity{Comments: []prComment{{ID: "c", Body: "Rename this", Path: ptr(longPath), Kind: "review-comment"}}}
@@ -150,12 +152,11 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 			for _, line := range tc.lines {
 				edge := float32(1100)
 				if tc.name == "project" {
-					edge = h.a.sidebarWidth
+					edge = h.a.sidebarWidth.Peek()
 				}
 				h.inOrder(edge, line...)
 			}
-			h.tt.SetSize(480, 760)
-			h.settle()
+			h.resize(480, 760)
 			h.snapshot("long-" + tc.name + "-narrow")
 		})
 	}
@@ -200,7 +201,8 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 		if !h.blank(ui.Rect{X: row.X + row.W - 9, Y: row.Y + 4, W: 8, H: row.H - 8}) {
 			t.Errorf("%s: the title is drawn into its row's padding", panel)
 		}
-		h.a.getPRPanel(e, "p1").open, h.a.getIssuePanel(e, "p1").open = false, false
+		h.a.getPRPanel(e, "p1").open.Set(false)
+		h.a.getIssuePanel(e, "p1").open.Set(false)
 		h.settle()
 	}
 
@@ -222,8 +224,7 @@ func TestMentionMenuShowsWhereLongNamesAreCut(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			menu := func(path string) []byte {
 				h := mentionThread(t, []map[string]any{{"path": path, "kind": "file"}})
-				h.tt.SetSize(width, 760)
-				h.settle()
+				h.resize(float32(width), 760)
 				h.click("Message")
 				h.tt.Type("@a")
 				h.settle()
@@ -249,7 +250,6 @@ func TestMentionMenuShowsWhereLongNamesAreCut(t *testing.T) {
 	h.tt.Type("@a")
 	h.settle()
 	h.snapshot("mention-long")
-	h.tt.SetSize(480, 760)
-	h.settle()
+	h.resize(480, 760)
 	h.snapshot("mention-long-narrow")
 }
