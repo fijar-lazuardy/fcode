@@ -574,7 +574,10 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 		fill(ui.Column()).Style(s.Padding(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Image(func() ui.ImageSource { return p.Get().image }).Label("Preview of "+filepath.Base(path)).
 				Style(s.Width(s.Fill), s.Height(s.Fill), s.Shrink(1), s.MinHeight(0),
-					s.MaxWidth(func() s.Length { return s.Length(p.Get().w) }), s.MaxHeight(func() s.Length { return s.Length(p.Get().h) }))
+					s.MaxWidth(func() s.Length { return s.Length(p.Get().w) }), s.MaxHeight(func() s.Length { return s.Length(p.Get().h) })).
+				ContextMenu(func(m *ui.Menu) {
+					a.pictureMenu(m, pictureFile{filepath.Base(path), func(ctx context.Context) ([]byte, error) { return a.fetchAsset(ctx, e, src.resource()) }})
+				})
 		})
 	case showsMarkdown:
 		fill(ui.ScrollView()).TrackScroll(gp.previewScroll).Children(func() {

@@ -51,6 +51,9 @@ type Options struct {
 	SetTitle func(title string)
 	// PickFiles asks for files to attach. It is called off the main thread.
 	PickFiles func() ([]string, error)
+	// SaveFile asks where to save a file of that name, returning "" if the user
+	// cancels. It is called off the main thread.
+	SaveFile func(name string) (string, error)
 	// Pair, revoke and backends default to the real network; tests replace them.
 	Pair        func(ctx context.Context, t auth.Target) (auth.Credential, error)
 	revoke      func(ctx context.Context, c auth.Credential, sessionID string) error

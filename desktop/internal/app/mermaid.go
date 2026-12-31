@@ -159,14 +159,16 @@ func (a *App) diagramImage(d diagram) {
 	c := ui.Current()
 	w, h := d.svg.Size()
 	shownW, _ := fitWithin(w, h, w, maxDiagramHeight)
+	ref := func() imageRef {
+		return imageRef{env: a.envID, name: "Diagram", diagram: d, dark: c.Theme().Dark}
+	}
 	ui.Row().Style(s.Justify(s.Center), s.Padding(4, 12, 12)).Children(func() {
 		ui.ButtonBase().Label("Open diagram").Style(s.Width(shownW), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer)).
 			Children(func() {
 				ui.Image(d.svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/h))
 			}).
-			OnClick(a.do(func() {
-				a.viewing.Set(imageRef{env: a.envID, name: "Diagram", diagram: d, dark: c.Theme().Dark})
-			}))
+			OnClick(a.do(func() { a.viewing.Set(ref()) })).
+			ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(nil, ref())) })
 	})
 }
 

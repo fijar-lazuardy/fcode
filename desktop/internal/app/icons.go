@@ -67,6 +67,7 @@ var (
 	iconSkip           = mustIcon("skip-forward")
 	iconUpload         = mustIcon("upload")
 	iconDownload       = mustIcon("download")
+	iconCopy           = mustIcon("copy")
 	iconFileDiff       = mustIcon("file-diff")
 	iconMessageCircle  = mustIcon("message-circle")
 	iconRefresh        = mustIcon("refresh-cw")

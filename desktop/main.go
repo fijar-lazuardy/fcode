@@ -54,6 +54,12 @@ func main() {
 				Multiple: true,
 			})
 		},
+		SaveFile: func(name string) (string, error) {
+			if dir, err := mygo.App.Path(mygo.PathDownloads); err == nil {
+				name = filepath.Join(dir, name)
+			}
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: "Save image", DefaultPath: name})
+		},
 	})
 	present := func() {
 		if win == nil || win.IsDestroyed() {

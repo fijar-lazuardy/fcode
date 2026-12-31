@@ -220,6 +220,8 @@ Removing a project deletes its threads for good, archived ones included, but not
 
 Pictures you sent, and those an agent shows from files on the server, open in a viewer when you click them. Scroll to zoom, drag to move, double-click for full size, and press 0 to see all of it again. A picture on the web shows as a button that opens it in your browser, so reading a thread never contacts other sites.
 
+Right-click a picture or a diagram to copy it or save it on this computer; the viewer has buttons for both.
+
 ## Diagrams
 
 A Mermaid code block, in a reply, a plan or a Markdown file, shows as its diagram once it is written to the end: flowcharts, sequence, state, class, entity and Gantt diagrams, pie charts and the other kinds of Mermaid 12. Click it to open it large, with the same zoom as a picture. **Show code** switches to its text, and **Copy** copies that. While the find bar has a match in a diagram, its code shows instead.

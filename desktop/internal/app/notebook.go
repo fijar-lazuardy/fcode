@@ -272,7 +272,11 @@ func (a *App) notebookImage(r notebookRow) {
 	})
 	ui.Column().Role(ui.RoleImage).Label("Output image").Style(s.Width(s.Fill), s.MaxWidth(r.w), s.AspectRatio(r.w/r.h)).Children(func() {
 		ui.Show(func() bool { return src.Get() != nil }, func() {
-			ui.Image(src).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)) // not its own height, which a narrow row has no room for
+			// Not its own height, which a narrow row has no room for
+			ui.Image(src).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).
+				ContextMenu(func(m *ui.Menu) {
+					a.pictureMenu(m, pictureFile{"output", func(context.Context) ([]byte, error) { return r.data, nil }})
+				})
 		})
 	})
 }

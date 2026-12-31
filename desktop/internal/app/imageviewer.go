@@ -180,7 +180,8 @@ func (a *App) picture(e *Env, r imageRef) {
 			Children(func() {
 				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(10), s.Overflow(s.Clip))
 			}).
-			OnClick(a.do(func() { a.viewing.Set(r) }))
+			OnClick(a.do(func() { a.viewing.Set(r) })).
+			ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
 	}, func() {
 		ui.Row().Style(s.Width(200), s.Height(120), s.Radius(10), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 			ui.Show(func() bool { return st().err != nil }, func() {
@@ -319,7 +320,7 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 		x, y := middle(ev.X, ev.Y)
 		zoom(float32(math.Exp(float64(-ev.DY)/240)), x, y)
 		return true
-	})
+	}).ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
 	stage.Children(func() {
 		ui.Show(func() bool { return shown.Get().src != nil }, func() {
 			box := func(of func(v view, st imageState, w, h float32) float32) func() float32 {
@@ -351,6 +352,8 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
 			}).OnClick(whole)
 		textIconButton("+", "Zoom in", in)
+		iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+		iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
 		iconButton(iconX, "Close").OnClick(closeIt)
 	})
 }
