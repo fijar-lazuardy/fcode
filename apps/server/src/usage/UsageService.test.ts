@@ -22,6 +22,7 @@ import {
   type UsageSource,
   type UsageSummary,
   type UsageSummaryInput,
+  type UsageThreadTotals,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
@@ -52,6 +53,7 @@ import * as AntigravityUsage from "../provider/Drivers/AntigravityUsage.ts";
 import * as ProviderHostLive from "../provider/ProviderHostLive.ts";
 import { totalTokens, type UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as UsageService from "./UsageService.ts";
+import * as UsageThreadOwners from "./UsageThreadOwners.ts";
 import { DESKTOP_HOST_SCOPE_ENV, physicalSourceIdOf } from "./usageTranscriptReader.ts";
 import * as MuseSdk from "../../../../packages/provider-muse/src/server/sdk.ts";
 import { MuseUsageHome } from "@t3tools/provider-muse/server";
@@ -201,7 +203,11 @@ const layerService = (input: {
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
-    Layer.provideMerge(CodexUsageHistory.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Layer.provideMerge(
+      Layer.mergeAll(CodexUsageHistory.layer, UsageThreadOwners.layer).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(
       Layer.mock(ServerSecretStore.ServerSecretStore)({
@@ -4406,5 +4412,328 @@ describe("UsageService", () => {
         `interruption left the next matching request pending at scheduler check ${orphanedAt}`,
       );
     }),
+  );
+});
+
+const seedThread = (input: {
+  readonly id: string;
+  readonly createdAt?: string;
+  readonly parent?: string;
+  readonly relationship?: "fork" | "subagent";
+  readonly sideChat?: boolean;
+  readonly deleted?: boolean;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const createdAt = input.createdAt ?? "2026-07-01T00:00:00.000Z";
+    const lineage = {
+      parentThreadId: input.parent ?? null,
+      relationshipToParent: input.relationship ?? null,
+      rootThreadId: input.parent ?? input.id,
+      ...(input.sideChat ? { sideChat: true } : {}),
+    };
+    yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+      thread_id: input.id,
+      project_id: "project-1",
+      title: input.id,
+      default_provider: "claudeAgent",
+      runtime_mode: "full-access",
+      interaction_mode: "default",
+      created_at: createdAt,
+      updated_at: createdAt,
+      deleted_at: input.deleted ? createdAt : null,
+      payload_json: encodeUnknownJsonString({ lineage }),
+    })}`;
+  });
+
+const seedProviderThread = (input: {
+  readonly id: string;
+  readonly threadId: string | null;
+  readonly nativeId: string;
+  readonly driver?: string;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
+      provider_thread_id: input.id,
+      thread_id: input.threadId,
+      provider: input.driver ?? "claudeAgent",
+      driver: input.driver ?? "claudeAgent",
+      provider_instance_id: input.driver ?? "claudeAgent",
+      status: "idle",
+      updated_at: "2026-07-01T00:00:00.000Z",
+      payload_json: encodeUnknownJsonString({ nativeThreadRef: { nativeId: input.nativeId } }),
+    })}`;
+  });
+
+const seedAttempt = (input: {
+  readonly id: string;
+  readonly threadId: string;
+  readonly providerThreadId: string;
+  readonly nativeThreadId: string;
+  readonly requestedAt: string;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+      run_id: input.id,
+      thread_id: input.threadId,
+      ordinal: 1,
+      provider: "claudeAgent",
+      provider_thread_id: input.providerThreadId,
+      status: "completed",
+      requested_at: input.requestedAt,
+      payload_json: "{}",
+    })}`;
+    yield* sql`INSERT INTO orchestration_v2_projection_run_attempts ${sql.insert({
+      attempt_id: input.id,
+      thread_id: input.threadId,
+      run_id: input.id,
+      attempt_ordinal: 1,
+      root_node_id: input.id,
+      provider: "claudeAgent",
+      provider_thread_id: input.providerThreadId,
+      status: "completed",
+      payload_json: encodeUnknownJsonString({ nativeThreadId: input.nativeThreadId }),
+    })}`;
+  });
+
+/** One Claude reply; `outputTokens` tells the rows apart. */
+function claudeReply(
+  sessionId: string,
+  outputTokens: number,
+  options: { readonly id?: string; readonly time?: string } = {},
+): string {
+  const id = options.id ?? `${sessionId}-${outputTokens}`;
+  return `${encodeUnknownJsonString({
+    type: "assistant",
+    timestamp: options.time ?? "2026-08-01T10:00:00Z",
+    requestId: `req_${id}`,
+    sessionId,
+    message: {
+      id: `msg_${id}`,
+      model: "claude-fable-5",
+      usage: { input_tokens: 0, output_tokens: outputTokens },
+    },
+  })}\n`;
+}
+
+/** Output tokens by thread; rows outside fcode are under "". */
+function tokensByThread(summary: { readonly threads?: readonly UsageThreadTotals[] | undefined }) {
+  const tokens: Record<string, number> = {};
+  for (const row of summary.threads ?? []) {
+    const id = row.threadId ?? "";
+    tokens[id] = (tokens[id] ?? 0) + row.totalTokens;
+  }
+  return tokens;
+}
+
+const BREAKDOWN: UsageSummaryInput = { ...WINDOW, threadBreakdown: true };
+
+describe("usage by thread", () => {
+  it.live("credits each session to its listed thread and adds up to the buckets", () =>
+    Effect.gen(function* () {
+      const { transcript, home, settings } = yield* setup;
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(
+          transcript,
+          claudeReply("outside", 1) +
+            claudeReply("current", 2) +
+            claudeReply("rolled-back", 4) +
+            claudeReply("native-subagent", 8) +
+            claudeReply("delegated", 16) +
+            claudeReply("side-chat", 32) +
+            claudeReply("fork", 64) +
+            claudeReply("deleted", 128) +
+            claudeReply("claimed-twice", 256) +
+            claudeReply("imported", 512, { time: "2026-08-01T08:00:00Z" }) +
+            claudeReply("imported", 1024, { time: "2026-08-01T11:00:00Z" }) +
+            claudeReply("imported-unused", 2048) +
+            claudeReply("", 4096),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* seedThread({ id: "main" });
+        yield* seedProviderThread({ id: "pt-main", threadId: "main", nativeId: "current" });
+        yield* seedAttempt({
+          id: "attempt-main",
+          threadId: "main",
+          providerThreadId: "pt-main",
+          nativeThreadId: "rolled-back",
+          requestedAt: "2026-08-01T09:00:00.000Z",
+        });
+        // A provider's own subagent has no thread on its provider thread.
+        yield* seedThread({ id: "native", parent: "main", relationship: "subagent" });
+        yield* seedProviderThread({ id: "pt-native", threadId: null, nativeId: "native-subagent" });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+          subagent_id: "subagent-1",
+          thread_id: "main",
+          parent_node_id: "node-1",
+          provider: "claudeAgent",
+          provider_thread_id: "pt-native",
+          child_thread_id: "native",
+          origin: "provider",
+          status: "completed",
+          updated_at: "2026-07-01T00:00:00.000Z",
+          payload_json: "{}",
+        })}`;
+        yield* seedThread({ id: "task", parent: "native", relationship: "subagent" });
+        yield* seedProviderThread({ id: "pt-task", threadId: "task", nativeId: "delegated" });
+        yield* seedThread({ id: "aside", parent: "main", relationship: "fork", sideChat: true });
+        yield* seedProviderThread({ id: "pt-aside", threadId: "aside", nativeId: "side-chat" });
+        yield* seedThread({ id: "forked", parent: "main", relationship: "fork" });
+        yield* seedProviderThread({ id: "pt-fork", threadId: "forked", nativeId: "fork" });
+        yield* seedThread({ id: "gone", deleted: true });
+        yield* seedProviderThread({ id: "pt-gone", threadId: "gone", nativeId: "deleted" });
+        yield* seedThread({ id: "later", createdAt: "2026-07-03T00:00:00.000Z" });
+        yield* seedThread({ id: "earlier", createdAt: "2026-07-02T00:00:00.000Z" });
+        yield* seedProviderThread({ id: "pt-later", threadId: "later", nativeId: "claimed-twice" });
+        yield* seedProviderThread({
+          id: "pt-earlier",
+          threadId: "earlier",
+          nativeId: "claimed-twice",
+        });
+        yield* seedThread({ id: "import:claude:imported" });
+        yield* seedProviderThread({
+          id: "pt-imported",
+          threadId: "import:claude:imported",
+          nativeId: "imported",
+        });
+        yield* seedAttempt({
+          id: "attempt-imported",
+          threadId: "import:claude:imported",
+          providerThreadId: "pt-imported",
+          nativeThreadId: "imported",
+          requestedAt: "2026-08-01T10:30:00.000Z",
+        });
+        yield* seedThread({ id: "import:claude:unused" });
+        yield* seedProviderThread({
+          id: "pt-unused",
+          threadId: "import:claude:unused",
+          nativeId: "imported-unused",
+        });
+        // An empty native id must not take the records that have no session.
+        yield* seedProviderThread({ id: "pt-empty", threadId: "main", nativeId: "" });
+
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(BREAKDOWN);
+
+        assert.deepStrictEqual(tokensByThread(summary), {
+          "": 1 + 512 + 2048 + 4096,
+          main: 2 + 4 + 8 + 16 + 32,
+          forked: 64,
+          gone: 128,
+          earlier: 256,
+          "import:claude:imported": 1024,
+        });
+        const rows = summary.threads ?? [];
+        assert.deepStrictEqual(
+          rows.filter((row) => row.deleted).map((row) => String(row.threadId)),
+          ["gone"],
+        );
+        assert.isTrue(rows.every((row) => row.sourcePath === summary.buckets[0]?.sourcePath));
+        assert.strictEqual(rows.find((row) => row.threadId === "main")?.sessions, 5);
+        const sum = <A>(items: readonly A[], value: (item: A) => number) =>
+          items.reduce((total, item) => total + value(item), 0);
+        assert.strictEqual(
+          sum(rows, (row) => row.records),
+          sum(summary.buckets, (bucket) => bucket.records),
+        );
+        assert.strictEqual(
+          sum(rows, (row) => row.totalTokens),
+          sum(summary.buckets, (bucket) => bucket.totals.outputTokens),
+        );
+        assert.closeTo(
+          sum(rows, (row) => row.costUsd),
+          sum(summary.buckets, (bucket) => bucket.costUsd),
+          1e-12,
+        );
+        assert.isAbove(
+          sum(rows, (row) => row.costUsd),
+          0,
+        );
+
+        // The last scan answers at once, with the same rows.
+        const saved = yield* service.readSummary({ ...BREAKDOWN, provisional: true });
+        assert.isTrue(saved.sources.some((source) => source.refreshing === true));
+        assert.deepStrictEqual(saved.threads, summary.threads);
+      }).pipe(
+        Effect.provide(
+          layerService({ prefix: "threads", home, settings, ratesDocument: COPY_RATES }),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("finds a Pi session by the id in its session file name", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      const directory = NodePath.join(home, "pi", "sessions", "project");
+      const file = NodePath.join(directory, "2026-08-01T10-00-00-000Z_pi-session.jsonl");
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(directory, { recursive: true });
+        await NodeFSP.writeFile(
+          file,
+          [
+            { type: "session", id: "pi-session" },
+            {
+              type: "usage",
+              id: "entry-1",
+              timestamp: "2026-08-01T10:00:00Z",
+              provider: "anthropic",
+              model: "claude-fable-5",
+              usage: { output: 7 },
+            },
+          ]
+            .map((line) => `${encodeUnknownJsonString(line)}\n`)
+            .join(""),
+        );
+      });
+
+      yield* Effect.gen(function* () {
+        yield* seedThread({ id: "pi-thread" });
+        yield* seedProviderThread({
+          id: "pt-pi",
+          threadId: "pi-thread",
+          nativeId: file,
+          driver: "pi",
+        });
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(BREAKDOWN);
+        assert.deepStrictEqual(tokensByThread(summary), { "pi-thread": 7 });
+      }).pipe(Effect.provide(layerService({ prefix: "pi-threads", home, settings })));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("looks threads up only when asked, and returns usage when the lookup fails", () =>
+    Effect.gen(function* () {
+      const { transcript, home, settings } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeReply("session-1", 5)));
+
+      yield* Effect.gen(function* () {
+        let loads = 0;
+        const service = yield* UsageService.make.pipe(
+          Effect.provideService(UsageThreadOwners.UsageThreadOwners, {
+            load: Effect.suspend(() => {
+              loads += 1;
+              return Effect.fail(
+                new UsageThreadOwners.UsageThreadOwnersReadError({ cause: "locked" }),
+              );
+            }),
+          }),
+        );
+
+        const plain = yield* service.readSummary(WINDOW);
+        assert.strictEqual(loads, 0);
+        assert.notProperty(plain, "threads");
+
+        const failed = yield* service.readSummary(BREAKDOWN);
+        assert.strictEqual(loads, 1);
+        assert.notProperty(failed, "threads");
+        assert.strictEqual(totalOutputTokens(failed), 5);
+      }).pipe(Effect.provide(layerService({ prefix: "lookup", home, settings })));
+    }).pipe(Effect.scoped),
   );
 });
