@@ -1,6 +1,6 @@
 # Prompt links
 
-A prompt link opens fcode with a prompt ready to send. Use one to share a prompt on social
+A prompt link opens Lokal with a prompt ready to send. Use one to share a prompt on social
 media, or to put a one-click fix in a pull request comment.
 
 A link never runs anything. It opens a draft. You read the prompt, then press Send. A link cannot
@@ -15,10 +15,12 @@ and the model you picked. Sent messages have a **Copy prompt link** button too.
 You can also write a link by hand:
 
 ```
-fcode://new?prompt=Rate%20my%20swearing
-fcode://new?prompt=Fix%20the%20build&repo=owner/name&provider=codex&model=gpt-5.5
-fcode://new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
+lokal://new?prompt=Rate%20my%20swearing
+lokal://new?prompt=Fix%20the%20build&repo=owner/name&provider=codex&model=gpt-5.5
+lokal://new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 ```
+
+Older `fcode://` links continue to open too.
 
 | Parameter  | Meaning                                                                       |
 | ---------- | ----------------------------------------------------------------------------- |
@@ -32,30 +34,30 @@ Encode the prompt for a URL. In JavaScript, use `encodeURIComponent`.
 
 ## Open a link
 
-The link opens in the fcode app on this device.
+The link opens in the Lokal app on this device.
 
 - **No `repo`**: the draft opens without a project, on the machine you used last.
 - **`repo`**: the draft opens in your most recently used project for that repository. A fork
   counts only for its own owner. When you do not have the repository, choose **Clone** or **Use
   without project**.
 - **`provider` and `model`**: used when you have that provider set up. Otherwise your default
-  model is used, and fcode tells you.
+  model is used, and Lokal tells you.
 - **`pr`**: opens the thread linked to that pull request on any connected machine, with the prompt
   in its composer. When no thread is linked, the draft goes on the pull request branch in a new
-  worktree. fcode checks the code out only after you confirm, because the checkout runs your
+  worktree. Lokal checks the code out only after you confirm, because the checkout runs your
   setup script on it.
 
-A thread link with a prompt, such as `fcode://threads/<environment>/<thread>?prompt=…`,
-puts the prompt in that thread's composer. If you already typed a draft there, fcode asks
+A thread link with a prompt, such as `lokal://threads/<environment>/<thread>?prompt=…`,
+puts the prompt in that thread's composer. If you already typed a draft there, Lokal asks
 before it replaces it.
 
-fcode removes characters you cannot see, such as zero-width and hidden tag characters, because
-they can hide instructions for the agent. When a prompt had them, fcode warns you that it may be
+Lokal removes characters you cannot see, such as zero-width and hidden tag characters, because
+they can hide instructions for the agent. When a prompt had them, Lokal warns you that it may be
 malicious.
 
 ## Share a thread
 
-**Copy thread** copies a link such as `fcode://threads/<environment>/<thread>`. Paste it in your
-notes or in a message. On a desktop or phone with fcode installed, it opens the thread in the app.
+**Copy thread** copies a link such as `lokal://threads/<environment>/<thread>`. Paste it in your
+notes or in a message. On a desktop or phone with Lokal installed, it opens the thread in the app.
 Only a device paired with the machine that runs the thread can see it; a phone that isn't paired
 with it says so and stays where you were. A thread link in a message opens the thread in the app.

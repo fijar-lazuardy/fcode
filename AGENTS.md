@@ -1,32 +1,40 @@
-# fcode
+# Lokal
 
-fcode is an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc. It is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves desktop and mobile clients.
+Lokal is an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc. It is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves desktop and mobile clients.
 
-Use the name fcode and its own icons. Name T3 Code only to say where fcode comes from; see [TRADEMARK.md](TRADEMARK.md).
+Use the name Lokal and its own icons. Name T3 Code only to say where Lokal comes from; see [TRADEMARK.md](TRADEMARK.md).
+
+## Naming
+
+| Kind                     | Name                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Brand, commands, paths   | `Lokal` in sentences, `lokal` for commands/links/folders/logo, `LOKAL_*` env vars, `dev.lazu.lokal.mobile` |
+| Upstream T3 (kept as is) | `@t3tools/*`, `T3CODE_*`, `t3_*` tools, `t3-code` MCP server key, `.t3/`, `t3code://`, `/.well-known/t3`   |
+| Legacy `fcode` accepted  | `~/.fcode` fallback & migration, `fcode` command alias, `fcode.service` takeover, `fcode://` links         |
 
 ## What must stay true
 
-These come from T3 Code, and fcode keeps them.
+These come from T3 Code, and Lokal keeps them.
 
 ### 1. Open at the core
 
-fcode is open source under the MIT license. The license covers source code only, not the trademarks or branding of T3 Tools.
+Lokal is open source under the MIT license. The license covers source code only, not the trademarks or branding of T3 Tools.
 
 ### 2. Performance without compromise
 
-Lots of apps have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of fcode. We regularly audit for performance regressions, often caused by sending too much data over websockets, css animations causing gpu spikes, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
+Lots of apps have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of Lokal. We regularly audit for performance regressions, often caused by sending too much data over websockets, css animations causing gpu spikes, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
 
 ### 3. Remote ready
 
-The architecture of fcode's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network or over Tailscale, we need to make sure new features are properly supported.
+The architecture of Lokal's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network or over Tailscale, we need to make sure new features are properly supported.
 
 ### 4. Multi-surface
 
-fcode has 2 key app surfaces: **desktop** and **mobile**. Both are clients of an fcode server.
+Lokal has 2 key app surfaces: **desktop** and **mobile**. Both are clients of a Lokal server.
 
 **Desktop** is a native app that connects to a local or remote server.
 
-**Mobile** is a React Native app for both iOS and Android. The mobile app allows for connecting to any fcode server to control work remotely.
+**Mobile** is a React Native app for both iOS and Android. The mobile app allows for connecting to any Lokal server to control work remotely.
 
 ## A note from Theo, T3 Code's author
 
@@ -36,17 +44,17 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-Of note: Most fcode contributions will come from fcode itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the fcode instance that the contributor is using.
+Of note: Most Lokal contributions will come from Lokal itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the Lokal instance that the contributor is using.
 
 ## Terminology
 
-- **you** = the agent reading this file. **we / us / maintainers** = the people building fcode. **user** = person driving coding agents in fcode. **agent** = coding agent running inside fcode.
+- **you** = the agent reading this file. **we / us / maintainers** = the people building Lokal. **user** = person driving coding agents in Lokal. **agent** = coding agent running inside Lokal.
 - Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
 
 ## The two ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Writing to the live install.** `~/.fcode/userdata` is the developer's real fcode database, in use while you work (so is `~/.t3/userdata` if T3 Code is installed). Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
+2. **Writing to the live install.** `~/.lokal/userdata` is the developer's real Lokal database, in use while you work (`~/.fcode/userdata` is the older location, and `~/.t3/userdata` is T3 Code's if installed). Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
 
 ## Hit every surface
 
@@ -80,7 +88,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Evals
 
-`evals/` checks how real models behave with fcode's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
+`evals/` checks how real models behave with Lokal's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
 
 ## Pull requests
 

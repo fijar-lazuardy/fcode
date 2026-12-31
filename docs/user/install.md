@@ -1,18 +1,18 @@
-# Install fcode
+# Install Lokal
 
-fcode runs coding agents on one machine, the server, and lets you control them from its
-desktop or Android app. Downloads come from
-[fcode's GitHub releases](https://github.com/fijar-lazuardy/fcode/releases).
+Lokal runs coding agents on one machine, the server, and lets you control them from its
+desktop or Android app. Downloads will come from
+[Lokal's GitHub releases](https://github.com/fijar-lazuardy/lokal/releases) once published.
 
-fcode is an unofficial fork of T3 Code. The installers, packages and store apps published for T3
-Code install T3 Code, not fcode.
+Lokal is an unofficial fork of T3 Code. The installers, packages and store apps published for T3
+Code install T3 Code, not Lokal.
 
 ## Server
 
-On Linux (x64 or ARM64) with systemd:
+On Linux (x64 or ARM64) with systemd (once a release is published):
 
 ```sh
-curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash
 ```
 
 [The README](../../README.md#install-the-server) covers the address it listens on, changing it,
@@ -20,10 +20,10 @@ updating, uninstalling and building from source.
 
 ## Desktop app
 
-On Linux:
+On Linux (once a release is published):
 
 ```sh
-curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash -s -- desktop
+curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
 ```
 
 The releases page also has `.deb`, `.rpm` and `.tar.gz` packages and the macOS app. See the
@@ -34,7 +34,7 @@ first time.
 
 Build the Android app with `scripts/build-apk.sh`; see the
 [mobile README](../../apps/mobile/README.md). The phone connects to a server on another machine:
-run `fcode pair` there and open the link it prints.
+run `lokal pair` there and open the link it prints.
 
 ## Providers
 
@@ -51,19 +51,19 @@ computer.
 | Grok Build          | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
 | Kiro                | Install [Kiro CLI](https://kiro.dev/docs/cli/), then run `kiro-cli login`.                                                                                |
 | OpenCode            | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity         | Install and sign in with Google from fcode's provider settings.                                                                                           |
+| Antigravity         | Install and sign in with Google from Lokal's provider settings.                                                                                           |
 | Pi                  | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
 | Muse Code           | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
 | fx                  | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                        |
 | ACP Registry agents | Add GitHub Copilot and other [ACP agents](./providers-acp.md#add-an-agent) from **Settings → Providers → Add provider → Show more**.                      |
 
-Provider CLIs must be on the server's `PATH`. If fcode cannot find one, set its
+Provider CLIs must be on the server's `PATH`. If Lokal cannot find one, set its
 **Binary path** in provider settings, especially when using a version manager.
 Cursor's executable is `cursor-agent`, although its login command is
 `agent login`. Codex connected through ChatGPT and Antigravity can use their
 managed runtimes without a `PATH` entry.
 
-fcode warns when a provider version has known compatibility problems with your
+Lokal warns when a provider version has known compatibility problems with your
 release. Check **Settings → Providers** on that environment for the recommended
 version or range. When its package manager supports installing a specific version,
 you can install the recommendation there. Otherwise use the provider's installer
@@ -72,24 +72,24 @@ on the environment's machine. An unlisted version is unverified.
 When a provider CLI is behind its latest release, its provider card shows the
 available version. **Update now** runs the installer that owns the CLI
 (Homebrew, mise, or a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or
-the CLI's own update command when fcode cannot tell. Claude, Codex, and
-OpenCode installs fcode cannot identify stay manual: update them through the
-installer you used. fcode runs `mise upgrade`
+the CLI's own update command when Lokal cannot tell. Claude, Codex, and
+OpenCode installs Lokal cannot identify stay manual: update them through the
+installer you used. Lokal runs `mise upgrade`
 only for a tool your mise config requests as `latest` when the provider's binary
 path is a mise shim or under the tool's `installs/<tool>/latest` link; update a
 pinned version, or a path into one version's directory, through mise yourself.
 Update a CLI installed with Nix through Nix.
-Cursor and Antigravity update with fcode. Homebrew and Chocolatey installs
+Cursor and Antigravity update with Lokal. Homebrew and Chocolatey installs
 compare against the version their package manager offers, which can trail the
 npm release; update Claude installed with Chocolatey through Chocolatey.
 
 The managed runtimes for Antigravity and for Codex connected through ChatGPT
-first install the release fcode tested. When fcode finds a newer compatible
+first install the release Lokal tested. When Lokal finds a newer compatible
 release, their setup in **Settings → Providers** offers an update.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom
-base URL. Mark secret values as sensitive; after saving, fcode does not display
+base URL. Mark secret values as sensitive; after saving, Lokal does not display
 their original values.
 
 For provider-specific setup and accounts, see [Codex](./providers-codex.md),
@@ -100,7 +100,7 @@ For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 
 ### Provider check timeouts
 
-If a provider works in its CLI but fcode reports a timeout while checking it,
+If a provider works in its CLI but Lokal reports a timeout while checking it,
 allow more time in the T3 server's environment. For example, give Codex and
 Claude readiness checks 60 seconds:
 
@@ -144,5 +144,5 @@ installation, update checks, and shutdown limits keep their existing behavior.
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Updating fcode](./updating.md): update the app and connected servers.
-- [Managed policy](./managed-policy.md): configure fcode for everyone on a machine.
+- [Updating Lokal](./updating.md): update the app and connected servers.
+- [Managed policy](./managed-policy.md): configure Lokal for everyone on a machine.

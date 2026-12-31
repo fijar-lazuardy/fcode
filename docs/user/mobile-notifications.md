@@ -11,7 +11,7 @@ using a Firebase project that you own. Setting it up takes four steps and is don
 
 1. In the [Firebase console](https://console.firebase.google.com), add a project. Turn Google
    Analytics off; nothing here uses it.
-2. Add an Android app with the package name `dev.fcode.mobile` (`dev.fcode.mobile.preview` for
+2. Add an Android app with the package name `dev.lazu.lokal.mobile` (`dev.lazu.lokal.mobile.preview` for
    the preview app).
 3. Download its `google-services.json`.
 
@@ -34,13 +34,13 @@ The script says whether notifications are included. Git ignores the file.
 2. On the machine that runs your server:
 
 ```bash
-fcode notifications set-key ~/Downloads/your-project-firebase-adminsdk.json
+lokal notifications set-key ~/Downloads/your-project-firebase-adminsdk.json
 ```
 
 The server keeps its own copy, so you can delete the download. The key lets its holder send
 notifications through your project: keep it off shared machines and out of repositories. Repeat
-this on each server that should notify you. `fcode notifications status` shows what is set, and
-`fcode notifications clear-key` removes it.
+this on each server that should notify you. `lokal notifications status` shows what is set, and
+`lokal notifications clear-key` removes it.
 
 ## 4. Turn them on
 
@@ -87,6 +87,6 @@ On the phone itself, an app that you allow to read notifications can read what y
 ## If they arrive late
 
 Some phones hold back background apps to save battery. On Samsung phones, open **Settings**, then
-**Apps**, **fcode**, **Battery**, and choose **Unrestricted**. Also check that fcode is not listed
+**Apps**, **Lokal**, **Battery**, and choose **Unrestricted**. Also check that Lokal is not listed
 under **Sleeping apps** in the battery settings. Force stopping an app blocks its notifications
 until you open it again.

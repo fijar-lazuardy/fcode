@@ -1,4 +1,4 @@
-# fcode releases
+# Lokal releases
 
 `.github/workflows/release.yml` builds what the install script and the website download.
 

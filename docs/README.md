@@ -1,8 +1,8 @@
-# fcode docs
+# Lokal docs
 
-## Using fcode
+## Using Lokal
 
-- [Install fcode](./user/install.md)
+- [Install Lokal](./user/install.md)
 - [Messages and context](./user/composer.md)
 - [Working with threads](./user/thread-sidebar.md)
 - [Permission modes](./user/permission-modes.md)
@@ -17,7 +17,7 @@
 - [SnapShots](./user/snap-shot.md)
 - [Visual replies](./user/html-renders.md)
 - [Import browser sessions](./user/browser-import.md)
-- [Use fcode as your default browser](./user/default-browser.md)
+- [Use Lokal as your default browser](./user/default-browser.md)
 - [Devices](./user/devices.md)
 - [Usage and limits](./user/usage.md)
 - [Secrets](./user/secrets.md)
@@ -26,13 +26,13 @@
 - [Mobile notifications](./user/mobile-notifications.md)
 - [Guest links](./user/guest-links.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
-- [Updating fcode](./user/updating.md)
+- [Updating Lokal](./user/updating.md)
 - [Triage an issue](./user/triage.md)
 - Provider guides: [Codex](./user/providers-codex.md) · [Claude](./user/providers-claude.md) · [OpenCode](./user/providers-opencode.md) · [Antigravity](./user/providers-antigravity.md) · [Kiro](./user/providers-kiro.md) · [Pi](./user/providers-pi.md) · [Muse Code](./user/providers-muse.md) · [fx](./user/providers-fx.md)
 
 ---
 
-## Working on fcode
+## Working on Lokal
 
 Start with the [development runbook](./operations/00_development.md),
 [contribution policy](../CONTRIBUTING.md), and [trademark policy](../TRADEMARK.md).
@@ -69,4 +69,4 @@ anything.
 - [03 · Release](./operations/03_release.md)
 - [04 · Observability](./operations/04_observability.md)
 - [05 · Relay observability](./operations/05_relay-observability.md)
-- [06 · fcode releases](./operations/06_fcode-release.md)
+- [06 · Lokal releases](./operations/06_lokal-release.md)

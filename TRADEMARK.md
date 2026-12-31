@@ -1,6 +1,6 @@
 # Trademark and Branding Policy
 
-> **fcode is an unofficial fork based on the T3 Code source code.** It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. The rest of this file is T3 Tools' policy, kept as published. fcode uses its own name and icons. The names T3 Code, T3 Connect and T3 Tools, and the `t3` strings left in package names and protocols, only say where the code comes from.
+> **Lokal is an unofficial fork based on the T3 Code source code.** It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. The rest of this file is T3 Tools' policy, kept as published. Lokal uses its own name and icons. The names T3 Code, T3 Connect and T3 Tools, and the `t3` strings left in package names and protocols, only say where the code comes from.
 
 The [MIT License](./LICENSE) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.
 

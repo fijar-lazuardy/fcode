@@ -1,6 +1,6 @@
 # Antigravity
 
-fcode runs Google's official Antigravity ACP agent on your selected environment.
+Lokal runs Google's official Antigravity ACP agent on your selected environment.
 T3 manages its own CLI installation and sign-in, separate from your terminal or IDE. Google controls
 which models and account access are available through this agent.
 
@@ -8,7 +8,7 @@ which models and account access are available through this agent.
 
 On web or desktop, open **Settings > Providers**, choose the environment that runs
 your project, and enable Antigravity. Install its runtime there, then choose
-**Sign in** and complete the browser sign-in. Wait for fcode to confirm
+**Sign in** and complete the browser sign-in. Wait for Lokal to confirm
 account access and load models before starting a thread. Once the runtime is installed,
 you can also sign in from **Settings > Providers** in the mobile app.
 
@@ -23,7 +23,7 @@ page's full address, into the code field in the client where you started sign-in
 This works the same from any device.
 
 The code is temporary. Paste it only into the setup field. The page alone does not
-confirm account access; wait for fcode's confirmation.
+confirm account access; wait for Lokal's confirmation.
 
 ### Other sign-in methods
 
@@ -87,7 +87,7 @@ Questions with fixed choices still need one of the offered answers, even in
 
 On web and desktop, [Edit from here](./composer.md#edit-an-earlier-prompt) works with
 Antigravity. Antigravity cannot rewind its own conversation, so the next turn
-starts a fresh Antigravity session and fcode sends it the kept conversation,
+starts a fresh Antigravity session and Lokal sends it the kept conversation,
 without the turns you removed.
 
 Use `/compact` to summarize a long conversation when your Antigravity runtime
@@ -96,7 +96,7 @@ or send `/clear` when you need a fresh context.
 
 ### Skills and attachments
 
-Put project skills in `.agents/skills`. fcode also reads `.gemini/skills` and the
+Put project skills in `.agents/skills`. Lokal also reads `.gemini/skills` and the
 legacy `.agent/skills` directory. Among these project locations, the first copy
 wins in this order: `.gemini/skills`, `.agents/skills`, `.agent/skills`. See
 [commands and skills](./composer.md#commands-and-skills) for invoking them.
@@ -104,7 +104,7 @@ wins in this order: `.gemini/skills`, `.agents/skills`, `.agent/skills`. See
 Skills for every project go in `~/.gemini/config/skills` or
 `~/.gemini/antigravity-cli/skills`. Antigravity does not read `~/.agents/skills`
 on its own; to share a folder like that one, list it in `~/.gemini/config/skills.json`
-(or a project's `.agents/skills.json`), and fcode shows the skills it declares,
+(or a project's `.agents/skills.json`), and Lokal shows the skills it declares,
 honoring `inherits`, `include_only`, and `exclude`.
 
 Antigravity receives images and audio directly, and reads PDFs and text files as

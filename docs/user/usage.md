@@ -18,7 +18,7 @@ Select a model under **Breakdown** to see its trend, cache hit rate, and cost pe
 
 In the desktop app, **Breakdown** also splits cost and tokens by **Project** and by **Thread**.
 Choose a thread to open it. Subagents and delegated tasks count toward the thread that started
-them; a fork counts on its own. History that no thread accounts for shows as **Outside fcode**.
+them; a fork counts on its own. History that no thread accounts for shows as **Outside Lokal**.
 A server too old to say which thread used what shows its usage as **Not split**.
 
 A cost marked **≥** is a minimum, because some of that usage has no known price. **No price**

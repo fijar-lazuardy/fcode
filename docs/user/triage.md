@@ -1,7 +1,7 @@
 # Triage an issue
 
-Triage lets your own coding agent investigate an fcode problem. The agent
-reads the logs and state of the machine, checks the fcode source for that
+Triage lets your own coding agent investigate a Lokal problem. The agent
+reads the logs and state of the machine, checks the Lokal source for that
 version, finds known issues, and can help you write a good GitHub issue. It asks
 before it applies a fix or posts anything.
 
@@ -9,14 +9,14 @@ before it applies a fix or posts anything.
 
 Open the command palette and choose **Triage an issue**. A new thread with no
 project opens, with the triage playbook linked in the message. Choose any
-provider, describe what went wrong after the link, and send. fcode gets the
+provider, describe what went wrong after the link, and send. Lokal gets the
 source for the server's version while you write.
 
 Triage runs on the machine of the thread or draft that you have open. With
 nothing open, it uses your primary machine if that supports triage, or else the
 first connected machine that does. The new thread shows the machine name, and on
 mobile the palette row shows it before you start. If you change the machine
-before you send, triage moves to that machine. The agent runs inside that fcode
+before you send, triage moves to that machine. The agent runs inside that Lokal
 server, so it gives you any restart steps and does not do them itself.
 
 ## In a terminal
@@ -24,7 +24,7 @@ server, so it gives you any restart steps and does not do them itself.
 If the app does not start, or triage does not work in the app, run:
 
 ```sh
-fcode triage
+Lokal triage
 ```
 
 It starts Claude Code, Codex, or Antigravity in your terminal with the same
@@ -32,11 +32,11 @@ instructions. If more than one is installed, it asks which to use. You can also
 choose explicitly:
 
 ```sh
-fcode triage --agent antigravity
-fcode triage --agent codex
+Lokal triage --agent antigravity
+Lokal triage --agent codex
 ```
 
 Antigravity needs Google's standalone `agy` CLI on your `PATH` and its own sign-in.
-The ACP runtime installed through fcode does not include this terminal CLI.
+The ACP runtime installed through Lokal does not include this terminal CLI.
 Install it using [Google's CLI setup guide](https://antigravity.google/docs/cli-getting-started).
 Pass `--model <model-id>` to choose a model, or leave it out to use the CLI's default.
