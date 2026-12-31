@@ -20,6 +20,7 @@ const landingPageInDev = {
 };
 
 export default defineConfig({
+  site: "https://lokal.lazu.dev",
   trailingSlash: "always",
   integrations: [
     starlight({

@@ -3,6 +3,8 @@
   "name": "lokal-website",
   "compatibility_date": "2026-12-01",
   "send_metrics": false,
+  // Deploying creates the DNS record and certificate for this address.
+  "routes": [{ "pattern": "lokal.lazu.dev", "custom_domain": true }],
   // Static assets only: no `main`, so no Worker script runs.
   "assets": {
     "directory": "./dist",
