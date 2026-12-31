@@ -1117,8 +1117,8 @@ describe("CursorAdapterV2", () => {
           lastProviderTurn = providerTurn.providerTurn;
         const sent = sentMessages.at(-1)!;
         return {
-          orchestration: sent.includes("## T3 Code orchestration"),
-          devices: sent.includes("## T3 Code devices"),
+          orchestration: sent.includes("## fcode orchestration"),
+          devices: sent.includes("## fcode devices"),
           runtime: sent.includes("<runtime_info>"),
         };
       });
@@ -3197,6 +3197,31 @@ describe("CursorAdapterV2", () => {
           Authorization: "Bearer secret-cursor-mcp-token",
         },
       },
+    });
+
+    const withUserServer = cursorMcpServers({
+      ...mcpSession,
+      tools: {
+        servers: [
+          {
+            name: "files",
+            transport: {
+              type: "stdio",
+              command: "files",
+              args: [],
+              env: [{ name: "KEY", value: "v", sensitive: true }],
+            },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "files",
+      },
+    });
+    assert.deepEqual(withUserServer?.files, {
+      type: "stdio",
+      command: "files",
+      args: [],
+      env: { KEY: "v" },
     });
 
     const options = makeCursorAgentOptions({

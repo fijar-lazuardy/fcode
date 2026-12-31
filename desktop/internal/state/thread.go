@@ -1,13 +1,17 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 )
 
-const SubscribeThreadRPC = "orchestration.subscribeThread"
+const (
+	SubscribeThreadRPC     = "orchestration.subscribeThread"
+	GetThreadProjectionRPC = "orchestration.getThreadProjection"
+)
 
 // Thread is one thread's projection, limited to what the desktop renders.
 // Ported from packages/client-runtime/src/state/orchestrationV2Projection.ts
@@ -16,6 +20,7 @@ type Thread struct {
 	ID              string
 	Sequence        int
 	HasSnapshot     bool
+	SnapshotCount   uint64 // bumped on each applied snapshot
 	Synchronized    bool
 	Info            ThreadInfo
 	Runs            []Run
@@ -23,6 +28,20 @@ type Thread struct {
 	RuntimeRequests []RuntimeRequest
 	TurnItems       []TurnItem
 	Visible         []Row
+	VisibleRev      uint64 // bumped when Visible changes shape, item type, or ToolShown
+	AgentReqKnown   bool
+	AgentReqCount   int
+	Plans           []Plan // kind proposed_plan only
+	Subagents       []Subagent
+
+	// What the queue above the composer needs; see queue.go.
+	Messages         []UserMessage // role user only
+	ProviderSessions []ProviderSession
+	ProviderThreads  []ProviderThread
+	ProviderTurns    []ProviderTurn
+
+	size    int64 // ApproxBytes, as of sizedAt
+	sizedAt [2]uint64
 }
 
 func NewThread(id string) *Thread { return &Thread{ID: id} }
@@ -37,7 +56,8 @@ func (t *Thread) SubscribePayload() any {
 
 func (t *Thread) Reset() { t.HasSnapshot, t.Synchronized = false, false }
 
-// ActiveRun is the newest run that has not finished, or nil.
+// ActiveRun is the newest run under way, or nil. Queued runs only wait: they
+// have higher ordinals, but the server cannot stop or steer them.
 func (t *Thread) ActiveRun() *Run {
 	for i := len(t.Runs) - 1; i >= 0; i-- {
 		if t.Runs[i].Active() {
@@ -54,6 +74,13 @@ type projection struct {
 	RuntimeRequests []RuntimeRequest `json:"runtimeRequests"`
 	TurnItems       []TurnItem       `json:"turnItems"`
 	Visible         []Row            `json:"visibleTurnItems"`
+	Plans           []Plan           `json:"plans"`
+	Subagents       []Subagent       `json:"subagents"`
+
+	Messages         []UserMessage     `json:"messages"`
+	ProviderSessions []ProviderSession `json:"providerSessions"`
+	ProviderThreads  []ProviderThread  `json:"providerThreads"`
+	ProviderTurns    []ProviderTurn    `json:"providerTurns"`
 }
 
 type threadItem struct {
@@ -68,6 +95,112 @@ type threadItem struct {
 	} `json:"event"`
 }
 
+// DecodeThreadProjection decodes a standalone orchestration.getThreadProjection
+// payload into a Thread snapshot.
+func DecodeThreadProjection(id string, raw json.RawMessage) (*Thread, error) {
+	var p projection
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	t := NewThread(id)
+	t.applyProjection(0, &p)
+	return t, nil
+}
+
+func (t *Thread) applyProjection(snapshotSequence int, p *projection) {
+	t.Sequence = snapshotSequence
+	t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
+	// Copied to size: the decoder leaves up to as much again spare.
+	t.TurnItems, t.Visible = slices.Clone(p.TurnItems), slices.Clone(p.Visible)
+	shareItems(t.Visible, t.TurnItems)
+	t.VisibleRev++
+	t.AgentReqKnown, t.AgentReqCount = true, 0
+	for i := range t.TurnItems {
+		if isAgentRequestType(t.TurnItems[i].Type) {
+			t.AgentReqCount++
+		}
+	}
+	t.Plans = keep(p.Plans, func(p Plan) bool { return p.Kind == "proposed_plan" })
+	t.Subagents = p.Subagents
+	t.Messages = keep(p.Messages, func(m UserMessage) bool { return m.Role == "user" })
+	t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
+	t.HasSnapshot = true
+	t.SnapshotCount++
+}
+
+// shareItems has a row hold the item of the list where the snapshot sent the
+// same one twice, so that its text is kept once. Inherited and synthetic rows
+// have items of their own.
+func shareItems(rows []Row, items []TurnItem) {
+	type key struct{ thread, id string }
+	at := make(map[key]int, len(items))
+	for i := range items {
+		at[key{items[i].ThreadID, items[i].ID}] = i
+	}
+	for r := range rows {
+		row := &rows[r].Item
+		if i, ok := at[key{row.ThreadID, row.ID}]; ok && bytes.Equal(row.Raw, items[i].Raw) &&
+			row.Text == items[i].Text && row.Markdown == items[i].Markdown {
+			*row = items[i]
+		}
+	}
+}
+
+// keep copies the wanted elements, so that the rest are not kept alive.
+func keep[T any](list []T, wanted func(T) bool) []T {
+	n := 0
+	for _, v := range list {
+		if wanted(v) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]T, 0, n)
+	for _, v := range list {
+		if wanted(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// ApproxBytes is about what the thread holds in text, which is most of it. It
+// is counted again only after a change.
+func (t *Thread) ApproxBytes() int64 {
+	at := [2]uint64{uint64(t.Sequence), t.VisibleRev}
+	if t.sizedAt == at && t.size > 0 {
+		return t.size
+	}
+	var n int
+	item := func(it *TurnItem) { n += len(it.Text) + len(it.Markdown) + len(it.Raw) }
+	counted := make(map[uint64]bool, len(t.TurnItems))
+	for i := range t.TurnItems {
+		item(&t.TurnItems[i])
+		counted[t.TurnItems[i].Rev] = true
+	}
+	for i := range t.Visible {
+		if rev := t.Visible[i].Item.Rev; rev == 0 || !counted[rev] {
+			item(&t.Visible[i].Item)
+		}
+	}
+	for _, p := range t.Plans {
+		n += len(p.Markdown)
+	}
+	for _, m := range t.Messages {
+		n += len(m.Text)
+		for _, a := range m.Attachments {
+			n += len(a)
+		}
+		for _, r := range m.Context.Records {
+			n += len(r)
+		}
+	}
+	t.sizedAt, t.size = at, int64(n)
+	return t.size
+}
+
 func (t *Thread) Apply(raw json.RawMessage) error {
 	var it threadItem
 	if err := json.Unmarshal(raw, &it); err != nil {
@@ -78,11 +211,7 @@ func (t *Thread) Apply(raw json.RawMessage) error {
 		if it.Projection == nil {
 			return fmt.Errorf("%w: thread snapshot without projection", ErrResnapshot)
 		}
-		p := it.Projection
-		t.Sequence = it.SnapshotSequence
-		t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
-		t.TurnItems, t.Visible = p.TurnItems, p.Visible
-		t.HasSnapshot = true
+		t.applyProjection(it.SnapshotSequence, it.Projection)
 		return nil
 	case "synchronized":
 		t.Synchronized = true
@@ -148,6 +277,22 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 		}
 		t.RuntimeRequests = upsert(t.RuntimeRequests, r, func(e RuntimeRequest) bool { return e.ID == r.ID })
 
+	case "plan.updated":
+		var p Plan
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return err
+		}
+		if p.Kind == "proposed_plan" {
+			t.Plans = upsert(t.Plans, p, func(o Plan) bool { return o.ID == p.ID })
+		}
+
+	case "subagent.created", "subagent.updated":
+		var sub Subagent
+		if err := json.Unmarshal(payload, &sub); err != nil {
+			return err
+		}
+		t.Subagents = upsert(t.Subagents, sub, func(s Subagent) bool { return s.ID == sub.ID })
+
 	case "turn-item.updated":
 		var item TurnItem
 		if err := json.Unmarshal(payload, &item); err != nil {
@@ -156,6 +301,9 @@ func (t *Thread) applyEvent(typ string, payload json.RawMessage) error {
 		if knownTurnItemTypes[item.Type] {
 			t.applyTurnItem(item)
 		}
+
+	default:
+		return t.applyQueueEvent(typ, payload)
 	}
 	return nil
 }
@@ -184,15 +332,34 @@ func (t *Thread) applyTurnItem(item TurnItem) {
 		previousType = t.TurnItems[i].Type
 		t.TurnItems[i] = item
 	}
+	if isAgentRequestType(previousType) {
+		t.AgentReqCount--
+	}
+	if isAgentRequestType(item.Type) {
+		t.AgentReqCount++
+	}
 	// Only interrupt requests change another item's visibility.
 	if item.Type == "run_interrupt_request" || previousType == "run_interrupt_request" {
 		t.Visible = t.activeVisible()
+		t.VisibleRev++
 	}
 	if t.visibility()(item) {
-		t.Visible = upsertVisible(t.Visible, item)
+		var changed bool
+		t.Visible, changed = upsertVisible(t.Visible, item)
+		if changed {
+			t.VisibleRev++
+		}
 	} else {
-		t.Visible = removeVisible(t.Visible, item.ID)
+		var changed bool
+		t.Visible, changed = removeVisible(t.Visible, item.ID)
+		if changed {
+			t.VisibleRev++
+		}
 	}
+}
+
+func isAgentRequestType(typ string) bool {
+	return typ == "secret_request" || typ == "link_request"
 }
 
 // A user item retained for a queued run stays hidden until the run leaves the queue.
@@ -203,7 +370,11 @@ func (t *Thread) restoreQueuedUserItems(runID string) {
 			continue
 		}
 		if visible(item) {
-			t.Visible = upsertVisible(t.Visible, item)
+			var changed bool
+			t.Visible, changed = upsertVisible(t.Visible, item)
+			if changed {
+				t.VisibleRev++
+			}
 		}
 	}
 }
@@ -216,6 +387,7 @@ func (t *Thread) activeVisible() []Row {
 			kept = append(kept, row)
 		}
 	}
+	t.VisibleRev++
 	return renumber(kept)
 }
 
@@ -265,7 +437,7 @@ func (t *Thread) visibility() func(TurnItem) bool {
 	}
 }
 
-func upsertVisible(rows []Row, item TurnItem) []Row {
+func upsertVisible(rows []Row, item TurnItem) ([]Row, bool) {
 	index := len(rows) - 1
 	for index >= 0 && rows[index].SourceItemID != item.ID {
 		index--
@@ -274,9 +446,10 @@ func upsertVisible(rows []Row, item TurnItem) []Row {
 	if index >= 0 {
 		prev := rows[index]
 		if prev.Visibility == "local" && prev.SourceThreadID == next.SourceThreadID && prev.Item.Ordinal == item.Ordinal {
+			shapeChanged := prev.Item.Type != item.Type || prev.Item.Shown != item.Shown
 			next.Position = prev.Position
 			rows[index] = next
-			return rows
+			return rows, shapeChanged
 		}
 	}
 	// Insert before the first later local row, as if the old row were removed first.
@@ -300,15 +473,15 @@ func upsertVisible(rows []Row, item TurnItem) []Row {
 	if insertion == len(rows) {
 		updated = append(updated, next)
 	}
-	return renumber(updated)
+	return renumber(updated), true
 }
 
-func removeVisible(rows []Row, itemID string) []Row {
+func removeVisible(rows []Row, itemID string) ([]Row, bool) {
 	i := slices.IndexFunc(rows, func(r Row) bool { return r.SourceItemID == itemID })
 	if i == -1 {
-		return rows
+		return rows, false
 	}
-	return renumber(slices.Delete(rows, i, i+1))
+	return renumber(slices.Delete(rows, i, i+1)), true
 }
 
 func renumber(rows []Row) []Row {

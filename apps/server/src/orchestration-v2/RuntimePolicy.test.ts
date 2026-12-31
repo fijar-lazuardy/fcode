@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AgentTeamId,
   type ManagedPolicySummary,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -17,6 +18,7 @@ import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
+import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -36,6 +38,8 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly access?: OrchestrationV2AppThread["access"];
+  readonly agentTeamId?: AgentTeamId;
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -48,6 +52,8 @@ function makeThread(input: {
     modelSelection,
     runtimeMode: input.runtimeMode ?? "full-access",
     interactionMode: "default",
+    ...(input.access === undefined ? {} : { access: input.access }),
+    ...(input.agentTeamId === undefined ? {} : { agentTeamId: input.agentTeamId }),
     branch: null,
     worktreePath: input.worktreePath,
     activeProviderThreadId: null,
@@ -99,9 +105,10 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest({}, policy)),
+    Layer.provide(ServerSettings.layerTest(settings, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -207,6 +214,33 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
     }),
   );
 
+  it.effect("refuses a read-only thread's writes without asking, even in Full access", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const resolved = yield* policy.resolve({
+        thread: makeThread({
+          now: yield* DateTime.now,
+          worktreePath: null,
+          runtimeMode: "full-access",
+          access: "read-only",
+        }),
+        modelSelection: { instanceId: antigravityInstanceId, model: "test-model" },
+      });
+      const disposition = (kind: "read" | "edit" | "execute") =>
+        acpPermissionDisposition(resolved, {
+          sessionId: "session-1",
+          toolCall: { toolCallId: "call-1", title: "Call", kind },
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }],
+        });
+
+      assert.equal(resolved.runtimeMode, "approval-required");
+      assert.deepEqual(
+        [disposition("read"), disposition("edit"), disposition("execute")],
+        ["allow", "deny", "deny"],
+      );
+    }),
+  );
+
   it.effect("carries tracked folders only for a thread in the project's own checkout", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -216,6 +250,49 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
       assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
       assert.notProperty(yield* resolve("/work"), "workspace");
+    }),
+  );
+});
+
+const mixedTeamId = AgentTeamId.make("mixed");
+it.layer(
+  layerWithPolicy(undefined, undefined, {
+    agentTeams: {
+      [mixedTeamId]: {
+        name: "Mixed",
+        lead: modelSelection,
+        roles: { review: { modelSelection } },
+        flow: "auto",
+        steps: ["review"],
+        planApproval: false,
+        maxParallel: 4,
+        maxReviewRounds: 2,
+      },
+    },
+  }),
+)("RuntimePolicyV2 for an agent team", (it) => {
+  it.effect("tells only the thread that leads a team how to lead it", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const resolve = (agentTeamId?: AgentTeamId) =>
+        policy.resolve({
+          thread: makeThread({
+            now,
+            worktreePath: null,
+            ...(agentTeamId === undefined ? {} : { agentTeamId }),
+          }),
+          modelSelection,
+        });
+
+      const lead = yield* resolve(mixedTeamId);
+      assert.include(lead.agentTeam ?? "", 'You lead the team "Mixed"');
+      assert.include(
+        buildRuntimeInstructions({ harness: "Any", runtimePolicy: lead }),
+        "<agent_team>",
+      );
+      assert.notProperty(yield* resolve(), "agentTeam");
+      assert.notProperty(yield* resolve(AgentTeamId.make("deleted")), "agentTeam");
     }),
   );
 });

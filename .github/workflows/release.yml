@@ -1,0 +1,254 @@
+name: Release
+
+# A v*.*.* tag builds the downloads and drafts a GitHub release.
+# A manual run only builds them. See docs/operations/06_fcode-release.md.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, such as 1.2.3"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    if: github.repository == 'fijar-lazuardy/fcode'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            raw="$GITHUB_REF_NAME"
+          else
+            raw="${INPUT_VERSION:-0.0.0-dev.$GITHUB_RUN_NUMBER}"
+          fi
+          version="${raw#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Not a release version: $raw" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  server:
+    name: Server ${{ matrix.arch }}
+    needs: [version]
+    # Built on 22.04 so the archives run on its glibc and newer.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.version.outputs.version }}
+      # Sets the version the server reports.
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y libatomic1 patchelf
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Build the resource monitor
+        run: |
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+          install -D native/resource-monitor/target/release/t3-resource-monitor \
+            "$RUNNER_TEMP/resource-monitor/linux-$ARCH/t3-resource-monitor"
+
+      - name: Build the executable
+        run: node apps/server/scripts/cli.ts build-exe
+
+      - name: Build the archive
+        run: |
+          node scripts/build-cli-archive.ts --platform linux --arch "$ARCH" --version "$VERSION" \
+            --output-dir release-cli --resource-monitor-dir "$RUNNER_TEMP/resource-monitor"
+
+      - name: Smoke test
+        run: |
+          archive="release-cli/fcode-$VERSION-linux-$ARCH.tar.gz"
+          node scripts/smoke-cli-archive.ts --archive "$archive" --expect-version "$VERSION"
+          # The smoke test matches a substring; the installer names directories after this.
+          unpacked="$(mktemp -d)"
+          tar -xzf "$archive" -C "$unpacked"
+          executables=("$unpacked"/*/fcode)
+          reported="$("${executables[0]}" --version)"
+          reported="${reported##* }"
+          [[ "${reported#v}" == "$VERSION" ]] || { echo "fcode reports $reported, not $VERSION" >&2; exit 1; }
+          mv "$archive" "release-cli/fcode-server-linux-$ARCH.tar.gz"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-${{ matrix.arch }}
+          path: release-cli/fcode-server-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    name: Desktop
+    needs: [version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: desktop
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: desktop/go.sum
+
+      - name: Build
+        working-directory: desktop
+        run: |
+          jq --arg version "$VERSION" '.version = $version' mygo.json > mygo.json.tmp
+          mv mygo.json.tmp mygo.json
+          go tool mygo build -platform linux/amd64,linux/arm64,darwin/universal -skip-dmg
+
+      # Published names carry no version, so releases/latest/download links stay valid.
+      - name: Collect
+        working-directory: desktop/build
+        run: |
+          shopt -s nullglob
+          mkdir assets
+          # one <name> <file>...: exactly one file must have matched.
+          one() {
+            [[ $# == 2 ]] || { echo "expected one file for $1, found $(($# - 1))" >&2; exit 1; }
+            cp "$2" "assets/$1"
+          }
+          for pair in amd64:x64 arm64:arm64; do
+            dir="linux-${pair%:*}"
+            name="fcode-desktop-linux-${pair#*:}"
+            one "$name.tar.gz" "$dir"/*.tar.gz
+            one "$name.deb" "$dir"/*.deb
+            one "$name.rpm" "$dir"/*.rpm
+            # install.sh expects the executable at the top of the tarball.
+            tar -tzf "assets/$name.tar.gz" | grep -x fcode >/dev/null
+          done
+          # -y keeps symlinks; zip records the executable bits.
+          (cd darwin-universal && zip -qry ../assets/fcode-desktop-macos.zip fcode.app)
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop
+          path: desktop/build/assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Draft release
+    needs: [version, server, desktop]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging
+
+      - name: Download builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Add the installer and checksums
+        run: |
+          sed "s/__FCODE_RELEASE_TAG__/$TAG/" packaging/get-fcode.sh > assets/install.sh
+          if grep -q __FCODE_RELEASE_TAG__ assets/install.sh; then
+            echo "install.sh still holds the tag placeholder" >&2
+            exit 1
+          fi
+          grep -qF "release_tag='$TAG'" assets/install.sh
+          (cd assets && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS")
+          mv "$RUNNER_TEMP/SHA256SUMS" assets/
+
+      - name: Install from the assets on a clean Ubuntu 22.04
+        run: |
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site/download"
+          cp -r assets "$site/download/$TAG"
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          docker run --rm -i --network host -e VERSION="$VERSION" -e TAG="$TAG" ubuntu:22.04 bash -euo pipefail <<'EOF'
+          apt-get update -qq
+          apt-get install -y -qq curl ca-certificates >/dev/null
+          useradd -m user
+          su user -c 'bash -euo pipefail' <<'USER'
+          cd
+          export FCODE_RELEASE_BASE_URL=http://127.0.0.1:8123
+          url="$FCODE_RELEASE_BASE_URL/download/$TAG/install.sh"
+          curl -fsSL --retry 5 --retry-connrefused "$url" | bash -s -- --host 127.0.0.1
+          reported="$(.local/bin/fcode --version)"
+          reported="${reported##* }"
+          test "${reported#v}" = "$VERSION"
+          curl -fsSL "$url" | bash -s -- desktop
+          test -x .local/bin/fcode-desktop
+          USER
+          EOF
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=(--draft --verify-tag --title "fcode $VERSION")
+          [[ "$VERSION" != *-* ]] || flags+=(--prerelease)
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          fcode is an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.
+
+          Server (Linux x64 or ARM64, systemd):
+
+              curl -fsSL https://github.com/$GH_REPO/releases/download/$TAG/install.sh | bash
+
+          Desktop clients are attached below. SHA256SUMS lists every file.
+          EOF
+          gh release create "$TAG" assets/* "${flags[@]}" --notes-file "$RUNNER_TEMP/notes.md"

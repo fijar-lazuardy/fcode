@@ -1,24 +1,14 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/state"
 )
-
-// turnDiffState tracks expanded turn diffs per turn item.
-type turnDiffState struct {
-	expanded bool
-	loading  bool
-	err      string
-	diff     string
-	files    []checkpointFileSummary
-}
 
 type checkpointFileSummary struct {
 	Path      string `json:"path"`
@@ -27,238 +17,110 @@ type checkpointFileSummary struct {
 	Deletions int    `json:"deletions"`
 }
 
-// turnDiffResult matches OrchestrationGetTurnDiffResult.
-type turnDiffResult struct {
-	Diff         string `json:"diff"`
-	Repositories []struct {
-		Name         string `json:"name"`
-		RelativePath string `json:"relativePath"`
-		Diff         string `json:"diff"`
-	} `json:"repositories"`
+// changeLine is what a row shows whose changes open in the panel.
+type changeLine struct {
+	label, path          string // path "" opens all of the thread's changes
+	additions, deletions int
+	status, diff         string
 }
 
-func (a *App) getTurnDiff(itemID string) *turnDiffState {
-	if a.turnDiffs == nil {
-		a.turnDiffs = map[string]*turnDiffState{}
-	}
-	td := a.turnDiffs[itemID]
-	if td == nil {
-		td = &turnDiffState{}
-		a.turnDiffs[itemID] = td
-	}
-	return td
-}
-
-// loadTurnDiff loads the diff for a specific turn range.
-func (a *App) loadTurnDiff(e *Env, itemID, threadID string, fromTurn, toTurn int) {
-	td := a.getTurnDiff(itemID)
-	if td.loading {
-		return
-	}
-	td.loading = true
-	td.err = ""
-	later(a, func(ctx context.Context) (turnDiffResult, error) {
-		var res turnDiffResult
-		raw, err := e.backend.Call(ctx, "orchestration.getTurnDiff", map[string]any{
-			"threadId":      threadID,
-			"fromTurnCount": fromTurn,
-			"toTurnCount":   toTurn,
-		})
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res turnDiffResult, err error) {
-		td.loading = false
-		if err != nil {
-			td.err = friendly(err)
-			return
-		}
-		var buf strings.Builder
-		if res.Diff != "" {
-			buf.WriteString(res.Diff)
-		}
-		for _, repo := range res.Repositories {
-			if repo.Diff != "" {
-				buf.WriteString("\n")
-				buf.WriteString(repo.Diff)
-			}
-		}
-		td.diff = buf.String()
-	})
-}
-
-// turnItemExpanded renders an expandable turn item that can show its diff.
-// It wraps the standard summary line with a toggle and optional diff viewer.
-func (a *App) turnItemExpanded(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
-
-	switch it.Type {
-	case "file_change":
-		a.fileChangeTurnItem(c, e, it)
-	case "checkpoint":
-		a.checkpointTurnItem(c, e, it)
-	default:
-		ui.Text(c, summary(it)).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
-	}
-}
-
-// fileChangeTurnItem renders a file_change item with expandable diff.
-func (a *App) fileChangeTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
-	td := a.getTurnDiff(it.ID)
-
-	// Extract file path from the item
-	filePath := firstLine(it.Title, rawString(it.Raw, "filePath"), it.Text)
-
-	b := ui.ButtonBase(c).Label("Edited files").Padding(2, 4).Radius(4).Gap(4).AlignItems(ui.Center).Justify(ui.Start)
-	if b.Hovered() {
-		b.Background(t.SurfaceHover)
-	}
-	b.Children(func() {
-		if td.expanded {
-			ui.Icon(c, iconChevron).FontSize(10).TextColor(t.TextMuted)
-		} else {
-			// Use a right-pointing chevron effect by rotating text
-			ui.Text(c, "▸").FontSize(10).TextColor(t.TextMuted)
-		}
-		ui.Icon(c, iconFileDiff).FontSize(12).TextColor(t.TextMuted)
-		label := "Edited files"
-		if filePath != "" {
-			label += ": " + filePath
-		}
-		ui.Text(c, label).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
-		if it.Status != "" && it.Status != "completed" {
-			ui.Text(c, "· "+it.Status).FontSize(11).TextColor(t.TextMuted)
-		}
-
-		if filePath != "" {
-			if iconButton(c, iconMessageCircle, "Comment").Clicked() {
-				a.prefillComposer(e, filePath)
-			}
-		}
-	})
-	if b.Clicked() {
-		td.expanded = !td.expanded
-	}
-
-	if td.expanded {
-		// Show inline diff info from the raw item
-		a.fileChangeDetail(c, e, it)
-	}
-}
-
-// fileChangeDetail renders the detail content of an expanded file_change item.
-func (a *App) fileChangeDetail(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
-
-	// Parse the raw item for diff/patch content
+func fileChangeLine(it state.TurnItem) changeLine {
 	var raw struct {
-		Patches []struct {
-			Path string `json:"path"`
-			Diff string `json:"diff"`
-		} `json:"patches"`
-		FilePath string `json:"filePath"`
+		FileName  string `json:"fileName"`
+		Additions int    `json:"additions"`
+		Deletions int    `json:"deletions"`
+		DiffStr   string `json:"diffStr"`
 	}
 	_ = json.Unmarshal(it.Raw, &raw)
-
-	if len(raw.Patches) > 0 {
-		for _, p := range raw.Patches {
-			if p.Diff != "" {
-				ui.Column(c).Padding(0, 0, 0, 20).Children(func() {
-					a.diffBlockWithComments(c, e, p.Diff)
-				})
-			}
-		}
-	} else if it.Text != "" {
-		ui.Column(c).Padding(4, 0, 0, 20).Children(func() {
-			ui.Text(c, it.Text).Font("monospace").FontSize(11).Wrap().TextColor(t.TextMuted)
-		})
+	line := changeLine{label: "Edited files", path: firstNonEmpty(raw.FileName, firstLine(it.Title, it.Text)),
+		additions: raw.Additions, deletions: raw.Deletions, diff: raw.DiffStr}
+	if line.path != "" {
+		line.label += ": " + line.path
 	}
+	if it.Status != "completed" {
+		line.status = it.Status
+	}
+	return line
 }
 
-// checkpointTurnItem renders a checkpoint item with expandable full-turn diff.
-func (a *App) checkpointTurnItem(c *ui.Context, e *Env, it state.TurnItem) {
-	t := c.Theme()
-	td := a.getTurnDiff(it.ID)
-
-	// Extract checkpoint metadata
+func checkpointLine(it state.TurnItem) changeLine {
 	var cp struct {
-		TurnCount int                     `json:"turnCount"`
-		Files     []checkpointFileSummary `json:"files"`
-		Totals    *struct {
+		Files []checkpointFileSummary `json:"files"`
+		Total struct {
 			Count     int `json:"count"`
 			Additions int `json:"additions"`
 			Deletions int `json:"deletions"`
-		} `json:"totals"`
+		} `json:"filesTotal"`
 	}
 	_ = json.Unmarshal(it.Raw, &cp)
-
-	fileCount := len(cp.Files)
-	if cp.Totals != nil && cp.Totals.Count > fileCount {
-		fileCount = cp.Totals.Count
+	line := changeLine{label: "Checkpoint", additions: cp.Total.Additions, deletions: cp.Total.Deletions}
+	if n := max(len(cp.Files), cp.Total.Count); n > 0 {
+		line.label += fmt.Sprintf(" · %d file%s", n, plural(n))
 	}
+	return line
+}
 
-	b := ui.ButtonBase(c).Label("Checkpoint").Padding(2, 4).Radius(4).Gap(4).AlignItems(ui.Center).Justify(ui.Start)
-	if b.Hovered() {
-		b.Background(t.SurfaceHover)
-	}
-	b.Children(func() {
-		if td.expanded {
-			ui.Icon(c, iconChevron).FontSize(10).TextColor(t.TextMuted)
-		} else {
-			ui.Text(c, "▸").FontSize(10).TextColor(t.TextMuted)
-		}
-		ui.Icon(c, iconGitCommit).FontSize(12).TextColor(t.TextMuted)
-
-		label := "Checkpoint"
-		if fileCount > 0 {
-			label += fmt.Sprintf(" · %d file%s", fileCount, plural(fileCount))
-		}
-		ui.Text(c, label).NoWrap().Ellipsis("…").TextColor(t.TextMuted).FontSize(12)
-	})
-	if b.Clicked() {
-		td.expanded = !td.expanded
-		if td.expanded && td.diff == "" && !td.loading && cp.TurnCount > 0 {
-			prevTurn := cp.TurnCount - 1
-			if prevTurn < 0 {
-				prevTurn = 0
-			}
-			a.loadTurnDiff(e, it.ID, it.ThreadID, prevTurn, cp.TurnCount)
-		}
-	}
-
-	if td.expanded {
-		ui.Column(c).Padding(4, 0, 0, 20).Gap(4).Children(func() {
-			// File summary list from checkpoint metadata
-			if len(cp.Files) > 0 {
-				for _, f := range cp.Files {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, iconFile).FontSize(11).TextColor(t.TextMuted)
-						ui.Text(c, f.Path).FontSize(11).Font("monospace").Grow(1).NoWrap().Ellipsis("…")
-						if f.Additions > 0 {
-							ui.Text(c, fmt.Sprintf("+%d", f.Additions)).FontSize(10).TextColor(t.Success)
-						}
-						if f.Deletions > 0 {
-							ui.Text(c, fmt.Sprintf("-%d", f.Deletions)).FontSize(10).TextColor(t.Danger)
-						}
-						if iconButton(c, iconMessageCircle, "Comment on "+f.Path).Clicked() {
-							a.prefillComposer(e, f.Path)
-						}
-					})
-				}
-			}
-
-			// Turn diff
-			if td.loading {
-				ui.Spinner(c)
-			}
-			if td.err != "" {
-				ui.Text(c, td.err).Wrap().FontSize(12).TextColor(t.Danger)
-			}
-			if td.diff != "" {
-				a.diffBlockWithComments(c, e, td.diff)
+// fileChangeTurnItem renders a file_change row: its path, counts and an
+// "Open diff" button that opens the changes panel. The diff itself is the
+// panel's, not the row's, except for a failed edit, which keeps its raw diff
+// inline because there is nothing to open.
+func (a *App) fileChangeTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
+	line := ui.NewMemo(func() changeLine { return fileChangeLine(item.Get()) })
+	open := a.diffRow(e, "Edited files", iconFileDiff, line)
+	ui.Show(func() bool { return line.Get().status != "failed" }, func() {
+		ui.Button("Open diff").OnClick(open)
+	}, func() {
+		ui.DynamicOn(func() string { return line.Get().diff }, func(diff string) {
+			if diff != "" {
+				ui.Column().Style(s.Padding(4, 0, 0, 20)).Children(func() { a.diffBlock(diff) })
 			}
 		})
+	})
+}
+
+// checkpointTurnItem renders a checkpoint row: its file count and an "Open
+// diff" button for its turn range, without an inline diff.
+func (a *App) checkpointTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
+	open := a.diffRow(e, "Checkpoint", iconGitCommit, ui.NewMemo(func() changeLine { return checkpointLine(item.Get()) }))
+	ui.Button("Open diff").OnClick(open)
+}
+
+// diffRow shows line as a button and returns what clicking it does.
+func (a *App) diffRow(e *Env, name string, icon *ui.SVG, line *ui.Memo[changeLine]) func() {
+	open := a.do(func() { a.openDiffFor(e, line.Peek().path) })
+	ui.ButtonBase().Label(name).
+		Style(s.Padding(2, 4), s.Radius(4), s.Gap(4), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() {
+			ui.Icon(icon).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.DynamicOn(line.Get, func(l changeLine) {
+				ui.Text(l.label).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted), fontSize(12))
+				if l.additions > 0 {
+					ui.Textf("+%d", l.additions).Style(fontSize(10), s.TextColor(s.Palette.Success))
+				}
+				if l.deletions > 0 {
+					ui.Textf("-%d", l.deletions).Style(fontSize(10), s.TextColor(s.Palette.Danger))
+				}
+				if l.status != "" {
+					ui.Text("· "+l.status).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+		}).
+		OnClick(open)
+	return open
+}
+
+// openDiffFor opens the changes panel in the thread source, with the file's
+// diff selected.
+func (a *App) openDiffFor(e *Env, filePath string) {
+	gp := a.getGitPanel(e)
+	gp.view = 0
+	gp.viewIdx.Set(0)
+	gp.source = "thread"
+	gp.sourceIdx.Set(1)
+	a.selectDiff(gp, filePath)
+	key := a.gitPanelKey(e)
+	if !a.rightPanelOpen[key] {
+		a.rightPanelOpen[key] = true
 	}
+	a.loadThreadDiff(e, a.threadID)
 }

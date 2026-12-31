@@ -4,7 +4,8 @@ Open **Usage** from the sidebar or the command palette, or press `mod+u` on web 
 desktop when the terminal is not focused. Press it again to close Usage. Customize **Usage: Toggle** in
 **Settings → Keybindings**.
 
-On mobile, choose **Usage** in the workspace navigation.
+On mobile, choose **Usage** in the workspace navigation. In the desktop app you can also open
+**Usage** from **Settings**; closing it takes you back there.
 
 ## Understand your usage
 
@@ -14,6 +15,15 @@ cost, split by token type and by speed. These estimates are not your subscriptio
 **Premium** is what Fast and Ultrafast requests cost above standard rates. Cost that cannot be
 split, such as a provider-reported cost for a model without public rates, shows as **Other**.
 Select a model under **Breakdown** to see its trend, cache hit rate, and cost per million tokens.
+
+In the desktop app, **Breakdown** also splits cost and tokens by **Project** and by **Thread**.
+Choose a thread to open it. Subagents and delegated tasks count toward the thread that started
+them; a fork counts on its own. History that no thread accounts for shows as **Outside fcode**.
+A server too old to say which thread used what shows its usage as **Not split**.
+
+A cost marked **≥** is a minimum, because some of that usage has no known price. **No price**
+means no price is known for any of it. In the desktop app, a limit that is 90% used or more is
+marked on **Limits**.
 
 Totals depend on the history available on each server. Grok turns without a saved completed-turn
 record are missing from the totals.
@@ -126,10 +136,9 @@ The first available window is used when no account reports a 5-hour limit. A gap
 account does not report that window. When the provider reports reset times, the card also says
 when the next reset lands and how much it hands back. The hatched
 part of a segment is what that reset restores. Tap a segment or account row for the account's plan,
-where it is signed in, and its reset time. On web, you can hover too. Codex and Claude accounts
+where it is signed in, and its reset time. On web, you can hover too. Codex accounts
 with banked reset credits show a ticket count and the **Use reset** action in the account details.
-Claude resets are not available when the server runs on macOS, where Claude keeps its login in the
-Keychain. On narrow screens, numbered rows below
+On narrow screens, numbered rows below
 the bar show each account's quota, countdown, and credits. Tap a row to open its details.
 
 The same account signed in on more than one environment, or reported by a hub as well, counts once.
@@ -171,6 +180,11 @@ Cursor endpoint, use an explicit `CURSOR_AUTH_TOKEN` for limits.
 Grok reports the remaining subscription allowance and reset time for its current billing period
 after signing in with `grok login`. Explicit `XAI_API_KEY` connections and custom authentication
 or endpoint configurations do not report subscription limits.
+
+Antigravity limits are off by default. Turning on **Show usage limits** for an Antigravity
+provider uses your Google sign-in outside Google's own app, which may break Google's terms and
+could get your Antigravity access suspended. See
+[Antigravity usage limits](./providers-antigravity.md#usage-limits).
 
 Muse Code reports its session and weekly windows and its tier once the Muse CLI has run in a thread.
 Until then it shows no limits. Readings are not kept across a server restart.

@@ -1,0 +1,49 @@
+---
+import { download, macGuide, releases, sourceGuide } from "../data/content";
+
+// One line each: a second pasted line would land in the installer's host prompt.
+const script = `curl -fsSL ${download}/install.sh | bash`;
+const desktopCommands = `${script} -s -- desktop`;
+
+const linux = ["x64", "arm64"].map((arch) => ({
+  label: arch === "x64" ? "x64" : "ARM64",
+  files: ["deb", "rpm", "tar.gz"].map((type) => ({
+    type,
+    href: `${download}/fcode-desktop-linux-${arch}.${type}`,
+  })),
+}));
+---
+
+<section class="install wrap" id="install">
+  <h2>Install it in one line.</h2>
+  <div class="steps">
+    <div>
+      <h3>On the server</h3>
+      <p>Linux x64 or ARM64 with systemd.</p>
+      <div class="cmd"><pre tabindex="0"><code>{script}</code></pre><button type="button"><span>Copy</span><span class="sr"> server command</span></button></div>
+      <p>It listens on your Tailscale address, or asks for a host if Tailscale is missing. Then run <code>fcode pair</code> to connect a device. <code>fcode service set</code> changes the address later.</p>
+    </div>
+    <div>
+      <h3>On your desktop</h3>
+      <p>Linux with GTK 4.14 or newer.</p>
+      <div class="cmd"><pre tabindex="0"><code>{desktopCommands}</code></pre><button type="button"><span>Copy</span><span class="sr"> Linux desktop command</span></button></div>
+      <div class="downloads">
+        <p>Or download it:</p>
+        <ul>
+          {linux.map(({ label, files }) => (
+            <li>
+              <strong>{label}</strong>
+              {files.map(({ type, href }) => <a href={href} aria-label={`Linux ${label} .${type}`}>.{type}</a>)}
+            </li>
+          ))}
+          <li>
+            <strong>macOS</strong>
+            <a href={`${download}/fcode-desktop-macos.zip`} aria-label="macOS .zip">.zip</a>
+          </li>
+        </ul>
+        <p>The macOS app isn’t notarized, so read <a href={macGuide}>how to open it the first time</a>.</p>
+      </div>
+    </div>
+  </div>
+  <p class="other">You can also <a href={sourceGuide}>build from source</a> or see <a href={releases}>all releases</a>.</p>
+</section>

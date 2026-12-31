@@ -7,14 +7,17 @@ import {
   type OrchestrationV2ThreadLinkMetadata,
   type OrchestrationGetTurnDiffResult,
   type OrchestrationV2GetTurnItemInput,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
+import { agentTeamById, supportsAgentTeams, teamProgressKey } from "./agentTeams.ts";
+import type { EnvironmentThreadStructure } from "./models.ts";
 import {
   applyCommandOutputFrame,
   EMPTY_COMMAND_OUTPUT,
@@ -32,7 +35,7 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import * as ManagedRelayDpopSigner from "../relay/managedRelay.ts";
+import * as DpopSigner from "../authorization/dpopSigner.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
@@ -138,7 +141,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         return yield* fetchEnvironmentThreadTranscript({
           prepared: prepared.value,
           threadId: input.threadId,
-          signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
+          signer: yield* Effect.serviceOption(DpopSigner.DpopSigner),
           remoteAuthorization: yield* Effect.serviceOption(
             RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
           ),
@@ -204,6 +207,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:stop-workflow",
       tag: ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
     }),
+    answerTeamBrief: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:answer-team-brief",
+      tag: ORCHESTRATION_V2_WS_METHODS.answerTeamBrief,
+    }),
+    setTeamStepSkipped: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:set-team-step-skipped",
+      tag: ORCHESTRATION_V2_WS_METHODS.setTeamStepSkipped,
+    }),
     forceStopThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:force-stop-thread",
       tag: ORCHESTRATION_V2_WS_METHODS.forceStopThread,
@@ -263,4 +274,70 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
     }),
   };
+}
+
+/**
+ * Where the work of a thread's team stands, `null` while there is nothing to ask. It is asked
+ * again on open, on reconnect and when `teamProgressKey` changes, one request at a time, and the
+ * last answer stays meanwhile.
+ *
+ * @public
+ */
+export function createTeamProgressAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  sources: {
+    /** The quiet thread, so streamed text does not recompute the key. */
+    readonly thread: (
+      environmentId: EnvironmentId,
+      threadId: ThreadId,
+    ) => Atom.Atom<Pick<EnvironmentThreadStructure, "projection"> | null>;
+    readonly serverConfig: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+    readonly shellState: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<Pick<EnvironmentShellState, "snapshot">>;
+  },
+) {
+  const family = Atom.family((key: string) => {
+    const [environmentId, threadId] = JSON.parse(key) as [EnvironmentId, ThreadId];
+    const progressKey = Atom.make((get) => {
+      const config = get(sources.serverConfig(environmentId));
+      const projection = get(sources.thread(environmentId, threadId))?.projection;
+      if (!supportsAgentTeams(config) || projection === undefined) return null;
+      const teamId = projection.thread.agentTeamId;
+      if (teamId == null) return null;
+      const shell = Option.getOrNull(get(sources.shellState(environmentId)).snapshot);
+      const inputs = teamProgressKey({
+        thread: projection,
+        team: agentTeamById(config!.settings.agentTeams, teamId),
+        hasThread: (id) => shell === null || shell.threads.some((thread) => thread.id === id),
+      });
+      return { teamId, inputs };
+    });
+    // The team is part of the query's key, so an earlier team's answer is never shown.
+    const query = createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:team-progress",
+      staleTimeMs: 0,
+      execute: (input: { readonly threadId: ThreadId; readonly teamId: string }) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getTeamProgress, { threadId: input.threadId }),
+      // The signal holds while a request is out, so changes wait for it instead of cutting it off.
+      refreshTrigger: (_, answer) => {
+        const inputs = Atom.make((get) => get(progressKey)?.inputs ?? null);
+        return Atom.make((get): string | null => {
+          const next = get(inputs);
+          return get(answer).waiting
+            ? Option.getOrElse(get.self<string | null>(), () => next)
+            : next;
+        });
+      },
+    });
+    const teamId = Atom.make((get) => get(progressKey)?.teamId ?? null);
+    return Atom.make((get) => {
+      const current = get(teamId);
+      return current === null
+        ? AsyncResult.success(null)
+        : get(query({ environmentId, input: { threadId, teamId: current } }));
+    }).pipe(Atom.withLabel(`environment-data:orchestration:team-progress-view:${key}`));
+  });
+  return (environmentId: EnvironmentId, threadId: ThreadId) =>
+    family(JSON.stringify([environmentId, threadId]));
 }

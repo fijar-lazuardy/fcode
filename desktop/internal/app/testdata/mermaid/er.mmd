@@ -1,0 +1,13 @@
+erDiagram
+    PROJECT ||--o{ THREAD : contains
+    THREAD ||--|{ TURN : has
+    TURN }o--|| MODEL : "runs on"
+    THREAD {
+        string id PK
+        string project_id FK
+        datetime created_at "when it began"
+    }
+    TURN {
+        string id PK
+        int tokens
+    }

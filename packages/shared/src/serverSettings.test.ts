@@ -1,4 +1,6 @@
 import {
+  type AgentTeam,
+  AgentTeamId,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
@@ -700,6 +702,38 @@ describe("serverSettings helpers", () => {
 
     const removed = applyServerSettingsPatch(added, { secretProviders: { [personal]: null } });
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
+  });
+
+  it("replaces one agent team whole, and keeps the others", () => {
+    const [mixed, solo] = [AgentTeamId.make("mixed"), AgentTeamId.make("solo")];
+    const model = (instanceId: string) =>
+      createModelSelection(ProviderInstanceId.make(instanceId), "model");
+    const team = (name: string, roles: AgentTeam["roles"]): AgentTeam => ({
+      name,
+      lead: model("claudeAgent"),
+      roles,
+      flow: "auto",
+      steps: ["implementation"],
+      planApproval: true,
+      maxParallel: 4,
+      maxReviewRounds: 2,
+    });
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      agentTeams: {
+        [mixed]: team("Mixed", { review: { modelSelection: model("codex") } }),
+        [solo]: team("Solo", {}),
+      },
+      defaultAgentTeamId: mixed,
+    };
+
+    const edited = applyServerSettingsPatch(current, {
+      agentTeams: { [mixed]: team("Mixed", {}), [solo]: null },
+      defaultAgentTeamId: null,
+    });
+
+    expect(edited.agentTeams).toEqual({ [mixed]: team("Mixed", {}) });
+    expect(edited.defaultAgentTeamId).toBeNull();
   });
 
   it("replaces and removes individual usage prices without clobbering other models", () => {

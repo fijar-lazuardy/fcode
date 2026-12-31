@@ -2,11 +2,14 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
+import { newAgentTeam } from "@t3tools/client-runtime/state/agent-teams";
 import {
+  AgentTeamId,
   AuthFilesystemReadScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ProviderInstanceId,
   type VcsListRefsResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -36,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   serverConfig: vi.fn(),
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
+  writeSticky: vi.fn(),
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -96,7 +100,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
   appendComposerDraftAttachments: vi.fn(),
   removeComposerDraftAttachment: vi.fn(),
   replaceComposerDraftAttachments: vi.fn(),
-  setStickyComposerModelSelection: vi.fn(),
+  setStickyComposerModelSelection: mocks.writeSticky,
   setComposerDraftContext: vi.fn(),
   scheduleUnusedComposerAttachmentCleanup: vi.fn(),
   isComposerDraftEmpty: (draft: ComposerDraft) =>
@@ -394,6 +398,7 @@ const playbookPrompt = (machine: string) =>
 async function renderTriageDraft(screen: ReturnType<typeof setup>) {
   mocks.serverConfig.mockReturnValue({
     scratchWorkspaceRoot: "/a",
+    environment: { capabilities: {} },
     providers: [],
     settings: DEFAULT_SERVER_SETTINGS,
   });
@@ -461,3 +466,101 @@ it.each([
     expect(screen.current.selectedProject).toEqual(screen.projects[expectedProject]);
   },
 );
+
+const lead = {
+  instanceId: ProviderInstanceId.make("claude"),
+  model: "sonnet",
+  options: [{ id: "effort", value: "high" }],
+};
+const projectModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt" };
+const ownPick = { instanceId: ProviderInstanceId.make("codex"), model: "other" };
+const teamId = AgentTeamId.make("mixed");
+
+/** A server with one team, which the project takes by default, and a default model. */
+function serveTeams(input: { readonly capable?: boolean; readonly byDefault?: boolean } = {}) {
+  const provider = (instanceId: string, driver: string, models: ReadonlyArray<string>) => ({
+    instanceId,
+    driver,
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+    models: models.map((slug) => ({ slug, name: slug, capabilities: null })),
+    slashCommands: [],
+    skills: [],
+  });
+  mocks.serverConfig.mockReturnValue({
+    environment: { capabilities: input.capable === false ? {} : { agentTeams: true } },
+    providers: [
+      provider("claude", "claudeAgent", ["sonnet"]),
+      provider("codex", "codex", ["gpt", "other"]),
+    ],
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      agentTeams: { [teamId]: newAgentTeam(lead) },
+      defaultAgentTeamId: input.byDefault === false ? null : teamId,
+      defaultModelSelection: projectModel,
+    },
+  });
+}
+
+const launch = (screen: ReturnType<typeof setup>) => {
+  act(() => screen.current.setPrompt("do it"));
+  const message = screen.current.buildPendingTaskMessage({
+    threadId: "thread",
+    messageId: "message",
+    commandId: "command",
+    createdAt: "2026-12-26T00:00:00.000Z",
+  })!;
+  return {
+    model: message.modelSelection,
+    team: message.agentTeamId,
+    sent: "agentTeamId" in message,
+  };
+};
+
+it("starts on the project's team and its lead, over the project's model", async () => {
+  using screen = setup();
+  serveTeams();
+  await screen.render(true);
+  expect(screen.current.agentTeam?.id).toBe(teamId);
+  expect(screen.current.selectedModel).toEqual(lead);
+  expect(launch(screen)).toEqual({ model: lead, team: teamId, sent: true });
+});
+
+it("keeps a model picked after the team, and drops one picked before it", async () => {
+  using screen = setup();
+  serveTeams({ byDefault: false });
+  await screen.render(true);
+  expect(launch(screen)).toEqual({ model: projectModel, team: null, sent: true });
+
+  act(() => screen.current.setSelectedModelKey("codex:other"));
+  mocks.writeSticky.mockClear();
+  act(() => screen.current.setAgentTeam(teamId));
+  expect(screen.current.selectedModel).toEqual(lead);
+  expect(mocks.writeSticky).not.toHaveBeenCalled();
+  expect(launch(screen)).toEqual({ model: lead, team: teamId, sent: true });
+
+  act(() => screen.current.setSelectedModelKey("codex:other"));
+  expect(screen.current.agentTeam?.id).toBe(teamId);
+  expect(launch(screen)).toEqual({ model: ownPick, team: teamId, sent: true });
+
+  act(() => screen.current.setAgentTeam(null));
+  expect(launch(screen)).toEqual({ model: ownPick, team: null, sent: true });
+});
+
+it("sends an explicit none for the project's team turned off", async () => {
+  using screen = setup();
+  serveTeams();
+  await screen.render(true);
+  act(() => screen.current.setAgentTeam(null));
+  expect(screen.current.selectedModel).toEqual(projectModel);
+  expect(launch(screen)).toEqual({ model: projectModel, team: null, sent: true });
+});
+
+it("leaves teams out for a server without them", async () => {
+  using screen = setup();
+  serveTeams({ capable: false });
+  await screen.render(true);
+  expect(screen.current.agentTeam).toBeNull();
+  expect(launch(screen)).toEqual({ model: projectModel, team: undefined, sent: false });
+});

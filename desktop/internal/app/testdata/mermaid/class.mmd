@@ -1,0 +1,15 @@
+classDiagram
+    class Provider {
+        <<interface>>
+        +String name
+        +start(turn) Stream~Event~
+        -stop()
+    }
+    class Codex
+    class Claude {
+        +int budget
+    }
+    Provider <|.. Codex
+    Provider <|.. Claude
+    Thread "1" *-- "many" Turn : has
+    Turn --> Provider : runs on

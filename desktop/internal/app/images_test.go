@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/transfer"
@@ -106,3 +107,19 @@ func bytesBody(b []byte) *bodyReader { return &bodyReader{Reader: bytes.NewReade
 type bodyReader struct{ *bytes.Reader }
 
 func (bodyReader) Close() error { return nil }
+
+// Reading an image from a clipboard without one gives its text: that is not
+// an image, and must reach the draft however long it is.
+func TestPastedTextReachesTheDraft(t *testing.T) {
+	for _, text := range []string{"hello\nworld", strings.Repeat("a line of a long log\n", 5000)} {
+		h := openThread(t, threadSnap{})
+		h.stale = true // a view made anew is not scrolled
+		h.click("Message")
+		h.tt.SetClipboard(text)
+		h.tt.Key(ui.Cmd, ui.KeyV)
+		h.settle()
+		if got := h.a.draftText(draftKeyT1); got != text || len(h.a.attachments) != 0 {
+			t.Errorf("pasted %d bytes, the draft has %d and %d attachments", len(text), len(got), len(h.a.attachments))
+		}
+	}
+}

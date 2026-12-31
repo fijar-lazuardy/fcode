@@ -1051,6 +1051,7 @@ export function NewTaskDraftScreen(props: {
       modelSelection: flow.selectedModel,
       runtimeMode: flow.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      agentTeamId: flow.agentTeam?.id ?? null,
       branch: flow.selectedBranchName,
       worktreePath: flow.selectedWorktreePath,
       createdAt: creationMetadata.createdAt,

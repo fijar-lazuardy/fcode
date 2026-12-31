@@ -1,4 +1,5 @@
 import {
+  type AgentTeam,
   CommandId,
   type EnvironmentId,
   NodeId,
@@ -40,6 +41,7 @@ import {
   resolveRuntimeMode,
   taskPrompt,
 } from "../mcp/delegatedTaskModes.ts";
+import { loadTeamDelegationRefusal } from "../orchestration-v2/agentTeamFlow.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -95,6 +97,8 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
       },
+      /** The team the thread leads, whose order and round limit hold the task. */
+      team?: AgentTeam,
     ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
@@ -263,7 +267,7 @@ const make = Effect.gen(function* () {
   });
 
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
-    function* (scope, input) {
+    function* (scope, input, team) {
       const parent = yield* threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
         Effect.mapError(
           () =>
@@ -342,6 +346,33 @@ const make = Effect.gen(function* () {
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
+      const commandId = CommandId.make(
+        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+      );
+      // Checked again when the task is recorded. Asked here too, so nothing starts over there
+      // only to be stopped. A retry of a recorded task is not asked: it would count itself.
+      if (team !== undefined && !(yield* threads.hasReceipt(commandId))) {
+        const unreadable = () =>
+          new OrchestratorMcpFailure({
+            code: "orchestration_error",
+            message: "Unable to read the team's tasks.",
+          });
+        const refusal = yield* loadTeamDelegationRefusal(
+          {
+            team,
+            thread: parent.thread,
+            tasks: yield* projections
+              .getTeamTasks(parent.thread.id)
+              .pipe(Effect.mapError(unreadable)),
+            role: input.role,
+            writable: true,
+          },
+          projections.getTeamHistory(parent.thread.id),
+        ).pipe(Effect.mapError(unreadable));
+        if (refusal !== undefined) {
+          return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
+        }
+      }
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding.call(
@@ -368,9 +399,6 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
-      );
       const remoteChild: OrchestrationV2RemoteTaskChild = {
         environmentId: target.environmentId,
         threadId: launched.threadId,
@@ -387,6 +415,7 @@ const make = Effect.gen(function* () {
           parentNodeId,
           task,
           ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.role === undefined ? {} : { role: input.role }),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),
           modelSelection: launched.modelSelection,
@@ -401,12 +430,13 @@ const make = Effect.gen(function* () {
               cause,
             }),
           ),
-          Effect.mapError(
-            () =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message: "Unable to record the delegated task.",
-              }),
+          Effect.mapError((error) =>
+            error._tag === "OrchestratorTeamDelegationRefusedError"
+              ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.message })
+              : new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Unable to record the delegated task.",
+                }),
           ),
           // Nothing here follows a thread the task was never recorded for, so stop it there.
           // A crash between the launch and this record still leaves it running there
@@ -477,6 +507,7 @@ const make = Effect.gen(function* () {
           parentNodeId: parentRun.rootNodeId,
           task: request.message,
           ...(finished.title === null ? {} : { title: finished.title }),
+          ...(finished.role === undefined ? {} : { role: finished.role }),
           driver: finished.driver,
           modelSelection: { instanceId: finished.providerInstanceId, model: finished.model },
           remoteChild: {

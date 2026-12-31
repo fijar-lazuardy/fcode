@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -39,6 +40,7 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 		t.Fatalf("order %v", ids)
 	}
 
+	h.stale = true // a new view does not have the Undo toasts
 	cases := []struct {
 		path []string
 		want map[string]any
@@ -47,7 +49,7 @@ func TestThreadMenuSendsLifecycleCommands(t *testing.T) {
 		{[]string{"Archive"}, map[string]any{"type": "thread.archive"}},
 		{[]string{"Settle"}, map[string]any{"type": "thread.settle"}},
 		{[]string{"Regenerate Title"}, map[string]any{"type": "thread.metadata.update", "regenerateTitle": true}},
-		{[]string{"Snooze", "For 1 Hour"}, map[string]any{"type": "thread.snooze"}},
+		{[]string{"Snooze", snoozeHour()}, map[string]any{"type": "thread.snooze"}},
 	}
 	for _, tc := range cases {
 		h.menu("Newer", tc.path...)
@@ -106,6 +108,11 @@ func TestSettledAndArchivedThreadsOfferTheWayBack(t *testing.T) {
 			SnoozedUntil: ptr("2999-01-01T00:00:00Z")},
 		{ID: "t2", ProjectID: "p1", Title: "Shelved", UpdatedAt: "2026-11-27T10:00:00Z", ArchivedAt: ptr("2026-11-27T11:00:00Z")},
 	}, 1)
+	// Settled threads live in a collapsed group; expand it to reach "Done".
+	if h.tt.HasText("Done") {
+		t.Fatal("settled thread shown before expanding the Settled group")
+	}
+	h.click("Settled")
 	if err := h.tt.RightClick("Done"); err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +216,29 @@ func TestSidebarErrorClearsOnTheNextAction(t *testing.T) {
 		t.Fatalf("no sidebar error shown: %q", h.tt.Texts())
 	}
 	delete(h.b.reply, "dispatch")
+	h.stale = true // a new view does not have the Undo toast
 	h.menu("Fix the bug", "Settle")
 	if h.tt.HasText("thread is archived") {
 		t.Fatalf("error outlived the next action: %q", h.tt.Texts())
+	}
+}
+
+// The button that deletes for good must not look like any other main button.
+func TestTheDeleteButtonIsRed(t *testing.T) {
+	h := openThread(t, threadSnap{})
+	h.a.confirmDelete = []string{itemID("thread", envID, "t1")}
+	h.a.deleting.Set(true)
+	h.settle()
+	h.tt.Advance(time.Second)
+	h.snapshot("delete-thread")
+	button, ok := h.tt.AccessNamed("Delete")
+	if !ok {
+		t.Fatal("no Delete button")
+	}
+	at, img := button.Bounds, h.tt.Image()
+	scale := float32(img.Bounds().Dx()) / h.width
+	r, g, b, _ := img.At(int((at.X+6)*scale), int((at.Y+at.H/2)*scale)).RGBA()
+	if r < 2*g || r < 2*b {
+		t.Fatalf("it is %d %d %d", r>>8, g>>8, b>>8)
 	}
 }

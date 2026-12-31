@@ -1,4 +1,5 @@
 import {
+  AgentTeamId,
   AuthOrchestrationOperateScope,
   CommandId,
   EnvironmentId,
@@ -790,5 +791,52 @@ describe("queued delivery timing", () => {
     await deliveryAfter(() => appAtomRegistry.set(environments, connected));
     expect(state.start).toHaveBeenCalledTimes(2);
     expect(remaining()).toEqual([]);
+  });
+});
+
+describe("queued task team", () => {
+  const queuedTask = (agentTeamId?: string | null) =>
+    message({
+      threadId: ThreadId.make("new-team-thread"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      ...(agentTeamId === undefined
+        ? {}
+        : { agentTeamId: agentTeamId === null ? null : AgentTeamId.make(agentTeamId) }),
+      creation: {
+        projectId: ProjectId.make("project"),
+        projectCwd: "/repo",
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+      },
+    });
+  const launchedTeam = async (queued: QueuedThreadMessage) => {
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(queued);
+    await runDrain();
+    const createThread = state.start.mock.calls[0]?.[0].input.bootstrap.createThread;
+    expect(remaining()).toEqual([]);
+    return "agentTeamId" in createThread ? createThread.agentTeamId : "absent";
+  };
+  beforeEach(() => {
+    state.config.environment.capabilities = { agentTeams: true };
+    Object.assign(state.config, { settings: { agentTeams: { mixed: {} } } });
+  });
+  afterEach(() => {
+    state.config.environment.capabilities = {};
+  });
+
+  it.each([
+    ["a team", "mixed", "mixed"],
+    ["no team", null, null],
+    ["a team deleted meanwhile", "gone", null],
+    ["a task queued before teams", undefined, "absent"],
+  ] as const)("launches %s", async (_name, queued, sent) => {
+    expect(await launchedTeam(queuedTask(queued))).toBe(sent);
+  });
+
+  it("launches without the field on a server without teams", async () => {
+    state.config.environment.capabilities = {};
+    expect(await launchedTeam(queuedTask("mixed"))).toBe("absent");
   });
 });

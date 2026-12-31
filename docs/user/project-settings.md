@@ -48,6 +48,19 @@ Settings that are environment-wide stay read-only while a project is selected. W
 targets disagree, a control shows **Mixed** until you choose one value. Appearance, keyboard,
 and other phone-only settings ignore the filter.
 
+[Agent teams](#agent-teams-on-mobile) belong to one server each, so changing one never changes
+another server's teams.
+
+## Agent teams on mobile
+
+A team is a lead, which you talk to, and the models it hands work to. Open **Settings → Teams**
+to add, edit, duplicate or delete the teams on each paired server, and to pick the one new threads
+use. Names and instructions save when you finish editing them; everything else saves at once. An
+offline server's teams can be read but not changed.
+
+To give a project its own team, or none, choose the project in the Settings filter and open
+**Threads**. **Follow server** goes back to the server's choice.
+
 ## Projects with several repositories
 
 A project covers every repository inside its folder, and any folder you add under **Settings →
@@ -68,6 +81,11 @@ Settings project list, marked **Archived**. Choose one there and select **Unarch
 back. On mobile, both are in **Settings → Projects → Organize**.
 
 A project on several machines must have every machine connected to pin or archive it.
+
+## Worktree folder
+
+In the desktop app, **Settings → Worktrees → Folder** sets where a server makes new worktrees.
+Leave it empty for the server's own folder. Existing worktrees stay where they are.
 
 ## Worktree branch names
 
@@ -224,7 +242,7 @@ are, and cleanup covers both the default folder and the custom one.
 ## Fast worktree checkout on macOS
 
 Fast worktree checkout is a beta. Turn it on for each Mac in **Settings → Labs → Fast worktree
-checkout**. T3 Code then keeps a few recent checkouts of each repository in the `caches` folder of
+checkout**. fcode then keeps a few recent checkouts of each repository in the `caches` folder of
 the T3 home directory. A new worktree is cloned from one of them with APFS copy-on-write, which is
 about twice as fast as writing every file and makes the first `git status` in it fast as well.
 Turning it off deletes the cache.
@@ -285,7 +303,7 @@ working. Current logs, message attachments, and browser profiles are kept.
 
 Select the project and open Project to choose an icon, emoji, monogram, or image. The choice applies to
 every checkout in the project group and appears on connected clients. Choose **Automatic** to let
-T3 Code detect an icon again.
+fcode detect an icon again.
 
 Choose **Monogram** in the icon picker to set one or two letters or numbers and a color.
 
@@ -300,6 +318,6 @@ In Source control & issues, enable **Automatically pull** to keep the default-br
 with its configured upstream. Choose an environment to set the default or a project to override it.
 On mobile, use **Settings → Source control & issues** to change selected environment defaults or project overrides.
 
-T3 Code only pulls when it can fast-forward and the checkout has no changed files, untracked files,
+fcode only pulls when it can fast-forward and the checkout has no changed files, untracked files,
 or local commits. It skips checkouts on another branch or without an upstream. If a checkout has
 local work, resolve it yourself before automatic pulls can resume.

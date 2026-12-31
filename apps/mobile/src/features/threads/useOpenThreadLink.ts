@@ -3,6 +3,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 
 import { useEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { alertUnpairedThread } from "./unpairedThreadLink";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 /**
@@ -17,6 +18,10 @@ export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
   return (thread: ScopedThreadRef, title: string | null = null) => {
     const label = linkedEnvironments.get(thread.environmentId);
     const own = presentationById.get(thread.environmentId);
+    if (!own && (viaEnvironmentId === null || label === undefined)) {
+      alertUnpairedThread();
+      return;
+    }
     if (
       viaEnvironmentId !== null &&
       label !== undefined &&

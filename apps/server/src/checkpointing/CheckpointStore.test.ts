@@ -793,4 +793,31 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
       }),
     );
   });
+
+  it.effect("writes and deletes checkpoint refs without running repository hooks", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      const checkpointStore = yield* CheckpointStore.CheckpointStore;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* initRepoWithCommit(tmp);
+      const hooks = NodePath.join(tmp, ".git", "hooks");
+      const hookLog = NodePath.join(tmp, ".git", "hook.log");
+      const hook = NodePath.join(hooks, "reference-transaction");
+      yield* fileSystem.makeDirectory(hooks, { recursive: true });
+      yield* writeTextFile(hookLog, "");
+      yield* writeTextFile(hook, `#!/bin/sh\ncat >> '${hookLog}'\n`);
+      yield* fileSystem.chmod(hook, 0o755);
+      yield* git(tmp, ["config", "core.hooksPath", hooks]);
+      const checkpointRef = CheckpointRef.make("refs/t3/test/hooks/1");
+
+      yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef });
+      yield* checkpointStore.deleteCheckpointRefs({ cwd: tmp, checkpointRefs: [checkpointRef] });
+
+      expect(yield* git(tmp, ["for-each-ref", "refs/t3/"])).toBe("");
+      expect(yield* fileSystem.readFileString(hookLog)).toBe("");
+      // The hook does run for the user's own Git commands.
+      yield* git(tmp, ["update-ref", "refs/heads/user", "HEAD"]);
+      expect(yield* fileSystem.readFileString(hookLog)).toContain("refs/heads/user");
+    }),
+  );
 });

@@ -227,7 +227,6 @@ export function installShowcaseCapture(
         const activity = buildShowcaseAgentActivity(
           appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
           appAtomRegistry.get(environmentProjects.projectsAtom),
-          now,
         );
         const outcome =
           activity === null

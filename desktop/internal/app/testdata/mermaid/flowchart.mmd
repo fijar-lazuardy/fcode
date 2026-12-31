@@ -1,0 +1,16 @@
+flowchart LR
+    subgraph client[Desktop client]
+        A[Composer] -->|send| B(RPC client)
+        B --> C{Connected?}
+    end
+    subgraph server [Server]
+        D[[Orchestrator]] --> E[(SQLite)]
+        D -.-> F((Provider))
+    end
+    C -->|yes| D
+    C -- no --> G>Retry later]
+    G --> B
+    F ==> H[/"Reply <br/>in the thread"/]
+    classDef hot fill:#f96,stroke:#333,stroke-width:2px;
+    class C hot;
+    style E fill:#bbf

@@ -1,9 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type ModelSelection, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  type ModelSelection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
+  resolveClaudeCatalogModel,
   capClaudeCatalogEffort,
   type ClaudeModelCatalog,
   formatClaudeVersionUpgradeMessage,
@@ -268,6 +274,19 @@ describe("Claude model catalog", () => {
   });
 
   // Rows Claude Code 2.1.310 reports from initialization for each configuration.
+  it("resolves the family aliases and the default to the 5.6 models", () => {
+    const slugOf = (model: string) =>
+      resolveClaudeCatalogModel(BUNDLED_CLAUDE_MODEL_CATALOG, model)?.model.slug;
+
+    assert.strictEqual(slugOf("opus"), "claude-opus-5-6");
+    assert.strictEqual(slugOf("sonnet"), "claude-sonnet-5-6");
+    assert.strictEqual(slugOf("opus-5.5"), "claude-opus-5-5");
+    assert.strictEqual(
+      DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
+      "claude-opus-5-6",
+    );
+  });
+
   it("sends the model id Claude Code reports when it serves a catalog model under another id", () => {
     const apiModel = (
       catalog: ClaudeModelCatalog,

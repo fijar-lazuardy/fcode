@@ -64,7 +64,7 @@ internal enum class ActivityPhase(
   }
 }
 
-/** The relay orders rows and their deep link together; never reorder them in the client. */
+/** The sender orders rows and their deep link together; never reorder them in the client. */
 internal fun activityRows(data: Map<String, String>) = (0..4).mapNotNull {
   val parts = data["activity_line_$it"]?.split('\t', limit = 3) ?: return@mapNotNull null
   if (parts.size != 3 || parts[1].isBlank()) {

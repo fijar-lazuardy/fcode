@@ -85,7 +85,10 @@ function projectAuthAccessSnapshot(
   return [snapshot, [projected]];
 }
 
-/** Access management runs on the chosen environment with this client's own session there. */
+/**
+ * Access management runs on the chosen environment with this client's own session there.
+ * @public
+ */
 export function createAuthEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
 ) {

@@ -2,6 +2,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import {
+  AgentTeamFlow,
+  AgentTeamBriefContent,
+  AgentTeamReviewVerdict,
+  AgentTeamRole,
+} from "./agentTeam.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -40,6 +46,7 @@ import {
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
+  OrchestrationV2TaskRole,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
@@ -137,15 +144,8 @@ export const OrchestratorMcpInteractionMode = Schema.Union([
 ]);
 export type OrchestratorMcpInteractionMode = typeof OrchestratorMcpInteractionMode.Type;
 
-export const OrchestratorMcpTaskRole = Schema.Literals([
-  "implementation",
-  "research",
-  "review",
-  "design",
-  "test",
-  "general",
-]);
-export type OrchestratorMcpTaskRole = typeof OrchestratorMcpTaskRole.Type;
+export const OrchestratorMcpTaskRole = OrchestrationV2TaskRole;
+export type OrchestratorMcpTaskRole = OrchestrationV2TaskRole;
 
 export const OrchestratorMcpDelegatedTaskStatus = Schema.Literals([
   "queued",
@@ -167,6 +167,19 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 ]);
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
+
+export const OrchestratorMcpTeamBriefInput = Schema.Struct({
+  ...AgentTeamBriefContent.fields,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpTeamBriefInput = typeof OrchestratorMcpTeamBriefInput.Type;
+
+export const OrchestratorMcpTeamBriefResult = Schema.Struct({
+  revisionId: Schema.String,
+  changed: Schema.Boolean,
+  message: Schema.String,
+});
+export type OrchestratorMcpTeamBriefResult = typeof OrchestratorMcpTeamBriefResult.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
@@ -241,6 +254,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   options: Schema.optional(Schema.Array(ProviderOptionSelection)),
   summary: Schema.NullOr(Schema.String),
   resultContextTransferId: Schema.NullOr(ContextTransferId),
+  reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
       "A question blocks the child and ends a wait. Answer via `t3_pending_request` on `childThreadId`, or the user does.",
@@ -707,6 +721,21 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  /** The calling thread's team: what `delegate_task` uses for each `role`. */
+  team: Schema.optional(
+    Schema.Struct({
+      name: Schema.String,
+      flow: AgentTeamFlow,
+      roles: Schema.Array(
+        Schema.Struct({
+          role: AgentTeamRole,
+          providerInstanceId: ProviderInstanceId,
+          model: Schema.String,
+          access: Schema.Literals(["read-only", "write"]),
+        }),
+      ),
+    }),
+  ),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,

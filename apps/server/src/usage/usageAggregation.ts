@@ -1,15 +1,18 @@
 // @effect-diagnostics globalDate:off
 import type {
+  ProjectId,
+  ThreadId,
   UsageBucket,
   UsageCategoryCost,
   UsageDay,
   UsageModelFilter,
   UsageModelSelector,
   UsageResolution,
+  UsageThreadTotals,
   UsageTokenTotals,
 } from "@t3tools/contracts";
 
-import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/usage";
+import { EMPTY_TOTALS, totalTokens, type UsageRecord } from "@t3tools/provider-core/server/usage";
 import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
@@ -48,7 +51,30 @@ function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
+/** The thread a record counts toward. */
+export interface UsageThreadOwner {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly deleted: boolean;
+  /** ISO creation time of the thread that ran the session; the earliest of several wins. */
+  readonly claimedAt: string;
+}
+
+interface MutableThreadRow {
+  readonly provider: UsageRecord["provider"];
+  readonly source: string;
+  readonly owner: UsageThreadOwner | undefined;
+  totalTokens: number;
+  costUsd: number;
+  records: number;
+  unpricedRecords: number;
+  providerReportedRecords: number;
+  sessions: Set<string>;
+}
+
 interface MutableBucket {
+  readonly provider: UsageRecord["provider"];
+  readonly source: string;
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
@@ -73,6 +99,8 @@ export interface AggregateOptions {
   readonly rateModel?: (provider: UsageRecord["provider"], model: string) => string | undefined;
   readonly modelFilter?: UsageModelFilter;
   readonly resolution?: UsageResolution;
+  /** Given, the result also splits the usage by thread. */
+  readonly resolveThread?: (record: UsageRecord) => UsageThreadOwner | undefined;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
 }
@@ -154,6 +182,7 @@ export function canonicalModelFilter(
 
 export interface AggregateResult {
   readonly buckets: readonly UsageBucket[];
+  readonly threads?: readonly UsageThreadTotals[];
   readonly duplicatesDropped: number;
   readonly outOfWindow: number;
 }
@@ -226,12 +255,17 @@ interface Contribution {
   record: UsageRecord;
   /** Null when the first copy fell outside the window. */
   readonly bucket: MutableBucket | null;
+  /** From whichever copy has one: a fork's copy does not take the original thread's usage. */
+  owner: UsageThreadOwner | undefined;
+  /** The session of the copy `owner` came from. */
+  sessionId: string;
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
   readonly #seen = new Map<string, Contribution>();
+  readonly #threads = new Map<string, MutableThreadRow>();
   readonly #toDay: (timestampMs: number) => string;
   readonly #hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null;
   readonly #options: AggregateOptions;
@@ -270,6 +304,14 @@ export class UsageAggregator {
       if (held !== undefined) {
         this.#duplicatesDropped += 1;
         if (held.bucket !== null) {
+          const owner = this.#options.resolveThread?.(record);
+          if (
+            owner !== undefined &&
+            (held.owner === undefined || owner.claimedAt < held.owner.claimedAt)
+          ) {
+            held.owner = owner;
+            held.sessionId = record.sessionId;
+          }
           held.record =
             record.provider === "grok"
               ? smallestGrokCopy(held.record, record)
@@ -280,13 +322,16 @@ export class UsageAggregator {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
+    const owner = bucket === null ? undefined : this.#options.resolveThread?.(record);
+    if (record.dedupeKey !== null) {
+      this.#seen.set(record.dedupeKey, { record, bucket, owner, sessionId: record.sessionId });
+    }
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
     }
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record);
+    if (record.dedupeKey === null) this.#accumulate(bucket, record, owner, record.sessionId);
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
     return true;
   }
@@ -315,7 +360,12 @@ export class UsageAggregator {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord): void {
+  #accumulate(
+    bucket: MutableBucket,
+    record: UsageRecord,
+    owner: UsageThreadOwner | undefined,
+    sessionId: string,
+  ): void {
     const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
 
     const totals = bucket.totals;
@@ -356,6 +406,30 @@ export class UsageAggregator {
         record.totals.outputTokens;
     }
     if (priced.costSource === "providerReported") bucket.providerReportedRecords += 1;
+    if (this.#options.resolveThread === undefined) return;
+
+    const key = `${bucket.source}\u0000${bucket.provider}\u0000${owner?.threadId ?? ""}`;
+    let row = this.#threads.get(key);
+    if (row === undefined) {
+      row = {
+        provider: bucket.provider,
+        source: bucket.source,
+        owner,
+        totalTokens: 0,
+        costUsd: 0,
+        records: 0,
+        unpricedRecords: 0,
+        providerReportedRecords: 0,
+        sessions: new Set<string>(),
+      };
+      this.#threads.set(key, row);
+    }
+    row.totalTokens += totalTokens(record.totals);
+    row.costUsd += priced.costUsd;
+    row.records += 1;
+    if (priced.costSource === "unpriced") row.unpricedRecords += 1;
+    if (priced.costSource === "providerReported") row.providerReportedRecords += 1;
+    if (sessionId.length > 0) row.sessions.add(sessionId);
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -374,7 +448,7 @@ export class UsageAggregator {
   #bucketFor(
     day: string,
     hourIndex: number,
-    provider: string,
+    provider: UsageRecord["provider"],
     model: string,
     source: string,
   ): MutableBucket {
@@ -396,6 +470,8 @@ export class UsageAggregator {
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
+        provider,
+        source,
         totals: { ...EMPTY_TOTALS },
         costUsd: 0,
         cacheSavingsUsd: 0,
@@ -416,8 +492,8 @@ export class UsageAggregator {
   }
 
   finish(): AggregateResult {
-    for (const { record, bucket } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record);
+    for (const { record, bucket, owner, sessionId } of this.#seen.values()) {
+      if (bucket !== null) this.#accumulate(bucket, record, owner, sessionId);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
@@ -467,9 +543,30 @@ export class UsageAggregator {
 
     return {
       buckets,
+      ...(this.#options.resolveThread === undefined ? {} : { threads: this.#threadTotals() }),
       duplicatesDropped: this.#duplicatesDropped,
       outOfWindow: this.#outOfWindow,
     };
+  }
+
+  #threadTotals(): UsageThreadTotals[] {
+    return Array.from(this.#threads.values(), (row) => ({
+      provider: row.provider,
+      ...(row.source === "" ? {} : { sourcePath: row.source }),
+      ...(row.owner === undefined
+        ? {}
+        : {
+            threadId: row.owner.threadId,
+            projectId: row.owner.projectId,
+            ...(row.owner.deleted ? { deleted: true as const } : {}),
+          }),
+      totalTokens: row.totalTokens,
+      costUsd: row.costUsd,
+      costSource: resolveCostSource(row),
+      records: row.records,
+      unpricedRecords: row.unpricedRecords,
+      sessions: row.sessions.size,
+    }));
   }
 }
 
@@ -477,7 +574,9 @@ function roundUsd(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
-function resolveCostSource(bucket: MutableBucket): UsageBucket["costSource"] {
+function resolveCostSource(
+  bucket: Pick<MutableBucket, "records" | "unpricedRecords" | "providerReportedRecords">,
+): UsageBucket["costSource"] {
   if (bucket.unpricedRecords === bucket.records) return "unpriced";
   if (bucket.providerReportedRecords === bucket.records) return "providerReported";
   return "modelPriced";

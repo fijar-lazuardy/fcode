@@ -404,6 +404,9 @@ export function applyServerSettingsPatch(
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
     secretProviders: secretProvidersPatch,
+    mcpServers: mcpServersPatch,
+    disabledSkills: disabledSkillsPatch,
+    agentTeams: agentTeamsPatch,
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
@@ -623,9 +626,17 @@ export function applyServerSettingsPatch(
     ...(textGeneratorsPatch !== undefined
       ? { textGenerators: mergeSettingsEntries(current.textGenerators, textGeneratorsPatch) }
       : {}),
+    ...(agentTeamsPatch !== undefined
+      ? { agentTeams: mergeSettingsEntries(current.agentTeams, agentTeamsPatch) }
+      : {}),
     ...(secretProvidersPatch !== undefined
       ? { secretProviders: mergeSettingsEntries(current.secretProviders, secretProvidersPatch) }
       : {}),
+    ...(mcpServersPatch !== undefined
+      ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
+      : {}),
+    // deepMerge would combine the arrays index by index.
+    ...(disabledSkillsPatch !== undefined ? { disabledSkills: disabledSkillsPatch } : {}),
     ...(usagePriceOverridesPatch !== undefined
       ? {
           usagePriceOverrides: mergeSettingsEntries(

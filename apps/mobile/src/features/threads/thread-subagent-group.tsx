@@ -25,7 +25,9 @@ import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { subagentCardElapsed } from "./subagent-card-presentation";
 import { useServerConfigs } from "../../state/entities";
-import { SubagentRow } from "./SubagentRow";
+import { teamChildrenAtom } from "../../state/team-progress";
+import { isJudged, SubagentRow } from "./SubagentRow";
+import { TeamVerdict } from "./TeamVerdict";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { subagentThreadTarget } from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
@@ -136,6 +138,9 @@ export function ThreadSubagentGroup(props: {
       modelSelection: live?.modelSelection,
     };
   });
+  const teamChildren = useAtomValue(
+    teamChildrenAtom(scopeThreadRef(props.environmentId, members[0]!.threadId)),
+  );
   const reach = useLinkedThreadReach(props.environmentId, agents);
   const grouped = agents.length > 1;
   const label = gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
@@ -207,9 +212,10 @@ export function ThreadSubagentGroup(props: {
               reach.ownConnection,
               reach.isLinked,
             );
-            return (
+            const team =
+              agent.childThreadId === null ? undefined : teamChildren.get(agent.childThreadId);
+            const row = (
               <Pressable
-                key={agent.item.id}
                 accessible
                 accessibilityRole={target === null ? undefined : "link"}
                 accessibilityHint={
@@ -257,9 +263,24 @@ export function ThreadSubagentGroup(props: {
                   environmentId={props.environmentId}
                   subagent={agent}
                   canOpenRemote={target !== null}
+                  team={team}
                   elapsed={<SubagentElapsed agents={[agent]} />}
                 />
               </Pressable>
+            );
+            return (
+              <View key={agent.item.id}>
+                {row}
+                {isJudged(agent, team) ? (
+                  <View className="px-3 pb-2">
+                    <TeamVerdict
+                      key={team?.verdictTaskId}
+                      title={agent.title ?? team!.role}
+                      verdict={team!.verdict!}
+                    />
+                  </View>
+                ) : null}
+              </View>
             );
           })}
         </View>

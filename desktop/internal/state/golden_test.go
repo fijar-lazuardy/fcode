@@ -80,6 +80,9 @@ func compareThreads(t *testing.T, got, want *Thread) {
 			t.Errorf("row %d = %d/%s/%s, want %d/%s/%s", i, g.Position, g.Visibility, g.SourceItemID, w.Position, w.Visibility, w.SourceItemID)
 			continue
 		}
+		if g.Item.Text != w.Item.Text || g.Item.Markdown != w.Item.Markdown {
+			t.Errorf("row %d prose differs:\n got %q %q\nwant %q %q", i, g.Item.Text, g.Item.Markdown, w.Item.Text, w.Item.Markdown)
+		}
 		if !jsonEqual(g.Item.Raw, w.Item.Raw) {
 			t.Errorf("row %d item differs:\n got %s\nwant %s", i, g.Item.Raw, w.Item.Raw)
 		}

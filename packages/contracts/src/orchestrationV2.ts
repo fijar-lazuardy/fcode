@@ -1,3 +1,10 @@
+import {
+  AgentTeamBrief,
+  AgentTeamBriefContent,
+  AgentTeamId,
+  AgentTeamReviewVerdict,
+  AgentTeamStepSkip,
+} from "./agentTeam.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -87,7 +94,7 @@ import {
 } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
-import { PROJECT_TRACKED_FOLDERS_MAX } from "./project.ts";
+import { PROJECT_TRACKED_FOLDERS_MAX, ProjectIconOverride } from "./project.ts";
 import {
   TurnTokenUsage,
   ToolActivitySurface,
@@ -497,6 +504,33 @@ const OrchestrationV2LastTitleRegeneration = Schema.Struct({
   completedAt: Schema.DateTimeUtc,
 });
 
+/**
+ * What a thread may do whatever its runtime mode says. Read-only threads change no files, run no
+ * T3 tool that writes, and pass this on to every subagent. Absent means the runtime mode decides.
+ */
+export const OrchestrationV2ThreadAccess = Schema.Literal("read-only");
+export type OrchestrationV2ThreadAccess = typeof OrchestrationV2ThreadAccess.Type;
+
+// A group is what its member threads say it is: there is no list of groups, so an empty one is gone.
+export const ThreadGroup = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(64), Schema.isPattern(/^[a-zA-Z0-9_-]+$/)),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^[^\p{Cc}]+$/u)),
+  icon: Schema.optional(ProjectIconOverride),
+});
+export type ThreadGroup = typeof ThreadGroup.Type;
+
+const iconKey = (icon: ProjectIconOverride | undefined) =>
+  icon === undefined
+    ? ""
+    : icon.kind === "emoji"
+      ? `emoji:${icon.emoji}`
+      : `${icon.kind}:${icon.kind === "lucide" ? icon.name : icon.text}:${icon.color}`;
+
+export const sameThreadGroup = (
+  a: ThreadGroup | null | undefined,
+  b: ThreadGroup | null | undefined,
+) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -506,6 +540,13 @@ export const OrchestrationV2AppThread = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  access: Schema.optional(OrchestrationV2ThreadAccess),
+  /** The team the thread leads. Null or absent is none, as is an id no team has. */
+  agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
+  /** The brief recorded for the thread's team. Null or absent is none. */
+  teamBrief: Schema.optional(Schema.NullOr(AgentTeamBrief)),
+  /** Fixed-flow steps the user skipped, including those of earlier pieces of work. */
+  teamSkips: Schema.optional(Schema.NullOr(Schema.Array(AgentTeamStepSkip))),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -551,6 +592,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
+  group: Schema.optional(Schema.NullOr(ThreadGroup)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -660,13 +702,13 @@ export function withMessageSenderNote(
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[fcode: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[fcode: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[fcode: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+            ? "[fcode: this message came through fcode's tools, not from the user typing in this chat.]"
             : undefined;
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
@@ -1030,6 +1072,18 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
+export const OrchestrationV2TaskRole = Schema.Literals([
+  "implementation",
+  "research",
+  "plan",
+  "review",
+  "advisor",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestrationV2TaskRole = typeof OrchestrationV2TaskRole.Type;
+
 export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
@@ -1045,6 +1099,11 @@ export const OrchestrationV2Subagent = Schema.Struct({
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
+  role: Schema.optional(Schema.String),
+  briefRevisionId: Schema.optional(Schema.String),
+  /** What the task was delegated with. Missing on older rows and remote tasks. */
+  access: Schema.optional(Schema.Literals(["read-only", "write"])),
+  reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
@@ -1431,11 +1490,15 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
     Schema.Struct({ type: Schema.Literal("message") }),
     Schema.Struct({ type: Schema.Literal("not_resumable"), reason: Schema.String }),
   ]),
+  /** Only the user's own connection may answer; coordinating agents cannot. */
+  userOnly: Schema.optional(Schema.Boolean),
   createdAt: Schema.DateTimeUtc,
   resolvedAt: Schema.NullOr(Schema.DateTimeUtc),
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /** The user's own connection gave `answers`, not an agent. */
+  answeredByUser: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -1884,7 +1947,7 @@ const OrchestrationV2LinkRequestFields = {
 } as const;
 
 /**
- * A report the user asked the agent to send to the T3 team, shown for approval. Send stores and
+ * A report the user asked the agent to send, shown for approval. Send stores and
  * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
  * conversation. Once answered, the card keeps only what was sent.
  */
@@ -2408,6 +2471,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  access: Schema.optional(OrchestrationV2ThreadAccess),
+  /** The team the thread leads. Null or absent is none, as is an id no team has. */
+  agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -2472,6 +2538,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
+  group: Schema.optional(Schema.NullOr(ThreadGroup)),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -3319,6 +3386,8 @@ export const OrchestrationV2Command = Schema.Union([
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
+    /** Absent takes the project's default team; null starts without one. */
+    agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     /** Only the server sets this; a client's thread.create never carries one. */
@@ -3443,6 +3512,14 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
   }),
   Schema.Struct({
+    /** Joins a group (object) or leaves it (null). Refused when the thread is not in `expectedGroup`. */
+    type: Schema.Literal("thread.group.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    group: Schema.NullOr(ThreadGroup),
+    expectedGroup: Schema.optional(Schema.NullOr(ThreadGroup)),
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -3474,6 +3551,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
+    agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
     regenerateTitle: Schema.optional(Schema.Boolean),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3784,9 +3862,11 @@ export const OrchestrationV2Command = Schema.Union([
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
+    role: Schema.optional(OrchestrationV2TaskRole),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
+    access: Schema.optional(OrchestrationV2ThreadAccess),
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
@@ -3840,6 +3920,28 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     value: Schema.Json,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("team_brief.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...AgentTeamBriefContent.fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("team_brief.answer"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    revisionId: TrimmedNonEmptyString,
+    decision: Schema.Literals(["approve", "request_changes"]),
+    feedback: Schema.optional(Schema.String),
+    brief: Schema.optional(AgentTeamBriefContent),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("team_step.set_skipped"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    step: TrimmedNonEmptyString,
+    skipped: Schema.Boolean,
   }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
@@ -3935,6 +4037,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
+    /** An open string: a follow-up copies the finished task's role. */
+    role: Schema.optional(Schema.String),
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
     remoteChild: OrchestrationV2RemoteTaskChild,
@@ -4107,6 +4211,9 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
+  answerTeamBrief: "orchestration.answerTeamBrief",
+  setTeamStepSkipped: "orchestration.setTeamStepSkipped",
+  getTeamProgress: "orchestration.getTeamProgress",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -4171,6 +4278,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  agentTeamId: Schema.optional(Schema.NullOr(AgentTeamId)),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   initialMessage: Schema.optional(
     Schema.Struct({
@@ -4501,6 +4609,82 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
   },
 ) {}
 
+export const OrchestrationV2AnswerTeamBriefInput = Schema.Struct({
+  threadId: ThreadId,
+  revisionId: TrimmedNonEmptyString,
+  decision: Schema.Literals(["approve", "request_changes"]),
+  feedback: Schema.optional(Schema.String),
+  brief: Schema.optional(AgentTeamBriefContent),
+});
+export type OrchestrationV2AnswerTeamBriefInput = typeof OrchestrationV2AnswerTeamBriefInput.Type;
+
+export const OrchestrationV2AnswerTeamBriefResult = Schema.Struct({
+  revisionId: Schema.String,
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2AnswerTeamBriefResult = typeof OrchestrationV2AnswerTeamBriefResult.Type;
+
+export class OrchestrationV2AnswerTeamBriefError extends Schema.TaggedError<OrchestrationV2AnswerTeamBriefError>()(
+  "OrchestrationV2AnswerTeamBriefError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export const OrchestrationV2SetTeamStepSkippedInput = Schema.Struct({
+  threadId: ThreadId,
+  step: TrimmedNonEmptyString,
+  skipped: Schema.Boolean,
+});
+export type OrchestrationV2SetTeamStepSkippedInput =
+  typeof OrchestrationV2SetTeamStepSkippedInput.Type;
+
+export const OrchestrationV2SetTeamStepSkippedResult = Schema.Struct({
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2SetTeamStepSkippedResult =
+  typeof OrchestrationV2SetTeamStepSkippedResult.Type;
+
+export class OrchestrationV2SetTeamStepSkippedError extends Schema.TaggedError<OrchestrationV2SetTeamStepSkippedError>()(
+  "OrchestrationV2SetTeamStepSkippedError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export const OrchestrationV2GetTeamProgressInput = Schema.Struct({ threadId: ThreadId });
+export type OrchestrationV2GetTeamProgressInput = typeof OrchestrationV2GetTeamProgressInput.Type;
+
+/** todo, running, done or skipped. Open, so a later state does not break an older client. */
+export const OrchestrationV2TeamStepState = Schema.String;
+export type OrchestrationV2TeamStepState = typeof OrchestrationV2TeamStepState.Type;
+
+export const OrchestrationV2TeamProgress = Schema.Struct({
+  /** A Fixed team's steps in order; empty otherwise. */
+  steps: Schema.Array(
+    Schema.Struct({
+      step: Schema.String,
+      state: OrchestrationV2TeamStepState,
+      canSkip: Schema.Boolean,
+      canUndo: Schema.Boolean,
+    }),
+  ),
+  /** The fixes since a failed or unverified review; null while none counts. */
+  rounds: Schema.NullOr(
+    Schema.Struct({
+      used: NonNegativeInt,
+      limit: NonNegativeInt,
+      /** The lead may start no more writing tasks until the user steps in. */
+      waiting: Schema.Boolean,
+    }),
+  ),
+});
+export type OrchestrationV2TeamProgress = typeof OrchestrationV2TeamProgress.Type;
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -4810,6 +4994,18 @@ export const OrchestrationV2RpcSchemas = {
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,
     output: OrchestrationV2ForceStopThreadResult,
+  },
+  answerTeamBrief: {
+    input: OrchestrationV2AnswerTeamBriefInput,
+    output: OrchestrationV2AnswerTeamBriefResult,
+  },
+  setTeamStepSkipped: {
+    input: OrchestrationV2SetTeamStepSkippedInput,
+    output: OrchestrationV2SetTeamStepSkippedResult,
+  },
+  getTeamProgress: {
+    input: OrchestrationV2GetTeamProgressInput,
+    output: OrchestrationV2TeamProgress,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,

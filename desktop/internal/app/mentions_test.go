@@ -103,11 +103,26 @@ func TestMentionPicksAFileIntoTheDraft(t *testing.T) {
 	if h.b.last("dispatch") != nil {
 		t.Fatalf("Enter sent while the menu was open: %v", h.b.last("dispatch"))
 	}
-	if got := h.a.drafts[envID+"/t1"]; got != "see [app.go](./src/app.go) " {
+	if got := h.a.draftText(envID + "/t1"); got != "see [app.go](./src/app.go) " {
 		t.Fatalf("draft after pick %q", got)
 	}
 	if h.tt.HasText("main.go") {
 		t.Fatal("menu stayed open after picking")
+	}
+}
+
+// Files in different folders often share a name; each row must pick its own.
+func TestMentionTellsFilesWithTheSameNameApart(t *testing.T) {
+	h := mentionThread(t, []map[string]any{
+		{"path": "client/index.go", "kind": "file"},
+		{"path": "server/index.go", "kind": "file"},
+	})
+	h.click("Message")
+	h.tt.Type("@index")
+	h.settle()
+	h.click("server")
+	if got := h.a.draftText(envID + "/t1"); got != "[index.go](./server/index.go) " {
+		t.Fatalf("draft after picking the server's file %q", got)
 	}
 }
 
@@ -123,11 +138,11 @@ func TestMentionArrowsAndEscape(t *testing.T) {
 	h.settle()
 	h.tt.Key(0, ui.KeyTab) // Tab also accepts
 	h.settle()
-	if got := h.a.drafts[envID+"/t1"]; got != "[b.go](./b.go) " {
+	if got := h.a.draftText(envID + "/t1"); got != "[b.go](./b.go) " {
 		t.Fatalf("draft after arrow+tab %q", got)
 	}
 
-	h.a.drafts[envID+"/t1"] = ""
+	h.a.draft(envID + "/t1").Set("")
 	h.tt.Frame()
 	h.tt.Type("@a")
 	h.settle()
@@ -181,7 +196,7 @@ func TestSlashMenuInsertsCommand(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if got := h.a.drafts[envID+"/t1"]; got != "/compact " {
+	if got := h.a.draftText(envID + "/t1"); got != "/compact " {
 		t.Fatalf("draft after pick %q", got)
 	}
 }
@@ -196,8 +211,8 @@ func TestSlashModelOpensThePicker(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if !h.a.picker.open || h.a.drafts[envID+"/t1"] != "" {
-		t.Fatalf("picker %v draft %q", h.a.picker.open, h.a.drafts[envID+"/t1"])
+	if !h.a.picker.open.Peek() || h.a.draftText(envID+"/t1") != "" {
+		t.Fatalf("picker %v draft %q", h.a.picker.open.Peek(), h.a.draftText(envID+"/t1"))
 	}
 }
 
@@ -211,7 +226,7 @@ func TestSkillMenuHidesNonInvocable(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if got := h.a.drafts[envID+"/t1"]; got != "$code-review " {
+	if got := h.a.draftText(envID + "/t1"); got != "$code-review " {
 		t.Fatalf("draft after pick %q", got)
 	}
 }
@@ -227,7 +242,7 @@ func TestModelMentionInsertsToken(t *testing.T) {
 	if h.b.last("dispatch") != nil {
 		t.Fatalf("Enter sent instead of picking the model: %v", h.b.last("dispatch"))
 	}
-	if got := h.a.drafts[envID+"/t1"]; got != "model:claude/haiku " {
+	if got := h.a.draftText(envID + "/t1"); got != "model:claude/haiku " {
 		t.Fatalf("draft after pick %q", got)
 	}
 }

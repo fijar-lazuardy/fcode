@@ -1,4 +1,6 @@
 import {
+  type McpServerProjectOverrides,
+  type McpServers,
   type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -164,7 +166,16 @@ function resolveProjectOverrides(
         continue;
       }
     }
-    effective[key] = value;
+    // These two add to the environment's set, they do not replace it.
+    effective[key] =
+      key === "mcpServers"
+        ? mergeProjectMcpServers(settings.mcpServers, value as McpServerProjectOverrides)
+        : key === "disabledSkills"
+          ? mergeProjectDisabledSkills(
+              settings.disabledSkills,
+              value as Readonly<Record<string, boolean>>,
+            )
+          : value;
     sources[key] = "project";
   }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
@@ -177,6 +188,33 @@ function resolveProjectOverrides(
     if (fallback !== null) effective.textGenerationModelSelection = fallback;
   }
   return { settings: effective as ServerSettings, sources, overrides };
+}
+
+/** A project entry replaces a server's transport when it has one, and always its switch. */
+function mergeProjectMcpServers(
+  environment: McpServers,
+  project: McpServerProjectOverrides,
+): McpServers {
+  const merged = new Map(Object.entries(environment));
+  for (const [name, entry] of Object.entries(project)) {
+    const transport = entry.transport ?? merged.get(name)?.transport;
+    // A switch for a server the environment no longer has does nothing.
+    if (transport !== undefined) merged.set(name, { enabled: entry.enabled, transport });
+  }
+  return Object.fromEntries(merged);
+}
+
+/** Skill names match without case, as providers list them. */
+function mergeProjectDisabledSkills(
+  environment: ReadonlyArray<string>,
+  project: Readonly<Record<string, boolean>>,
+): ReadonlyArray<string> {
+  const names = new Map(environment.map((name) => [name.toLowerCase(), name]));
+  for (const [name, enabled] of Object.entries(project)) {
+    if (enabled) names.delete(name.toLowerCase());
+    else names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()].sort();
 }
 
 /** New name-only projects use their checkout until the first thread, even when the default is worktree. */

@@ -1,3 +1,4 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import { resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
@@ -311,6 +312,60 @@ describe("resolveModelAliases", () => {
       ["preview", "example-model"],
       ["shared", "example-model"],
       ["validAfterLoops", "example-model"],
+    ]);
+  });
+});
+
+describe("usage by thread", () => {
+  const owner = (id: string, claimedAt: string) => ({
+    threadId: ThreadId.make(id),
+    projectId: ProjectId.make("project"),
+    deleted: false,
+    claimedAt,
+  });
+
+  const threadsOf = (records: readonly UsageRecord[]) => {
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      rates,
+      resolveThread: (item) =>
+        item.sessionId === "original"
+          ? owner("original", "2026-07-01")
+          : item.sessionId === "copy"
+            ? owner("copy", "2026-07-02")
+            : undefined,
+    });
+    for (const item of records) aggregator.add(item);
+    return aggregator.finish();
+  };
+
+  it("gives a copied record to the earliest thread that holds it, leaving buckets alone", () => {
+    const outside = record({ sessionId: "outside", dedupeKey: "message" });
+    const copy = record({ sessionId: "copy", dedupeKey: "message" });
+    const original = record({ sessionId: "original", dedupeKey: "message" });
+    for (const records of [
+      [outside, copy, original],
+      [original, copy, outside],
+    ]) {
+      const result = threadsOf(records);
+      expect(result.threads).toMatchObject([{ threadId: "original", records: 1, sessions: 1 }]);
+      expect(result.buckets).toMatchObject([{ records: 1, sessions: 1 }]);
+    }
+  });
+
+  it("marks a sum with unpriced records and calls mixed sources an estimate", () => {
+    const threads = threadsOf([
+      record({ sessionId: "original", reportedCostUsd: 1 }),
+      record({ sessionId: "original", model: "unknown" }),
+      record({ sessionId: "copy", reportedCostUsd: 1 }),
+      record({ sessionId: "outside", model: "unknown" }),
+    ]).threads;
+    expect(threads).toMatchObject([
+      { threadId: "original", costSource: "modelPriced", costUsd: 1, unpricedRecords: 1 },
+      { threadId: "copy", costSource: "providerReported", costUsd: 1, unpricedRecords: 0 },
+      { costSource: "unpriced", costUsd: 0, unpricedRecords: 1 },
     ]);
   });
 });
