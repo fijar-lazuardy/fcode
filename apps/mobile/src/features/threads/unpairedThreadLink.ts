@@ -13,7 +13,7 @@ export function alertUnpairedThread(): void {
 
 /** The server a thread link names, under any of the app's schemes and with any query. */
 function linkedEnvironmentId(url: string): EnvironmentId | null {
-  const href = url.split(/[?#]/)[0]!.replace(/^fcode(?:-dev|-preview)?:\/+/, "fcode://");
+  const href = url.split(/[?#]/)[0]!.replace(/^(?:lokal|fcode)(?:-dev|-preview)?:\/+/, "lokal://");
   return parseThreadLinkHref(href)?.environmentId ?? null;
 }
 

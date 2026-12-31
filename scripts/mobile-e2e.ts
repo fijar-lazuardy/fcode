@@ -220,7 +220,7 @@ async function main() {
         "start",
         "--dev-client",
         "--scheme",
-        "fcode-dev",
+        "lokal-dev",
         "--lan",
         "--port",
         String(metroPort),

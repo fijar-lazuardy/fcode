@@ -62,7 +62,7 @@ export function SettingsLabsRouteScreen() {
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
           description={gt(
-            "On a Mac, clone new worktrees from a checkout cached in the fcode home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+            "On a Mac, clone new worktrees from a checkout cached in the Lokal home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
           )}
         />
         <AgentFeedbackSection />
@@ -280,7 +280,7 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   {
     mode: "auto",
     label: msg("Automatic"),
-    description: msg("Agents also report fcode problems they hit on their own."),
+    description: msg("Agents also report Lokal problems they hit on their own."),
   },
 ];
 
@@ -339,7 +339,7 @@ function AgentFeedbackSection() {
       })}
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
-          Reports are saved on your fcode server and sent nowhere. A report you ask for is shown to
+          Reports are saved on your Lokal server and sent nowhere. A report you ask for is shown to
           you first in a card, with an outline of recent turns. Turn on Include the conversation
           there to add the messages of the turns the report is about.
         </T>

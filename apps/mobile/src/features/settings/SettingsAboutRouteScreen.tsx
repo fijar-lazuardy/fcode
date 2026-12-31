@@ -62,7 +62,7 @@ function AppSettingsSection() {
     <SettingsSection
       title={gt("App", { $context: "settings section about this mobile app" })}
       footer={gt(
-        "fcode is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
+        "Lokal is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
       )}
     >
       <SettingsRow

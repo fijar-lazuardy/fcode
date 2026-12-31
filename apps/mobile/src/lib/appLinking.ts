@@ -12,12 +12,12 @@ export function shouldHandleAppLink(url: string): boolean {
   return (
     !route.includes("expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^fcode(-dev|-preview)?:\/*$/.test(url)
+    !/^(?:lokal|fcode)(-dev|-preview)?:\/*$/.test(url)
   );
 }
 
 /**
- * A `fcode://pair?pairingUrl=…` link opens the pairing form. Only the pairing URL is carried over,
+ * A `lokal://pair?pairingUrl=…` (or legacy `fcode://`) link opens the pairing form. Only the pairing URL is carried over,
  * so such a link can fill the form but never pass it another option.
  */
 export function pairingFormPath(path: string): string {

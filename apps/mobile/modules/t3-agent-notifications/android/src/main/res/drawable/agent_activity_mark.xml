@@ -1,11 +1,18 @@
-<!-- The letters of assets/brand/fc-mark.svg, full bleed, so they render as large as other apps' status bar icons. -->
+<!-- The mark of assets/brand/lokal-mark.svg, full bleed, so it renders as large as other apps' status bar icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="480" android:viewportHeight="480">
-    <group android:translateX="-272" android:translateY="-272">
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M285 380.5H467.7V431.8H352.7V480.6H460.8V532H352.7V643H285Z" />
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M739 395.4C713.5 382.5 686 376 657 376C571.5 376 515.6 431 515.6 512C515.6 593 571.5 648.2 657 648.2C686 648.2 713.5 641.7 739 628.8V574.5C713.5 591 690 599 663.5 599C615.5 599 585.8 565 585.8 512C585.8 459 615.5 425.2 663.5 425.2C690 425.2 713.5 433 739 449.8Z" />
+    android:viewportWidth="448" android:viewportHeight="448">
+    <group android:translateX="-32" android:translateY="-23">
+        <path
+            android:pathData="M76 236 256 76 436 236"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="68"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M256 168 388 285V410a42 42 0 0 1-42 42H166a42 42 0 0 1-42-42V285ZM180.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0ZM280.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0Z" />
     </group>
 </vector>

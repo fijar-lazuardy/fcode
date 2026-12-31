@@ -18,7 +18,7 @@ const MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/an
 </manifest>`;
 
 // Trimmed from the MainActivity.kt that `expo prebuild` generates for this app.
-const MAIN_ACTIVITY = `package dev.fcode.mobile
+const MAIN_ACTIVITY = `package dev.lazu.lokal.mobile
 
 import android.os.Build
 import android.os.Bundle
@@ -45,15 +45,15 @@ async function prebuildAndroid(input = { manifest: MANIFEST, mainActivity: MAIN_
   const projectRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tablet-orientation-"));
   projectRoots.push(projectRoot);
   const sourceRoot = NodePath.join(projectRoot, "android/app/src/main");
-  const activityPath = NodePath.join(sourceRoot, "java/dev/fcode/mobile/MainActivity.kt");
+  const activityPath = NodePath.join(sourceRoot, "java/dev/lazu/lokal/mobile/MainActivity.kt");
   const manifestPath = NodePath.join(sourceRoot, "AndroidManifest.xml");
   NodeFS.mkdirSync(NodePath.dirname(activityPath), { recursive: true });
   NodeFS.writeFileSync(manifestPath, input.manifest);
   NodeFS.writeFileSync(activityPath, input.mainActivity);
 
   const config = withAndroidTabletOrientation({
-    name: "fcode",
-    slug: "fcode",
+    name: "Lokal",
+    slug: "lokal",
     orientation: "portrait",
   });
   // Prebuild registers Expo's orientation mod after app plugins. Mods run in

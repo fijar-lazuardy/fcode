@@ -29,8 +29,8 @@ export class DeviceError extends Schema.TaggedError<DeviceError>()("DeviceError"
   message: Schema.String,
 }) {}
 
-export const APP_ID = "dev.fcode.mobile.dev";
-export const SCHEME = "fcode-dev";
+export const APP_ID = "dev.lazu.lokal.mobile.dev";
+export const SCHEME = "lokal-dev";
 
 export interface ProbeState {
   readonly route: {

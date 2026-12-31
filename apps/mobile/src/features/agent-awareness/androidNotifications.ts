@@ -19,7 +19,7 @@ const native =
 
 export function appScheme(): string {
   const scheme = Constants.expoConfig?.scheme;
-  return (Array.isArray(scheme) ? scheme[0] : scheme) ?? "fcode";
+  return (Array.isArray(scheme) ? scheme[0] : scheme) ?? "lokal";
 }
 
 /** Whether the app was built with a Firebase file, without which nothing can arrive. */

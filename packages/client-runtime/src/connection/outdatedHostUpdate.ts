@@ -103,7 +103,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("Update fcode on {host} manually; it cannot update itself.", {
+          msg("Update Lokal on {host} manually; it cannot update itself.", {
             host: descriptor.label,
           }),
         ),
@@ -228,7 +228,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("{host} did not come back on a compatible fcode version.", {
+          msg("{host} did not come back on a compatible Lokal version.", {
             host: descriptor.label,
           }),
         ),

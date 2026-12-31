@@ -65,7 +65,7 @@ abstract class AgentNotificationsFixture {
     JSONObject(
       mapOf(
         "enabled" to enabled,
-        "scheme" to "fcode-dev",
+        "scheme" to "lokal-dev",
         "environments" to JSONObject(mapOf("environment" to label)),
         "kinds" to JSONObject(
           mapOf("needsYou" to true, "finished" to finished, "failed" to true)
@@ -116,7 +116,7 @@ class AgentMessageTest : AgentNotificationsFixture() {
     val alert = manager.activeNotifications.single().notification
     assertEquals("Approve it", alert.extras.getString(Notification.EXTRA_TITLE))
     assertEquals(null, alert.extras.getString(Notification.EXTRA_TEXT))
-    assertEquals("fcode-dev://threads/environment/provider%3Athread%2F1", link())
+    assertEquals("lokal-dev://threads/environment/provider%3Athread%2F1", link())
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = manager.getNotificationChannel(alert.channelId)
       assertEquals("Braucht dich", channel.name)
@@ -214,7 +214,7 @@ class AgentActivityCardTest : AgentNotificationsFixture() {
   )
 
   private fun show(data: Map<String, String>) =
-    AgentNotifications.showcase(context, "fcode-dev", data)
+    AgentNotifications.showcase(context, "lokal-dev", data)
 
   @Test
   fun expandedActivityShowsFiveRowsAndUsesThePriorityThreadRoute() {
@@ -233,7 +233,7 @@ class AgentActivityCardTest : AgentNotificationsFixture() {
     val card = manager.activeNotifications.single().notification
     assertEquals(lines.joinToString("\n"), card.extras.getString(Notification.EXTRA_BIG_TEXT))
     assertEquals(
-      "fcode-dev://threads/environment/thread",
+      "lokal-dev://threads/environment/thread",
       shadowOf(card.contentIntent).savedIntent.dataString
     )
   }
@@ -262,7 +262,7 @@ class AgentActivityCardTest : AgentNotificationsFixture() {
     )
     assertEquals(listOf("Approve", "Dismiss"), card.actions.map { it.title.toString() })
     assertEquals(
-      "fcode-dev://threads/environment/thread",
+      "lokal-dev://threads/environment/thread",
       shadowOf(card.actions[0].actionIntent).savedIntent.dataString
     )
     assertEquals("Approve", card.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT))
@@ -278,7 +278,7 @@ class AgentActivityCardTest : AgentNotificationsFixture() {
     assertEquals("2 need you", next.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     assertEquals("Answer", next.actions[0].title.toString())
     assertEquals(
-      "fcode-dev://threads/another-environment/another-thread",
+      "lokal-dev://threads/another-environment/another-thread",
       shadowOf(next.actions[0].actionIntent).savedIntent.dataString
     )
     assertEquals("Answer", next.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT))

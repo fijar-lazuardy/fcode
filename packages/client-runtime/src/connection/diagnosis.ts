@@ -69,7 +69,7 @@ function headline(
     case "approval_pending":
       return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
-      return resolve(msg("{host} runs an older fcode", { host }));
+      return resolve(msg("{host} runs an older Lokal", { host }));
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     default:
@@ -79,8 +79,8 @@ function headline(
     return resolve(msg("This device could not prepare the connection"));
   }
   return failure?.reason === "authentication" || failure?.reason === "permission"
-    ? resolve(msg("fcode on {host} did not accept this device", { host }))
-    : resolve(msg("fcode on {host} did not answer", { host }));
+    ? resolve(msg("Lokal on {host} did not accept this device", { host }))
+    : resolve(msg("Lokal on {host} did not answer", { host }));
 }
 
 function steps(
@@ -91,7 +91,7 @@ function steps(
 ): string[] {
   switch (located.cause) {
     case "offline":
-      return [resolve(msg("Connect this device to the internet. fcode reconnects on its own."))];
+      return [resolve(msg("Connect this device to the internet. Lokal reconnects on its own."))];
     case "approval_pending": {
       const code =
         failure?._tag === "ConnectionTransientError" ? failure.verificationCode : undefined;
@@ -110,7 +110,7 @@ function steps(
               ),
             ),
         resolve(
-          msg("Or run `fcode auth connect-device approve {code}` on {host}.", {
+          msg("Or run `lokal auth connect-device approve {code}` on {host}.", {
             code: code ?? "<code>",
             host,
           }),
@@ -118,7 +118,7 @@ function steps(
       ];
     }
     case "outdated":
-      return [resolve(msg("Update fcode on {host}.", { host }))];
+      return [resolve(msg("Update Lokal on {host}.", { host }))];
     case "clock_skew":
       return [
         resolve(
@@ -132,7 +132,7 @@ function steps(
   }
   if (located.hop === "device") {
     return [
-      resolve(msg("Restart fcode on this device.")),
+      resolve(msg("Restart Lokal on this device.")),
       resolve(
         msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
       ),
@@ -148,13 +148,13 @@ function steps(
         ),
       ]
     : [
-        resolve(msg("Make sure fcode is running on {host}.", { host })),
+        resolve(msg("Make sure Lokal is running on {host}.", { host })),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
 }
 
 function hopLabel(hop: Located["hop"], host: string, resolve: MFunctionType): string {
-  return hop === "device" ? resolve(msg("This device")) : resolve(msg("fcode on {host}", { host }));
+  return hop === "device" ? resolve(msg("This device")) : resolve(msg("Lokal on {host}", { host }));
 }
 
 /**
@@ -223,7 +223,7 @@ const HOP_MARK = { ok: "ok", failed: "FAILED", unchecked: "not checked" } as con
 /** One plain-text block for bug reports. */
 export function connectionDiagnosisText(hostLabel: string, diagnosis: ConnectionDiagnosis): string {
   return [
-    `fcode connection to ${hostLabel}: ${diagnosis.headline}`,
+    `Lokal connection to ${hostLabel}: ${diagnosis.headline}`,
     "",
     ...diagnosis.hops.map((hop) => `${hop.label}: ${HOP_MARK[hop.result]}`),
     "",
