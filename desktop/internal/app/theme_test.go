@@ -141,7 +141,7 @@ func TestColorPaletteAppliesAndSurvivesARelaunch(t *testing.T) {
 
 func TestUnknownPaletteFallsBackToDefault(t *testing.T) {
 	h := newHarness(t, true, nil)
-	if err := os.WriteFile(h.prefs, []byte(`{"version":1,"theme":"system","palette":"nonexistent"}`), 0o600); err != nil {
+	if err := os.WriteFile(h.prefs, []byte(`{"version":1,"theme":"system","palette":"t3-chat"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.start(nil)
@@ -152,25 +152,25 @@ func TestUnknownPaletteFallsBackToDefault(t *testing.T) {
 
 func TestColorPaletteFromCommandPalette(t *testing.T) {
 	h := paletteHarness(t)
-	h.search("palette ocean")
-	if h.a.prefs.Palette != "ocean" {
-		t.Fatalf("palette %q, want ocean", h.a.prefs.Palette)
+	h.search("palette nord")
+	if h.a.prefs.Palette != "nord" {
+		t.Fatalf("palette %q, want nord", h.a.prefs.Palette)
 	}
-	ocean := paletteByID("ocean")
-	if got := h.a.refs.window.Theme().Background.SRGB(); got != ocean.light.background.SRGB() {
-		t.Fatalf("background %+v, want %+v", got, ocean.light.background.SRGB())
+	nord := paletteByID("nord")
+	if got := h.a.refs.window.Theme().Background.SRGB(); got != nord.light.background.SRGB() {
+		t.Fatalf("background %+v, want %+v", got, nord.light.background.SRGB())
 	}
 	// Command palette marks the active palette as "In use".
 	h.tt.Key(ui.Cmd, ui.KeyK)
 	h.settle()
 	var activeDetail string
 	for _, e := range h.a.paletteCommands() {
-		if e.ID == "palette|ocean" {
+		if e.ID == "palette|nord" {
 			activeDetail = e.Detail
 		}
 	}
 	if activeDetail != "In use" {
-		t.Fatalf("ocean detail %q, want %q", activeDetail, "In use")
+		t.Fatalf("nord detail %q, want %q", activeDetail, "In use")
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.settle()
@@ -216,7 +216,7 @@ func TestColorPaletteSnapshots(t *testing.T) {
 		map[string]any{"id": "u1", "type": "user_message", "text": "Can we make the borders and muted labels easier to read?"},
 		map[string]any{"id": "m1", "type": "assistant_message", "text": "Sure — here is a quick check with `contrastRatio(fg, bg)`:\n\n```go\nfunc readable(ratio float64) bool {\n\treturn ratio >= 4.5\n}\n```\n\nSwitch palettes anytime under **Settings → Appearance**."},
 	}})
-	for _, id := range []string{"high-contrast", "t3-chat", "grove", "ocean", "ember", "iris", "dracula", "nord", "catppuccin", "tokyo-night", "gruvbox", "rose-pine", "solarized"} {
+	for _, id := range []string{"high-contrast", "dracula", "nord", "catppuccin", "tokyo-night", "gruvbox", "rose-pine", "solarized"} {
 		h.a.setPalette(id)
 		h.settle()
 		h.snapshot("palette-thread-" + id)
@@ -224,7 +224,7 @@ func TestColorPaletteSnapshots(t *testing.T) {
 	h.a.setPalette("high-contrast")
 	h.openSettings()
 	h.snapshot("palette-settings-high-contrast")
-	h.a.setPalette("ocean")
+	h.a.setPalette("nord")
 	h.settle()
-	h.snapshot("palette-settings-ocean")
+	h.snapshot("palette-settings-nord")
 }
