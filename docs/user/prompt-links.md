@@ -19,8 +19,6 @@ lokal://new?prompt=Fix%20the%20build&repo=owner/name&provider=codex&model=gpt-5.
 lokal://new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 ```
 
-Older `fcode://` links continue to open too.
-
 | Parameter  | Meaning                                                                       |
 | ---------- | ----------------------------------------------------------------------------- |
 | `prompt`   | The prompt. Required, except on pull request links. At most 8,000 characters. |

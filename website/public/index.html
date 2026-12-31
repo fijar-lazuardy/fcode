@@ -242,15 +242,15 @@
       </section>
 
       <section class="install wrap" id="install">
-        <h2>Install it from source.</h2>
+        <h2>Install it with one command.</h2>
         <div class="steps">
           <div>
             <h3>On the server</h3>
-            <p>Linux with systemd, Node 26 (through fnm) and Vite+. Tailscale is optional.</p>
+            <p>Linux with systemd, x64 or ARM64. Tailscale is optional.</p>
             <div class="cmd">
-              <pre tabindex="0"><code>git clone https://github.com/fijar-lazuardy/lokal.git ~/lokal
-cd ~/lokal
-packaging/install.sh
+              <pre
+                tabindex="0"
+              ><code>curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash
 lokal pair</code></pre>
               <button type="button">Copy</button>
             </div>
@@ -258,15 +258,14 @@ lokal pair</code></pre>
           <div>
             <h3>On your Linux desktop</h3>
             <p>
-              GTK 4.14+ and Go 1.27 or newer. For macOS,
-              <a href="https://github.com/fijar-lazuardy/lokal/blob/main/desktop/README.md"
-                >follow the desktop guide</a
-              >.
+              GTK 4.14 or newer. For macOS,
+              <a href="https://github.com/fijar-lazuardy/lokal/releases/latest">download the app</a
+              >. You can also <a href="/docs/install/#install-from-source">build from source</a>.
             </p>
             <div class="cmd">
-              <pre tabindex="0"><code>git clone https://github.com/fijar-lazuardy/lokal.git ~/lokal
-cd ~/lokal
-desktop/scripts/install.sh
+              <pre
+                tabindex="0"
+              ><code>curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
 lokal-desktop</code></pre>
               <button type="button">Copy</button>
             </div>

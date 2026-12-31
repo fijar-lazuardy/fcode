@@ -12,7 +12,7 @@ the plan before anything changes.
 
 - [Install Lokal](/docs/install/): set up the server on Linux and install the desktop or Android app.
 - [Remote access and pairing](/docs/remote-access/): connect your phone or desktop app to your server.
-- [Updating Lokal](/docs/updating/): update your server and move from an existing `fcode` installation.
+- [Updating Lokal](/docs/updating/): update your server and apps.
 
 ## Everyday use
 

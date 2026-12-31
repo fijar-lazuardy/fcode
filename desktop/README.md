@@ -22,7 +22,7 @@ sudo apt install libgtk-4-1    # Debian, Ubuntu
 sudo dnf install gtk4          # Fedora
 ```
 
-From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `lokal://` (and legacy `fcode://`) links:
+From a checkout, one script builds the client and installs it in `~/.local` with its icon and an applications-menu entry that handles `lokal://` links:
 
 ```sh
 desktop/scripts/install.sh              # rerun after a git pull to update
@@ -63,7 +63,7 @@ After changing `go.mod`, run `scripts/licenses.sh`. It copies the licenses of wh
 ## Pair with your server over Tailscale
 
 1. On the server, run `lokal pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`lokal://pair?…`). Codes expire after 5 minutes.
-2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `lokal://` (and legacy `fcode://`). Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
+2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `lokal://`. Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
 3. To add another server, or to pair again after the session expires (30 days), open **Settings** (Cmd/Ctrl+,) → **Servers**.
 
 Each device pairs on its own, and several can stay connected at once. Under **Settings → Paired devices**, you can see each server's devices and revoke them. Removing a server under **Servers** only forgets it on this device.

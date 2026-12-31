@@ -10,7 +10,7 @@ Lokal sends no product telemetry. Besides your agents' own providers, the server
 
 ## Install the server
 
-The server runs on Linux x64 or ARM64 with systemd. Run this as the user your agents should run as (once a release is published):
+The server runs on Linux x64 or ARM64 with systemd. Run this as the user your agents should run as:
 
 ```sh
 curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash

@@ -16,11 +16,16 @@ bun install --frozen-lockfile
 bun run dev      # Astro dev server (search requires a built site)
 bun run build    # builds dist/ (landing page, /docs/, Pagefind index, and dist/_headers)
 bun run preview  # builds dist/ and serves it with Wrangler, including dist/_headers
-bun run deploy   # builds dist/ and deploys it (needs `bunx wrangler login` once)
+bun run deploy   # deploys by hand (needs `bunx wrangler login` once)
 ```
 
-The build reads `../docs/user/`, so it needs the whole repository. If Cloudflare builds the site from
-Git, add `docs/user/` to the paths that start a build.
+The build reads `../docs/user/`, so it needs the whole repository.
+
+## Deploying
+
+Pushing a change in `website/` or `docs/user/` to `main` deploys https://lokal.lazu.dev through
+`.github/workflows/deploy-website.yml`. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (the
+"Edit Cloudflare Workers" template, limited to the `lazu.dev` zone) and `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Adding or editing a guide
 

@@ -13,25 +13,15 @@ Code, not Lokal.
 
 ## Server
 
-The server runs on Linux (x64 or ARM64) with systemd. No release is published yet, so install it from
-source. You need Node 26, for example through [fnm](https://github.com/Schniz/fnm), and
-[Vite+](https://viteplus.dev/guide/).
-
-```sh
-git clone https://github.com/fijar-lazuardy/lokal.git ~/lokal
-cd ~/lokal
-packaging/install.sh
-```
-
-Run it as the user your agents should work as. It builds the server, adds the `lokal` command and starts
-the server as a service. It listens on your Tailscale IP, port 13780; without Tailscale it asks for an
-address. To choose yourself, add `--host <ip> --port <port>`.
-
-Once a release is published, this does the same without building anything:
+The server runs on Linux (x64 or ARM64) with systemd. Run this as the user your agents should work as:
 
 ```sh
 curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash
 ```
+
+It downloads the server, adds the `lokal` command and starts the server as a service. It listens on your
+Tailscale IP, port 13780; without Tailscale it asks for an address. To choose yourself, end the command
+with `| bash -s -- --host <ip> --port <port>`.
 
 Your data is in `~/.lokal`. `lokal service uninstall` removes the service and keeps that data.
 
@@ -54,27 +44,44 @@ Save, then run `systemctl --user restart lokal`. Updates keep this file.
 
 ## Desktop app
 
-The desktop app runs on Linux with GTK 4.14 or later, and on macOS. It needs
-[Go 1.27 or later](https://go.dev/dl/) to build from the same checkout:
+On Linux, with GTK 4.14 or later:
 
 ```sh
-desktop/scripts/install.sh
+curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
 ```
 
-The [desktop README](../../desktop/README.md) lists the packages it needs, and how to build and open the
-macOS app.
+On macOS, download `lokal-desktop-macos.zip` from the
+[releases page](https://github.com/fijar-lazuardy/lokal/releases/latest), unzip it and move the app to
+`/Applications`. It isn't notarized, so the first time, right-click it and choose **Open**.
+
+The releases page also has `.deb` and `.rpm` packages. The [desktop README](../../desktop/README.md) has
+more on both systems.
 
 ## Mobile app
 
-Build the Android app from the same checkout and install it on a connected phone:
+Build the Android app from source and install it on a connected phone:
 
 ```sh
+git clone https://github.com/fijar-lazuardy/lokal.git ~/lokal
+cd ~/lokal
 scripts/build-apk.sh --install
 ```
 
 The [mobile README](../../apps/mobile/README.md) covers the tools you need. The iPhone app is untested.
 To be told when an agent needs you, set up
 [notifications](./mobile-notifications.md) before you build.
+
+## Install from source
+
+You need Node 26, for example through [fnm](https://github.com/Schniz/fnm), and
+[Vite+](https://viteplus.dev/guide/). The desktop app needs [Go 1.27 or later](https://go.dev/dl/).
+
+```sh
+git clone https://github.com/fijar-lazuardy/lokal.git ~/lokal
+cd ~/lokal
+packaging/install.sh         # the server
+desktop/scripts/install.sh   # the desktop app, on Linux
+```
 
 ## Providers
 
