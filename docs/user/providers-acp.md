@@ -21,18 +21,17 @@ provider instance's environment overrides to use ACP v1.
 ## Add an agent
 
 1. Open **Settings → Providers**.
-2. Select **Add provider**, then **Show more**.
-3. Search the ACP Registry for the agent and select **Add** on its result.
-4. Confirm the name and instance ID, then complete the agent's sign-in step.
+2. In the desktop app, select **Browse ACP registry**, next to **Add provider**.
+3. Search for the agent, prepare it on the server and add it.
+4. Complete the agent's sign-in step.
 
 Search only shows agents that can run on the connected server. Registry agents are third-party
 code; review an agent's source and license before adding it.
 
 ## Add a local command
 
-In **Settings → Providers → Add provider**, select **Show more**, then **Local ACP command**. Enter the executable
-name or path on the selected environment, add one literal argument per row, and choose a display
-name. For DeepSeek Harness, use `dsh` with arguments `--profile` and `acp`.
+In **Settings → Providers → Add provider**, choose an ACP agent with **Local command** as its source. Enter
+the name or path of the program on the server, add one argument per row, and choose a display name. For DeepSeek Harness, use `dsh` with arguments `--profile` and `acp`.
 
 Local commands require no registry entry or download. Environment overrides apply to the command;
 credentials and skills remain managed by the installed agent or its wrapper. Models and reasoning
@@ -44,22 +43,22 @@ without expanding shell expressions.
 Registry agents always run on the machine that hosts your Lokal server. That stays true when you
 connect from another device.
 
-Agents install under `tools/<agent-id>/<version>/` inside T3 home. Lokal verifies SHA-256 when the Registry entry
+Agents install under `tools/<agent-id>/<version>/` inside `~/.lokal`. Lokal verifies SHA-256 when the Registry entry
 provides one; entries without a checksum retain the Registry's HTTPS distribution guarantee.
-Registry `npx` and `uvx` packages use T3-owned npm prefixes and Python tool directories at the exact
+Registry `npx` and `uvx` packages use Lokal-owned npm prefixes and Python tool directories at the exact
 version published by the Registry. Their commands are available in a new server terminal for
-sign-in and direct use. Removing an agent's last provider instance removes T3-managed binary files
+sign-in and direct use. Removing an agent's last provider instance removes Lokal-managed binary files
 but keeps package installs. To use an existing local binary, set **Executable override** explicitly.
 
-Lokal checks the Registry for new versions in the background and installs them for T3-managed
+Lokal checks the Registry for new versions in the background and installs them for Lokal-managed
 agents on the next provider check; a check is skipped while that agent is starting a session.
 Refreshing providers in Settings checks the Registry right away.
 
 ## Signing in
 
-Open the agent's account section in **Settings → Providers** on web or desktop. Choose
-**Sign in** and, if the agent offers several methods, select one. For an installed, configured
-provider, mobile also offers **Settings → Providers**.
+Open the agent's account section in **Settings → Providers**. Choose
+**Sign in** and, if the agent offers several methods, select one. The phone can sign in to a
+provider that is already installed and set up.
 
 Browser sign-in shows the agent's URL and waits for you to open or copy it before telling the
 agent to proceed. The page opens on your device, while the agent runs on the environment.
@@ -94,21 +93,6 @@ is running update the picker without waiting for another provider probe.
 Slash commands the agent provides appear under **Provider** in the `/` menu while a session is
 running. Commands the agent names with a `$` prefix appear in Lokal's `$` skill menu instead.
 
-## Native sessions
-
-When an agent advertises ACP session listing and import support, expand its provider card,
-choose a project, and select **List sessions**. Importing one creates a deterministic T3 thread
-backed by that native session. Importing the same agent session again returns the existing thread,
-including when another client performs the import.
-
-The thread keeps the native session's title and last-update value as provider metadata without
-overwriting a title you set in Lokal. Agents that report ACP context usage drive the thread details
-context window and cumulative cost metadata. See
-[commands and skills](./composer.md#commands-and-skills) to show it on web and desktop.
-Text resources and links render as assistant output;
-binary resources, images, and audio that Lokal cannot render yet appear as explicit placeholders
-instead of disappearing.
-
 ## Permissions and terminals
 
 Registry agents read files, edit, and run commands themselves, under their own sandbox and
@@ -125,7 +109,7 @@ Devin runs its commands through Lokal's terminals, and those commands follow the
 permission mode. For other agents, Lokal shows the command, output, and exit status the agent
 reports but does not run or stop their terminals.
 
-Registry agents can schedule work and use T3's MCP tools. Child-task presentation depends on what
+Registry agents can schedule work and use Lokal's MCP tools. Child-task presentation depends on what
 the agent exposes: ACP has no portable native subagent-lineage contract, so richer delegation views
 remain agent-specific.
 
@@ -135,10 +119,10 @@ Checkpoint rollback restores your files as usual. ACP agents cannot rewind their
 so the next turn after a rollback starts a fresh agent session and Lokal sends it the kept
 conversation, without the turns you rolled back.
 
-Select an ACP model in **Settings → Threads → Text generation model** to use it for generated text,
+Select an ACP model as the [title model](./text-generation.md) to use it for generated text,
 such as thread titles, commit messages, and pull request descriptions. Branch names use this model
 unless a source-control writer model is configured. Each request opens a separate session outside
-the project checkout. T3 requests session deletion when the agent supports it. The agent controls
+the project checkout. Lokal requests session deletion when the agent supports it. The agent controls
 whether it retains session history.
 
 ## Advanced configuration

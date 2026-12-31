@@ -1,238 +1,85 @@
 # Updating Lokal
 
-The app you use and the server running your agents can be on different machines.
-When a server is behind your web or desktop app, the update button at the bottom
-of the sidebar and **Settings → Environments** offer to update it.
+The server and the apps are updated separately. Update the server first, then the apps.
 
-## Moving from fcode
+## Before you update
 
-When upgrading an existing fcode installation:
+Updating the server restarts it, which interrupts running agents and terminal commands. Threads,
+settings and project files stay. With **Continue after restart** on, which is the default, supported
+threads pick up where they were. You find it on the phone under **Settings → Maintenance**. A thread
+that waits for your answer or approval keeps waiting.
 
-- **Server.** Running `packaging/install.sh` (or `lokal service install`) detects `fcode.service`,
-  stops and disables it, moves `~/.fcode` to `~/.lokal`, and leaves a `~/.fcode` symlink pointing to
-  `~/.lokal` so existing absolute paths keep resolving without duplicating projects. It then starts
-  `lokal.service` and removes the old unit file once the new server is healthy. If anything fails,
-  it restores `fcode.service` and moves the data back. If both `~/.fcode` and `~/.lokal` already
-  exist as separate directories, it stops and asks you to resolve them. The installer also keeps a
-  temporary `fcode` command alias pointing at `lokal`.
-- **Desktop app.** Close the old fcode desktop app first. On first start, Lokal desktop copies
-  `settings.json`, `window-state.json`, `drafts`, and `credentials.json` (with private `0600`
-  permissions) from the old `fcode` config directory (`~/.config/fcode` on Linux) into the new
-  `lokal` config directory. It never modifies the old directory and never overwrites existing Lokal
-  config files. Running `desktop/scripts/install.sh` removes an old `fcode-desktop` install it
-  created once the new install succeeds, without touching `~/.config/fcode`.
-- **Phone app.** Lokal mobile is a new app (`dev.lazu.lokal.mobile`) rather than an in-place
-  upgrade. Install it and pair it again with `lokal pair`.
-- **Links.** New links use `lokal://`. Old `fcode://` links (and `fcode-dev://` /
-  `fcode-preview://`) continue to open in both desktop and mobile.
+## Update the server
 
-## Update a Lokal server
+Run the installer again on the server's machine. For a server built from source:
 
-A server installed with the install script updates when you run the script again on that machine (once a release is published):
+```sh
+cd ~/lokal
+git pull
+packaging/install.sh
+```
+
+Once releases are published, this updates a server installed from a release:
 
 ```sh
 curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash
 ```
 
-It keeps the address and data, and restarts the service, which stops running agents. For a server
-built from source, `git pull` and run `packaging/install.sh`.
+Both keep the address and your data, and go back to the previous version if the new one doesn't start.
+The apps can't update the server for you.
 
-## Update everything at once
+## Update the desktop app
 
-The update button at the bottom of the sidebar updates every connected machine
-in one step. It updates outdated providers, then servers that are behind, then
-the desktop app you are using. Servers move to the
-version your desktop app is installing, or to your web app's version. A
-background service stays on its current release channel. A remote desktop app
-installs the latest release from its own channel. Hover the button to see what
-it will update.
+From source, run `desktop/scripts/install.sh` again after `git pull`. Once releases are published:
 
-While it runs, the button widens to show progress. It names a machine that is
-taking longer than usual, and offers **Retry** for a server that failed. Click
-it to see every machine. The desktop app restarts once each server has started
-its own restart, after a short countdown. Choose **Later** to keep working and
-restart from the update button when you are ready. A server still restarting
-finishes on its own, and the button keeps showing it after the desktop app
-restarts.
+```sh
+curl -fsSL https://github.com/fijar-lazuardy/lokal/releases/latest/download/install.sh | bash -s -- desktop
+```
 
-Each server checks that it can install the release before it restarts. If the
-release is not available to a server yet, its update fails, the server keeps
-running, and you can retry. The confirmation lists each machine it skips and
-why, such as a machine that is offline or needs a manual update. Use
-**Settings → Environments** for those.
+On macOS, download the new version and replace the app in `/Applications`.
 
-If a desktop app restarts on its old version, Lokal tells you the update did
-not apply. It does not install that version again on its own, even when another
-device asks. Use the update button on that machine to retry.
+## Update the phone app
 
-The confirmation counts the running threads that the restarts will interrupt,
-and how many can resume afterwards. See **Continue threads after restarts**
-below.
-
-## Switch between Stable and Nightly
-
-In the desktop app, change **Settings → About → Update track**. Lokal shows each
-connected machine it will move and each one it skips, then moves them in one
-step. Remote servers install the latest release on the new track. Remote desktop
-apps reinstall on the new track. This app reinstalls last. Your threads,
-settings, and data stay.
-
-A background service cannot move to an older release remotely. When Stable is
-older than its Nightly, run `t3 update --channel stable --allow-downgrade` on
-that machine.
-
-A switch is blocked for a machine whose database already has changes the
-target release does not support, or when Lokal cannot confirm that it does.
-The dialog says why: update a machine on its current track first when its
-release is too old to check, or wait until the target track includes the
-changes. A Mac running the desktop app must switch on that Mac.
-
-Each machine keeps the new track even if its switch did not finish, but it
-moves to that track only through a switch. **Update track** shows how many
-machines still run the other track. **Review** opens the same dialog with fresh
-checks.
-
-## Before you update
-
-Server updates restart the connection and can interrupt active agents and
-terminal commands. Saved threads, settings, and project files remain.
-
-**Settings → Maintenance → Continue threads after restarts** is on by default.
-It resumes supported active threads after an update, crash, or machine
-restart. Changes are saved to connected environments that support this setting;
-update older servers first. If a supported environment was offline or has a
-different value, use **Apply to all** in Settings after it connects.
-Lokal must start again on that machine;
-the setting does not enable automatic startup. Terminal commands may still be
-interrupted, and threads without saved provider resume state need a new message.
-A thread that finished its turn to wait on a subagent, a background task, a Claude
-monitor or `sleep` timer, or a command or other monitor the agent said it was waiting on is woken and told that this work
-stopped. Other background shells and monitors, such as a dev server and its
-watchdog, do not wake it; the thread learns about them with your next message.
-A thread is not resumed while it waits for your approval, answer, or secret, or
-while it is archived, snoozed, or settled. After three consecutive crash recoveries
-of an unfinished turn, the thread waits for your next message, even when crashes
-are more than five minutes apart. A completed turn or a planned shutdown resets
-that limit.
-
-Updates from the previous orchestration system preserve conversation transcripts but cannot carry
-every kind of runtime history forward. Read [Threads from older Lokal versions](./thread-migration.md)
-before continuing an important older thread.
+Build and install the new version with `scripts/build-apk.sh --install`. Your paired servers stay.
 
 ## When versions don't match
 
-A client and server must speak the same orchestration protocol. If they do not, the connection is
-refused rather than running half-upgraded:
+If an app and a server are too far apart to work together, the connection is refused with a message
+that says which one to update. Update that side, then reconnect.
 
-- An app newer than the server is blocked before connecting, with a notice telling you to update
-  Lokal on the machine named in the notice.
-- A server newer than your app refuses the connection with an update message.
+## If the server doesn't start
 
-Update the side the notice names, then reconnect.
+1. Run `lokal service status`, and read the log with `journalctl --user -u lokal -e`.
+2. Run `lokal doctor` to find and repair common problems.
+3. Run the installer again.
 
-## Update a connected server
+Only one server can use a data folder at a time. If the log says another server owns it, stop that one
+first.
 
-The offered action depends on how the server runs:
+If you can't find the cause, [let an agent triage it](./triage.md).
 
-| Action                     | What to do                                                                                                                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Update server**          | Keep the client open while it installs and reconnects. Supported background services update remotely. For a desktop-hosted server, this also closes and relaunches the desktop app on the host. |
-| **Update the desktop app** | Update the desktop app on the machine running the server, then reopen it if needed.                                                                                                             |
-| **Copy update command**    | Run the command on the named host to update the detected global npm install or installed `t3` command, then restart the server with your usual options.                                         |
-| **Copy relaunch command**  | Stop the command-line server on its host and relaunch with the copied command, keeping your usual subcommand and options. This does not update an installed `t3` command.                       |
+## Update provider CLIs
 
-On the host, run:
+**Settings → Maintenance** in the desktop app lists the provider CLIs on each server. **Update**
+installs the newest version once that provider's running work is done. When the server can't do that
+itself, you see the command to run on it. On the phone, open the server under **Settings →
+Environments**.
 
-```sh
-t3 update <client-version>
-```
+Threads that are already running keep the old version until their session ends.
 
-Replace `<client-version>` with the version shown in the notice. The command
-asks before restarting the background service; if you decline, run
-`t3 service restart` when you are ready. For a server you started by hand,
-stop it and start it again afterwards with your usual options such as `--host`
-or `--tailscale-serve`.
+New models may only show after an update check. If a new model is missing, turn on **Check provider
+updates** under **Settings → Maintenance** on the phone, then refresh the provider.
 
-If you decline the restart for a background service installed by an older
-release, the service can stay down after a crash or reboot until you run
-`t3 service restart`.
+## Moving from fcode
 
-If you run the server with `npx` rather than an installed `t3`, there is
-nothing to update on the host: stop the server and relaunch it as
-`npx t3@<client-version>` with the same subcommand and options.
+Lokal was called fcode before. To move an existing installation:
 
-## If an update fails
+- **Server:** run `packaging/install.sh`. It stops `fcode.service`, moves `~/.fcode` to `~/.lokal`,
+  leaves a link at the old place, and starts `lokal.service`. If anything fails, it puts the old service
+  and folder back. If both folders already exist, it stops and asks you to sort that out first. The
+  `fcode` command keeps working as another name for `lokal`.
+- **Desktop app:** close the old app, then install and start Lokal. The first start copies your settings,
+  drafts and paired servers and leaves the old files alone.
+- **Phone:** Lokal is a new app there. Install it, pair it with `lokal pair`, and remove the old one.
 
-Keep the client open until it reconnects or reports a failure. A failed service
-update can roll back to the previous version. If the update still fails:
-
-1. Retry the offered action once.
-2. Check that you updated the server's machine, not only the device you are using.
-3. For a command-line server, stop it and relaunch the exact version shown in the notice.
-
-Only one server can use a T3 home directory at a time. If startup reports that
-another server owns it, stop that server before retrying, or use a separate home
-directory and pair with the running server.
-
-### macOS app does not reopen after an Alpha update
-
-Updating an older **Lokal (Alpha)** installation can replace it with
-**Lokal (Beta)** without reopening the app. Open **Lokal (Beta)** from
-Applications, or run:
-
-```sh
-open "/Applications/Lokal (Beta).app"
-```
-
-If an old Dock shortcut no longer opens the app, remove it and add the Beta app
-from Applications again.
-
-## If the desktop app does not start
-
-If the desktop app's server keeps failing at startup, Lokal shows a "Lokal
-could not start" window instead of the app. If a newer version is available,
-choose **Update** to install it. If not, the window links to the last version
-that started on your computer. Download and install it to go back. Use **Copy
-details** to include the error in a bug report.
-
-## Registries and proxies
-
-Each server checks Lokal releases, and providers installed with npm, through
-its own npm, so the checks use npm's configured registry, authentication, and
-proxy settings. Providers installed with Homebrew or pnpm check through those
-tools.
-Configure npm on the server's machine. If that registry cannot be reached, the
-release shows as unavailable; Lokal does not try the public registry instead.
-Machines without npm check the public npm registry directly.
-
-## Update providers
-
-**Settings → Providers** shows provider updates for the selected environment.
-**Update all** updates every outdated provider on every connected environment
-at once. Hover it to see which providers it will update. A provider is left out
-when any of its enabled, outdated instances offers only a manual update command,
-or when its instances use different update commands, such as two instances that
-run different CLI installs. Update those by hand, or point every instance of the
-provider at the same CLI.
-
-After a successful provider CLI update, Lokal refreshes model discovery for
-every enabled instance of that provider using its own configuration. Connected
-clients receive the refreshed catalogs automatically. Provider update checks
-must be enabled to download the latest Lokal model catalog.
-
-Provider updates do not restart running chats. An existing session can keep
-using the previous CLI until it ends. If discovery fails, check the provider
-status and refresh it again.
-
-## Updating from your phone
-
-Open **Settings → Environments** and select an environment to see its server
-version. The phone cannot update the server: update Lokal on that machine.
-
-The same page lets you refresh provider status and update supported providers.
-These controls require a connected environment and permission to manage
-providers. Provider update checks and restart continuation preferences are in
-**Settings → Maintenance**. If provider update checks are disabled, enable them
-there before refreshing to find newer versions. The same setting controls whether
-Lokal downloads model catalog updates, so with it off new models may not appear
-until you enable it and refresh provider status.
+Old `fcode://` links still open.

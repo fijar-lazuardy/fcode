@@ -1,18 +1,12 @@
-# Threads from older Lokal versions
+# Threads from T3 Code V1
 
-On your first V2 launch, Lokal copies the V1 database, `state.sqlite`, into `statev2.sqlite`
-in the same data directory and migrates the copy. Your threads appear automatically, with full
+Lokal uses the V2 data format of T3 Code. If its data folder holds a V1 database, `state.sqlite`, the first
+start copies it into `statev2.sqlite` in the same folder and migrates the copy. Your threads appear automatically, with full
 transcripts imported as needed. You do not need to run an import command.
 
 V1 continues using its original database while V2 uses the copy. The database import can run while
 V1 is open. Opening V2 again resumes your V2 history. The copy happens only once: later conversations
-and changes in either version do not sync to the other. Settings, attachments, and workspace files
-remain shared.
-
-The V2 desktop app uses a separate browser profile, so browser cookies and caches do not carry
-over from V1. You may need to sign in again to websites opened inside the app. On its first launch,
-the V2 desktop app copies stashed prompts, unsent drafts, layout, and theme from V1. Anything you
-change in V2 afterwards stays in V2.
+and changes in either version do not sync to the other.
 
 The migrated thread keeps its title, project, provider and model selection, permission and
 interaction modes, branch or worktree, archive state, settlement state, snooze and pin state, and
@@ -40,7 +34,7 @@ handoff is also a good choice when the old conversation contains conflicting ins
 
 Lokal does not currently have a whole-thread export command. Before a major server update, stop
 the server and copy its `userdata` directory to a safe location. The default is
-`~/.t3/userdata`; a server started with `--base-dir <path>` uses `<path>/userdata`.
+`~/.lokal/userdata`; a server started with `--base-dir <path>` uses `<path>/userdata`.
 
 If a migrated transcript is missing from the app, keep that copy unchanged. You can inspect the
 old transcript without starting a server against it:

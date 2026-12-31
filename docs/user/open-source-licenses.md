@@ -1,13 +1,4 @@
 # Open source licenses
 
-Lokal includes third-party software and adapted assets. To read their license and attribution
-notices:
-
-- On web and desktop, open **Settings → About**, find **Open source licenses** under **Legal**,
-  and select **View licenses**.
-- On mobile, open **Settings → About Lokal → Open source licenses**.
-
-The page lists the version when available, license identifier, and the parts of Lokal that include
-or use the item. This also covers optional device tools that Lokal installs on demand instead of
-bundling. Select a row to read the complete notice text. Use the search field to find a package,
-version, license, or app component.
+Lokal includes software and assets made by others. To read their licenses, open **Settings → About** in the
+desktop app, or **Settings → About → Open source licenses** on the phone.

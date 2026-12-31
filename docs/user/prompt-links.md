@@ -8,11 +8,10 @@ change your permission mode, branch, or worktree. Your own defaults apply.
 
 ## Make a link
 
-Open the command palette and choose **Copy prompt link**. It copies the draft in the composer.
-When the project is on GitHub, **Copy prompt link with repo and model** also adds the repository
-and the model you picked. Sent messages have a **Copy prompt link** button too.
+On the phone, choose **Copy prompt link** below a message you sent. The desktop app opens prompt links but
+can't make them.
 
-You can also write a link by hand:
+You can also write one by hand:
 
 ```
 lokal://new?prompt=Rate%20my%20swearing
@@ -57,7 +56,7 @@ malicious.
 
 ## Share a thread
 
-**Copy thread** copies a link such as `lokal://threads/<environment>/<thread>`. Paste it in your
+**Copy Thread Link** in a thread's menu, or **Copy thread** on the phone, copies a link such as `lokal://threads/<environment>/<thread>`. Paste it in your
 notes or in a message. On a desktop or phone with Lokal installed, it opens the thread in the app.
 Only a device paired with the machine that runs the thread can see it; a phone that isn't paired
 with it says so and stays where you were. A thread link in a message opens the thread in the app.

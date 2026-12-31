@@ -1,16 +1,16 @@
 # Antigravity
 
 Lokal runs Google's official Antigravity ACP agent on your selected environment.
-T3 manages its own CLI installation and sign-in, separate from your terminal or IDE. Google controls
+Lokal manages its own CLI installation and sign-in, separate from your terminal or IDE. Google controls
 which models and account access are available through this agent.
 
 ## Set up Antigravity
 
-On web or desktop, open **Settings > Providers**, choose the environment that runs
+In the desktop app, open **Settings → Providers**, choose the server that runs
 your project, and enable Antigravity. Install its runtime there, then choose
 **Sign in** and complete the browser sign-in. Wait for Lokal to confirm
 account access and load models before starting a thread. Once the runtime is installed,
-you can also sign in from **Settings > Providers** in the mobile app.
+you can also sign in from **Settings → Providers** on the phone.
 
 Installation continues if you leave settings or reconnect. Setup requires
 permission to operate the environment; update an older server if it does not offer
@@ -44,25 +44,24 @@ account.
 
 ## Runtime installation
 
-Managed installation supports Apple Silicon and Intel macOS, Linux x64 or ARM64
-with glibc or musl, and Windows x64 or ARM64. Allow at least 1.25 GiB of free disk
+Managed installation supports Linux x64 or ARM64 with glibc or musl. Allow at least 1.25 GiB of free disk
 space for downloading and staging an update.
 
 ### Use a manual installation
 
 Install [Antigravity CLI](https://antigravity.google/docs/getting-started) on the environment.
-Set **Binary path** to its `agy` executable and update it yourself.
+Set **Program** to its `agy` executable and update it yourself.
 Leave the field blank to use the managed runtime, or a compatible executable on
 `PATH` if no managed runtime is installed.
 
 ## Update the managed runtime
 
-In web or desktop provider settings, choose **Update Antigravity** when an update
-is available. T3 checks Google's CLI release channel while provider update checks
+The provider's settings offer an update when one
+is available. Lokal checks Google's CLI release channel while provider update checks
 are enabled. Installing or reinstalling also checks that channel. Updates keep
 your profile and existing runtime available if the new release fails validation.
 
-T3 needs Antigravity 1.5 or newer and recommends 1.5.12 or newer. Sessions do not
+Lokal needs Antigravity 1.5 or newer and recommends 1.5.12 or newer. Sessions do not
 start on an older runtime: update the managed runtime here, or update the executable
 a custom binary path or `PATH` points at. You may need to sign in again after
 updating from a runtime older than 1.5. Threads already running finish with their
@@ -85,11 +84,6 @@ Use Antigravity's native `/plan` command for planning. Tool approvals follow [Pe
 Questions with fixed choices still need one of the offered answers, even in
 **Full access**.
 
-On web and desktop, [Edit from here](./composer.md#edit-an-earlier-prompt) works with
-Antigravity. Antigravity cannot rewind its own conversation, so the next turn
-starts a fresh Antigravity session and Lokal sends it the kept conversation,
-without the turns you removed.
-
 Use `/compact` to summarize a long conversation when your Antigravity runtime
 offers that command. If it is unavailable, update Antigravity in provider settings
 or send `/clear` when you need a fresh context.
@@ -99,7 +93,7 @@ or send `/clear` when you need a fresh context.
 Put project skills in `.agents/skills`. Lokal also reads `.gemini/skills` and the
 legacy `.agent/skills` directory. Among these project locations, the first copy
 wins in this order: `.gemini/skills`, `.agents/skills`, `.agent/skills`. See
-[commands and skills](./composer.md#commands-and-skills) for invoking them.
+[commands and skills](./composer.md#mention-files-models-and-commands) for invoking them.
 
 Skills for every project go in `~/.gemini/config/skills` or
 `~/.gemini/antigravity-cli/skills`. Antigravity does not read `~/.agents/skills`
@@ -114,17 +108,17 @@ the agent to inspect with its tools.
 ### Subagents
 
 Antigravity groups subagent activity into batches. Open a batch and select
-**Subagent work** (**Work** on mobile) to read each child's role, prompt, and recent steps. This view
+it to read each child's role, prompt, and recent steps. This view
 is read only: you cannot message or control individual subagents, and an idle
 batch does not confirm that every child succeeded. If Antigravity did not record
 which children a batch started, the view says so. See
-[agent work](./thread-sidebar.md#inspect-agent-work) for where to inspect
+[agent work](./thread-sidebar.md#see-what-an-agent-does) for where to inspect
 activity.
 
 ## Accounts and removal
 
 Add an Antigravity provider instance for each Google account in
-**Settings > Providers** on web or desktop. Each has its own sign-in; downloaded
+**Settings → Providers** in the desktop app. Each has its own sign-in; downloaded
 runtimes are shared on the environment.
 
 | Action                    | Effect                                                            |
@@ -150,19 +144,18 @@ objective. Antigravity keeps working until it completes the goal or you cancel i
 
 Use Stop to interrupt a running goal, then ask Antigravity to stop pursuing it
 before starting more work. Ordinary follow-ups wait until the running turn ends.
-T3 does not support Antigravity goal status, pause, resume, or clear commands.
+Lokal does not support Antigravity goal status, pause, resume, or clear commands.
 
 ## Usage limits
 
-Limits are off by default. To read them, T3 Code uses your Google sign-in outside
+Limits are off by default. To read them, Lokal uses your Google sign-in outside
 Google's own app, which may break Google's terms and could get your Antigravity
 access suspended.
 
-To opt in, turn on **Show usage limits** for the instance in **Settings > Providers**,
-on desktop or mobile. **Usage > Limits** then shows the remaining Gemini and shared
+To opt in, turn on **Show usage limits** for the instance in **Settings → Providers**. **Usage → Limits** then shows the remaining Gemini and shared
 Claude/GPT allowances for Google sign-ins. Each group has separate five-hour and
 weekly limits and reset times. Limits refresh with provider status and include usage
-outside T3 Code. Turn the switch off to stop reading limits and remove them.
+outside Lokal. Turn the switch off to stop reading limits and remove them.
 Changing it stops the instance's sessions.
 
 ## Check access and troubleshoot
@@ -170,9 +163,8 @@ Changing it stops the instance's sessions.
 A server restart keeps your Google sign-in. The provider shows the saved account
 until a session, a refresh, or a sign-out reports something new.
 
-To check access and reload models, use **Refresh provider status** in web or desktop
-provider settings, or **Refresh models** in mobile thread settings. If asked to
-sign in again, use provider settings on web or desktop, or **Settings > Providers** on mobile.
+To check access and reload models, use **Check again** in the provider's settings, or **Refresh
+providers** on the phone. If asked to sign in again, do so there.
 
 If Google reports `SUBSCRIPTION_REQUIRED`, an account restriction, or a usage limit,
 follow the provider's message and any retry time. See [Google's account plans][plans]

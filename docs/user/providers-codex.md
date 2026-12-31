@@ -4,7 +4,7 @@ Use your ChatGPT plan or an existing Codex CLI login to code in Lokal.
 
 ## Connect with ChatGPT
 
-Connect during onboarding or in **Settings → Providers**. For a remote machine,
+Connect in **Settings → Providers**. For a remote machine,
 select that environment first. Lokal handles Codex installation; sign in on
 OpenAI and allow sharing of your ChatGPT plan.
 
@@ -29,15 +29,15 @@ on the environment's machine to sign in. [Provider setup](./install.md#providers
 covers installation and custom configuration.
 
 Running `codex login` does not change a managed ChatGPT connection. In
-**Settings > Providers**, add a Codex instance, choose **Configure manually**,
-and complete the wizard. Then select that instance from the thread's model
+**Settings → Providers**, add a Codex provider and give it a home folder of its own.
+Then select that instance from the thread's model
 picker. See [Use multiple accounts](#use-multiple-accounts).
 
 ## Allow more time for provider checks
 
 If an authenticated Codex installation reports “Timed out while checking Codex
 app-server provider status,” set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the
-T3 server's environment and restart it. See [Provider check timeouts](./install.md#provider-check-timeouts)
+server's environment and restart it. See [Provider check timeouts](./install.md#provider-check-timeouts)
 for configuration and other providers.
 
 ## Generate images
@@ -81,14 +81,14 @@ mkdir -p ~/.codex_personal
 CODEX_HOME=~/.codex_personal codex login
 ```
 
-Then add a second Codex instance in **Settings > Providers**:
+Then add a second Codex instance in **Settings → Providers**:
 
-| Instance       | CODEX_HOME path | Shadow home path    |
-| -------------- | --------------- | ------------------- |
-| Codex Work     | `~/.codex`      | Leave empty         |
-| Codex Personal | `~/.codex`      | `~/.codex_personal` |
+| Name           | Home folder | Shadow home folder  |
+| -------------- | ----------- | ------------------- |
+| Codex Work     | `~/.codex`  | Leave empty         |
+| Codex Personal | `~/.codex`  | `~/.codex_personal` |
 
-Both instances must use the same **CODEX_HOME path**. Lokal prepares the shared
+Both instances must use the same **Home folder**. Lokal prepares the shared
 state in the shadow directory; do not populate it by copying your whole Codex
 home.
 
@@ -96,14 +96,14 @@ The shadow account needs its own `auth.json` file. If Codex uses an OS credentia
 store, configure file storage for this setup. See
 [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
 
-Use a completely separate **CODEX_HOME path**, with no shadow home, when you want
+Use a completely separate **Home folder**, with no shadow home, when you want
 separate Codex sessions and configuration. That instance cannot continue threads
 from the other home.
 
 ## Switch accounts in an existing thread
 
 Choose the other account from the thread's model picker. Lokal offers compatible
-Codex instances that share the thread's **CODEX_HOME path**. Changing accounts does
+Codex instances that share the thread's **Home folder**. Changing accounts does
 not move the conversation into a separate Codex home.
 
 If the account is missing from the picker, compare the home paths in provider
@@ -124,7 +124,7 @@ supports async questions.
 ## Approve app access
 
 Codex tools can request access to another app. Respond to the named app's request
-in the thread on web, desktop, or mobile. Some tools offer access for one request,
+in the thread. Some tools offer access for one request,
 the current session, or permanently. See [Permission modes](./permission-modes.md)
 for command and file approvals.
 
@@ -150,9 +150,7 @@ For a task that requested Chrome, follow [OpenAI's setup guide](https://learn.ch
 then select Chrome in a Codex chat in the ChatGPT desktop app.
 If the task runs on a remote environment, `localhost` in the desktop browser
 refers to your computer. Forward the remote page's port or use a URL reachable
-from your computer before repeating the task. Connecting to Lokal through a
-relay or tunnel does not by itself expose that page. Lokal's built-in browser
-preview uses its own browser session.
+from your computer before repeating the task. The browser on the server uses its own browser session.
 
 ## Use Daybreak
 

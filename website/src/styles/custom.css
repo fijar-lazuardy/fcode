@@ -199,3 +199,8 @@
     outline-offset: 2px;
   }
 }
+
+/* Starlight breaks words anywhere, which splits short words in narrow table columns. */
+.sl-markdown-content :is(th, td) {
+  overflow-wrap: break-word;
+}

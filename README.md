@@ -4,6 +4,8 @@
 
 Lokal runs the coding agents on one machine (the server) and lets your other devices drive them over your network or Tailscale. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent that is installed and signed in on the server.
 
+Its main feature is [agent teams](./docs/user/agent-teams.md): you talk to one lead agent, and it hands research, coding and review to the models you picked, from any provider you are signed in to. For example, Claude can lead while Gemini writes the code and Codex reviews it.
+
 Lokal sends no product telemetry. Besides your agents' own providers, the server only fetches model lists and prices from GitHub, and, if you set up [phone notifications](docs/user/mobile-notifications.md), sends them through your own Firebase project. Agent feedback stays on the server.
 
 ## Install the server
@@ -55,10 +57,11 @@ The script builds the checkout, links `lokal` and sets up the same service; `--h
 
 ## Documentation
 
+- [Agent teams](./docs/user/agent-teams.md)
+- [Pair your devices](./docs/user/remote-access.md)
 - [Permission modes](./docs/user/permission-modes.md)
 - [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [All docs](./docs/README.md). Some user guides still describe upstream T3 Code features that Lokal removed.
+- [All docs](./docs/README.md)
 
 To work on Lokal itself, start with the [development runbook](./docs/operations/00_development.md#first-checkout) and the [architecture overview](./docs/internals/01_architecture.md).
 

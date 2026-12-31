@@ -1,19 +1,18 @@
 # OpenCode
 
 Install and authenticate OpenCode on the machine running your environment, then
-enable it in **Settings > Providers**. See [provider setup](./install.md#providers).
+enable it in **Settings → Providers**. See [provider setup](./install.md#providers).
 Lokal requires OpenCode 1.14.19 or newer, including when you connect an existing
 OpenCode server.
 
 ## OpenCode 2
 
 Lokal supports OpenCode 2.0.18 and newer. It detects the version on its own, so
-the same provider settings work for OpenCode 1.x and 2.x. OpenCode 1.x shows
-**Limited support** in its provider settings.
+the same provider settings work for OpenCode 1.x and 2.x.
 
 OpenCode 2 is a separate package, `@opencode/cli`. To move from 1.x, install it
 yourself, for example `npm install -g @opencode/cli`. Then refresh provider status.
-Lokal's update button updates whichever package you have installed. It never
+**Update** under **Settings → Maintenance** updates whichever package you have installed. It never
 switches a 1.x install to 2.x.
 
 OpenCode 2 converts the shared OpenCode database to its own format the first time it
@@ -67,16 +66,15 @@ the same rules as **Supervised** because OpenCode has no AI approval reviewer.
 Environment files such as `.env` and `.env.local` need approval in restricted
 modes even though normal file reads do not; `.env.example` is allowed.
 
-**Allow for workspace** applies to matching requests in other OpenCode sessions
+**Allow for this session** (**Allow session** on the phone) applies to matching requests in other OpenCode sessions
 using the same workspace. It is broader than the current thread, especially on a
 shared external server. Use **Allow once** for a single request. Denying an action
 does not stop the whole turn.
 
 ## Refresh models, commands, and skills
 
-After changing an OpenCode login or configuration, use **Refresh provider status**
-in **Settings > Providers** for that environment. On mobile, use **Refresh models**
-in the thread settings. Reconnecting also refreshes the catalog; periodic provider
+After changing an OpenCode login or configuration, use **Check again**
+in **Settings → Providers**, or **Refresh providers** on the phone. Reconnecting also refreshes the catalog; periodic provider
 health checks do not.
 
 Credential changes are read on refresh. Native OpenCode configuration can remain

@@ -1,7 +1,7 @@
 # Lokal Mobile
 
 > [!NOTE]
-> To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
+> Lokal is not in the App Store or Google Play. To get the app on your phone, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers developing it.
 
 ## Quickstart
 

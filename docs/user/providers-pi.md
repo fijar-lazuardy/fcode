@@ -20,7 +20,7 @@ npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 If `pi` is not on the server's `PATH`, set Pi's binary path to the executable. Provider environment
 variables and launch arguments are also available for installations that need a custom agent
 directory, endpoint, or model configuration. `--provider` must be paired with `--model`. Lokal
-rejects launch arguments that change Pi's execution mode or select a session because T3 owns those
+rejects launch arguments that change Pi's execution mode or select a session because Lokal owns those
 parts of the process lifecycle.
 
 On a remote or headless server, connect to that machine over SSH and run `pi`, then `/login`.
@@ -89,6 +89,5 @@ threads.
   environment, including `PI_CODING_AGENT_DIR` if set. Trust the folder or its parent with `/trust`,
   then start a new thread using that same worktree. Launch arguments with `--no-approve` keep
   project files off without the notice.
-- To see context usage on web and desktop, turn on **Context window** in **Settings → Appearance →
-  Thread details**. It appears once Pi reports usage for the thread. Some model providers only
+- **Thread details** in the desktop app shows context usage once Pi reports it for the thread. Some model providers only
   report usage when a response completes, so it can wait for the first reply.
