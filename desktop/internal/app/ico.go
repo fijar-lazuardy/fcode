@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/bmp"
+	xdraw "golang.org/x/image/draw"
 )
 
 // decodeFavicon decodes a picture MyGo knows, or an ICO file, which it does not.
@@ -19,12 +20,24 @@ func decodeFavicon(data []byte) (ui.ImageSource, error) {
 			if err != nil {
 				return nil, err
 			}
-			return ui.NewBitmap(img), nil
+			return ui.NewBitmap(shrinkIcon(img)), nil
 		}
 		data = entry
 	}
 	src, _, _, err := decodeWithin(data, projectIconPixels)
 	return src, err
+}
+
+// shrinkIcon scales an icon down to the size project icons are kept at.
+func shrinkIcon(img image.Image) image.Image {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	long := max(w, h)
+	if long <= projectIconPixels {
+		return img
+	}
+	small := image.NewNRGBA(image.Rect(0, 0, max(1, w*projectIconPixels/long), max(1, h*projectIconPixels/long)))
+	xdraw.CatmullRom.Scale(small, small.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	return small
 }
 
 var errBadIcon = errors.New("not an icon this app can read")

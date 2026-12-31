@@ -44,7 +44,7 @@ var (
 // mathSVG is a typeset formula. Its sizes are in ems of the text around it.
 type mathSVG struct {
 	svg    *ui.SVG
-	source string // the SVG, in currentColor
+	source string // the SVG, in currentColor; kept of a colored formula only
 	// colored says the formula sets colors of its own, so that it is drawn
 	// as a picture rather than as a shape in the color of the text.
 	colored             bool
@@ -169,6 +169,9 @@ func parseMath(source string) (mathSVG, error) {
 	out.svg = svg
 	for _, p := range paintAttr.FindAllStringSubmatch(source, -1) {
 		out.colored = out.colored || p[1] != "currentColor" && p[1] != "none"
+	}
+	if !out.colored {
+		out.source = "" // only a colored formula is drawn anew from it
 	}
 	return out, nil
 }

@@ -59,3 +59,7 @@ node_modules/
 google-services*.json
 *firebase-adminsdk*.json
 *service-account*.json
+
+# Landing page, built with Bun outside the pnpm workspace.
+website/dist/
+website/.wrangler/

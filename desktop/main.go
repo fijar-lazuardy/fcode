@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,15 @@ import (
 )
 
 func main() {
+	// The client holds little; collect sooner than Go would, unless told not to.
+	// The limit stays well above a busy heap: near it, collections run without
+	// pause and formulas miss their second.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(256 << 20)
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(75)
+	}
 	// A second launch, as a clicked fcode:// link starts on Linux, hands its
 	// URL to OnOpenURL here.
 	if !mygo.App.RequestSingleInstanceLock() {

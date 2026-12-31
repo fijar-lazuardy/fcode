@@ -186,7 +186,7 @@ func TestColorPaletteRethemesMermaidDiagram(t *testing.T) {
 	if before == nil || before.svg == nil {
 		t.Fatal("diagram was not drawn")
 	}
-	beforeText := before.text
+	beforeSVG := before.svg
 
 	h.openSettings()
 	h.click("High Contrast")
@@ -196,12 +196,12 @@ func TestColorPaletteRethemesMermaidDiagram(t *testing.T) {
 	if after == nil || after.svg == nil {
 		t.Fatal("diagram lost after palette change")
 	}
-	if after.text == beforeText {
+	if after.svg == beforeSVG || after.palette != "high-contrast" {
 		t.Fatal("diagram style did not update after palette change")
 	}
 	hcCard := paletteByID("high-contrast").light.card.SRGB()
 	wantBg := "--pele-bg:#" + hex2(hcCard.R) + hex2(hcCard.G) + hex2(hcCard.B)
-	if !strings.Contains(after.text, wantBg) {
+	if !strings.Contains(themedDiagramFor(after.raw, paletteByID(after.palette)), wantBg) {
 		t.Fatalf("diagram missing %q", wantBg)
 	}
 }

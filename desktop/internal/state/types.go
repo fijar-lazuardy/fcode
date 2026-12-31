@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -324,23 +325,15 @@ type RunAttempt struct {
 }
 
 type RuntimeRequest struct {
-	ID     string          `json:"id"`
-	RunID  *string         `json:"runId"`
-	Kind   string          `json:"kind"`
-	Status string          `json:"status"`
-	Raw    json.RawMessage `json:"-"`
+	ID     string  `json:"id"`
+	RunID  *string `json:"runId"`
+	Kind   string  `json:"kind"`
+	Status string  `json:"status"`
 }
 
-func (r *RuntimeRequest) UnmarshalJSON(b []byte) error {
-	type plain RuntimeRequest
-	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
-		return err
-	}
-	r.Raw = append(json.RawMessage(nil), b...) // the decoder reuses b
-	return nil
-}
-
-// TurnItem keeps the fields the timeline logic needs; Raw has the rest for rendering.
+// TurnItem keeps the fields the timeline logic needs; Raw has the rest for
+// rendering. Raw of a message or plan leaves out its text and markdown, which
+// are only in Text and Markdown.
 type TurnItem struct {
 	ID          string          `json:"id"`
 	Type        string          `json:"type"`
@@ -360,15 +353,29 @@ type TurnItem struct {
 
 	ChildThreadID string `json:"childThreadId"` // subagents only
 
+	MessageID string `json:"messageId"` // messages only
+	CreatedBy string `json:"createdBy"`
+	RequestID string `json:"requestId"` // requests only
+
+	Rev uint64 `json:"-"` // tells one decode from another; 0 if never decoded
+
 	Shown ToolShown `json:"-"` // read once here, as the timeline asks at every change
 }
+
+var itemRevs atomic.Uint64
 
 func (t *TurnItem) UnmarshalJSON(b []byte) error {
 	type plain TurnItem
 	if err := json.Unmarshal(b, (*plain)(t)); err != nil {
 		return err
 	}
-	t.Raw = append(json.RawMessage(nil), b...)
+	switch t.Type {
+	case "assistant_message", "user_message", "reasoning", "proposed_plan":
+		t.Raw = withoutProse(b)
+	default:
+		t.Raw = append(json.RawMessage(nil), b...) // the decoder reuses b
+	}
+	t.Rev = itemRevs.Add(1)
 	if t.Type == "dynamic_tool" && t.Status == "completed" {
 		t.Shown = shownByTool(t.Raw)
 	}

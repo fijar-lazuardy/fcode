@@ -1,8 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -373,4 +376,43 @@ func TestMemoryReport(t *testing.T) {
 		b.open(fmt.Sprint("t0-", 10+i))
 	}
 	held("10 more threads later")
+
+	photo := benchPhoto(t)
+	held("12 MP photo, its file")
+	at := makeImageAttachment("photo.jpg", "image/jpeg", photo)
+	if at.thumb == nil {
+		t.Fatal("no thumbnail")
+	}
+	held("its composer thumbnail")
+	runtime.KeepAlive(at)
+	runtime.KeepAlive(photo)
+	at, photo = attachment{}, nil
+
+	server := newPictureServer(t, shownPixels)
+	server.serve(b.a, b.envs[0])
+	held("before timeline images")
+	var shown []*cachedImage
+	for i := range 40 {
+		shown = append(shown, b.a.holdImage(b.a.envs[0], imageRef{env: "env-0", id: fmt.Sprint("att-", i)}))
+		b.settle()
+	}
+	held("40 timeline images shown")
+	for _, st := range shown {
+		b.a.letImageGo(st)
+	}
+	shown = nil
+	held("40 timeline images let go")
+}
+
+// benchPhoto is a JPEG of 12 megapixels, as a phone takes.
+func benchPhoto(tb testing.TB) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 4000, 3000))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i / 16000)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		tb.Fatal(err)
+	}
+	return buf.Bytes()
 }

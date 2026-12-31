@@ -1,0 +1,20 @@
+---
+import { agents } from "../data/content";
+---
+
+<section class="bring wrap">
+  <div>
+    <h2>Bring your own subscription.</h2>
+    <p>Sign in to the agents you already pay for. fcode adds no bill of its own, and shows what is left of each plan.</p>
+    <ul class="agents">
+      {agents.map((agent) => (
+        <li data-a={agent.id}><b class="ic" />{agent.name}</li>
+      ))}
+    </ul>
+    <p class="also">Also works with Cursor, OpenCode, Grok Build, Kiro, Pi and any ACP agent.</p>
+  </div>
+  <div>
+    <h2>Bring your MCP servers, too.</h2>
+    <p>Your agents keep the tools you have connected to them. fcode is also an MCP server itself, so an agent in your terminal can read projects, start threads and hand over work.</p>
+  </div>
+</section>

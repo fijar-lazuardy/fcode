@@ -4,6 +4,17 @@ The app you use and the server running your agents can be on different machines.
 When a server is behind your web or desktop app, the update button at the bottom
 of the sidebar and **Settings → Environments** offer to update it.
 
+## Update an fcode server
+
+A server installed with the install script updates when you run the script again on that machine:
+
+```sh
+curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash
+```
+
+It keeps the address and data, and restarts the service, which stops running agents. For a server
+built from source, `git pull` and run `packaging/install.sh`.
+
 ## Update everything at once
 
 The update button at the bottom of the sidebar updates every connected machine

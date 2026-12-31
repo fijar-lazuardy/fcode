@@ -357,6 +357,15 @@ func (entry *prListEntry) key() string {
 	return fmt.Sprintf("%s/%s#%d", entry.Host, entry.Repository, entry.Number)
 }
 
+// back returns to the list, and lets go of what was read of the pull request.
+// The numbers go up so that a late reply does not bring it back.
+func (pp *prPanel) back() {
+	pp.selected, pp.detail, pp.activity = nil, nil, nil
+	pp.detailLoading, pp.activityLoading = false, false
+	pp.detailSeq++
+	pp.diff = prDiff{seq: pp.diff.seq + 1}
+}
+
 // loadPRDetail opens one pull request's detail view and its activity.
 func (a *App) loadPRDetail(e *Env, projectID string, entry prListEntry) {
 	pp := a.getPRPanel(e, projectID)
@@ -724,7 +733,7 @@ func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEn
 				ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(90))
 				ui.Text("Back").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 			}).
-			OnClick(a.do(func() { pp.selected, pp.detail = nil, nil }))
+			OnClick(a.do(pp.back))
 		ui.Spacer()
 		ui.Show(live(a, func() bool { return pp.detailLoading }), func() { ui.Spinner() })
 		ui.Show(func() bool { return url() != "" }, func() {

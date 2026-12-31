@@ -85,9 +85,9 @@ func runtimeRequests(th *state.Thread) []pendingRequest {
 	for _, it := range th.TurnItems {
 		switch it.Type {
 		case "approval_request":
-			approvalItems[rawString(it.Raw, "requestId")] = it.Raw
+			approvalItems[it.RequestID] = it.Raw
 		case "user_input_request":
-			questionItems[rawString(it.Raw, "requestId")] = it
+			questionItems[it.RequestID] = it
 		}
 	}
 	var out []pendingRequest

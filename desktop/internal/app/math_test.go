@@ -38,7 +38,7 @@ func TestFormulasThatCannotBeTypeset(t *testing.T) {
 		`\begin{align} a &= b \tag{1} \end{align}`, strings.Repeat("x", mathInput+1),
 	} {
 		if got, err := m.render(tex, true); err == nil {
-			t.Errorf("%.40s: typeset as %.200s", tex, got.source)
+			t.Errorf("%.40s: typeset, %g ems wide", tex, got.width)
 		}
 	}
 	started := time.Now()

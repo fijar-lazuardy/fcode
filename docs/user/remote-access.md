@@ -90,6 +90,9 @@ cannot add more until you are under the limit again.
 
 Use direct pairing when the other device can reach the host's network address.
 
+An fcode server running as a service listens on one address, your Tailscale IP unless you chose
+another. `fcode service status` shows it and `fcode service set --host <ip>` changes it.
+
 On a desktop host, open **Settings → Sharing & access**, enable **Network access**,
 then create a pairing link using an address the other device can reach. Changing
 network access restarts the desktop app. You can turn it off in the same place.

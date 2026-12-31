@@ -184,7 +184,7 @@ func (a *App) restoreDrafts() {
 			}
 			// Decoding a large image takes long enough to hold up the first frame.
 			later(a, func(context.Context) (ui.ImageSource, error) {
-				return ui.DecodeImage(f.from.data)
+				return decodeThumbnail(f.from.data)
 			}, func(src ui.ImageSource, err error) {
 				atts := a.attachments[key]
 				if i := slices.IndexFunc(atts, func(at attachment) bool { return at.id == id }); i >= 0 && err == nil {

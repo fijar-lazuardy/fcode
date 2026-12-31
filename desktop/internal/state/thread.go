@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -19,6 +20,7 @@ type Thread struct {
 	ID              string
 	Sequence        int
 	HasSnapshot     bool
+	SnapshotCount   uint64 // bumped on each applied snapshot
 	Synchronized    bool
 	Info            ThreadInfo
 	Runs            []Run
@@ -37,6 +39,9 @@ type Thread struct {
 	ProviderSessions []ProviderSession
 	ProviderThreads  []ProviderThread
 	ProviderTurns    []ProviderTurn
+
+	size    int64 // ApproxBytes, as of sizedAt
+	sizedAt [2]uint64
 }
 
 func NewThread(id string) *Thread { return &Thread{ID: id} }
@@ -105,7 +110,9 @@ func DecodeThreadProjection(id string, raw json.RawMessage) (*Thread, error) {
 func (t *Thread) applyProjection(snapshotSequence int, p *projection) {
 	t.Sequence = snapshotSequence
 	t.Info, t.Runs, t.Attempts, t.RuntimeRequests = p.Thread, p.Runs, p.Attempts, p.RuntimeRequests
-	t.TurnItems, t.Visible = p.TurnItems, p.Visible
+	// Copied to size: the decoder leaves up to as much again spare.
+	t.TurnItems, t.Visible = slices.Clone(p.TurnItems), slices.Clone(p.Visible)
+	shareItems(t.Visible, t.TurnItems)
 	t.VisibleRev++
 	t.AgentReqKnown, t.AgentReqCount = true, 0
 	for i := range t.TurnItems {
@@ -113,11 +120,85 @@ func (t *Thread) applyProjection(snapshotSequence int, p *projection) {
 			t.AgentReqCount++
 		}
 	}
-	t.Plans = slices.DeleteFunc(p.Plans, func(p Plan) bool { return p.Kind != "proposed_plan" })
+	t.Plans = keep(p.Plans, func(p Plan) bool { return p.Kind == "proposed_plan" })
 	t.Subagents = p.Subagents
-	t.Messages = slices.DeleteFunc(p.Messages, func(m UserMessage) bool { return m.Role != "user" })
+	t.Messages = keep(p.Messages, func(m UserMessage) bool { return m.Role == "user" })
 	t.ProviderSessions, t.ProviderThreads, t.ProviderTurns = p.ProviderSessions, p.ProviderThreads, p.ProviderTurns
 	t.HasSnapshot = true
+	t.SnapshotCount++
+}
+
+// shareItems has a row hold the item of the list where the snapshot sent the
+// same one twice, so that its text is kept once. Inherited and synthetic rows
+// have items of their own.
+func shareItems(rows []Row, items []TurnItem) {
+	type key struct{ thread, id string }
+	at := make(map[key]int, len(items))
+	for i := range items {
+		at[key{items[i].ThreadID, items[i].ID}] = i
+	}
+	for r := range rows {
+		row := &rows[r].Item
+		if i, ok := at[key{row.ThreadID, row.ID}]; ok && bytes.Equal(row.Raw, items[i].Raw) &&
+			row.Text == items[i].Text && row.Markdown == items[i].Markdown {
+			*row = items[i]
+		}
+	}
+}
+
+// keep copies the wanted elements, so that the rest are not kept alive.
+func keep[T any](list []T, wanted func(T) bool) []T {
+	n := 0
+	for _, v := range list {
+		if wanted(v) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]T, 0, n)
+	for _, v := range list {
+		if wanted(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// ApproxBytes is about what the thread holds in text, which is most of it. It
+// is counted again only after a change.
+func (t *Thread) ApproxBytes() int64 {
+	at := [2]uint64{uint64(t.Sequence), t.VisibleRev}
+	if t.sizedAt == at && t.size > 0 {
+		return t.size
+	}
+	var n int
+	item := func(it *TurnItem) { n += len(it.Text) + len(it.Markdown) + len(it.Raw) }
+	counted := make(map[uint64]bool, len(t.TurnItems))
+	for i := range t.TurnItems {
+		item(&t.TurnItems[i])
+		counted[t.TurnItems[i].Rev] = true
+	}
+	for i := range t.Visible {
+		if rev := t.Visible[i].Item.Rev; rev == 0 || !counted[rev] {
+			item(&t.Visible[i].Item)
+		}
+	}
+	for _, p := range t.Plans {
+		n += len(p.Markdown)
+	}
+	for _, m := range t.Messages {
+		n += len(m.Text)
+		for _, a := range m.Attachments {
+			n += len(a)
+		}
+		for _, r := range m.Context.Records {
+			n += len(r)
+		}
+	}
+	t.sizedAt, t.size = at, int64(n)
+	return t.size
 }
 
 func (t *Thread) Apply(raw json.RawMessage) error {

@@ -25,10 +25,12 @@ type mathKey struct {
 // good when it cannot be. The main thread's.
 type mathDrawn struct {
 	mathSVG
-	id     int
-	done   bool
-	users  int                // the views that hold it
-	tinted map[string]*ui.SVG // a colored formula, by the color of the text
+	id    int
+	done  bool
+	users int // the views that hold it
+	// A colored formula in the color of the text it was last drawn in.
+	tintedHex string
+	tintedSVG *ui.SVG
 }
 
 type maths struct {
@@ -243,16 +245,13 @@ func (d *mathDrawn) paint(p *ui.Painter, r ui.Rect) {
 		return
 	}
 	hex := fmt.Sprintf("#%02x%02x%02x", text.R, text.G, text.B)
-	svg := d.tinted[hex]
-	if svg == nil {
+	svg := d.tintedSVG
+	if svg == nil || d.tintedHex != hex {
 		var err error
 		if svg, err = ui.ParseSVG([]byte(strings.ReplaceAll(d.source, "currentColor", hex))); err != nil {
 			svg = d.svg
 		}
-		if d.tinted == nil {
-			d.tinted = map[string]*ui.SVG{}
-		}
-		d.tinted[hex] = svg
+		d.tintedHex, d.tintedSVG = hex, svg
 	}
 	p.Image(svg, r, ui.Contain)
 }

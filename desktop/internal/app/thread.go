@@ -352,8 +352,11 @@ func (a *App) keepPlace(key string, list *ui.ListElement[string, string]) {
 	ui.Watch(list.AtEnd, func(end, _ bool) { p.away = !end })
 }
 
-// sameItem reports an item no event replaced: each decodes into a Raw of its own.
+// sameItem reports an item no event replaced: each decode has a Rev of its own.
 func sameItem(a, b state.TurnItem) bool {
+	if a.Rev != 0 || b.Rev != 0 {
+		return a.ID == b.ID && a.Rev == b.Rev
+	}
 	return a.ID == b.ID && len(a.Raw) == len(b.Raw) && (len(a.Raw) == 0 || &a.Raw[0] == &b.Raw[0])
 }
 

@@ -19,10 +19,10 @@ const (
 
 // diagram is a Mermaid block drawn, or why it was not.
 type diagram struct {
-	svg  *ui.SVG // nil until drawn
-	raw  string  // SVG before palette styling
-	text string  // the styled SVG
-	err  error
+	svg     *ui.SVG // nil until drawn
+	raw     string  // SVG before palette styling
+	palette string  // id of the palette svg is styled with
+	err     error
 }
 
 // diagrams keeps what was drawn, by its source.
@@ -52,13 +52,13 @@ func (a *App) loadDiagram(source string) {
 		if err != nil {
 			return diagram{}, err
 		}
-		text := themedDiagramFor(raw, p)
-		svg, err := ui.ParseSVG([]byte(text))
-		return diagram{svg: svg, raw: raw, text: text}, err
+		svg, err := ui.ParseSVG([]byte(themedDiagramFor(raw, p)))
+		return diagram{svg: svg, raw: raw, palette: p.id}, err
 	}, func(got diagram, err error) {
 		if err == nil && a.prefs.Palette != p.id {
-			got.text = themedDiagramFor(got.raw, paletteByID(a.prefs.Palette))
-			got.svg, err = ui.ParseSVG([]byte(got.text))
+			now := paletteByID(a.prefs.Palette)
+			got.palette = now.id
+			got.svg, err = ui.ParseSVG([]byte(themedDiagramFor(got.raw, now)))
 		}
 		*d = got
 		d.err = err
@@ -70,18 +70,16 @@ func (a *App) rethemeDiagrams(p colorPalette) {
 		if d.raw == "" {
 			continue
 		}
-		text := themedDiagramFor(d.raw, p)
-		if svg, err := ui.ParseSVG([]byte(text)); err == nil {
-			d.svg, d.text = svg, text
+		if svg, err := ui.ParseSVG([]byte(themedDiagramFor(d.raw, p))); err == nil {
+			d.svg, d.palette = svg, p.id
 		}
 	}
 	for _, gp := range a.gitPanels {
 		if gp.fileView.Preview == nil || gp.fileView.Preview.kind != showsMermaid || gp.fileView.Preview.diagram.raw == "" {
 			continue
 		}
-		text := themedDiagramFor(gp.fileView.Preview.diagram.raw, p)
-		if svg, err := ui.ParseSVG([]byte(text)); err == nil {
-			gp.fileView.Preview.diagram.svg, gp.fileView.Preview.diagram.text = svg, text
+		if svg, err := ui.ParseSVG([]byte(themedDiagramFor(gp.fileView.Preview.diagram.raw, p))); err == nil {
+			gp.fileView.Preview.diagram.svg, gp.fileView.Preview.diagram.palette = svg, p.id
 		}
 	}
 }

@@ -156,11 +156,28 @@ func decodeWithin(data []byte, side int) (src ui.ImageSource, w, h float32, err 
 	return bitmap, w, h, nil
 }
 
+// thumbnailPixels is the longer side of a composer thumbnail, sharp for its
+// chip on a dense screen.
+const thumbnailPixels = 128
+
+// decodeThumbnail decodes a picture of any size small: unlike decodeWithin it
+// takes photos of more pixels than the timeline shows.
+func decodeThumbnail(data []byte) (ui.ImageSource, error) {
+	bitmap, err := ui.DecodeBitmapScaled(data, thumbnailPixels)
+	if err == nil {
+		return bitmap, nil
+	}
+	if svg, serr := ui.ParseSVG(data); serr == nil {
+		return svg, nil
+	}
+	return nil, err
+}
+
 // makeImageAttachment builds a draft attachment from image bytes, decoding a
 // thumbnail for the composer preview.
 func makeImageAttachment(name, mime string, data []byte) attachment {
 	at := attachment{file: session.NewID(), name: name, mimeType: mime, size: int64(len(data)), data: data}
-	if src, err := ui.DecodeImage(data); err == nil {
+	if src, err := decodeThumbnail(data); err == nil {
 		at.thumb = src
 	}
 	return at

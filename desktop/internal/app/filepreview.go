@@ -156,9 +156,9 @@ func (a *App) loadViewer(e *Env, src fileSource) {
 			return // another file was opened meanwhile
 		}
 		if err == nil && f.Preview != nil && f.Preview.kind == showsMermaid && f.Preview.diagram.raw != "" && a.prefs.Palette != p.id {
-			text := themedDiagramFor(f.Preview.diagram.raw, paletteByID(a.prefs.Palette))
-			if svg, parseErr := ui.ParseSVG([]byte(text)); parseErr == nil {
-				f.Preview.diagram.svg, f.Preview.diagram.text = svg, text
+			now := paletteByID(a.prefs.Palette)
+			if svg, parseErr := ui.ParseSVG([]byte(themedDiagramFor(f.Preview.diagram.raw, now))); parseErr == nil {
+				f.Preview.diagram.svg, f.Preview.diagram.palette = svg, now.id
 			}
 		}
 		if gp.fileView.Preview != nil && gp.fileView.Preview != f.Preview {

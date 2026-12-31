@@ -23,12 +23,11 @@ func mermaidFilePreview(engine *mermaidEngine, contents string, truncated bool, 
 	if err != nil {
 		return &filePreview{note: "Could not draw the diagram: " + err.Error()}
 	}
-	text := themedDiagramFor(raw, p)
-	svg, err := ui.ParseSVG([]byte(text))
+	svg, err := ui.ParseSVG([]byte(themedDiagramFor(raw, p)))
 	if err != nil {
 		return &filePreview{note: "Could not draw the diagram: " + err.Error()}
 	}
-	return &filePreview{kind: showsMermaid, diagram: diagram{svg: svg, raw: raw, text: text}, info: "Mermaid diagram"}
+	return &filePreview{kind: showsMermaid, diagram: diagram{svg: svg, raw: raw, palette: p.id}, info: "Mermaid diagram"}
 }
 
 func (a *App) mermaidPreviewBody(gp *gitPanel, path string, p *filePreview) {

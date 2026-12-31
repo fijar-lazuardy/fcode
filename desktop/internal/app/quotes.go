@@ -25,7 +25,7 @@ func (q quote) citation() state.Citation {
 
 // offerQuote offers to quote the text the user selects in an agent's reply.
 func (a *App) offerQuote(e *Env, item *ui.Memo[state.TurnItem], reply ui.Element) {
-	messageID := rawString(item.Peek().Raw, "messageId")
+	messageID := item.Peek().MessageID
 	if messageID == "" {
 		return
 	}

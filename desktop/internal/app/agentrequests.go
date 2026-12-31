@@ -79,7 +79,7 @@ func parseAgentRequest(it state.TurnItem) agentRequest {
 }
 
 func writtenByUser(it state.TurnItem) bool {
-	return it.Type == "user_message" && rawString(it.Raw, "createdBy") == "user"
+	return it.Type == "user_message" && it.CreatedBy == "user"
 }
 
 // agentRequestLabel is the timeline's line about a request, with how it ended.

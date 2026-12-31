@@ -1,5 +1,7 @@
 # Release Runbook
 
+This is T3 Code's pipeline, whose workflows are in `.github/workflows-disabled/`. To release fcode, see [06_fcode-release.md](./06_fcode-release.md).
+
 Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds).
 
 ## Channels and triggers

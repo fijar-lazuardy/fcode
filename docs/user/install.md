@@ -1,20 +1,34 @@
 # Install fcode
 
 fcode runs coding agents on one machine, the server, and lets you control them from its
-desktop or Android app. It has no store listing, package or hosted installer: you build it from
-[its source](https://github.com/fijar-lazuardy/fcode).
+desktop or Android app. Downloads come from
+[fcode's GitHub releases](https://github.com/fijar-lazuardy/fcode/releases).
 
 fcode is an unofficial fork of T3 Code. The installers, packages and store apps published for T3
 Code install T3 Code, not fcode.
 
 ## Server
 
-Follow [Run the fcode server over Tailscale](../../README.md#run-the-fcode-server-over-tailscale).
-It builds the server, installs it as a systemd user service, and links the `fcode` command.
+On Linux (x64 or ARM64) with systemd:
+
+```sh
+curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash
+```
+
+[The README](../../README.md#install-the-server) covers the address it listens on, changing it,
+updating, uninstalling and building from source.
 
 ## Desktop app
 
-See the [desktop README](../../desktop/README.md) to build and install the desktop app.
+On Linux:
+
+```sh
+curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash -s -- desktop
+```
+
+The releases page also has `.deb`, `.rpm` and `.tar.gz` packages and the macOS app. See the
+[desktop README](../../desktop/README.md), in particular before opening the macOS app for the
+first time.
 
 ## Mobile app
 
@@ -130,6 +144,5 @@ installation, update checks, and shutdown limits keep their existing behavior.
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Running in the background](./background-service.md): keep a host available.
 - [Updating fcode](./updating.md): update the app and connected servers.
 - [Managed policy](./managed-policy.md): configure fcode for everyone on a machine.

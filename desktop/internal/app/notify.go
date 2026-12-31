@@ -761,7 +761,7 @@ func findApprovalItem(th *state.Thread, requestID string) *state.TurnItem {
 	}
 	for i := len(th.TurnItems) - 1; i >= 0; i-- {
 		it := &th.TurnItems[i]
-		if it.Type == "approval_request" && rawString(it.Raw, "requestId") == requestID {
+		if it.Type == "approval_request" && it.RequestID == requestID {
 			return it
 		}
 	}
@@ -776,7 +776,7 @@ func findQuestionOrAgentItem(th *state.Thread, requestID string) *state.TurnItem
 		it := &th.TurnItems[i]
 		switch it.Type {
 		case "user_input_request":
-			if rawString(it.Raw, "requestId") == requestID && len(parseQuestions(*it)) > 0 {
+			if it.RequestID == requestID && len(parseQuestions(*it)) > 0 {
 				return it
 			}
 		case secretRequest, linkRequest:

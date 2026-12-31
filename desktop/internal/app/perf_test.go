@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,5 +147,51 @@ func TestThreadCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	}
 	if openSubs != maxCachedThreads {
 		t.Fatalf("open thread subscriptions = %d, want %d", openSubs, maxCachedThreads)
+	}
+}
+
+func TestThreadCacheEvictsOverByteBudget(t *testing.T) {
+	h := newHarness(t, true, nil)
+	e := h.a.envs[0]
+	var current string
+	// Each snapshot holds 2/5 of the budget, so the open one and one more fit.
+	sendBig := func(id string, size int) {
+		if current != "" {
+			e.closeThread(current)
+		}
+		current = id
+		e.openThread(id)
+		text := strings.Repeat("x", size)
+		item := map[string]any{"id": "i1", "threadId": id, "ordinal": 1, "type": "assistant_message", "status": "completed", "text": text}
+		h.b.push(t, state.SubscribeThreadRPC, map[string]any{"kind": "snapshot", "snapshotSequence": 1, "projection": map[string]any{
+			"thread":           map[string]any{"id": id, "title": id},
+			"runs":             []any{},
+			"attempts":         []any{},
+			"runtimeRequests":  []any{},
+			"turnItems":        []any{item},
+			"visibleTurnItems": []any{map[string]any{"position": 0, "visibility": "local", "sourceThreadId": id, "sourceItemId": "i1", "item": item}},
+			"plans":            []any{},
+			"messages":         []any{},
+		}})
+	}
+	part := maxCachedThreadBytes * 2 / 5
+	sendBig("t1", part)
+	sendBig("t2", part)
+	sendBig("t3", part)
+	sendBig("t4", part)
+	// Eviction must happen as soon as t4's snapshot lands, without reopening t4.
+	e.lock()
+	if len(e.threads) != 2 || e.threads["t4"] == nil || e.threads["t3"] == nil {
+		e.unlock()
+		t.Fatalf("cached after t4 snapshot: %v", e.opened)
+	}
+	e.unlock()
+
+	// A single open thread over the budget by itself evicts all others on arrival and stays.
+	sendBig("t5", 2*maxCachedThreadBytes)
+	e.lock()
+	defer e.unlock()
+	if len(e.threads) != 1 || e.threads["t5"] == nil {
+		t.Fatalf("an open thread over the budget by itself: cached %v", e.opened)
 	}
 }

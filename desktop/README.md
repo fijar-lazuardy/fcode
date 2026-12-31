@@ -6,7 +6,15 @@ A native desktop client for an fcode server, built with MyGo native UI (no webvi
 
 ### Linux
 
-The client needs GTK 4.14 or later at runtime, and nothing else.
+The quickest way is the release installer. It installs for your user, without root, and rerunning it updates:
+
+```sh
+curl -fsSL https://github.com/fijar-lazuardy/fcode/releases/latest/download/install.sh | bash -s -- desktop
+```
+
+Remove it with `... | bash -s -- desktop --uninstall`. The [releases page](https://github.com/fijar-lazuardy/fcode/releases) also has `.deb`, `.rpm` and `.tar.gz` packages and the macOS `.zip`.
+
+The client needs GTK 4.14 or later at runtime, and nothing else. The `.deb` and `.rpm` packages also install WebKitGTK 6.0, which MyGo lists as a dependency by default.
 
 ```sh
 sudo pacman -S gtk4            # Arch
@@ -32,7 +40,7 @@ Or install one of the packages `go tool mygo build` writes to `build/linux-amd64
 
 ### macOS
 
-Copy `build/darwin-universal/fcode.app` to `/Applications`. The app isn't notarized, so the first time, right-click it and choose **Open**. If macOS says the app is damaged, run:
+Unzip the download (or take `build/darwin-universal/fcode.app`) and copy `fcode.app` to `/Applications`. The app isn't notarized, so the first time, right-click it and choose **Open**. If macOS says the app is damaged, run:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/fcode.app
@@ -282,9 +290,9 @@ Deleting worktrees is off until you turn a rule on. The server then clears them 
 
 **Clean up now** runs the cleanup that otherwise runs every hour, by the rules under **Settings → Worktrees**. It says what the rules delete before you confirm, and **Details** shows what the last run deleted or kept, and why. The size of attachments is not shown, and that of a worktree only where the last run measured it.
 
-**Update** installs the newest version of a provider's CLI once its running work is done. Where the server cannot do that itself, you see the command to run on it. The server itself is updated on its machine, with `git pull` and `packaging/install.sh`.
+**Update** installs the newest version of a provider's CLI once its running work is done. Where the server cannot do that itself, you see the command to run on it. The server itself is updated on its machine: rerun the install script, or for a build from source, `git pull` and `packaging/install.sh`.
 
-**Stop** asks a program to end; one that keeps running can be forced. Listing programs needs the resource monitor, which `packaging/install.sh` does not build. On the server, in the folder of the repository, run `cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml`, then restart the server.
+**Stop** asks a program to end; one that keeps running can be forced. Listing programs needs the resource monitor. Release downloads include it; `packaging/install.sh` does not build it. For a build from source, on the server, in the folder of the repository, run `cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml`, then restart the server.
 
 **Show errors** reads the server's log for its latest errors. **Copy report** puts versions, load, programs and errors on the clipboard for a bug report. It leaves out commands and folders and hides what looks like a password, key or address, but read it through before you share it.
 

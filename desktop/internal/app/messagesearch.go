@@ -257,7 +257,7 @@ func (a *App) jumpToMessage() {
 			return false
 		}
 		row = slices.IndexFunc(th.Visible, func(r state.Row) bool {
-			return j.message != "" && rawString(r.Item.Raw, "messageId") == j.message
+			return j.message != "" && r.Item.MessageID == j.message
 		})
 		if row >= 0 {
 			item = th.Visible[row].Item.ID

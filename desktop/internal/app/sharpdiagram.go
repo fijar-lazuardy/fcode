@@ -33,18 +33,19 @@ type drawnPart struct {
 // draw draws a part of the diagram as sharp as its pixels allow. It takes some
 // 20 ms, so never on the main thread.
 func (d diagram) draw(p diagramPart, dark bool) (*ui.Bitmap, error) {
-	root := svgRoot.FindStringSubmatchIndex(d.text)
+	text := themedDiagramFor(d.raw, paletteByID(d.palette))
+	root := svgRoot.FindStringSubmatchIndex(text)
 	if root == nil {
 		return nil, errors.New("the diagram has no size")
 	}
 	number := func(i int) float32 {
-		n, _ := strconv.ParseFloat(d.text[root[2*i]:root[2*i+1]], 32)
+		n, _ := strconv.ParseFloat(text[root[2*i]:root[2*i+1]], 32)
 		return float32(n)
 	}
 	w, h := d.svg.Size()
 	kx, ky := number(3)/w, number(4)/h
-	svg, err := ui.ParseSVG([]byte(d.text[:root[2]] +
-		fmt.Sprintf("%f %f %f %f", number(1)+p.x*kx, number(2)+p.y*ky, p.w*kx, p.h*ky) + d.text[root[9]:]))
+	svg, err := ui.ParseSVG([]byte(text[:root[2]] +
+		fmt.Sprintf("%f %f %f %f", number(1)+p.x*kx, number(2)+p.y*ky, p.w*kx, p.h*ky) + text[root[9]:]))
 	if err != nil {
 		return nil, err
 	}

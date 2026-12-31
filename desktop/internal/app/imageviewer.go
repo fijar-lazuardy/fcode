@@ -131,19 +131,17 @@ func remoteImage(n parser.Inline) {
 		})
 }
 
-// loadPicture fetches a picture for the timeline once; the result stays in
-// a.images.
-func (a *App) loadPicture(e *Env, r imageRef) {
-	if a.images[r.key()] != nil {
-		return
-	}
-	st := &imageState{}
-	a.images[r.key()] = st
+// loadPicture fetches a picture for st, which holdImage already placed in
+// a.images with users >= 1.
+func (a *App) loadPicture(e *Env, r imageRef, st *cachedImage) {
 	later(a, func(ctx context.Context) (imageState, error) {
 		return a.fetchPicture(ctx, e, r, shownPixels)
 	}, func(got imageState, err error) {
-		*st = got
+		st.imageState, st.done = got, true
 		st.err = err
+		st.bytes = pictureBytes(got.src)
+		a.imageCache.total += st.bytes
+		a.trimImages()
 	})
 }
 
@@ -157,6 +155,13 @@ func (a *App) fetchPicture(ctx context.Context, e *Env, r imageRef, side int) (i
 	if err != nil {
 		return imageState{}, err
 	}
+	// Decoding takes several times what it leaves; a few at once is enough.
+	select {
+	case a.decoding <- struct{}{}:
+		defer func() { <-a.decoding }()
+	case <-ctx.Done():
+		return imageState{}, ctx.Err()
+	}
 	src, w, h, err := decodeWithin(data, side)
 	return imageState{src: src, w: w, h: h}, err
 }
@@ -167,12 +172,25 @@ func (a *App) fetchPicture(ctx context.Context, e *Env, r imageRef, side int) (i
 func (a *App) picture(e *Env, r imageRef) {
 	st := live(a, func() imageState {
 		if st := a.images[r.key()]; st != nil {
-			return *st
+			return st.imageState
 		}
 		return imageState{}
 	})
 	// Only what scrolls into view is worth fetching.
-	ui.Current().After(0, a.do(func() { a.loadPicture(e, r) }))
+	var held *cachedImage
+	gone := false
+	ui.OnCleanup(func() {
+		gone = true
+		if held != nil {
+			st := held
+			a.post(func() { a.letImageGo(st) })
+		}
+	})
+	ui.Current().After(0, a.do(func() {
+		if !gone && held == nil {
+			held = a.holdImage(e, r)
+		}
+	}))
 	ui.Show(func() bool { return st().src != nil }, func() {
 		now := ui.Untrack(st)
 		w, h := fitWithin(now.w, now.h, 360, 320)
@@ -245,7 +263,7 @@ func (a *App) imageViewer() {
 func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()) {
 	var small imageState // until the whole of it is here
 	if st := a.images[r.key()]; st != nil {
-		small = *st
+		small = st.imageState
 	}
 	shown, failed := ui.NewSignal(small), ui.NewSignal("")
 	gone := false

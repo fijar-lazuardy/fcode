@@ -153,7 +153,9 @@ type App struct {
 	workspaces      map[string]*workspaceChoice // where a new thread runs, per draft key
 	attachments     map[string][]attachment     // files per draft key
 	uploads         map[string]uploading        // files on their way, by draft key
-	images          map[string]*imageState      // decoded chat images, by env/attachment id
+	images          map[string]*cachedImage     // decoded chat images, by env/attachment id
+	imageCache      imageCache
+	decoding        chan struct{}               // a slot per image being decoded
 	openWork        map[string]*openWork        // timeline work rows the user opened, by env/thread/item id
 	places          map[string]*timelinePlace   // where each timeline was scrolled to, by env/thread id
 	filesOver       *ui.Signal[bool]            // files are dragged over the window
@@ -161,7 +163,7 @@ type App struct {
 	gitPanels       map[string]*gitPanel        // git operations state per thread workspace
 	prPanels        map[string]*prPanel         // pull request browser state per project
 	issuePanels     map[string]*issuePanel      // issue browser state per project
-	draftIssues     map[string][]*issueDetail   // issues a new thread is to be linked to, per draft key; not saved
+	draftIssues     map[string][]draftIssue     // issues a new thread is to be linked to, per draft key; not saved
 	issueTrackerUI  map[string]*itSettings      // issue-tracker connect/bind state per env
 	rightPanelOpen  map[string]bool             // changes panel open per thread (gitPanelKey)
 	rightPanelW     *ui.Signal[float32]         // changes panel width the user chose
@@ -288,8 +290,9 @@ func New(opts Options) *App {
 		staleComments:   map[string]bool{},
 		uploads:         map[string]uploading{},
 		filesOver:       ui.NewSignal(false),
-		draftIssues:     map[string][]*issueDetail{},
-		images:          map[string]*imageState{},
+		draftIssues:     map[string][]draftIssue{},
+		images:          map[string]*cachedImage{},
+		decoding:        make(chan struct{}, 2),
 		openWork:        map[string]*openWork{},
 		places:          map[string]*timelinePlace{},
 		projectIcons:    map[string]*projectPicture{},

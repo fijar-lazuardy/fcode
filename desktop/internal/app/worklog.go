@@ -154,16 +154,23 @@ type searchResult struct {
 	Title, URL, Snippet string
 }
 
+// workRunning reports the status of an item still under way.
+func workRunning(status string) bool {
+	switch status {
+	case "idle", "pending", "running", "waiting":
+		return true
+	}
+	return false
+}
+
 func newWorkRow(it state.TurnItem) workRow {
 	var f workFields
 	_ = json.Unmarshal(it.Raw, &f) // a field of an unexpected type is only left empty
 	r := workRow{typ: it.Type, workHead: workHead{status: it.Status, failed: it.Status == "failed" || f.Outcome == "failed"}}
-	switch it.Status {
-	case "completed":
+	if it.Status == "completed" {
 		r.status = ""
-	case "idle", "pending", "running", "waiting":
-		r.running = true
 	}
+	r.running = workRunning(it.Status)
 	if it.Type == "command_execution" {
 		r.exitCode = f.ExitCode
 		if f.ExitCode != nil {
@@ -621,6 +628,10 @@ func (a *App) fetchWork(e *Env, it state.TurnItem, o *openWork, revision string)
 // syncWorkOutput keeps one live output stream per open running command row on
 // the viewed thread and closes streams when rows close, finish, or leave view.
 func (a *App) syncWorkOutput() {
+	// Without an open row there is no stream to start or close.
+	if len(a.openWork) == 0 {
+		return
+	}
 	var e *Env
 	running := map[string]state.TurnItem{}
 	if a.page == pageThread {
@@ -628,11 +639,21 @@ func (a *App) syncWorkOutput() {
 			env.lock()
 			if th := a.loaded(env); th != nil {
 				e = env
+				// The open rows of this thread, by item id. Some keys, as of folds,
+				// match no item.
 				prefix := e.ID() + "/" + a.threadID + "/"
-				for _, row := range th.Visible {
-					it := row.Item
-					if it.Type == "command_execution" && newWorkRow(it).running {
-						running[prefix+it.ID] = it
+				open := map[string]string{}
+				for key := range a.openWork {
+					if id, ok := strings.CutPrefix(key, prefix); ok {
+						open[id] = key
+					}
+				}
+				if len(open) > 0 {
+					for i := range th.Visible {
+						it := &th.Visible[i].Item
+						if key, ok := open[it.ID]; ok && it.Type == "command_execution" && workRunning(it.Status) {
+							running[key] = *it
+						}
 					}
 				}
 			}

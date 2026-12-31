@@ -6,12 +6,21 @@ import (
 	"unicode/utf8"
 )
 
+// draftIssue is what a draft keeps of an issue: enough to name and link it, and
+// not its body and comments.
+type draftIssue struct {
+	ProjectID, Tracker, Host, Scope, Key, DisplayKey, Title, URL string
+}
+
 // startIssueThread opens the new-thread page of a project with the issue added
 // to its draft, and has the thread that draft starts linked to the issue.
 func (a *App) startIssueThread(e *Env, projectID string, issue *issueDetail) {
 	a.getIssuePanel(e, projectID).open.Set(false)
 	key := e.ID() + "/new/" + projectID
-	a.draftIssues[key] = append(a.draftIssues[key], issue)
+	a.draftIssues[key] = append(a.draftIssues[key], draftIssue{
+		ProjectID: issue.ProjectID, Tracker: issue.Tracker, Host: issue.Host, Scope: issue.Scope,
+		Key: issue.Key, DisplayKey: issue.DisplayKey, Title: issue.Title, URL: issue.URL,
+	})
 	if text := a.draftText(key); !namesURL(text, issue.URL) {
 		if had := strings.TrimSpace(text); had != "" {
 			text = had + "\n\n"
@@ -60,7 +69,7 @@ func namesURL(text, url string) bool {
 }
 
 // takeDraftIssues hands a draft's issues to the launch of its message.
-func (a *App) takeDraftIssues(key string) []*issueDetail {
+func (a *App) takeDraftIssues(key string) []draftIssue {
 	issues := a.draftIssues[key]
 	delete(a.draftIssues, key)
 	return issues
@@ -68,7 +77,7 @@ func (a *App) takeDraftIssues(key string) []*issueDetail {
 
 // linkIssues links a new thread to those of its draft's issues that the
 // message still names. The thread stands whether or not a link is made.
-func (a *App) linkIssues(e *Env, threadID, text string, issues []*issueDetail) {
+func (a *App) linkIssues(e *Env, threadID, text string, issues []draftIssue) {
 	linked := map[string]bool{}
 	for _, issue := range issues {
 		if linked[issue.URL] || !namesURL(text, issue.URL) {

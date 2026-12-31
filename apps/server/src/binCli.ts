@@ -28,6 +28,7 @@ import { installCommand } from "./cli/install.ts";
 import { uninstallCommand } from "./cli/uninstall.ts";
 import { speechWorkerCommand } from "./cli/speechWorker.ts";
 import { claudeHistoryCommand } from "./cli/claudeHistory.ts";
+import { serviceCommand } from "./cli/service.ts";
 import { sshHelperCommand } from "./cli/sshHelper.ts";
 import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
@@ -60,6 +61,7 @@ export const makeCli = () =>
       threadCommand,
       feedbackCommand,
       workflowCommand,
+      serviceCommand,
       installCommand,
       uninstallCommand,
       claudeHistoryCommand,

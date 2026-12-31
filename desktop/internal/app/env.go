@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/fijar-lazuardy/fcode/desktop/internal/auth"
@@ -32,8 +33,12 @@ func (b supervisorBackend) Subscribe(tag string, payload func() any, onValue fun
 	return b.Supervisor.Subscribe(tag, payload, onValue)
 }
 
-// maxCachedThreads bounds the threads kept after you leave them, for fast back navigation.
-const maxCachedThreads = 8
+// maxCachedThreads and maxCachedThreadBytes bound the threads kept per server
+// after you leave them, for fast back navigation.
+const (
+	maxCachedThreads     = 8
+	maxCachedThreadBytes = 24 << 20
+)
 
 // Env is one paired server. Fields under mu are written by stream goroutines
 // and read by the view; the view holds mu while it builds the env's part.
@@ -211,11 +216,18 @@ func (e *Env) follow(entry *threadEntry) {
 		},
 		func(v json.RawMessage) error {
 			e.mu.Lock()
+			prevSnaps := entry.data.SnapshotCount
 			err := entry.data.Apply(v)
+			var evicted []subscription
 			if err != nil {
 				entry.data.Reset()
+			} else if entry.data.SnapshotCount != prevSnaps && e.threads[entry.data.ID] == entry {
+				evicted = e.trimThreads()
 			}
 			e.mu.Unlock()
+			for _, sub := range evicted {
+				sub.Close()
+			}
 			e.redraw()
 			return err
 		})
@@ -231,6 +243,8 @@ func (e *Env) closeThread(id string) {
 	}
 }
 
+// touch makes id the latest thread and drops the oldest others while there are
+// too many or they hold too much. Called with e locked.
 func (e *Env) touch(id string) {
 	for i, o := range e.opened {
 		if o == id {
@@ -239,14 +253,37 @@ func (e *Env) touch(id string) {
 		}
 	}
 	e.opened = append(e.opened, id)
-	for len(e.opened) > maxCachedThreads {
+	for _, sub := range e.trimThreads() {
+		sub.Close()
+	}
+}
+
+// trimThreads drops the oldest non-open threads while count or approximate
+// bytes exceed the cache limits, returning their subscriptions to close.
+// Called with e.mu held.
+func (e *Env) trimThreads() []subscription {
+	size := func(id string) int64 {
+		if entry := e.threads[id]; entry != nil {
+			return entry.data.ApproxBytes()
+		}
+		return 0
+	}
+	var total int64
+	for _, o := range e.opened {
+		total += size(o)
+	}
+	var evicted []subscription
+	// The latest, at the end, is the open one and stays whatever its size.
+	for len(e.opened) > 1 && (len(e.opened) > maxCachedThreads || total > maxCachedThreadBytes) {
 		old := e.opened[0]
-		e.opened = e.opened[1:]
+		total -= size(old)
+		e.opened = slices.Delete(e.opened, 0, 1)
 		if entry := e.threads[old]; entry != nil {
 			if entry.sub != nil {
-				entry.sub.Close()
+				evicted = append(evicted, entry.sub)
 			}
 			delete(e.threads, old)
 		}
 	}
+	return evicted
 }
