@@ -73,7 +73,7 @@ const installCommand = Command.make("install", {
     Flag.optional,
   ),
   baseDir: Flag.String("base-dir").pipe(
-    Flag.withDescription("Data directory (default ~/.lokal, or ~/.lokal if present)."),
+    Flag.withDescription("Data directory (default ~/.lokal, or ~/.fcode if only that exists)."),
     Flag.optional,
   ),
   activate: Flag.Boolean("activate").pipe(

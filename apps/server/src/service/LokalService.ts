@@ -243,6 +243,8 @@ interface Expected {
 interface MoveData {
   readonly from: string;
   readonly to: string;
+  /** The data is already at `to`; only the link is missing. */
+  readonly moved: boolean;
 }
 
 /** A version the install script unpacked, about to become the current one. */
@@ -331,7 +333,9 @@ const make = Effect.gen(function* () {
   });
 
   const isRunning = (properties: ReadonlyMap<string, string>) =>
-    ["active", "activating", "reloading"].includes(properties.get("ActiveState") ?? "");
+    ["active", "activating", "reloading", "deactivating"].includes(
+      properties.get("ActiveState") ?? "",
+    );
 
   const isUnitEnabled = (unit: string) =>
     run("systemctl", ["--user", "is-enabled", unit]).pipe(
@@ -727,9 +731,11 @@ const make = Effect.gen(function* () {
       if (moveData !== undefined) {
         // Uninterruptible: the rollback must know for certain where the data is.
         yield* Effect.gen(function* () {
-          yield* fs
-            .rename(moveData.from, moveData.to)
-            .pipe(Effect.mapError(fileError(moveData.to)));
+          if (!moveData.moved) {
+            yield* fs
+              .rename(moveData.from, moveData.to)
+              .pipe(Effect.mapError(fileError(moveData.to)));
+          }
           movedData = true;
           yield* fs
             .symlink(moveData.to, moveData.from)
@@ -1016,7 +1022,15 @@ const make = Effect.gen(function* () {
           lokalDir: lokalHome,
         });
       }
-      return { moveData: { from: legacyHome, to: lokalHome }, nextBaseDir: lokalHome };
+      return {
+        moveData: { from: legacyHome, to: lokalHome, moved: false },
+        nextBaseDir: lokalHome,
+      };
+    }
+
+    // An earlier takeover was killed after moving the data, before it left the link behind.
+    if (lokalExists) {
+      return { moveData: { from: legacyHome, to: lokalHome, moved: true }, nextBaseDir: lokalHome };
     }
 
     return { moveData: undefined, nextBaseDir: lokalHome };

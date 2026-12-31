@@ -37,7 +37,7 @@ export class DesktopAppSshUnsupportedError extends Schema.TaggedError<DesktopApp
   {},
 ) {
   override get message(): string {
-    return "`Lokal app` only controls a desktop app on the same machine. It cannot run over SSH.";
+    return "`lokal app` only controls a desktop app on the same machine. It cannot run over SSH.";
   }
 }
 
@@ -46,7 +46,7 @@ export class DesktopAppPlatformUnsupportedError extends Schema.TaggedError<Deskt
   { platform: Schema.String },
 ) {
   override get message(): string {
-    return `\`Lokal app\` is not supported on ${this.platform}.`;
+    return `\`lokal app\` is not supported on ${this.platform}.`;
   }
 }
 
@@ -60,7 +60,7 @@ export class DesktopAppUnreachableError extends Schema.TaggedError<DesktopAppUnr
   },
 ) {
   override get message(): string {
-    return "Could not reach the Lokal desktop app. Start or update the desktop app on this machine, then run `Lokal app` again. A running Lokal server is not enough.";
+    return "Could not reach the Lokal desktop app. Start or update the desktop app on this machine, then run `lokal app` again. A running Lokal server is not enough.";
   }
 }
 

@@ -294,7 +294,7 @@ const environmentListCommand = Command.make("list", { ...authLocationFlags, json
 const environmentUnlinkCommand = Command.make("unlink", {
   ...authLocationFlags,
   environmentId: Argument.String("environment-id").pipe(
-    Argument.withDescription("The linked environment's id, from `Lokal environment list`."),
+    Argument.withDescription("The linked environment's id, from `lokal environment list`."),
   ),
 }).pipe(
   Command.withDescription(

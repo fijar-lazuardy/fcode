@@ -63,12 +63,6 @@ if [ "$build" = 1 ]; then
 fi
 [ -f "$repo/apps/server/dist/bin.mjs" ] || die "$repo/apps/server/dist/bin.mjs is missing; run without --skip-build"
 
-echo "==> Linking $bin_dir/lokal"
-mkdir -p "$bin_dir"
-ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/lokal"
-# Temporary alias while scripts and users transition from `fcode`.
-ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/fcode"
-
 # Host choice, the unit, linger, legacy fcode.service takeover and the restart
 # live in the CLI. It keeps an installed unit's address and other settings
 # unless a flag changes them.
@@ -76,3 +70,10 @@ args=(--node "$node" --yes)
 [ -z "$host" ] || args+=(--host "$host")
 [ -z "$port" ] || args+=(--port "$port")
 "$node" "$repo/apps/server/dist/bin.mjs" service install "${args[@]}"
+
+# Last, so a refused or failed install leaves the commands on the previous checkout.
+echo "==> Linking $bin_dir/lokal"
+mkdir -p "$bin_dir"
+ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/lokal"
+# Temporary alias while scripts and users transition from `fcode`.
+ln -sfn "$repo/apps/server/dist/bin.mjs" "$bin_dir/fcode"

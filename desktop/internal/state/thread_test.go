@@ -171,7 +171,7 @@ func TestShell(t *testing.T) {
 		t.Fatalf("first payload = %s", p)
 	}
 	frames := []string{
-		`{"kind":"snapshot","snapshot":{"schemaVersion":1,"snapshotSequence":5,"projects":[{"id":"p1","title":"fcode","workspaceRoot":"/srv/fcode"}],"threads":[{"id":"t1","projectId":"p1","title":"A","status":"idle"}],"archivedThreads":[]}}`,
+		`{"kind":"snapshot","snapshot":{"schemaVersion":1,"snapshotSequence":5,"projects":[{"id":"p1","title":"lokal","workspaceRoot":"/srv/lokal"}],"threads":[{"id":"t1","projectId":"p1","title":"A","status":"idle"}],"archivedThreads":[]}}`,
 		`{"kind":"thread.updated","sequence":6,"location":"active","thread":{"id":"t2","projectId":"p1","title":"B","status":"running"}}`,
 		`{"kind":"thread.updated","sequence":7,"location":"active","thread":{"id":"t1","projectId":"p1","title":"A renamed","status":"idle"}}`,
 		`{"kind":"thread.updated","sequence":5,"location":"active","thread":{"id":"t3","projectId":"p1","title":"stale","status":"idle"}}`,

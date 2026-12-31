@@ -4,7 +4,11 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
-import { resolveDefaultDataHome, resolveLiveDataHomes } from "@t3tools/shared/dataHome";
+import {
+  isLiveDataHome,
+  resolveDefaultDataHome,
+  resolveLiveDataHomes,
+} from "@t3tools/shared/dataHome";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -649,7 +653,10 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     return yield* new MigrateDevDbSourceMissingError({ sourcePath });
   }
   const canonicalBaseDir = yield* fs.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir));
-  if (sharedHomes.includes(canonicalBaseDir)) {
+  if (
+    sharedHomes.includes(canonicalBaseDir) ||
+    (yield* isLiveDataHome(baseDir, options.homeDirectory ?? NodeOS.homedir()))
+  ) {
     return yield* new MigrateDevDbSharedHomeError();
   }
   // Both destination and snapshot are deleted below; reject sources resolving to either.

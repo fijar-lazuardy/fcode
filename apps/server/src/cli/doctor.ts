@@ -196,7 +196,7 @@ export const doctorCommand = Command.make("doctor", {
   ),
 }).pipe(
   Command.withDescription(
-    "Inspect this Lokal data directory and repair it. Stop the server first (`systemctl --user stop Lokal`).",
+    "Inspect this Lokal data directory and repair it. Stop the server first (`systemctl --user stop lokal`).",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {

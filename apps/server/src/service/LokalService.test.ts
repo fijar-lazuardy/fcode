@@ -42,6 +42,7 @@ interface World {
   /** Unit whose failure triggers probedFailure. */
   failLegacyStart: boolean;
   failLegacyStop: boolean;
+  legacyStopping: boolean;
   failReloadWithoutLegacyUnit: boolean;
   readonly probedFailure: Deferred.Deferred<void>;
 }
@@ -85,6 +86,7 @@ const setup = Effect.fnUntraced(function* (
     failed: false,
     failLegacyStart: false,
     failLegacyStop: false,
+    legacyStopping: false,
     failReloadWithoutLegacyUnit: false,
     probedFailure: yield* Deferred.make<void>(),
   };
@@ -203,7 +205,9 @@ const setup = Effect.fnUntraced(function* (
             ? "active"
             : world.failed && target === "lokal.service"
               ? "failed"
-              : "inactive";
+              : target === "fcode.service" && world.legacyStopping
+                ? "deactivating"
+                : "inactive";
           stdout = `ActiveState=${state}\nSubState=${isActive ? "running" : "dead"}\nMainPID=42\nDropInPaths=${world.dropIns}\n`;
         } else if (command === "loginctl") stdout = "yes\n";
         return {
@@ -726,6 +730,38 @@ it.layer(NodeServices.layer)("LokalService", (it) => {
 
       assert.equal((yield* test.settings).baseDir, legacyDir);
       assert.isFalse(yield* fs.exists(path.join(test.world.home, ".lokal")));
+    }),
+  );
+
+  it.effect("waits for an fcode.service that is still shutting down before moving its data", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const test = yield* setup(undefined, undefined, legacyInstalled);
+      yield* fs.makeDirectory(path.join(test.world.home, ".fcode"), { recursive: true });
+      test.world.active.delete("fcode.service");
+      test.world.legacyStopping = true;
+
+      yield* test.service.install({ yes: true });
+
+      assert.isTrue(test.world.calls.some((call) => call.includes("stop fcode.service")));
+    }),
+  );
+
+  it.effect("leaves the missing link when an earlier takeover was killed after the move", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const test = yield* setup(undefined, undefined, legacyInstalled);
+      const lokalDir = path.join(test.world.home, ".lokal");
+      yield* fs.makeDirectory(lokalDir, { recursive: true });
+      yield* fs.writeFileString(path.join(lokalDir, "marker.txt"), "keep");
+
+      yield* test.service.install({ yes: true });
+
+      assert.equal(yield* fs.readLink(path.join(test.world.home, ".fcode")), lokalDir);
+      assert.equal(yield* fs.readFileString(path.join(lokalDir, "marker.txt")), "keep");
+      assert.isTrue(test.world.active.has("lokal.service"));
     }),
   );
 

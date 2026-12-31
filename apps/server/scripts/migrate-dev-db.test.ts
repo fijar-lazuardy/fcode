@@ -679,4 +679,28 @@ it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
       }
     }),
   );
+
+  it.effect("refuses a data folder that does not exist yet below a linked home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-home-" });
+      const linkedHome = path.join(root, "linked");
+      yield* fs.makeDirectory(path.join(root, "real"));
+      yield* fs.symlink(path.join(root, "real"), linkedHome);
+      const source = yield* createFixtureSource(
+        yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-src-" }),
+      );
+      const error = yield* runMigrateDevDb(
+        {
+          baseDir: path.join(linkedHome, ".lokal"),
+          source,
+          projects: 5,
+          threadsPerProject: 10,
+        },
+        { homeDirectory: linkedHome },
+      ).pipe(Effect.flip);
+      assert.equal(error._tag, "MigrateDevDbSharedHomeError");
+    }),
+  );
 });

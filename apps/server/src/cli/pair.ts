@@ -76,7 +76,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      `Start one with \`${this.serveCommand}\`, or start the service: \`systemctl --user start Lokal\`.`,
+      `Start one with \`${this.serveCommand}\`, or start the service: \`systemctl --user start lokal\`.`,
     ].join("\n");
   }
 }

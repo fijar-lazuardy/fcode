@@ -402,7 +402,7 @@ describe("t3 pair", () => {
         assert.include(rendered, "No running Lokal server found.");
         const { command } = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
         assert.include(rendered, `\`${command}\``);
-        assert.include(rendered, "`systemctl --user start Lokal`");
+        assert.include(rendered, "`systemctl --user start lokal`");
         // Lokal has no T3 Connect, so the error must not suggest it.
         assert.notInclude(rendered, "connect");
       }),
