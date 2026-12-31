@@ -56,7 +56,7 @@ export interface VcsRestoreCheckpointInput {
   readonly fallbackToHead?: boolean;
   /** Folders below `cwd` the restore leaves as they are, as in a capture. */
   readonly excludePaths?: ReadonlyArray<string>;
-  /** Called when the restore fails before changing any file or the index. */
+  /** Called when the restore fails, or finds no checkpoint, before changing any file or the index. */
   readonly onUntouched?: () => void;
 }
 

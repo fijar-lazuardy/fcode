@@ -3022,6 +3022,13 @@ const ignoredFileCases: ReadonlyArray<{
     kept: ["pkg/.env"],
   },
   {
+    name: "first ignored by a new .gitignore of a workspace named outside ASCII",
+    workspace: "café",
+    before: [["config", "core.quotePath", "true"]],
+    write: { "café/.gitignore": "new.local\n", "café/new.local": "x" },
+    kept: ["café/new.local"],
+  },
+  {
     name: "created and first ignored by the turn",
     write: { ".gitignore": ".env\nnew.local\nbuild/\n", "new.local": "x", "build/out": "x" },
     kept: ["new.local", "build/out", ".env"],
@@ -3078,6 +3085,7 @@ it.effect.each(ignoredFileCases)("restore keeps an ignored file $name", (testCas
     yield* git(["add", "-A"]);
     yield* git(["commit", "-m", "ignore"]);
     for (const name of [".env", "app/.env", "pkg/.env"]) yield* write(name, "secret");
+    yield* fs.makeDirectory(path.join(cwd, testCase.workspace ?? ""), { recursive: true });
     for (const args of testCase.before ?? []) yield* git(args);
     const folder = path.join(cwd, testCase.workspace ?? "");
     yield* driver.checkpoints.captureCheckpoint({ cwd: folder, checkpointRef });
@@ -3106,13 +3114,72 @@ it.effect.each(ignoredFileCases)("restore keeps an ignored file $name", (testCas
       ),
       contents,
     );
-    assert.isFalse(yield* fs.exists(path.join(cwd, "pkg/new.txt")));
+    assert.strictEqual(
+      yield* fs.exists(path.join(cwd, "pkg/new.txt")),
+      testCase.workspace !== undefined && testCase.workspace !== "pkg",
+    );
     if (testCase.workspace === undefined) {
       assert.isFalse(yield* fs.exists(path.join(cwd, "untracked")));
       assert.isFalse(yield* fs.exists(path.join(cwd, "dir/other")));
     }
     // Nothing held or protected stays staged; the reset leaves the index at HEAD.
     assert.strictEqual((yield* git(["diff", "--cached", "--name-only"])).stdout, "");
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect.each(["", "pkg"])(
+  "restore leaves an excluded folder below an ignored one out of the index, workspace '%s'",
+  (workspace) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-restore-excluded-" });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, root);
+      const cwd = path.join(root, workspace);
+      const nested = path.join(root, "pkg", "nested");
+      yield* fs.makeDirectory(nested, { recursive: true });
+      yield* fs.writeFileString(path.join(root, "pkg", "a.txt"), "a\n");
+      yield* git(["add", "-A"]);
+      yield* git(["commit", "-m", "pkg"]);
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      // Ignored as a whole once nothing in it is tracked.
+      yield* git(["rm", "-rq", "--cached", "pkg"]);
+      yield* fs.writeFileString(path.join(root, ".gitignore"), "pkg/\n");
+      yield* fs.writeFileString(path.join(root, "pkg", "own.txt"), "own\n");
+      yield* fs.writeFileString(path.join(nested, "other.txt"), "other\n");
+
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({
+          cwd,
+          checkpointRef,
+          excludePaths: [path.join(workspace === "" ? "pkg" : "", "nested")],
+        }),
+      );
+
+      assert.strictEqual((yield* git(["diff", "--cached", "--name-only"])).stdout, "");
+      assert.isTrue(yield* fs.exists(path.join(root, "pkg", "own.txt")));
+      assert.isTrue(yield* fs.exists(path.join(nested, "other.txt")));
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("restore reports an unavailable checkpoint as untouched", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-restore-missing-" });
+    const { checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    let untouched = false;
+
+    assert.isFalse(
+      yield* driver.checkpoints.restoreCheckpoint({
+        cwd,
+        checkpointRef,
+        onUntouched: () => void (untouched = true),
+      }),
+    );
+
+    assert.isTrue(untouched);
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 

@@ -200,6 +200,9 @@ export const findIgnoredToProtect = Effect.fn("GitVcsDriver.checkpoints.findIgno
       parent += `${folder}/`;
       workspaceFolders.add(parent.slice(0, -1));
     }
+    // --show-prefix is raw, while the other listings escape names outside ASCII.
+    const holdsWorkspace = (folder: string) =>
+      workspaceFolders.has(unquoteGitPatchPath(`"${folder}"`));
     const indexEnv = { GIT_INDEX_FILE: path.join(scratch, "index") };
     const plain = ["-c", "core.sparseCheckout=false", "-c", "submodule.recurse=false"];
     yield* run(input.cwd, [...plain, "reset", "--quiet", input.commitOid, "--", ...ruleFiles], {
@@ -231,7 +234,7 @@ export const findIgnoredToProtect = Effect.fn("GitVcsDriver.checkpoints.findIgno
       // The turn's own rule file would go on hiding its other files.
       if (/(?:^|\/)\.gitignore$/.test(bare(token))) return false;
       const folder = segments.join("/");
-      return folders.has(folder) || workspaceFolders.has(folder);
+      return folders.has(folder) || holdsWorkspace(folder);
     });
 
     // A directory the checkpoint also has files in cannot be held whole.
@@ -244,7 +247,7 @@ export const findIgnoredToProtect = Effect.fn("GitVcsDriver.checkpoints.findIgno
         if (!inCheckpoint) keep.push(token);
         continue;
       }
-      if (!inCheckpoint && !workspaceFolders.has(folder)) {
+      if (!inCheckpoint && !holdsWorkspace(folder)) {
         keep.push(token);
         continue;
       }
@@ -258,9 +261,12 @@ export const findIgnoredToProtect = Effect.fn("GitVcsDriver.checkpoints.findIgno
           detail: "Cannot protect an ignored folder whose name is not valid UTF-8.",
         });
       }
+      // Only what the closing reset covers may enter the index.
+      const [workspace, ...excluded] = input.scope;
+      const within = holdsWorkspace(folder) ? workspace! : `:(top,literal)${name}`;
       yield* lines(
-        topLevel,
-        ["ls-files", "--others", "--full-name", "--", `:(top,literal)${name}`],
+        input.cwd,
+        ["ls-files", "--others", "--full-name", "--", within, ...excluded],
         (line) => keep.push(canonical(line)),
       );
     }

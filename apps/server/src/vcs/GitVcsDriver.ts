@@ -2217,6 +2217,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       }
 
       if (!commitOid) {
+        input.onUntouched?.();
         return false;
       }
       // Folders with checkpoints of their own are another restore's to change.
