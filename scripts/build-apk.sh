@@ -45,6 +45,8 @@ mobile="$repo/apps/mobile"
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 [ -d "$ANDROID_HOME/platforms" ] || die "no Android SDK in $ANDROID_HOME; set ANDROID_HOME"
+# Gradle refuses to build when the deprecated variable names another SDK.
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
 if [ -z "${JAVA_HOME:-}" ] && [ -d /usr/lib/jvm/java-17-openjdk ]; then
   export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 fi
