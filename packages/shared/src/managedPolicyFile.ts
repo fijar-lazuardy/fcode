@@ -530,7 +530,7 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
               path,
               reason:
                 cause.code === undefined
-                  ? "this lokal install cannot load its registry reader; reinstall Lokal"
+                  ? "this Lokal install cannot load its registry reader; reinstall Lokal"
                   : `the registry cannot be read (${cause.message})`,
               cause,
             }),
