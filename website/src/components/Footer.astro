@@ -1,0 +1,54 @@
+---
+import EditLink from 'virtual:starlight/components/EditLink';
+import LastUpdated from 'virtual:starlight/components/LastUpdated';
+import Pagination from 'virtual:starlight/components/Pagination';
+---
+
+<footer class="sl-flex">
+	<div class="meta sl-flex">
+		<EditLink />
+		<LastUpdated />
+	</div>
+	<Pagination />
+	<p class="fork-notice">
+		Lokal is an unofficial fork of <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. It
+		is not affiliated with or endorsed by T3 Tools, Inc. Source code under the MIT License.
+	</p>
+</footer>
+
+<style>
+	@layer starlight.core {
+		footer {
+			flex-direction: column;
+			gap: 1.5rem;
+		}
+		.meta {
+			gap: 0.75rem 3rem;
+			justify-content: space-between;
+			flex-wrap: wrap;
+			margin-top: 3rem;
+			font-size: var(--sl-text-sm);
+			color: var(--sl-color-gray-3);
+		}
+		.meta > :global(p:only-child) {
+			margin-inline-start: auto;
+		}
+		.fork-notice {
+			margin: 0;
+			padding-top: 1.25rem;
+			border-top: 1px solid var(--sl-color-hairline);
+			color: var(--sl-color-gray-3);
+			font-size: var(--sl-text-xs);
+			line-height: 1.55;
+			max-width: 44rem;
+		}
+		.fork-notice a {
+			color: inherit;
+			text-underline-offset: 0.22em;
+			text-decoration-thickness: 1px;
+		}
+		.fork-notice a:hover {
+			color: var(--sl-color-white);
+		}
+	}
+</style>

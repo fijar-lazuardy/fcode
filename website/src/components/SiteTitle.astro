@@ -1,0 +1,45 @@
+---
+const { siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title" aria-label="Lokal home">
+	<svg viewBox="36 36 440 424" fill="currentColor" aria-hidden="true">
+		<path
+			d="M76 236 256 76 436 236"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="68"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		></path>
+		<path
+			fill-rule="evenodd"
+			d="M256 168 388 285V410a42 42 0 0 1-42 42H166a42 42 0 0 1-42-42V285ZM180.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0ZM280.0 312.0a26.0 26.0 0 0 1 52 0v42a26.0 26.0 0 0 1-52 0Z"
+		></path>
+	</svg>
+	<span translate="no">lokal</span>
+</a>
+
+<style>
+	@layer starlight.core {
+		.site-title {
+			display: flex;
+			align-items: flex-end;
+			gap: 0.45rem;
+			font-weight: 600;
+			font-size: 1.5rem;
+			line-height: 1;
+			letter-spacing: -0.04em;
+			color: var(--sl-color-white);
+			text-decoration: none;
+			white-space: nowrap;
+			min-width: 0;
+		}
+		svg {
+			width: 1.55rem;
+			height: auto;
+			flex: none;
+			margin-bottom: 0.1em;
+		}
+	}
+</style>
