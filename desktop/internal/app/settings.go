@@ -113,6 +113,7 @@ type settingsForm struct {
 	serverScripts map[string]*serverScriptState // default script editor state, by environment id
 	providers     providersForm
 	team          teamForm
+	teamDrag      *ui.Signal[teamDrag]
 	err           string
 }
 
@@ -121,7 +122,7 @@ func (a *App) openSettings() {
 		return
 	}
 	a.leavePage()
-	a.settings = settingsForm{page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal(""), skillQuery: ui.NewSignal(""), failed: map[string]string{}, drafts: map[string]*settingDraft{}, serverScripts: map[string]*serverScriptState{}}
+	a.settings = settingsForm{teamDrag: ui.NewSignal(teamDrag{}), page: settingsGroups[0].pages[0].title, returnTo: a.selected, revoking: map[string]bool{}, taskBusy: map[string]bool{}, menus: map[string]*ui.Signal[bool]{}, modelQuery: ui.NewSignal(""), skillQuery: ui.NewSignal(""), failed: map[string]string{}, drafts: map[string]*settingDraft{}, serverScripts: map[string]*serverScriptState{}}
 	a.page, a.selected = pageSettings, ""
 	for _, e := range a.envs {
 		e.watchAccess()

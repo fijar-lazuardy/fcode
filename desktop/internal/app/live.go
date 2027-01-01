@@ -92,6 +92,7 @@ func (a *App) reconcile() {
 	a.syncWorkOutput()
 	a.syncBriefDraft()
 	a.syncTeamProgress()
+	a.syncTeamDrag()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.

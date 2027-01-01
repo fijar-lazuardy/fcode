@@ -26,6 +26,8 @@ type setting struct {
 	title  string
 	detail func() string
 	wide   bool // the control goes below the text
+	roomy  bool // padded as the sections of a team
+	bare   bool // the control alone, for a section that has its own heading
 
 	fixed func(p *state.ManagedPolicy) bool // more that locks it; nil for nothing
 	// check says what is wrong with a written text, or "".
@@ -96,21 +98,41 @@ func (a *App) settingNotes(r setting) {
 
 func (a *App) settingRow(r setting, control func()) {
 	text := func() {
-		ui.Text(r.title)
+		title := ui.Text(r.title)
+		size := fontSize(12)
+		if r.roomy {
+			title.Style(s.FontWeight(500))
+			size = fontSize(13)
+		}
 		if r.detail != nil {
-			ui.Text(r.detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(r.detail).Style(size, s.TextColor(s.Palette.TextMuted))
 		}
 		a.settingNotes(r)
 	}
+	pad := s.Padding(12, 16)
+	if r.roomy {
+		pad = s.Padding(16)
+	}
+	if r.bare {
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			control()
+			a.settingNotes(r)
+		})
+		return
+	}
 	if r.wide {
-		ui.Column().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
+		ui.Column().Style(s.Gap(8), pad).Children(func() {
 			ui.Column().Style(s.Gap(2)).Children(text)
 			control()
 		})
 		return
 	}
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(2)).Children(text)
+	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), pad, s.Align(s.Center)).Children(func() {
+		gap := float32(2)
+		if r.roomy {
+			gap = 0
+		}
+		ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(gap)).Children(text)
 		control()
 	})
 }

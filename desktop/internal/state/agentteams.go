@@ -155,7 +155,8 @@ func SetTeamMember(team map[string]any, role string, model *ModelSelection) {
 }
 
 // SetTeamModelAt changes the model at a place in a role's order, or adds a
-// backup at its end. The same model elsewhere in the order goes.
+// backup at its end. A model already elsewhere in the order changes places
+// with it, each keeping what is stored about it.
 func SetTeamModelAt(team map[string]any, role string, index int, model ModelSelection) {
 	member := child(child(team, "roles"), role)
 	models := roleModels(member)
@@ -169,17 +170,42 @@ func SetTeamModelAt(team map[string]any, role string, index int, model ModelSele
 		}
 		models = append(models, model)
 	default:
-		var out []any
-		for i, v := range models {
-			if i == index {
-				out = append(out, model)
-			} else if !same(v) {
-				out = append(out, v)
-			}
+		switch other := slices.IndexFunc(models, same); other {
+		case index:
+			return
+		case -1:
+			models[index] = model
+		default:
+			models[index], models[other] = models[other], models[index]
 		}
-		models = out
 	}
 	setRoleModels(member, models)
+}
+
+// TeamModelIndex is the place a model has in a role's order, -1 for none. An
+// edit finds its model again by this, as the order may have changed since it
+// was shown.
+func TeamModelIndex(team map[string]any, role string, model ModelSelection) int {
+	member, _ := child(team, "roles")[role].(map[string]any)
+	return slices.IndexFunc(roleModels(member), func(v any) bool { return sameModel(v, model) })
+}
+
+// SetTeamModelOption chooses a setting of a model the team has, as its lead
+// or in a role, and keeps the rest of what is stored about it.
+func SetTeamModelOption(team map[string]any, part string, model ModelSelection, id string, value any) {
+	stored := team["lead"]
+	if part != "lead" {
+		member, _ := child(team, "roles")[part].(map[string]any)
+		i := TeamModelIndex(team, part, model)
+		if i < 0 {
+			return
+		}
+		stored = roleModels(member)[i]
+	}
+	raw, _ := stored.(map[string]any)
+	if current, ok := selection(stored); ok && raw != nil && sameModel(current, model) {
+		raw["options"] = current.WithOption(id, value).Options
+	}
 }
 
 // TeamModelCount is how many models a role of a team has, first choice included.

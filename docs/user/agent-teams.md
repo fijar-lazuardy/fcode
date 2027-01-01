@@ -31,8 +31,13 @@ still change files.**
 3. Pick the **Lead**, then a model for each role you want to hand out.
 4. Turn on **Use for new threads** to make it the team new threads start with.
 
-To give a role backups, pick its model, then choose **Add backup**. Models are tried in the order shown:
-move one to the top to make it the first choice, or remove it.
+To give a role backups, pick its model, then choose **Add backup**. Models are numbered in the order they
+are tried, and number 1 is the first choice.
+
+- **In the desktop app**, drag a model's number to move it, or select the number and press the up or down
+  arrow key. The menu beside a model can also move or remove it. If you pick a model the role already
+  has, the two swap places, and each keeps its own settings.
+- **On your phone**, use the buttons beside a model to move it up or down, or to remove it.
 
 Under **Instructions** you can tell a role how to work, such as "list file paths with line numbers".
 You can duplicate a team to try a variation, or delete one: its threads go on with their own model.

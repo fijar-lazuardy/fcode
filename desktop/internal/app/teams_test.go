@@ -41,7 +41,7 @@ func TestTeamChangesKeepTheRestOfTheTeam(t *testing.T) {
 	h := openTeams(t, teamsNow)
 	h.replySettings(teamsNow)
 	h.click(mixedRow)
-	h.shows("The lead does this itself.", "The lead decides alone.")
+	h.shows("The lead does this itself.", "If not set, the lead decides alone.")
 	h.snapshot("teams")
 
 	h.click("Implementation: Not set")
@@ -234,11 +234,8 @@ func TestTeamBackups(t *testing.T) {
 	h.resize(900, 1800)
 	h.click("Teams")
 	h.click("Mixed, Sonnet leads Sonnet · 1 backup")
-	h.shows("Lokal moves to the next model when one fails or reaches its limit.", "Backup")
+	h.shows("Lokal starts with 1 and moves to the next model when one fails or reaches its limit.")
 	h.snapshot("teams-backups")
-	if !h.control("Move up: Review").Disabled || !h.control("Move down: Review backup 1").Disabled {
-		t.Fatal("moves past an end")
-	}
 	review := func(first string, backups ...any) jsonMap {
 		model := func(name string) jsonMap { return jsonMap{"instanceId": "claude", "model": name} }
 		list := []any{}
@@ -249,9 +246,11 @@ func TestTeamBackups(t *testing.T) {
 			"roles": jsonMap{"review": jsonMap{"modelSelection": model(first), "fallbacks": list}}}}}
 	}
 	h.replySettings(teams)
+	h.click("More: Review backup 1")
 	h.click("Move up: Review backup 1")
 	want := []any{review("haiku", "sonnet")}
 	h.wantPatches(want...)
+	h.click("More: Review")
 	h.click("Remove: Review")
 	want = append(want, review("haiku"))
 	h.wantPatches(want...)
@@ -268,7 +267,9 @@ func TestTeamBackups(t *testing.T) {
 	h.resize(900, 1800)
 	h.click("Teams")
 	h.click("Mixed, Sonnet leads Sonnet · 1 backup")
-	if h.tt.HasText("Backup") || h.tt.HasText("Add backup") {
-		t.Fatalf("offers backups: %q", h.tt.Texts())
+	for _, info := range h.tt.AccessAll() {
+		if strings.Contains(info.Name, "backup 1") || strings.Contains(info.Name, "Add backup") || strings.Contains(info.Name, "place ") || strings.HasPrefix(info.Name, "More:") {
+			t.Fatalf("offers an order: %q", info.Name)
+		}
 	}
 }
