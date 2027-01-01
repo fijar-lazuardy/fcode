@@ -64,7 +64,10 @@ const settingsFor = (entry: Case) => {
           research: member,
           plan: member,
           implementation: entry.implementationOff
-            ? { modelSelection: { instanceId: "codex", model: "gpt-6-luna" } }
+            ? {
+                modelSelection: { instanceId: "codex", model: "gpt-6-luna" },
+                ...(entry.implementationBackup ? { fallbacks: [worker] } : {}),
+              }
             : member,
           review: member,
           advisor: member,

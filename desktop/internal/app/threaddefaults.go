@@ -51,8 +51,11 @@ type modelSetting struct {
 	// automaticName is what no choice is called, "Automatic" when empty.
 	automaticName string
 	gone          string // what happens while the model is unavailable
-	off           func() bool
-	save          func(value any)
+	// noAutomatic withdraws the no-choice row for now; nil never does.
+	noAutomatic func() bool
+	hidden      func(instance, model string) bool // models not to list; nil for none
+	off         func() bool
+	save        func(value any)
 }
 
 func (m modelSetting) noChoice() string { return firstNonEmpty(m.automaticName, "Automatic") }
@@ -127,6 +130,9 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 			}
 			out = append(out, pickerModels([]state.Provider{p}, p.InstanceID, query.Get())...)
 		}
+		if setting.hidden != nil {
+			out = slices.DeleteFunc(out, func(m pickerModel) bool { return setting.hidden(m.provider.instance, m.slug) })
+		}
 		return out
 	}), slices.Equal)
 	current := live(a, func() [2]string {
@@ -155,7 +161,7 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 			ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					ui.Show(func() bool { return query.Get() == "" }, func() {
-						if setting.automatic == "" {
+						if setting.automatic == "" || setting.noAutomatic != nil && setting.noAutomatic() {
 							return
 						}
 						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(fontSize(16), style.TextColor(style.Palette.TextMuted)) },

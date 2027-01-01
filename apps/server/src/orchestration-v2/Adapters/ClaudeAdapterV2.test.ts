@@ -9363,6 +9363,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         pause.message,
         "Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h.",
       );
+      // Delegated tasks switch models on this mark, not on the wording.
+      assert.isTrue(pause.usageLimitPause);
       assert.lengthOf(harness.terminalEvents(), 0);
       yield* Queue.offerAll(harness.sdkMessages, [
         limit(),
@@ -13720,6 +13722,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         maxAttempts: 10,
         retryDelayMs: 1_500,
       });
+
+      // A retry is not a usage-limit pause, so it must not switch a delegated task's model.
+      assert.isFalse(
+        harness.events.some(
+          (event) => event.type === "turn_item.updated" && "usageLimitPause" in event.turnItem,
+        ),
+      );
 
       // The stream starting again settles the retry before any assistant message completes.
       yield* Queue.offer(

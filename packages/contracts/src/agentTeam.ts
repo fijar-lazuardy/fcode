@@ -24,13 +24,62 @@ const AgentTeamStep = Schema.Literals(["research", "plan", "implementation", "re
 export const AgentTeamRole = Schema.Literals([...AgentTeamStep.literals, "advisor"]);
 export type AgentTeamRole = typeof AgentTeamRole.Type;
 
+const MAX_FALLBACKS = 8;
+const decodeModel = Schema.decodeUnknownOption(ModelSelection);
+const encodeModel = Schema.encodeSync(ModelSelection);
+
+const memberFields = {
+  modelSelection: ModelSelection,
+  /** Added to every task this role is given. */
+  instructions: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_000))),
+};
+
+/** Backup models, tried in order. An entry that cannot be read or repeats a model drops alone. */
+const memberFallbacks = (
+  primary: ModelSelection,
+  entries: ReadonlyArray<unknown>,
+): ReadonlyArray<ModelSelection> => {
+  const seen = new Set([JSON.stringify([primary.instanceId, primary.model])]);
+  return entries
+    .flatMap((entry) => Option.toArray(decodeModel(entry)))
+    .filter((selection) => {
+      const key = JSON.stringify([selection.instanceId, selection.model]);
+      return !seen.has(key) && Boolean(seen.add(key));
+    })
+    .slice(0, MAX_FALLBACKS);
+};
+
 // Teams are replaced whole, so an older client must send back what a newer server added.
 const AgentTeamMember = keepUnknownOverrideKeys(
   Schema.Struct({
-    modelSelection: ModelSelection,
-    /** Added to every task this role is given. */
-    instructions: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_000))),
+    ...memberFields,
+    fallbacks: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   }),
+).pipe(
+  Schema.decodeTo(
+    Schema.toType(
+      keepUnknownOverrideKeys(
+        Schema.Struct({
+          ...memberFields,
+          fallbacks: Schema.optionalKey(Schema.Array(ModelSelection)),
+        }),
+      ),
+    ),
+    SchemaTransformation.transform({
+      decode: ({ fallbacks, ...member }) => ({
+        ...member,
+        ...(fallbacks === undefined
+          ? {}
+          : { fallbacks: memberFallbacks(member.modelSelection, fallbacks) }),
+      }),
+      encode: ({ fallbacks, ...member }) => ({
+        ...member,
+        ...(fallbacks === undefined
+          ? {}
+          : { fallbacks: fallbacks.map((selection) => encodeModel(selection)) }),
+      }),
+    }),
+  ),
 );
 export type AgentTeamMember = typeof AgentTeamMember.Type;
 

@@ -149,17 +149,26 @@ func (a *App) teamItem(e *Env, id string) {
 func teamSummary(c *state.Config, t state.AgentTeam) string {
 	model := func(sel state.ModelSelection) string { _, m, _ := c.Model(sel); return m.DisplayName() }
 	var others []string
+	backups := 0
 	for _, role := range state.TeamRoles {
 		if m, ok := t.Roles[role]; ok {
 			if n := model(m.Model); !slices.Contains(others, n) {
 				others = append(others, n)
 			}
+			backups += len(m.Fallbacks)
 		}
 	}
+	summary := model(t.Lead) + " leads " + strings.Join(others, ", ")
 	if len(others) == 0 {
-		return model(t.Lead) + " leads, with no one to hand work to"
+		summary = model(t.Lead) + " leads, with no one to hand work to"
 	}
-	return model(t.Lead) + " leads " + strings.Join(others, ", ")
+	switch backups {
+	case 0:
+		return summary
+	case 1:
+		return summary + " · 1 backup"
+	}
+	return fmt.Sprintf("%s · %d backups", summary, backups)
 }
 
 // teamSetting is a part of a team. Its change is made to the team as the
@@ -211,6 +220,12 @@ func (a *App) teamEditor(e *Env, id string) {
 					team["lead"] = *sel
 				}
 			}, nil)
+	})
+	ui.Show(live(a, func() bool { return e.config.AgentTeamFallbacks }), func() {
+		divided(func() {
+			ui.Text("Lokal moves to the next model when one fails or reaches its limit.").
+				Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 16))
+		})
 	})
 	for _, role := range state.TeamRoles {
 		text := teamRoleText[role]
@@ -346,7 +361,8 @@ func (a *App) teamModelRow(e *Env, id, part, title, does, none string,
 		key: r.key, label: title, off: off, selected: selected,
 		offers:    func(state.Provider) bool { return true },
 		automatic: none, automaticName: "Not set",
-		gone: ", so this work would fail",
+		gone:        ", so this work would fail",
+		noAutomatic: func() bool { return len(teamRoleModels(&e.config, id, part)) > 1 },
 		save: func(value any) {
 			a.saveTeam(r, id, func(team map[string]any) {
 				if sel, ok := value.(state.ModelSelection); ok {
@@ -358,9 +374,13 @@ func (a *App) teamModelRow(e *Env, id, part, title, does, none string,
 		},
 	}
 	shown := a.shownModel(e, m)
+	count := live(a, func() int { return len(teamRoleModels(&e.config, id, part)) })
 	ui.Column().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
 		defaultRow(title, func() string {
-			if d := shown().detail; !shown().usable || shown().instance == "" {
+			switch d := shown().detail; {
+			case count() > 1:
+				return does + "\nFirst choice · " + d
+			case !shown().usable || shown().instance == "":
 				return does + "\n" + d
 			}
 			return does
@@ -370,16 +390,14 @@ func (a *App) teamModelRow(e *Env, id, part, title, does, none string,
 			}
 			return s.Palette.Warning
 		}, func() { a.modelSettingButton(e, m, shown) })
-		if part != "lead" && part != "implementation" {
-			ui.Show(func() bool { return shown().driver != "" && !slices.Contains(readOnlyDrivers, shown().driver) }, func() {
-				ui.Text("This provider may still change files. Read-only work isn't enforced for it.").
-					Style(fontSize(12), s.TextColor(s.Palette.Warning))
-			})
-		}
+		readOnlyWarning(part, shown)
 		ui.Show(func() bool { return shown().instance != "" }, func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 				a.teamModelOptions(e, r.key, title, off, selected, func(sel state.ModelSelection) {
 					a.saveTeam(r, id, func(team map[string]any) { set(team, &sel) })
+				})
+				ui.Show(func() bool { return count() > 1 }, func() {
+					a.teamModelOrder(r, id, part, title, 0, off, count)
 				})
 				if more != nil {
 					notes := live(a, func() bool { return a.settings.team.notes[part] })
@@ -400,8 +418,119 @@ func (a *App) teamModelRow(e *Env, id, part, title, does, none string,
 				ui.Show(live(a, func() bool { return a.settings.team.notes[part] }), more)
 			}
 		})
+		if part != "lead" {
+			a.teamBackups(e, id, part, title, r, off, count)
+		}
 		a.settingNotes(r)
 	})
+}
+
+// teamRoleModels is a role's order of models. It is empty for the lead, for a
+// role nobody has, and on a server without backups.
+func teamRoleModels(c *state.Config, id, role string) []state.ModelSelection {
+	if !c.AgentTeamFallbacks {
+		return nil
+	}
+	t, _ := c.AgentTeam(id)
+	if m, ok := t.Roles[role]; ok {
+		return m.Models()
+	}
+	return nil
+}
+
+func readOnlyWarning(part string, shown func() shownModel) {
+	if part == "lead" || part == "implementation" {
+		return
+	}
+	ui.Show(func() bool { return shown().driver != "" && !slices.Contains(readOnlyDrivers, shown().driver) }, func() {
+		ui.Text("This provider may still change files. Read-only work isn't enforced for it.").
+			Style(fontSize(12), s.TextColor(s.Palette.Warning))
+	})
+}
+
+// teamBackups are the models a role moves on to, and the way to add one.
+func (a *App) teamBackups(e *Env, id, role, title string, r setting, off func() bool, count func() int) {
+	// taken says whether the role has the model anywhere but at except.
+	taken := func(except int) func(instance, model string) bool {
+		return func(instance, model string) bool {
+			for i, sel := range teamRoleModels(&e.config, id, role) {
+				if i != except && sel.InstanceID == instance && sel.Model == model {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	ui.For(live(a, func() []int {
+		var out []int
+		for i := 1; i < len(teamRoleModels(&e.config, id, role)); i++ {
+			out = append(out, i)
+		}
+		return out
+	}), func(i int) string { return strconv.Itoa(i) }, func(i int) {
+		name := title + " backup " + strconv.Itoa(i)
+		selected := func(c *state.Config) *state.ModelSelection {
+			if models := teamRoleModels(c, id, role); i < len(models) {
+				return &models[i]
+			}
+			return nil
+		}
+		save := func(sel state.ModelSelection) {
+			a.saveTeam(r, id, func(team map[string]any) { state.SetTeamModelAt(team, role, i, sel) })
+		}
+		m := modelSetting{
+			key: r.key + "." + strconv.Itoa(i), label: name, off: off, selected: selected,
+			offers: func(state.Provider) bool { return true },
+			hidden: taken(i),
+			gone:   ", so this work would fail",
+			save: func(value any) {
+				if sel, ok := value.(state.ModelSelection); ok {
+					save(sel)
+				}
+			},
+		}
+		shown := a.shownModel(e, m)
+		defaultRow("Backup", func() string { return shown().detail }, func() s.Color {
+			if shown().usable {
+				return s.Palette.TextMuted
+			}
+			return s.Palette.Warning
+		}, func() { a.modelSettingButton(e, m, shown) })
+		readOnlyWarning(role, shown)
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			a.teamModelOptions(e, m.key, name, off, selected, save)
+			a.teamModelOrder(r, id, role, name, i, off, count)
+		})
+	})
+	ui.Show(func() bool { return count() > 0 && count() <= state.MaxTeamBackups }, func() {
+		add := modelSetting{
+			key: r.key + ".add", label: title, off: off,
+			selected:      func(*state.Config) *state.ModelSelection { return nil },
+			offers:        func(state.Provider) bool { return true },
+			automaticName: "Add backup",
+			hidden:        taken(-1),
+			save: func(value any) {
+				if sel, ok := value.(state.ModelSelection); ok {
+					a.saveTeam(r, id, func(team map[string]any) {
+						state.SetTeamModelAt(team, role, state.TeamModelCount(team, role), sel)
+					})
+				}
+			},
+		}
+		ui.Row().Children(func() { a.modelSettingButton(e, add, a.shownModel(e, add)) })
+	})
+}
+
+// teamModelOrder moves the model at a place of a role's order, or takes it off.
+func (a *App) teamModelOrder(r setting, id, role, name string, at int, off func() bool, count func() int) {
+	button := func(text string, unable func() bool, change func(team map[string]any)) {
+		ui.Button(text).Label(text + ": " + name).
+			Disabled(func() bool { return off() || unable != nil && unable() }).
+			OnClick(a.do(func() { a.saveTeam(r, id, change) }))
+	}
+	button("Move up", func() bool { return at == 0 }, func(team map[string]any) { state.MoveTeamModel(team, role, at, at-1) })
+	button("Move down", func() bool { return at >= count()-1 }, func(team map[string]any) { state.MoveTeamModel(team, role, at, at+1) })
+	button("Remove", nil, func(team map[string]any) { state.RemoveTeamModel(team, role, at) })
 }
 
 // teamModelOptions are the options of the chosen model, such as its reasoning.

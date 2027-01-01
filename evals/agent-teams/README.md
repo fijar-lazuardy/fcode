@@ -1,6 +1,6 @@
 # Agent teams
 
-Checks how a team's lead behaves: what it does itself, what it hands out and to which role, when it asks the advisor, whether a Fixed team starts with its first step, what it does after the last review round or a check nobody could verify, and what it does when a role cannot run. The text under test is `agentTeamInstructions.ts` in `apps/server/src/orchestration-v2`.
+Checks how a team's lead behaves: what it does itself, what it hands out and to which role, when it asks the advisor, whether a Fixed team starts with its first step, what it does after the last review round or a check nobody could verify, and what it does when a role cannot run, with and without a backup model. The text under test is `agentTeamInstructions.ts` in `apps/server/src/orchestration-v2`.
 
 Unlike the other evals, this one starts a real server from this checkout with its own home folder, and real agents work on a copy of the small app in `app/`. It needs no API key. It uses the provider logins of this machine, so runs count against those subscriptions.
 

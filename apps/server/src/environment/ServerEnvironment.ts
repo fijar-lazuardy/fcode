@@ -298,6 +298,7 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       agentFeedback: true,
       agentTeams: true,
+      agentTeamFallbacks: true,
       phoneNotifications: true,
     },
   };

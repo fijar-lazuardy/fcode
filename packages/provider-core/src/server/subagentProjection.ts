@@ -239,6 +239,8 @@ function withStopNotice(
 
 type MonitorNotice = Pick<OrchestrationV2ConversationMessage, "runId" | "notification">;
 
+export const DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX = "message:delegated-task-fallback:";
+
 /** Runs that only acknowledge a monitor update are never a task's work. */
 export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
   return new Set(
@@ -431,7 +433,15 @@ export function delegatedTaskProgress(projection: {
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []),
     );
   const resultRun = workRuns
-    .filter((run) => terminal(run.status) && (run.startedAt !== null || run.ordinal === 1))
+    .filter(
+      (run) =>
+        terminal(run.status) &&
+        (run.startedAt !== null ||
+          run.ordinal === 1 ||
+          // A backup model that could not start still reports the task.
+          (run.status === "failed" &&
+            run.userMessageId.startsWith(DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX))),
+    )
     .toSorted((a, b) => (runRanAfter(a, b) ? -1 : runRanAfter(b, a) ? 1 : 0))[0];
   return {
     state:

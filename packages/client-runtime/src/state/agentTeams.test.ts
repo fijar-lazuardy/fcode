@@ -172,6 +172,85 @@ describe("team patches", () => {
     expect(Teams.deleteAgentTeamPatch(id("other"), id("m"))).toEqual({ agentTeams: { m: null } });
   });
 
+  it("counts every backup in the summary", () => {
+    const withBackups = (count: number): AgentTeam => ({
+      ...team,
+      roles: {
+        ...team.roles,
+        review: {
+          modelSelection: model("haiku"),
+          fallbacks: ["a", "b"].slice(0, count).map(model),
+        },
+      },
+    });
+    expect(Teams.teamSummary(withBackups(0), nameOf)).toBe("opus leads haiku, sonnet");
+    expect(Teams.teamSummary(withBackups(1), nameOf)).toBe("opus leads haiku, sonnet · 1 backup");
+    expect(Teams.teamSummary(withBackups(2), nameOf)).toBe("opus leads haiku, sonnet · 2 backups");
+  });
+
+  it("adds, changes, removes and reorders a role's models", () => {
+    const names = (value: AgentTeam) =>
+      Teams.teamRoleModels(value, "research").map((selection) => selection.model);
+    const stored: AgentTeam = {
+      ...team,
+      roles: {
+        research: Object.assign(
+          {
+            modelSelection: { ...model("haiku"), options: [{ id: "effort", value: "low" }] },
+            instructions: "Look",
+          },
+          { addedLater: 1 },
+        ),
+      },
+    };
+    let next = Teams.addTeamRoleBackup(stored, "research", model("sonnet"));
+    next = Teams.addTeamRoleBackup(next, "research", model("opus"));
+    expect(names(next)).toEqual(["haiku", "sonnet", "opus"]);
+    expect(Teams.addTeamRoleBackup(next, "research", model("sonnet"))).toBe(next);
+    expect(Teams.addTeamRoleBackup(next, "advisor", model("sonnet"))).toBe(next);
+
+    const promoted = Teams.moveTeamRoleModel(next, "research", 2, 0);
+    expect(names(promoted)).toEqual(["opus", "haiku", "sonnet"]);
+    expect(promoted.roles.research).toMatchObject({
+      modelSelection: model("opus"),
+      fallbacks: [{ options: [{ id: "effort", value: "low" }] }, model("sonnet")],
+      instructions: "Look",
+      addedLater: 1,
+    });
+    expect(names(Teams.removeTeamRoleModel(promoted, "research", 0))).toEqual(["haiku", "sonnet"]);
+    // A model already in the list moves there instead of showing twice.
+    expect(names(Teams.setTeamRoleModel(promoted, "research", model("sonnet")))).toEqual([
+      "sonnet",
+      "haiku",
+    ]);
+    expect(names(Teams.setTeamRoleModelAt(promoted, "research", 2, model("opus")))).toEqual([
+      "haiku",
+      "opus",
+    ]);
+
+    // The server keeps backups a patch leaves out, so the last one goes as [].
+    const cleared = Teams.removeTeamRoleModel(
+      Teams.removeTeamRoleModel(promoted, "research", 2),
+      "research",
+      1,
+    );
+    expect(cleared.roles.research).toMatchObject({ fallbacks: [] });
+    expect(Teams.removeTeamRoleModel(cleared, "research", 0).roles).toEqual({});
+
+    const full = Array.from({ length: 10 }, (_, at) => model(`m${at}`)).reduce(
+      (value, selection) => Teams.addTeamRoleBackup(value, "research", selection),
+      stored,
+    );
+    expect(names(full)).toHaveLength(Teams.MAX_TEAM_BACKUPS + 1);
+  });
+
+  it("knows which servers keep backups", () => {
+    const config = (capabilities: object) =>
+      ({ environment: { capabilities } }) as unknown as ServerConfig;
+    expect(Teams.supportsAgentTeamFallbacks(config({ agentTeamFallbacks: true }))).toBe(true);
+    expect(Teams.supportsAgentTeamFallbacks(config({ agentTeams: true }))).toBe(false);
+  });
+
   it("changes a role's model and keeps its instructions and unknown fields", () => {
     const stored = {
       ...newer,

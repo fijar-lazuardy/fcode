@@ -17,6 +17,17 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("react-native-reanimated", () => ({
+  default: { View: Children },
+  ReduceMotion: {},
+  useAnimatedStyle: () => ({}),
+  withTiming: (value: number) => value,
+}));
+vi.mock("./components/SettingsDragHandle", () => ({
+  SettingsDragHandle: (props: { title: string; onStep: (direction: "up" | "down") => void }) => (
+    <button onClick={() => props.onStep("up")}>Move {props.title} up</button>
+  ),
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   View: Children,
@@ -99,10 +110,11 @@ vi.mock("../../state/environments", () => ({
 vi.mock("../../state/session", () => ({ useEnvironmentScopeDenied: () => mocks.writeDenied }));
 vi.mock("../../state/agent-team-writer", () => ({
   useTeamSettings: (_id: string, settings: unknown) => ({ settings, pending: false }),
-  writeTeamSettings: vi.fn(),
+  writeTeamSettings: vi.fn(async () => ({ status: "saved" })),
 }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "new" }));
 
+import { writeTeamSettings } from "../../state/agent-team-writer";
 import { SettingsTeamRouteScreen } from "./SettingsTeamRouteScreen";
 import { SettingsTeamsRouteScreen } from "./SettingsTeamsRouteScreen";
 
@@ -197,5 +209,59 @@ describe("Teams settings", () => {
     await editor();
     expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("This team was deleted.");
     expect(mocks.goBack).toHaveBeenCalledOnce();
+  });
+
+  const withResearch = (fallbacks: ReadonlyArray<string>) => {
+    const model = (name: string) => ({ instanceId: "claudeAgent", model: name });
+    mocks.settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      agentTeams: {
+        mixed: {
+          name: "Mixed",
+          lead,
+          roles: {
+            research: { modelSelection: model("sonnet"), fallbacks: fallbacks.map(model) },
+          },
+          flow: "auto",
+          maxParallel: 4,
+        },
+      },
+    };
+  };
+
+  it("keeps one model per role on a server without backups", async () => {
+    withResearch(["opus"]);
+    await editor();
+    expect(button("Add backup")).toBeUndefined();
+    expect(container.textContent).not.toContain("opus");
+    expect(container.textContent).not.toContain("moves to the next model");
+    expect(button("Remove model")).toBeDefined();
+  });
+
+  it("lists a role's models in order and reorders them", async () => {
+    mocks.capabilities = { agentTeams: true, agentTeamFallbacks: true };
+    withResearch(["opus"]);
+    await editor();
+    expect(button("Sonnet First choice")).toBeDefined();
+    expect(button("opus Backup")).toBeDefined();
+    expect(button("Add backup")?.disabled).toBe(false);
+    expect(button("Remove model")).toBeUndefined();
+
+    await act(async () => button("Move opus up")?.click());
+    const change = vi.mocked(writeTeamSettings).mock.calls.at(-1)![1];
+    expect(change(mocks.settings as never)).toMatchObject({
+      agentTeams: {
+        mixed: {
+          roles: { research: { modelSelection: { model: "opus" }, fallbacks: [lead] } },
+        },
+      },
+    });
+  });
+
+  it("stops offering backups at eight", async () => {
+    mocks.capabilities = { agentTeams: true, agentTeamFallbacks: true };
+    withResearch(Array.from({ length: 8 }, (_, at) => `m${at}`));
+    await editor();
+    expect(button("Add backup")).toBeUndefined();
   });
 });

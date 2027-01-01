@@ -1,6 +1,7 @@
 import {
   type AgentTeam,
   type AgentTeamRole,
+  type ModelSelection,
   type OrchestrationV2ThreadAccess,
   type OrchestratorMcpDelegateTaskInput,
 } from "@t3tools/contracts";
@@ -13,7 +14,8 @@ export const teamRoleAccess = (role: AgentTeamRole): OrchestrationV2ThreadAccess
   role === "implementation" ? undefined : "read-only";
 
 export interface TeamAssignment {
-  readonly target: DelegateTarget | undefined;
+  /** In the order to try them. More than one only for a role with backup models. */
+  readonly targets: readonly [DelegateTarget | undefined, ...Array<DelegateTarget>];
   readonly access: OrchestrationV2ThreadAccess | undefined;
   readonly instructions: string | undefined;
 }
@@ -30,23 +32,40 @@ export function assignDelegatedTask(
 ): TeamAssignment {
   const { role, target } = input;
   if (team === undefined || !isAgentTeamRole(role)) {
-    return { target, access: undefined, instructions: undefined };
+    return { targets: [target], access: undefined, instructions: undefined };
   }
   const member = team.roles[role];
   const callerNamedModel =
     target?.providerInstanceId !== undefined ||
     target?.driverKind !== undefined ||
     target?.model !== undefined;
+  const memberTarget = (
+    selection: ModelSelection,
+    options = selection.options,
+  ): DelegateTarget => ({
+    ...target,
+    providerInstanceId: selection.instanceId,
+    model: selection.model,
+    options: options ?? [],
+  });
+  const backups = new Map(
+    (member?.fallbacks ?? []).map((selection) => [
+      JSON.stringify([selection.instanceId, selection.model]),
+      selection,
+    ]),
+  );
+  if (member !== undefined) {
+    backups.delete(JSON.stringify([member.modelSelection.instanceId, member.modelSelection.model]));
+  }
   return {
-    target:
+    targets:
       member === undefined || callerNamedModel
-        ? target
-        : {
-            ...target,
-            providerInstanceId: member.modelSelection.instanceId,
-            model: member.modelSelection.model,
-            options: target?.options ?? member.modelSelection.options ?? [],
-          },
+        ? [target]
+        : [
+            // Options the caller gave without a model were meant for the role's first one.
+            memberTarget(member.modelSelection, target?.options ?? member.modelSelection.options),
+            ...Array.from(backups.values(), (selection) => memberTarget(selection)),
+          ],
     access: teamRoleAccess(role),
     instructions: member?.instructions,
   };

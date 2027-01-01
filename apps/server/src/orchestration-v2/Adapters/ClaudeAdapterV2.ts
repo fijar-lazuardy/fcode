@@ -11291,6 +11291,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     status: "completed",
                     title: notice,
                     message: notice,
+                    usageLimitPause: true,
                     startedAt: now,
                     completedAt: now,
                     updatedAt: now,

@@ -33,6 +33,40 @@ it("fits the 4,000 bytes Codex keeps of a context entry, with every role on a lo
   }
 });
 
+it("names a role's order of models, and shortens the list when that would not fit", () => {
+  const short = { instanceId: member.modelSelection.instanceId, model: "big" };
+  const backup = { ...short, model: "small" };
+  expect(
+    agentTeamInstructions({
+      ...team,
+      roles: { plan: { modelSelection: short, fallbacks: [backup] } },
+    }),
+  ).toContain("- plan (big, then small):");
+  const backups = Array.from({ length: 8 }, (_, index) => ({
+    ...member.modelSelection,
+    model: `${member.modelSelection.model}-${index}`,
+  }));
+  const longNames = { ...member, fallbacks: backups };
+  const shortNames = {
+    modelSelection: short,
+    fallbacks: backups.map((selection, index) => ({
+      ...selection,
+      model: `backup-model-${index}`,
+    })),
+  };
+  for (const role of [shortNames, longNames]) {
+    for (const flow of ["auto", "fixed"] as const) {
+      const text = agentTeamInstructions({
+        ...team,
+        flow,
+        roles: { research: role, plan: role, implementation: role, review: role, advisor: role },
+      });
+      expect(new TextEncoder().encode(text).length).toBeLessThan(4_000);
+      expect(text).toContain("Lokal moves a role to its next model");
+    }
+  }
+});
+
 it("speaks only of roles the team has, and not at all for a lead alone", () => {
   const text = agentTeamInstructions({ ...team, roles: { plan: member } });
   expect(text).toContain("- plan (");

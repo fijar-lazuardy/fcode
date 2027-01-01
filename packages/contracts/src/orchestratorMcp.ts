@@ -45,6 +45,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
+  OrchestrationV2ModelAttempt,
   OrchestrationV2RunStatus,
   OrchestrationV2TaskRole,
   OrchestrationV2TurnItemStatus,
@@ -255,6 +256,9 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   summary: Schema.NullOr(Schema.String),
   resultContextTransferId: Schema.NullOr(ContextTransferId),
   reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
+  attempts: Schema.optional(Schema.Array(OrchestrationV2ModelAttempt)).annotate({
+    description: "Role models passed over before the one in `model`, with the reason.",
+  }),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
       "A question blocks the child and ends a wait. Answer via `t3_pending_request` on `childThreadId`, or the user does.",

@@ -13,6 +13,8 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
+  type AgentTeamId,
+  type AgentTeamRole,
   type ModelSelection,
   type ProjectId,
   type ProjectScopedServerSettingKey,
@@ -248,6 +250,31 @@ function mergeSettingsEntries<Value>(
     }
   }
   return Object.fromEntries(next);
+}
+
+// Teams are replaced whole, and older clients omit `fallbacks`; clients clear them with `[]`.
+function mergeAgentTeamsPatch(
+  current: ServerSettings["agentTeams"],
+  patch: NonNullable<ServerSettingsPatch["agentTeams"]>,
+): ServerSettings["agentTeams"] {
+  const next = mergeSettingsEntries(current, patch);
+  for (const [id, team] of Object.entries(patch)) {
+    const stored = current[id as AgentTeamId];
+    if (team === null || stored === undefined) continue;
+    const roles = Object.fromEntries(
+      Object.entries(team.roles).map(([role, member]) => {
+        const fallbacks = (stored.roles as typeof team.roles)[role as AgentTeamRole]?.fallbacks;
+        return [
+          role,
+          fallbacks === undefined || Object.hasOwn(member as object, "fallbacks")
+            ? member
+            : { ...(member as object), fallbacks },
+        ];
+      }),
+    );
+    next[id as AgentTeamId] = { ...team, roles };
+  }
+  return next;
 }
 
 // Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
@@ -627,7 +654,7 @@ export function applyServerSettingsPatch(
       ? { textGenerators: mergeSettingsEntries(current.textGenerators, textGeneratorsPatch) }
       : {}),
     ...(agentTeamsPatch !== undefined
-      ? { agentTeams: mergeSettingsEntries(current.agentTeams, agentTeamsPatch) }
+      ? { agentTeams: mergeAgentTeamsPatch(current.agentTeams, agentTeamsPatch) }
       : {}),
     ...(secretProvidersPatch !== undefined
       ? { secretProviders: mergeSettingsEntries(current.secretProviders, secretProvidersPatch) }

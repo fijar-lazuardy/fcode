@@ -225,3 +225,50 @@ func TestTeamFlowAndFixRounds(t *testing.T) {
 	h.click(mixedRow)
 	h.wantControl("Fix rounds after a failed review: 9")
 }
+
+func TestTeamBackups(t *testing.T) {
+	config := strings.Replace(twoModels, `"config":{`, `"config":{"environment":{"capabilities":{"agentTeamFallbacks":true}},`, 1)
+	teams := `"agentTeams":{"m":{"name":"Mixed","lead":{"instanceId":"claude","model":"sonnet"},
+		"roles":{"review":{"modelSelection":{"instanceId":"claude","model":"sonnet"},"fallbacks":[{"instanceId":"claude","model":"haiku"}]}}}}`
+	h := openThreadDefaults(t, withSettings(config, teams))
+	h.resize(900, 1800)
+	h.click("Teams")
+	h.click("Mixed, Sonnet leads Sonnet · 1 backup")
+	h.shows("Lokal moves to the next model when one fails or reaches its limit.", "Backup")
+	h.snapshot("teams-backups")
+	if !h.control("Move up: Review").Disabled || !h.control("Move down: Review backup 1").Disabled {
+		t.Fatal("moves past an end")
+	}
+	review := func(first string, backups ...any) jsonMap {
+		model := func(name string) jsonMap { return jsonMap{"instanceId": "claude", "model": name} }
+		list := []any{}
+		for _, b := range backups {
+			list = append(list, model(b.(string)))
+		}
+		return jsonMap{"agentTeams": jsonMap{"m": jsonMap{"name": "Mixed", "lead": model("sonnet"),
+			"roles": jsonMap{"review": jsonMap{"modelSelection": model(first), "fallbacks": list}}}}}
+	}
+	h.replySettings(teams)
+	h.click("Move up: Review backup 1")
+	want := []any{review("haiku", "sonnet")}
+	h.wantPatches(want...)
+	h.click("Remove: Review")
+	want = append(want, review("haiku"))
+	h.wantPatches(want...)
+
+	h.click("Review: Add backup")
+	h.click("GPT-6")
+	added := h.patches()[2].(jsonMap)["agentTeams"].(jsonMap)["m"].(jsonMap)["roles"].(jsonMap)["review"].(jsonMap)["fallbacks"].([]any)
+	if len(added) != 2 || added[1].(jsonMap)["model"] != "gpt" {
+		t.Fatalf("sent %v", added)
+	}
+
+	// A server without backups shows the first choice alone.
+	h = openThreadDefaults(t, withSettings(twoModels, teams))
+	h.resize(900, 1800)
+	h.click("Teams")
+	h.click("Mixed, Sonnet leads Sonnet · 1 backup")
+	if h.tt.HasText("Backup") || h.tt.HasText("Add backup") {
+		t.Fatalf("offers backups: %q", h.tt.Texts())
+	}
+}

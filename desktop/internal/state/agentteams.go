@@ -11,10 +11,66 @@ import (
 // usually happen, then the advisor it may ask at any time (AgentTeamRole in packages/contracts/src/agentTeam.ts).
 var TeamRoles = []string{"research", "plan", "implementation", "review", "advisor"}
 
+// MaxTeamBackups is how many models a role can have after its first choice.
+const MaxTeamBackups = 8
+
 // TeamMember is who does one kind of work in a team.
 type TeamMember struct {
-	Model        ModelSelection `json:"modelSelection"`
-	Instructions string         `json:"instructions"`
+	Model        ModelSelection   `json:"modelSelection"`
+	Fallbacks    []ModelSelection `json:"-"` // tried in order after Model
+	Instructions string           `json:"instructions"`
+}
+
+// UnmarshalJSON drops a backup it cannot read by itself, not the whole team.
+func (m *TeamMember) UnmarshalJSON(raw []byte) error {
+	type plain TeamMember
+	if err := json.Unmarshal(raw, (*plain)(m)); err != nil {
+		return err
+	}
+	m.Fallbacks = nil
+	if models := roleModels(object(raw)); len(models) > 1 {
+		for _, v := range models[1:] {
+			sel, _ := selection(v)
+			m.Fallbacks = append(m.Fallbacks, sel)
+		}
+	}
+	return nil
+}
+
+// Models are the role's models in the order they are tried.
+func (m TeamMember) Models() []ModelSelection {
+	return append([]ModelSelection{m.Model}, m.Fallbacks...)
+}
+
+func selection(v any) (ModelSelection, bool) {
+	var sel ModelSelection
+	raw, err := json.Marshal(v)
+	ok := err == nil && json.Unmarshal(raw, &sel) == nil && sel.InstanceID != "" && sel.Model != ""
+	return sel, ok
+}
+
+func sameModel(x, y any) bool {
+	a, _ := selection(x)
+	b, _ := selection(y)
+	return a.InstanceID == b.InstanceID && a.Model == b.Model
+}
+
+// roleModels is a role's order as the server reads it: the first choice, then
+// each other backup it can read, once.
+func roleModels(member map[string]any) []any {
+	first, ok := member["modelSelection"]
+	if !ok {
+		return nil
+	}
+	out := []any{first}
+	fallbacks, _ := member["fallbacks"].([]any)
+	for _, v := range fallbacks {
+		_, readable := selection(v)
+		if readable && len(out) <= MaxTeamBackups && !slices.ContainsFunc(out, func(x any) bool { return sameModel(x, v) }) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // AgentTeam is a lead model and the models it hands work to.
@@ -88,15 +144,84 @@ func (c *Config) RemoveAgentTeamPatch(id string) map[string]any {
 	return patch
 }
 
-// SetTeamMember gives a role of a team to a model, or to nobody for nil. The
-// role keeps its instructions when only its model changes.
+// SetTeamMember sets the first choice of a role, or gives the role to nobody
+// for nil. The role keeps its instructions when only its model changes.
 func SetTeamMember(team map[string]any, role string, model *ModelSelection) {
-	roles := child(team, "roles")
 	if model == nil {
+		delete(child(team, "roles"), role)
+		return
+	}
+	SetTeamModelAt(team, role, 0, *model)
+}
+
+// SetTeamModelAt changes the model at a place in a role's order, or adds a
+// backup at its end. The same model elsewhere in the order goes.
+func SetTeamModelAt(team map[string]any, role string, index int, model ModelSelection) {
+	member := child(child(team, "roles"), role)
+	models := roleModels(member)
+	same := func(v any) bool { return sameModel(v, model) }
+	switch {
+	case index < 0 || index > len(models):
+		return
+	case index == len(models):
+		if index > MaxTeamBackups || slices.ContainsFunc(models, same) {
+			return
+		}
+		models = append(models, model)
+	default:
+		var out []any
+		for i, v := range models {
+			if i == index {
+				out = append(out, model)
+			} else if !same(v) {
+				out = append(out, v)
+			}
+		}
+		models = out
+	}
+	setRoleModels(member, models)
+}
+
+// TeamModelCount is how many models a role of a team has, first choice included.
+func TeamModelCount(team map[string]any, role string) int {
+	member, _ := child(team, "roles")[role].(map[string]any)
+	return len(roleModels(member))
+}
+
+// RemoveTeamModel takes a model off a role. Removing the first promotes the
+// next, and removing the only one leaves the role to nobody.
+func RemoveTeamModel(team map[string]any, role string, index int) {
+	roles := child(team, "roles")
+	member, _ := roles[role].(map[string]any)
+	models := roleModels(member)
+	if index < 0 || index >= len(models) {
+		return
+	}
+	if len(models) == 1 {
 		delete(roles, role)
 		return
 	}
-	child(roles, role)["modelSelection"] = *model
+	setRoleModels(member, slices.Delete(models, index, index+1))
+}
+
+// MoveTeamModel moves a model in a role's order.
+func MoveTeamModel(team map[string]any, role string, from, to int) {
+	member, _ := child(team, "roles")[role].(map[string]any)
+	models := roleModels(member)
+	if from < 0 || from >= len(models) || to < 0 || to >= len(models) {
+		return
+	}
+	moved := models[from]
+	setRoleModels(member, slices.Insert(slices.Delete(models, from, from+1), to, moved))
+}
+
+// The server keeps stored backups when "fallbacks" is left out, so an emptied
+// list is sent as [].
+func setRoleModels(member map[string]any, models []any) {
+	member["modelSelection"] = models[0]
+	if _, had := member["fallbacks"]; had || len(models) > 1 {
+		member["fallbacks"] = append([]any{}, models[1:]...)
+	}
 }
 
 // SetTeamInstructions changes what a role that has a model is told.

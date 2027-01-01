@@ -33,6 +33,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX } from "@t3tools/provider-core/server/subagentProjection";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import { formatThreadLink, appThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
@@ -435,6 +436,106 @@ describe("OrchestratorMcpService", () => {
         const chained = yield* service.taskStatus(scope, taskId);
         assert.isNull(chained.latestTerminalRunId);
         assert.isNull(chained.latestTerminalStatus);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("follows the latest backup and reads no result before the task settles", () =>
+    Effect.gen(function* () {
+      const parentThreadId = ThreadId.make("thread:mcp-backup-parent");
+      const childThreadId = ThreadId.make("thread:mcp-backup-child");
+      const taskId = NodeId.make("node:mcp-backup-task");
+      const dispatched = yield* Ref.make(0);
+      const parentProjection = {
+        thread: { id: parentThreadId },
+        runs: [],
+        contextTransfers: [],
+        subagents: [
+          {
+            id: taskId,
+            threadId: parentThreadId,
+            origin: "app_owned",
+            childThreadId,
+            driver: "codex",
+            model: "gpt-5.6-terra",
+            status: "running",
+            result: null,
+            fallbackModels: [],
+            modelAttempts: [],
+            completionDelivery: { state: "pending" },
+          },
+        ],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const run = (ordinal: number, status: string) => ({
+        id: RunId.make(`run:mcp-backup-${ordinal}`),
+        ordinal,
+        status,
+        startedAt: DateTime.makeUnsafe("2026-10-03T10:00:00Z"),
+        userMessageId: MessageId.make(
+          ordinal === 1
+            ? "message:mcp-backup-task"
+            : `${DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX}run:mcp-backup-${ordinal - 1}`,
+        ),
+        ...(ordinal === 1 ? {} : { delegatedTaskId: taskId }),
+      });
+      let lastStatus = "running";
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: (threadId) =>
+            Effect.sync(() =>
+              threadId === parentThreadId
+                ? parentProjection
+                : ({
+                    thread: { id: childThreadId, title: "Child" },
+                    runs: [run(1, "failed"), run(2, "failed"), run(3, lastStatus)],
+                    contextTransfers: [],
+                    messages: [],
+                    subagents: [],
+                    providerThreads: [],
+                    providerTurns: [],
+                    runtimeRequests: [],
+                    turnItems: [],
+                    nodes: [],
+                  } as unknown as OrchestrationV2ThreadProjection),
+            ),
+          delegatedTaskResultPending: () => Effect.succeed(false),
+          dispatch: () => Ref.update(dispatched, (count) => count + 1).pipe(Effect.as({} as never)),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+          list: () => Effect.succeed([]),
+        }),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:mcp-backup"),
+        requestNamespace: "provider-session:mcp-backup",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "provider-session:mcp-backup",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const working = yield* service.taskStatus(scope, taskId);
+        assert.equal(working.childRunId, RunId.make("run:mcp-backup-3"));
+        assert.isFalse(working.hasPendingChildRuns);
+        lastStatus = "failed";
+        const unsettled = yield* service.taskStatus(scope, taskId);
+        assert.equal(unsettled.status, "running");
+        assert.isNull(unsettled.summary);
+        assert.equal(yield* Ref.get(dispatched), 0);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );
@@ -4263,6 +4364,164 @@ describe("OrchestratorMcpService provider resolution", () => {
       if (testCase.prompt !== undefined) {
         assert.equal(request?.task, testCase.prompt.join("\n\n"));
       }
+    }),
+  );
+
+  it.effect("starts a role on the first of its models that can run", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const altInstanceId = ProviderInstanceId.make("codex-alt");
+      const teamId = AgentTeamId.make("mixed");
+      const lead = { instanceId: codexInstanceId, model: "gpt-5.4" };
+      const primary = { instanceId: altInstanceId, model: "codex-alt-model" };
+      const backup = { instanceId: codexInstanceId, model: "gpt-5.4" };
+      const last = { instanceId: codexInstanceId, model: "gpt-5.4-mini" };
+      const limited = {
+        usageLimits: {
+          checkedAt: "2026-09-13T00:00:00.000Z",
+          windows: [
+            { id: "primary", kind: "session" as const, label: "Session", usedPercent: 100 },
+          ],
+        },
+      };
+      const run = (options: {
+        readonly fallbacks?: ReadonlyArray<typeof primary>;
+        readonly primary?: Partial<ServerProvider>;
+        readonly backup?: Partial<ServerProvider>;
+        readonly retry?: boolean;
+        readonly target?: { readonly providerInstanceId: string };
+        readonly options?: ReadonlyArray<{ readonly id: string; readonly value: string }>;
+        readonly runtimeMode?: string;
+      }) => {
+        const dispatched: Array<unknown> = [];
+        const projection = parentProjection([], lead);
+        const parent = {
+          ...projection,
+          thread: { ...projection.thread, agentTeamId: teamId },
+        };
+        const team: AgentTeam = {
+          name: "Mixed",
+          lead,
+          roles: {
+            review: {
+              modelSelection: primary,
+              ...(options.fallbacks === undefined ? {} : { fallbacks: options.fallbacks }),
+            },
+          },
+          flow: "auto",
+          steps: [],
+          planApproval: false,
+          maxParallel: 4,
+          maxReviewRounds: 2,
+        };
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(options.retry === true),
+            assertProviderInstanceEnabled: () => Effect.void,
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            getThreadRecords: () => Effect.succeed(parent),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: 1, storedEvents: [] } as never;
+              }),
+          }),
+          ServerSettings.layerTest({ agentTeams: { [teamId]: team } }),
+          providerRegistryLayer([
+            {
+              ...providerSnapshot({ instanceId: codexInstanceId, driver }),
+              ...options.backup,
+            },
+            {
+              ...providerSnapshot({ instanceId: altInstanceId, driver, model: primary.model }),
+              ...options.primary,
+            },
+          ]),
+          adapterRegistryLayer([codexInstanceId, altInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        return Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const error = yield* service
+            .delegateTask(scope, {
+              task: "Review it",
+              role: "review",
+              clientRequestId: "same-request",
+              ...(options.target === undefined ? {} : { target: options.target }),
+              ...(options.options === undefined ? {} : { target: { options: options.options } }),
+              ...(options.runtimeMode === undefined ? {} : { runtimeMode: options.runtimeMode }),
+            } as never)
+            .pipe(Effect.flip);
+          const request = dispatched[0] as
+            | {
+                readonly modelSelection: typeof primary & { readonly options?: unknown };
+                readonly fallbackModels?: ReadonlyArray<typeof primary>;
+                readonly modelAttempts?: ReadonlyArray<{ readonly reason: string }>;
+              }
+            | undefined;
+          return { error, request };
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+      };
+      const fallbacks = [backup, last];
+
+      // Neither snapshot reports usage.
+      const fresh = yield* run({ fallbacks });
+      assert.equal(fresh.request?.modelSelection.model, primary.model);
+      assert.deepEqual(fresh.request?.fallbackModels, fallbacks);
+      assert.isUndefined(fresh.request?.modelAttempts);
+
+      for (const [unusable, reason] of [
+        [limited, "Usage limit"],
+        [{ auth: { status: "unauthenticated" as const } }, "not authenticated"],
+      ] as const) {
+        const switched = yield* run({ fallbacks, primary: unusable });
+        assert.equal(switched.request?.modelSelection.model, backup.model);
+        assert.deepEqual(switched.request?.fallbackModels, [last]);
+        assert.include(switched.request?.modelAttempts?.[0]?.reason, reason);
+      }
+
+      const named = yield* run({
+        fallbacks,
+        primary: limited,
+        target: { providerInstanceId: "codex-alt" },
+      });
+      assert.equal(named.request?.modelSelection.instanceId, altInstanceId);
+      assert.isUndefined(named.request?.fallbackModels);
+
+      const none = yield* run({ fallbacks, primary: limited, backup: limited });
+      assert.isUndefined(none.request);
+      assert.equal(none.error.code, "provider_unavailable");
+      for (const { model } of [primary, backup, last]) {
+        assert.include(none.error.message, `/${model}: Usage limit`);
+      }
+
+      const retried = yield* run({ fallbacks, primary: limited, backup: limited, retry: true });
+      assert.equal(retried.request?.modelSelection.model, primary.model);
+
+      // Options named for the first model stay with it.
+      const tuned = yield* run({
+        fallbacks,
+        primary: limited,
+        options: [{ id: "reasoningEffort", value: "high" }],
+      });
+      assert.equal(tuned.request?.modelSelection.model, backup.model);
+      assert.deepEqual(tuned.request?.modelSelection.options, []);
+
+      const restricted = yield* run({
+        fallbacks,
+        primary: { supportedRuntimeModes: ["approval-required"] },
+        runtimeMode: "full-access",
+      });
+      assert.equal(restricted.request?.modelSelection.model, backup.model);
+
+      const single = yield* run({ primary: limited });
+      assert.equal(single.request?.modelSelection.model, primary.model);
+      assert.isUndefined(single.request?.modelAttempts);
     }),
   );
 
