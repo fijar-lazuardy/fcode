@@ -44,7 +44,7 @@ a speed picker with Standard plus those tiers. A chosen tier is sent as the requ
 use Pi's native session files for resume, rollback, and forks within the same Pi instance. Forks
 preserve the native conversation through the selected turn in the destination workspace.
 Switching providers uses portable conversation context. Extension
-dialogs appear in the Lokal composer, and the thread details context window follows Pi's own usage
+dialogs appear in the Lokal composer, and the thread's context window follows Pi's own usage
 reporting while a response streams and after it settles.
 
 Pi skills appear in the composer's `$` menu. This includes user skills and project skills that Pi
@@ -89,5 +89,5 @@ threads.
   environment, including `PI_CODING_AGENT_DIR` if set. Trust the folder or its parent with `/trust`,
   then start a new thread using that same worktree. Launch arguments with `--no-approve` keep
   project files off without the notice.
-- **Thread details** in the desktop app shows context usage once Pi reports it for the thread. Some model providers only
+- The ring at the top of a thread in the desktop app shows context usage once Pi reports it for the thread. Some model providers only
   report usage when a response completes, so it can wait for the first reply.

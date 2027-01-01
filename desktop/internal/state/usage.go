@@ -223,13 +223,13 @@ func (w UsageWindow) resetTime() (time.Time, bool) {
 	return at, err == nil
 }
 
-// Remaining is the whole percentage left.
-func (w UsageWindow) Remaining() int {
-	return int(math.Round(100 - min(max(w.UsedPercent, 0), 100)))
+// Used is the whole percentage used.
+func (w UsageWindow) Used() int {
+	return int(math.Round(min(max(w.UsedPercent, 0), 100)))
 }
 
 // TimeLeft is the percentage of the window still to come, which is also what
-// even spending would have left. ok is false for a window without a clock.
+// even spending would not have used yet. ok is false for a window without a clock.
 func (w UsageWindow) TimeLeft(now time.Time) (percent float64, ok bool) {
 	at, ok := w.resetTime()
 	if !ok || w.WindowDurationMins <= 0 {

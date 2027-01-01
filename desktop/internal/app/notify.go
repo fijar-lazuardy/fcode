@@ -261,18 +261,9 @@ func (a *App) dismissOverlays() {
 	a.mention.open.Set(false)
 	a.dismissMention()
 	a.details.open.Set(false)
+	a.closeBarPopups()
 	a.stashOpen.Set(false)
 	a.rename.id = ""
-	for _, pp := range a.prPanels {
-		if pp != nil && pp.open != nil {
-			pp.open.Set(false)
-		}
-	}
-	for _, ip := range a.issuePanels {
-		if ip != nil && ip.open != nil {
-			ip.open.Set(false)
-		}
-	}
 	for _, open := range a.verdictsOpen {
 		if open != nil {
 			open.Set(false)

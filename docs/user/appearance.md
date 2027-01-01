@@ -8,6 +8,8 @@ different.
 - **Theme:** light, dark, or follow the system.
 - **Color palette:** High Contrast, Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine or
   Solarized, besides the default. You can also switch from Cmd/Ctrl+K.
+- **Code colors:** the same choices for code in replies, drafts, files and diffs, apart from the app's
+  own palette. Also in Cmd/Ctrl+K.
 - **Sizes:** Cmd/Ctrl with plus or minus changes the size of everything, and Cmd/Ctrl+0 resets it. Text
   and the sidebar's threads have their own sizes.
 

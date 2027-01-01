@@ -396,30 +396,57 @@ var planStatusText = map[state.PlanStatus]string{
 	state.PlanNotApproved:      "Not approved",
 }
 
-// teamPlanDetails says in the thread's details what its team is after.
-func (a *App) teamPlanDetails(e *Env) {
-	type summary struct{ revision, status string }
-	now := live(a, func() summary {
+// planSummary is the open thread's team plan, empty without one.
+type planSummary struct{ revision, status string }
+
+func (a *App) teamPlanNow(e *Env) func() planSummary {
+	return live(a, func() planSummary {
 		th := a.loaded(e)
 		if th == nil || th.Info.TeamBrief == nil {
-			return summary{}
+			return planSummary{}
 		}
 		team, ok := e.config.AgentTeam(th.Info.AgentTeamID)
-		return summary{th.Info.TeamBrief.RevisionID, planStatusText[th.PlanStatus(ok && team.PlanApproval)]}
+		return planSummary{th.Info.TeamBrief.RevisionID, planStatusText[th.PlanStatus(ok && team.PlanApproval)]}
 	})
-	ui.Show(func() bool { return now().revision != "" }, func() {
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			detailHeading("Team plan")
-			ui.Show(func() bool { return now().status != "" }, func() {
-				ui.Text(func() string { return now().status }).Style(fontSize(12), s.FontWeight(600))
-			})
-			ui.DynamicOn(func() string { return now().revision }, func(string) {
-				b := ui.Untrack(live(a, func() state.TeamBrief { return a.openBrief(e) }))
-				ui.Column().Style(s.Gap(4), fontSize(13)).Children(func() {
-					ui.Text(b.Goal).Selectable().Style(breakLong(func() string { return b.Goal }))
-					checkList(b.DoneWhen)
-				})
+}
+
+// teamPlanSection says in the ring popup what the thread's team is after:
+// three lines of its goal until asked for all of it.
+func (a *App) teamPlanSection(e *Env, now func() planSummary) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		detailHeading("Team plan")
+		ui.Spacer()
+		ui.Text(func() string { return now().status }).Style(fontSize(12), s.TextColor(func() s.Color {
+			switch now().status {
+			case planStatusText[state.PlanApproved]:
+				return s.Palette.Success
+			case planStatusText[state.PlanWaiting]:
+				return s.Palette.Warning
+			}
+			return s.Palette.TextMuted
+		}))
+	})
+	ui.DynamicOn(func() string { return now().revision }, func(string) {
+		b := ui.Untrack(live(a, func() state.TeamBrief { return a.openBrief(e) }))
+		goal := breakLong(func() string { return b.Goal })
+		ui.DynamicOn(a.ring.planOpen.Get, func(all bool) {
+			ui.Column().Style(s.Gap(4), fontSize(13)).Children(func() {
+				if !all {
+					ui.Text(b.Goal).Style(goal, s.MaxLines(3))
+					return
+				}
+				ui.Text(b.Goal).Selectable().Style(goal)
+				checkList(b.DoneWhen)
 			})
 		})
 	})
+	label := func() string {
+		if a.ring.planOpen.Get() {
+			return "Show less"
+		}
+		return "Show all"
+	}
+	ui.ButtonBase().Label(label).Style(s.Justify(s.Start), s.AlignSelf(s.Start), s.Padding(0, 4), s.Margin(0, -4), s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() { ui.Text(label).Style(fontSize(13), s.FontWeight(600), s.TextColor(s.Palette.Accent)) }).
+		OnClick(func() { a.ring.planOpen.Set(!a.ring.planOpen.Peek()) })
 }

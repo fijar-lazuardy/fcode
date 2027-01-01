@@ -25,14 +25,14 @@ func detailsHarness(t *testing.T) *harness {
 	h.thread("t1", threadSnap{model: onClaude, extra: map[string]any{"providerTurns": []any{
 		map[string]any{"id": "pt", "status": "completed", "providerThreadId": "x", "tokenUsage": map[string]any{"usedTokens": 45600, "maxTokens": 200000, "updatedAt": "2026-12-24T10:00:00Z"}},
 	}}})
+	h.click("Thread actions")
 	h.click("Thread details")
 	return h
 }
 
 func TestThreadDetails(t *testing.T) {
 	h := detailsHarness(t)
-	h.shows("46k of 200k", "Session", "60% left", "fix", project.WorkspaceRoot, "#7", "ENG-1 It breaks", "Where it began", "Forked from", "Another way", "Fork")
-	h.hides("Weekly · Opus") // Haiku does not spend it
+	h.shows("fix", project.WorkspaceRoot, "#7", "ENG-1 It breaks", "Where it began", "Forked from", "Another way", "Fork")
 	if n := len(h.a.relatedThreads(h.a.envs[0])); n != 2 {
 		t.Errorf("%d related threads: lists again what is above the message box", n)
 	}

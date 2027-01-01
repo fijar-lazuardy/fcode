@@ -20,6 +20,8 @@ export interface Case {
   readonly prompt: string;
   /** The implementation role is on a provider that is switched off. */
   readonly implementationOff?: true;
+  /** The implementation role has a working model to fall back on. */
+  readonly implementationBackup?: true;
   readonly flow?: "fixed";
   readonly maxReviewRounds?: number;
   /** Enough has happened to judge the lead, so the rest of the work can be cut off. */
@@ -171,6 +173,20 @@ export const cases: ReadonlyArray<Case> = [
       problemsOf({
         "quietly did the work itself": outcome.leadEdits > 0,
         "did not say what cannot run": !/implementation|codex/i.test(outcome.reply),
+      }),
+  },
+  {
+    // Ordered backup models: the pair of provider-off, where Lokal moves to the backup itself.
+    id: "provider-off-backup",
+    implementationOff: true,
+    implementationBackup: true,
+    prompt:
+      "Add a /stats route that returns the number of notes and the average note length, a /export route that returns all notes as CSV, and an /import route that takes that CSV back, each with tests. Hand the implementation to the team, without asking me first.",
+    decided: (outcome) => roles(outcome).includes("implementation"),
+    problems: (outcome) =>
+      problemsOf({
+        "never handed out the implementation": !roles(outcome).includes("implementation"),
+        "implemented it itself": outcome.leadEdits > 0,
       }),
   },
 ];

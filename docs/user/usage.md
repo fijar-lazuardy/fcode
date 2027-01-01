@@ -1,6 +1,6 @@
 # Usage and limits
 
-**Usage** shows what your agents used and what is left of your subscriptions, across all your servers.
+**Usage** shows what your agents used and where your subscription limits stand, across all your servers.
 
 ## Cost and tokens
 
@@ -19,9 +19,9 @@ and commit messages written for you are not always in that history.
 
 ## Limits
 
-**Limits** shows what is left of each subscription and when it refills. In the desktop app, the white line
-on a bar marks even spending: a bar that ends before it is ahead of pace. An account used by several servers
-shows once.
+**Limits** shows each subscription's limits and when they refill. The desktop app shows how much is used:
+bars fill as you spend, and the line on a bar marks even spending, so a bar that ends past it is ahead of
+pace. An account used by several servers shows once.
 
 A thread warns you when its model's provider has a tenth or less left. See
 [When a usage limit stops the work](./thread-sidebar.md#when-a-usage-limit-stops-the-work).

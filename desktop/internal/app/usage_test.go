@@ -3,8 +3,11 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"image/color"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
@@ -62,7 +65,7 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 	if h.b.last("server.refreshProviders") == nil {
 		t.Fatal("opening the page did not ask for current limits")
 	}
-	for _, want := range []string{"Session", "96%", "3h 8m", "58%", "12h 48m", "Gemini · 5-hour", "86%", "5d 12h", "100%", "Could not read limits."} {
+	for _, want := range []string{"Session", "4%", "used", "3h 8m", "42%", "12h 48m", "Gemini · 5-hour", "14%", "5d 12h", "0%", "Could not read limits."} {
 		if !h.tt.HasText(want) {
 			t.Errorf("missing %q in %q", want, h.tt.Texts())
 		}
@@ -88,7 +91,7 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 	}}})
 	h.b.opts.OnConfig(raw)
 	h.settle()
-	if !h.tt.HasText("30%") {
+	if !h.tt.HasText("70%") {
 		t.Fatalf("the new reading is not shown: %q", h.tt.Texts())
 	}
 
@@ -144,4 +147,37 @@ func TestUsageMergesOneAccountAcrossServers(t *testing.T) {
 		t.Fatalf("servers not named: %q", h.tt.Texts())
 	}
 	h.snapshot("usage-two-servers")
+}
+
+// Both meters fill with what is used, not with what is left.
+func TestMetersFillWithWhatIsUsed(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
+	h.config(claudeIs(limits(`{"id":"five_hour","kind":"session","label":"Session","usedPercent":25}`)))
+	h.click("Fix the bug")
+	h.thread("t1", threadSnap{model: onClaude})
+
+	// fill tells where along the meter's box, at height y, its color changes.
+	fill := func(name string, y func(ui.Rect) float32) {
+		t.Helper()
+		r, ok := h.tt.Find(name)
+		if !ok {
+			t.Fatalf("no meter %q in %q", name, h.tt.Texts())
+		}
+		img := h.tt.Image()
+		scale := float32(img.Bounds().Dx()) / h.width
+		at := func(share float32) color.Color {
+			return img.At(int((r.X+r.W*share)*scale), int(y(r)*scale))
+		}
+		if at(0.1) != at(0.2) || at(0.4) != at(0.9) || at(0.2) == at(0.4) {
+			t.Errorf("%q does not fill a quarter: %v %v %v %v", name, at(0.1), at(0.2), at(0.4), at(0.9))
+		}
+	}
+
+	h.click("Context window: not reported yet")
+	h.shows("25% used")
+	fill("Session: 25% used", func(r ui.Rect) float32 { return r.Y + r.H - 2 })
+	h.click("All usage")
+	h.shows("25%", "used")
+	fill("Session: 25% used", func(r ui.Rect) float32 { return r.Y + 2 })
 }

@@ -11,7 +11,10 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
+import {
+  DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX,
+  subagentHoldsCompletion,
+} from "@t3tools/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -362,11 +365,17 @@ export function delegatedTaskAwaitsWork(
   );
 }
 
+export const isModelFallbackRun = (run: Pick<OrchestrationV2Run, "userMessageId">) =>
+  run.userMessageId?.startsWith(DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX) === true;
+
 /** A follow-up task's latest run, passing over queued work it no longer waits on, as the original task does. */
 export function delegatedTaskResultRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | undefined {
-  const taskRuns = runs.toSorted((a, b) => b.ordinal - a.ordinal);
+  const newestFirst = runs.toSorted((a, b) => b.ordinal - a.ordinal);
+  // A backup model's run replaces the ones before it, even when it never started.
+  const switched = newestFirst.findIndex(isModelFallbackRun);
+  const taskRuns = switched === -1 ? newestFirst : newestFirst.slice(0, switched + 1);
   const awaited = taskRuns.filter(
     (run) => !cancelledBeforeStart(run) && !(run.status === "queued" && run.queueHeld === true),
   );

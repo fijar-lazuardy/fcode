@@ -286,7 +286,7 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 			Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(p.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 			Children(func() {
 				ui.Text(label).Style(fontSize(12), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				ui.Icon(iconChevron).Style(fontSize(11), muted, s.NoShrink(true))
+				ui.Icon(iconChevron).Style(fontSize(12), muted, s.NoShrink(true))
 			}).
 			OnClick(a.do(func() {
 				p.open.Set(!p.open.Peek())
@@ -386,7 +386,7 @@ func (a *App) basePopover(e *Env, gp *gitPanel, cwd string) {
 					ui.Text(r.name).Style(fontSize(12), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 					ui.Spacer()
 					if r.remote {
-						ui.Text("Remote").Style(fontSize(11), muted, s.NoShrink(true))
+						ui.Text("Remote").Style(fontSize(12), muted, s.NoShrink(true))
 					}
 					ui.Show(current, func() { ui.Icon(iconCheck).Style(fontSize(13), muted, s.NoShrink(true)) })
 				}).

@@ -247,6 +247,13 @@ func (a *App) paletteCommands() []paletteEntry {
 		}
 		add("palette|"+p.id, "Palette: "+p.label, detail, "color palette theme appearance contrast", func() { a.setPalette(p.id) })
 	}
+	for _, p := range colorPalettes {
+		detail := ""
+		if p.id == a.prefs.CodePalette {
+			detail = "In use"
+		}
+		add("code|"+p.id, "Code colors: "+p.label, detail, "syntax highlighting theme appearance", func() { a.setCodePalette(p.id) })
+	}
 	a.paletteZoom(cmd)
 	const textWords = "font size scale"
 	add("text-larger", "Larger text", "", textWords+" bigger", func() { a.setTextSize(a.textStep.Peek() + 1) })

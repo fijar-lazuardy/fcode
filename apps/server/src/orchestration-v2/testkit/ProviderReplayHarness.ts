@@ -44,6 +44,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProjectStore from "../ProjectStore.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -213,6 +214,8 @@ export function runOrchestratorV2ProviderReplayScenario<
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly serverSettingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>;
+    /** Provider snapshots, read when a delegated task switches to a backup model. */
+    readonly providerRegistryLayer?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
     >;
@@ -260,6 +263,8 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly serverSettingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>;
+    /** Provider snapshots, read when a delegated task switches to a backup model. */
+    readonly providerRegistryLayer?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
     readonly replayGate?: ProviderReplayGate;
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
@@ -302,6 +307,8 @@ export function layerWithRegistry<Error>(
     ) => ProjectionStore.ProjectionStoreV2Shape;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly serverSettingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>;
+    /** Provider snapshots, read when a delegated task switches to a backup model. */
+    readonly providerRegistryLayer?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
@@ -579,6 +586,9 @@ export function layerWithRegistry<Error>(
         recoverDelegatedTask: orchestrator.recoverDelegatedTask,
         cancelDelegatedTask: orchestrator.cancelDelegatedTask,
         delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+        readDelegatedTaskFallback: orchestrator.readDelegatedTaskFallback,
+        applyDelegatedTaskFallback: orchestrator.applyDelegatedTaskFallback,
+        interruptForModelFallback: orchestrator.interruptForModelFallback,
         streamStoredEventsFrom: orchestrator.streamStoredEventsFrom,
       });
     }),
@@ -608,6 +618,9 @@ export function layerWithRegistry<Error>(
         layerServerSettings,
         layerThreadManagementProvided,
         layerStores,
+        layerProvidedRegistry,
+        options.providerRegistryLayer ??
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       ),
     ),
   );

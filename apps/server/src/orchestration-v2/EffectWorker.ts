@@ -33,6 +33,10 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import { runDelegatedTaskFallback } from "./DelegatedTaskFallbackRunner.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -69,6 +73,15 @@ function isNonRetryableProviderTurnControlFailure(effectType: string, errorText:
 const ownsStartingRun = (effectType: EffectOutbox.OrchestrationEffectV2["request"]["type"]) =>
   effectType === "provider-turn.start" || effectType === "provider-turn.restart";
 
+// A switch only fails its last attempt when it could not even record that none took over, and
+// giving up then leaves the task open until a restart. It still ends, after about a minute of
+// backoff: while it is queued, nothing else of the child thread runs.
+const MAX_UNSETTLED_FALLBACK_ATTEMPTS = 10;
+const retriesUnsettledFallback = (effect: EffectOutbox.OrchestrationEffectV2) =>
+  effect.request.type === "delegated-task.fallback" &&
+  effect.request.pause !== true &&
+  effect.attemptCount < MAX_UNSETTLED_FALLBACK_ATTEMPTS;
+
 const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
   Cause.findErrorOption(cause).pipe(
     Option.exists(
@@ -103,6 +116,9 @@ export const layerExecutor: Layer.Layer<
   | ThreadManagementService.ThreadManagementService
   | ProjectionStore.ProjectionStoreV2
   | ServerSettings.ServerSettingsService
+  | ProviderRegistry.ProviderRegistry
+  | ProviderAdapterRegistry.ProviderAdapterRegistryV2
+  | ProjectStore.ProjectStoreV2
 > = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
@@ -118,6 +134,9 @@ export const layerExecutor: Layer.Layer<
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+    const projects = yield* ProjectStore.ProjectStoreV2;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -697,6 +716,51 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          case "delegated-task.fallback": {
+            const input = {
+              childThreadId: effect.threadId,
+              runId: effect.request.runId,
+              pause: effect.request.pause ?? false,
+            };
+            return runDelegatedTaskFallback(input).pipe(
+              // Out of attempts: record that no model took over, or the task stays open for good.
+              // Failing to record it retries the effect; see `retriesUnsettledFallback`.
+              Effect.catchCauseIf(
+                (cause) => !willRetry && !input.pause && !Cause.hasInterruptsOnly(cause),
+                (cause) =>
+                  threads
+                    .applyDelegatedTaskFallback({
+                      childThreadId: input.childThreadId,
+                      runId: input.runId,
+                      decision: { skipped: [] },
+                    })
+                    .pipe(
+                      Effect.andThen(
+                        Effect.logWarning("No backup model could take over a delegated task", {
+                          childThreadId: input.childThreadId,
+                          runId: input.runId,
+                          cause,
+                        }),
+                      ),
+                    ),
+              ),
+              Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+              Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+              Effect.provideService(
+                ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+                providerAdapters,
+              ),
+              Effect.provideService(ProjectStore.ProjectStoreV2, projects),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
@@ -979,6 +1043,7 @@ export const layerWithOptions = (
                 .succeed({ effectId: effect.id, workerId })
                 .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
             : effect.attemptCount >= maxAttempts &&
+                !retriesUnsettledFallback(effect) &&
                 (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause))
               ? yield* outbox
                   .fail({ effectId: effect.id, workerId, error })

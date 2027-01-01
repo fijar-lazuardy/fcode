@@ -175,7 +175,7 @@ func (a *App) limitNotice(e *Env) pageNotice {
 	if w.Label != "" { // such as "Session" or "Weekly · Opus"
 		limit = strings.ToLower(w.Label[:1]) + strings.ReplaceAll(w.Label[1:], " ·", "") + " limit"
 	}
-	n := pageNotice{title: fmt.Sprintf("%s has %d%% of its %s left", p.Name(), w.Remaining(), limit),
+	n := pageNotice{title: fmt.Sprintf("%s has used %d%% of its %s", p.Name(), w.Used(), limit),
 		kind: "limit/" + e.ID() + "/" + p.InstanceID, id: "low " + w.ID + " " + w.ResetsAt}
 	if w.UsedPercent >= 100 {
 		n.title, n.id = p.Name()+" has used up its "+limit, "out "+w.ID+" "+w.ResetsAt

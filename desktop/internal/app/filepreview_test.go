@@ -148,8 +148,8 @@ func TestImagePreviewIsFittedAndNeverEnlarged(t *testing.T) {
 	}
 	h.click("Back to tree")
 	h.click("logo.svg")
-	h.shows("120 × 60 · ", "Source")
-	h.click("Source")
+	h.shows("120 × 60 · ", "View as: Preview")
+	h.filter("View as", "Source")
 	if gp.fileEditorText != drawing {
 		t.Errorf("source %q", gp.fileEditorText)
 	}
@@ -369,7 +369,7 @@ func TestLastOpenedPreviewWins(t *testing.T) {
 	for _, newestFirst := range []bool{false, true} {
 		h, gp := openFiles(t, files, "c.md")
 		e := h.a.env(h.a.envID)
-		h.click("Source")
+		h.filter("View as", "Source")
 		h.a.loadFileViewer(e, "/home/u/app", "a.png")
 		h.a.loadFileViewer(e, "/home/u/app", "b.csv")
 		h.deliver(newestFirst)
@@ -418,7 +418,7 @@ func TestRefreshKeepsPlaceAndChoice(t *testing.T) {
 		if got := gp.previewScroll.Y(); got != at || !strings.Contains(gp.fileView.Contents, "new") {
 			t.Errorf("%s: scrolled from %v to %v; new contents %v", name, at, got, strings.Contains(gp.fileView.Contents, "new"))
 		}
-		h.click("Source")
+		h.filter("View as", "Source")
 		files[name] = content("newer")
 		h.click("Refresh")
 		if got := ui.Untrack(gp.fileViewState); got != "text" || !strings.Contains(gp.fileEditorText, "newer") {

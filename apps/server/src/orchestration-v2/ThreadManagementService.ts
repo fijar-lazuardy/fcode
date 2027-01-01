@@ -140,6 +140,8 @@ function existingThreadIdsForCommand(
     case "delegated_task.remote.complete":
     case "delegated_task.remote.stop":
       return [command.parentThreadId];
+    case "delegated_task.model-fallback":
+      return [command.parentThreadId, command.childThreadId];
     case "thread.created.record":
       return command.parentThreadId === command.targetThreadId
         ? [command.parentThreadId]
@@ -563,6 +565,9 @@ export interface ThreadManagementServiceShape {
   readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
   readonly cancelDelegatedTask: Orchestrator.OrchestratorV2["Service"]["cancelDelegatedTask"];
   readonly delegatedTaskResultPending: Orchestrator.OrchestratorV2["Service"]["delegatedTaskResultPending"];
+  readonly readDelegatedTaskFallback: Orchestrator.OrchestratorV2["Service"]["readDelegatedTaskFallback"];
+  readonly applyDelegatedTaskFallback: Orchestrator.OrchestratorV2["Service"]["applyDelegatedTaskFallback"];
+  readonly interruptForModelFallback: Orchestrator.OrchestratorV2["Service"]["interruptForModelFallback"];
   readonly streamStoredEvents: Orchestrator.OrchestratorV2["Service"]["streamStoredEvents"];
   readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
@@ -2048,6 +2053,9 @@ const make = Effect.gen(function* () {
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
     cancelDelegatedTask: orchestrator.cancelDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+    readDelegatedTaskFallback: orchestrator.readDelegatedTaskFallback,
+    applyDelegatedTaskFallback: orchestrator.applyDelegatedTaskFallback,
+    interruptForModelFallback: orchestrator.interruptForModelFallback,
     streamStoredEvents: orchestrator.streamStoredEvents,
     streamStoredEventsFrom: orchestrator.streamStoredEventsFrom,
     streamDomainEvents: orchestrator.streamDomainEvents,

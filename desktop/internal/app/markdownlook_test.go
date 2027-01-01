@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 const draftKeyT1 = envID + "/t1"
@@ -120,7 +121,7 @@ func TestDraftRanges(t *testing.T) {
 	text := "# é **b**\n> q `**c**` [l](u)\n- [ ] x\n```go\nvar é int\n```"
 	runes := []rune(text)
 	bold, muted := map[string]bool{}, map[string]bool{}
-	for _, r := range draftRanges(text) {
+	for _, r := range draftRanges(text, markdown.DefaultCodeColors()) {
 		if r.Start < 0 || r.End > len(runes) || r.Start > r.End {
 			t.Fatalf("range %+v outside %d runes", r, len(runes))
 		}
@@ -140,7 +141,7 @@ func TestDraftRanges(t *testing.T) {
 			t.Errorf("%q is not muted: %v", s, muted)
 		}
 	}
-	if draftRanges(strings.Repeat("a `b`\n", maxStyledDraft)) != nil {
+	if draftRanges(strings.Repeat("a `b`\n", maxStyledDraft), nil) != nil {
 		t.Error("a huge draft is styled")
 	}
 }
@@ -169,6 +170,6 @@ func TestCodeBlockScrolledAwayHidesItsLanguage(t *testing.T) {
 func BenchmarkDraftRanges(b *testing.B) {
 	text := strings.Repeat("- some `text` with **bold** in it\n```go\nfunc f() { return \"a\" }\n```\n", 700)
 	for b.Loop() {
-		draftRanges(text)
+		draftRanges(text, markdown.DefaultCodeColors())
 	}
 }

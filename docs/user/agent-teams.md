@@ -31,6 +31,14 @@ still change files.**
 3. Pick the **Lead**, then a model for each role you want to hand out.
 4. Turn on **Use for new threads** to make it the team new threads start with.
 
+To give a role backups, pick its model, then choose **Add backup**. Models are numbered in the order they
+are tried, and number 1 is the first choice.
+
+- **In the desktop app**, drag a model's number to move it, or select the number and press the up or down
+  arrow key. The menu beside a model can also move or remove it. If you pick a model the role already
+  has, the two swap places, and each keeps its own settings.
+- **On your phone**, use the buttons beside a model to move it up or down, or to remove it.
+
 Under **Instructions** you can tell a role how to work, such as "list file paths with line numbers".
 You can duplicate a team to try a variation, or delete one: its threads go on with their own model.
 
@@ -105,8 +113,12 @@ done yet, and undo that. The lead can't skip one.
 ## Good to know
 
 - One request can use several subscriptions. Watch them under [Usage](./usage.md).
-- If a role's provider is signed out, out of quota or turned off, that work fails with the reason and
-  the lead asks you. Lokal never switches to another model by itself.
+- A role can have backup models. When its model can't start, is out of quota or at its usage limit,
+  or the run fails on a provider or connection error, Lokal continues the same task with the next
+  model and says so in the worker's thread. It doesn't switch after a permission or invalid-request
+  error, when you stop or cancel the task, or for a model you named yourself. Each model is tried
+  once. When none is left, or a role has no backup, the work fails with the reasons and the lead asks
+  you.
 - A worker sees the goal, the checks and its own task, not your whole conversation. Put what matters in
   the goal.
 - A read-only reviewer may be unable to run your tests. The check then says **Not verified**, and the

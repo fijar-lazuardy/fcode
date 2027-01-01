@@ -65,6 +65,10 @@ func (b *fakeBackend) Call(_ context.Context, tag string, payload any) (json.Raw
 	p := asMap(payload)
 	b.sent = append(b.sent, sent{tag, p})
 	reply := b.reply[tag]
+	if tag == "git.runStackedAction" {
+		// A stream: Client.Call drops its events and gets the empty exit.
+		return json.RawMessage(`null`), nil
+	}
 	if reply == nil {
 		return json.RawMessage(`{}`), nil
 	}
@@ -74,6 +78,29 @@ func (b *fakeBackend) Call(_ context.Context, tag string, payload any) (json.Raw
 	}
 	raw, _ := json.Marshal(v)
 	return raw, nil
+}
+
+// streamEvents is a reply that is a stream's events as they are.
+type streamEvents []any
+
+// Stream takes any other reply for the result of a finished git action.
+func (b *fakeBackend) Stream(_ context.Context, tag string, payload any, on func(json.RawMessage)) error {
+	p := asMap(payload)
+	b.sent = append(b.sent, sent{tag, p})
+	var v any = map[string]any{}
+	var err error
+	if reply := b.reply[tag]; reply != nil {
+		v, err = reply(p)
+	}
+	events, ok := v.(streamEvents)
+	if !ok && err == nil {
+		events = streamEvents{map[string]any{"kind": "action_finished", "result": v}}
+	}
+	for _, event := range events {
+		raw, _ := json.Marshal(event)
+		on(raw)
+	}
+	return err
 }
 
 func (b *fakeBackend) Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error) {
@@ -128,29 +155,29 @@ func asMap(v any) map[string]any {
 }
 
 type harness struct {
-	t       *testing.T
-	a       *App
-	b       *fakeBackend
-	w       *fakeWin
-	tt      *ui.Tester
-	store   *auth.Store
-	prefs   string
-	drafts  string   // drafts folder; empty keeps drafts in memory
-	themes  []string // every theme applied
-	revoked []string // session ids revoked
-	revoke  error
+	t             *testing.T
+	a             *App
+	b             *fakeBackend
+	w             *fakeWin
+	tt            *ui.Tester
+	store         *auth.Store
+	prefs         string
+	drafts        string   // drafts folder; empty keeps drafts in memory
+	themes        []string // every theme applied
+	revoked       []string // session ids revoked
+	revoke        error
 	focused       bool
 	notifications []Notification // every notification shown
 	notes         []string       // "title: body" of each notification shown
 	clicks        []func()       // click actions routing through OpenNotification
 	badges        []int          // every badge count set
-	titles  []string // every window title set
-	link        string     // the pairing link the next start opens with
-	beforeStart func(*App) // runs after New and before Start on the next launch
-	stale       bool       // skip the comparison with a view made anew, see checkFresh
-	width   float32
-	height  float32
-	picked  []string // files the file picker returns
+	titles        []string       // every window title set
+	link          string         // the pairing link the next start opens with
+	beforeStart   func(*App)     // runs after New and before Start on the next launch
+	stale         bool           // skip the comparison with a view made anew, see checkFresh
+	width         float32
+	height        float32
+	picked        []string // files the file picker returns
 }
 
 const envID = "env-1"
@@ -265,20 +292,47 @@ func (h *harness) checkFresh() {
 			h.t.Errorf("%s: %q", what, where)
 		}
 	}
-	if h.stale {
+	// A view made anew has no menu open: that is the window's own state.
+	if h.stale || h.drawnMenu() != nil {
 		return
 	}
-	refs := h.a.refs
-	fresh := ui.NewTester(h.a.View, h.width, h.height)
-	fresh.Frame()
-	want := describe(fresh)
-	fresh.Close()
-	h.a.refs = refs
-	h.tt.Frame()
-	got := describe(h.tt)
+	got, want := h.compareFresh()
+	if !slices.Equal(got, want) {
+		// An age such as "0s" can turn over between the two views. Looking
+		// once more passes that, while a value read outside a binding stays.
+		h.a.changed()
+		h.tt.Frame()
+		got, want = h.compareFresh()
+	}
 	if !slices.Equal(got, want) {
 		h.t.Fatalf("the view is stale:\nshown only: %q\nmissing: %q", without(got, want), without(want, got))
 	}
+}
+
+// compareFresh describes the view and one made anew from the same state.
+func (h *harness) compareFresh() (got, want []string) {
+	h.t.Helper()
+	refs := h.a.refs
+	fresh := ui.NewTester(h.a.View, h.width, h.height)
+	fresh.Frame()
+	want = describe(fresh)
+	fresh.Close()
+	h.a.refs = refs
+	h.tt.Frame()
+	return describe(h.tt), want
+}
+
+// drawnMenu lists the items of the menu the window draws, nil while none shows.
+// The header's menus are drawn; a row's context menu is the system's.
+func (h *harness) drawnMenu() []string {
+	var out []string
+	for _, a := range h.tt.AccessAll() {
+		switch a.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			out = append(out, a.Name)
+		}
+	}
+	return out
 }
 
 // describe lists what the window shows and the state of its controls.

@@ -29,6 +29,12 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
+import {
+  canSwitchModel,
+  MODEL_FALLBACK_INTERRUPT_REASON,
+  PAUSED_RUN_ITEM_TYPES,
+  pausedOnUsageLimit,
+} from "./delegatedTaskFallback.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
@@ -251,6 +257,36 @@ export const make = Effect.gen(function* () {
       };
     },
   );
+
+  /**
+   * A role task's run that was waiting out a usage limit takes the next model, not a resume. The
+   * internal interrupt records that, as when the live server reaches the switch first.
+   */
+  const pausedForModelFallback = Effect.fnUntraced(function* (
+    thread: ProjectionStore.ProjectionRuntimeRecoveryState["thread"],
+    run: OrchestrationV2ThreadProjection["runs"][number],
+  ) {
+    const parentThreadId = thread.lineage.parentThreadId;
+    const taskId =
+      run.delegatedTaskId ??
+      (thread.forkedFrom?.type === "node" ? thread.forkedFrom.nodeId : undefined);
+    if (
+      run.status !== "running" ||
+      thread.lineage.relationshipToParent !== "subagent" ||
+      parentThreadId === null ||
+      taskId === undefined
+    )
+      return false;
+    const { turnItems } = yield* projections.getThreadRecords(thread.id, ["turnItems"], {
+      turnItemTypes: PAUSED_RUN_ITEM_TYPES,
+      turnItemRunIds: [run.id],
+    });
+    if (!pausedOnUsageLimit(run, turnItems)) return false;
+    const { subagents } = yield* projections.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentIds: [taskId],
+    });
+    return subagents.some((task) => task.id === taskId && canSwitchModel(task));
+  });
 
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
     function* (
@@ -684,6 +720,46 @@ export const make = Effect.gen(function* () {
           occurredAt: now,
           payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
         });
+        const switching = yield* pausedForModelFallback(projection.thread, run).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
+        if (switching && run.rootNodeId !== null) {
+          events.push({
+            id: yield* allocateEventId(),
+            type: "turn-item.updated",
+            threadId: projection.thread.id,
+            runId: run.id,
+            nodeId: run.rootNodeId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "interrupt-request" }),
+              threadId: projection.thread.id,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              // EventSink allocates the real position, after the run's existing items.
+              ordinal: 0,
+              status: "completed",
+              title: "Interrupt requested",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "run_interrupt_request",
+              message: MODEL_FALLBACK_INTERRUPT_REASON,
+            },
+          });
+        }
         for (const attempt of projection.attempts.filter(
           (candidate) =>
             candidate.runId === run.id &&

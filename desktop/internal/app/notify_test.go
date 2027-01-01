@@ -523,12 +523,14 @@ func TestOpenNotificationBehavior(t *testing.T) {
 		h.a.teamMenu.Set(true)
 		h.a.mention.open.Set(true)
 		h.a.details.open.Set(true)
+		h.a.ring.open.Set(true)
+		h.a.getGitPanel(h.a.env(envID)).branches.open.Set(true)
 		h.a.stashOpen.Set(true)
 		h.a.rename.id = "thread|env-1|t1"
 		pr := h.a.getPRPanel(h.a.env(envID), "p1")
-		pr.open.Set(true)
+		pr.authorPickerOpen.Set(true)
 		ip := h.a.getIssuePanel(h.a.env(envID), "p1")
-		ip.open.Set(true)
+		ip.statePickerOpen.Set(true)
 		verdict := ui.NewSignal(true)
 		h.a.verdictsOpen["env-1/child"] = verdict
 		h.a.openFind()
@@ -544,8 +546,8 @@ func TestOpenNotificationBehavior(t *testing.T) {
 		}
 		if h.a.commands.Open.Peek() || h.a.deleting.Peek() || h.a.snoozing.open.Peek() ||
 			h.a.picker.open.Peek() || h.a.permissions.Peek() || h.a.teamMenu.Peek() ||
-			h.a.mention.open.Peek() || h.a.details.open.Peek() || h.a.stashOpen.Peek() ||
-			h.a.find.open || h.a.rename.id != "" || pr.open.Peek() || ip.open.Peek() || verdict.Peek() {
+			h.a.mention.open.Peek() || h.a.details.open.Peek() || h.a.ring.open.Peek() || h.a.stashOpen.Peek() ||
+			h.a.find.open || h.a.rename.id != "" || pr.authorPickerOpen.Peek() || ip.statePickerOpen.Peek() || verdict.Peek() {
 			t.Fatal("overlay remained open after OpenNotification")
 		}
 		if !h.a.showArchived || h.a.filter != nil {

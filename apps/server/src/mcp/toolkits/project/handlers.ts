@@ -41,7 +41,11 @@ import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveRuntimeMode } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import {
+  requireAdvertisedModel,
+  validateModelOptions,
+  withWorkspaceModels,
+} from "../../modelTargetResolution.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -336,12 +340,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
             providers: ReadonlyArray<ServerProvider>,
           ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
-            const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
+            const provider = withWorkspaceModels(providers, cwd).find(
               (candidate) => candidate.instanceId === instanceId,
             );
             if (provider === undefined) return requestedSelection;
-            yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
-            const options = yield* OrchestrationMcp.validateModelOptions(
+            yield* requireAdvertisedModel(provider, model);
+            const options = yield* validateModelOptions(
               provider,
               model,
               requestedSelection.options,

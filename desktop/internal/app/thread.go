@@ -94,58 +94,11 @@ func (a *App) threadView(e *Env) {
 		return inThread && at().cwd != "" && a.rightPanelOpen[a.gitPanelKey(e)]
 	})
 	panel := func() {
-		ui.DynamicOn(at, func(w workplace) { a.changesPanel(e, w.cwd) })
+		ui.DynamicOn(at, func(w workplace) { a.changesPanel(e, w) })
 	}
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.Row().Style(style.Gap(pick(10, 4)), pad, style.MinHeight(48), style.Align(style.Center)).Children(func() {
-			a.parentLink(e, narrow)
-			ui.Text(live(a, func() string { return a.threadHeading(e) })).
-				Style(style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(pick(80, 0)))
-			ui.DynamicOn(at, func(w workplace) {
-				if w.cwd == "" {
-					return
-				}
-				ui.Show(narrow, func() {}, func() {
-					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.SurfaceHover)).Children(func() {
-						ui.Icon(iconFolder).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-						ui.Text(shortenPath(w.cwd)).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-					})
-				})
-				if inThread {
-					a.gitBranchBadge(e, w.cwd, narrow)
-					a.prBadge(e, w.projectID)
-					a.issueBadge(e, w.projectID)
-				}
-			})
-			if !inThread {
-				return
-			}
-			summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
-			ui.Show(func() bool { st := summary().Status; return st != "" && st != "idle" && !narrow() }, func() {
-				ui.Text(func() string { return summary().Status }).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-			})
-			a.childHeaderStop(e, narrow)
-			ui.Show(func() bool { return summary().ID != "" && !narrow() }, func() { a.detailsButton(e) })
-			ui.Show(func() bool { return at().cwd != "" && !narrow() }, func() { a.scriptMenu(e) })
-			ui.Show(func() bool { return at().cwd != "" }, func() {
-				ui.DynamicOn(panelOpen, func(open bool) {
-					label := "Show changes panel"
-					if open {
-						label = "Hide changes panel"
-					}
-					toggleIconButton(iconPanelRight, label, func() bool { return open }).
-						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.threadID)) }))
-				})
-			})
-			threadID := a.threadID
-			ui.Show(func() bool { return summary().ID != "" }, func() {
-				ui.ButtonBase().Label("Thread actions").Tooltip("Thread actions").
-					Style(style.Padding(5), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
-					Children(func() { ui.Icon(iconMore).Style(fontSize(15), style.TextColor(style.Palette.TextMuted)) }).
-					Menu(func(m *ui.Menu) { a.threadMenu(m, e, threadID) })
-			})
-		})
+		a.topBar(e, at, inThread, narrow, panelOpen)
 		a.threadBanners(e, pad)
 		covered := func() bool { return panelOpen() && tight() }
 		a.refs.panelCovers = covered

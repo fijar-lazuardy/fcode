@@ -8,6 +8,9 @@ const WORK: Record<AgentTeamRole, string> = {
   advisor: "gives a second opinion on a hard decision. Read-only.",
 };
 
+// Codex cuts a context entry at this size.
+const MAX_BYTES = 4_000;
+
 const label = (text: string) => text.replaceAll(/[\s<>`"]+/g, " ").trim();
 
 /**
@@ -15,6 +18,22 @@ const label = (text: string) => text.replaceAll(/[\s<>`"]+/g, " ").trim();
  * provider's native subagents: those would skip the team's models and their access.
  */
 export function agentTeamInstructions(team: AgentTeam): string {
+  const fits = (text: string) => new TextEncoder().encode(text).length < MAX_BYTES;
+  const full = render(team, "all");
+  if (fits(full)) return full;
+  const counted = render(team, "count");
+  return fits(counted) ? counted : render(team, "none");
+}
+
+function render(team: AgentTeam, detail: "all" | "count" | "none"): string {
+  const models = (role: AgentTeamRole) => {
+    const { modelSelection, fallbacks = [] } = team.roles[role]!;
+    const [first, ...rest] = [modelSelection, ...fallbacks].map(({ model }) => label(model));
+    if (detail === "none") return "";
+    if (rest.length === 0) return ` (${first})`;
+    if (detail === "all") return ` (${[first, ...rest].join(", then ")})`;
+    return ` (${first}, then ${rest.length} ${rest.length === 1 ? "backup" : "backups"})`;
+  };
   const members = AgentTeamRole.literals.filter((role) => team.roles[role] !== undefined);
   const has = (role: AgentTeamRole) => members.includes(role);
   if (members.length === 0) return "";
@@ -36,9 +55,7 @@ export function agentTeamInstructions(team: AgentTeam): string {
       : []),
     "",
     "Your team:",
-    ...members.map(
-      (role) => `- ${role} (${label(team.roles[role]?.modelSelection.model ?? "")}): ${WORK[role]}`,
-    ),
+    ...members.map((role) => `- ${role}${models(role)}: ${WORK[role]}`),
     "Do any other kind of work yourself.",
     "",
     "When to hand out work:",
@@ -75,7 +92,13 @@ export function agentTeamInstructions(team: AgentTeam): string {
         ]
       : []),
     "If the user names a model for some work, pass it as `target` together with the role.",
-    "If a role cannot run, tell the user which one and why, and ask what to do. Do not switch models or quietly do its work yourself.",
+    ...(members.some((role) => team.roles[role]?.fallbacks?.length)
+      ? [
+          "Lokal moves a role to its next model by itself; never switch models yourself. When none is left or a role cannot run, tell the user which and why, and ask what to do. Do not quietly do its work yourself.",
+        ]
+      : [
+          "If a role cannot run, tell the user which one and why, and ask what to do. Do not switch models or quietly do its work yourself.",
+        ]),
     "At the end, check the result against what the user asked, and say in a line or two who did what.",
   ];
   return `<agent_team>\n${lines.join("\n")}\n</agent_team>`;

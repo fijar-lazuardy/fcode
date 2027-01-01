@@ -108,11 +108,11 @@ In the **Changes** tab of the changes panel, **Filter files** narrows the list o
 
 A team is a lead, which you talk to, and the models it hands work to: research, planning, implementation, review, and an advisor for hard decisions. Each can be any model of any provider your server has signed in, so Claude can lead while Gemini writes the code. Only implementation can change files.
 
-Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
+Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. **Add backup** gives a role a model to move on to when the first one fails or reaches its limit. To change the order, drag a model's number, select the number and press Up or Down, or use the menu beside the model, which can also remove it. Picking a model the role already has swaps the two. Each model has its reasoning and **Fast** settings beside it. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
 
 A team whose **Flow** is **Fixed** follows its steps in order, and the thread shows where it stands above the message box: click a step that is not done to skip it, and again to take that back. **Fix rounds after a failed review** says how often the lead may try to fix things before it waits for your reply. Each subagent in the list shows its role and model, and a finished review its verdict: click it for the reviewer's answer to each check.
 
-Before its team changes files, the lead shows you its plan: **Approve plan**, **Request changes**, or **Edit** it and approve your own version. **Thread details** shows the goal and where the approval stands. To let a team start without asking, turn off **Ask me before changing files** under **Settings → Teams**.
+Before its team changes files, the lead shows you its plan: **Approve plan**, **Request changes**, or **Edit** it and approve your own version. The ring at the top of the thread shows the goal and where the approval stands. To let a team start without asking, turn off **Ask me before changing files** under **Settings → Teams**.
 
 ## Subagent threads
 
@@ -166,19 +166,25 @@ When you open a thread that has news, a line marks what is new since your last v
 
 A banner warns you when the model's provider has a tenth or less of a limit left, and when it has run out, with when it resets.
 
-## Thread details
+## Context, limits and thread details
 
-The **i** button at the top of a thread, or **Thread details** in Cmd/Ctrl+K, shows how full the conversation's context is, what is left of the limits its model uses, where it runs, and its pull requests, issues and forks. Paste a pull request's address there to link it to the thread; the cross next to a link removes it.
+The ring at the top of a thread shows how full the conversation's context is. Click it for how much of the limits its model uses is spent and, for a team, the goal and where its approval stands.
+
+**Thread details**, in the thread's menu or Cmd/Ctrl+K, shows where the thread runs and its pull requests, issues and forks. Paste a pull request's address there to link it to the thread; the cross next to a link removes it.
 
 ## Threads with their own worktree
 
-A thread that works in its own worktree shows that folder at the top. Its changes, files, git buttons, scripts and @-mentions are all about the worktree, not the project's folder.
+A thread that works in its own worktree has that folder under **Thread details**, and **Copy folder path** in the thread's menu copies it. Its changes, files, commits, scripts and @-mentions are all about the worktree, not the project's folder.
 
 ## Switch branches
 
-Click the branch at the top of a thread, then the branch name in the card, to switch to another branch or make a new one from where you are. Uncommitted changes come along. If a switch would overwrite one, nothing happens and the card says why.
+Click the branch at the top of a thread to switch to another branch or make a new one from where you are. Uncommitted changes come along. If a switch would overwrite one, nothing happens and the list says why.
 
 A thread without its own worktree shares the project's folder, so a switch changes the branch for every thread that works there. The app does not switch while an agent works in the folder.
+
+## Commit and push
+
+Commit in the **Changes** tab of the changes panel, with **Working tree** chosen. **Commit & push** is at the bottom, and the arrow beside it commits only, pushes only or opens a pull request. Leave the message empty to have it written for you, by the model picked beside the button.
 
 ## Run a project's scripts
 
@@ -314,7 +320,7 @@ Under **Settings → Notifications**, choose which of these events notify you. A
 
 **Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside Lokal**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
 
-**Limits** shows what is left of each provider subscription and when it refills. The white line on a bar marks where even spending would be: a bar that ends before it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
+**Limits** shows how much of each provider subscription is used and when it refills. The white line on a bar marks where even spending would be: a bar that ends past it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
 
 ## Measure memory
 

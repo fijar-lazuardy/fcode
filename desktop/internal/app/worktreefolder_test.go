@@ -42,15 +42,14 @@ func TestAThreadsGitAndFilesAreThoseOfItsWorktree(t *testing.T) {
 	h.shell([]state.Project{project}, worktreeThread(ptr("/w/fix")), 1)
 	h.click("Fix the bug")
 	h.thread("t1", threadSnap{})
-	h.shows("/w/fix")
 	h.click("Show changes panel")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	h.click("Files")
 	h.click("Refresh")
-	h.click("Git operations")
+	h.click("Changes")
+	h.filter("Changes of", "Working tree")
 	h.click("Commit")
-	h.click("Close")
 	h.a.refs.composer.Focus()
 	h.tt.Type("@main")
 	h.stale = true // suggestions open as the user types, so a new view has none
@@ -72,11 +71,9 @@ func TestThePanelFollowsAThreadIntoItsWorktree(t *testing.T) {
 	h.thread("t1", threadSnap{})
 	h.click("Show changes panel")
 	h.shows("main.go")
-	h.click("Git operations")
 	h.tt.Click("Commit message")
 	h.tt.Type("Keep this")
 	h.settle()
-	h.click("Close")
 
 	before := len(h.b.sent)
 	h.b.reply["vcs.refreshStatus"] = gitStatusOf("fix")
@@ -84,7 +81,6 @@ func TestThePanelFollowsAThreadIntoItsWorktree(t *testing.T) {
 	h.shows("fix.go")
 	h.hides("main.go")
 	h.folders(before, "/w/fix")
-	h.click("Git operations")
 	if got := h.a.getGitPanel(h.a.envs[0]).commitMsg.Peek(); got != "Keep this" {
 		t.Errorf("the commit message became %q", got)
 	}

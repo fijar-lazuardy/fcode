@@ -113,10 +113,8 @@ func (a *App) diffRow(e *Env, name string, icon *ui.SVG, line *ui.Memo[changeLin
 // diff selected.
 func (a *App) openDiffFor(e *Env, filePath string) {
 	gp := a.getGitPanel(e)
-	gp.view = 0
-	gp.viewIdx.Set(0)
+	gp.setView(panelChanges)
 	gp.source = "thread"
-	gp.sourceIdx.Set(1)
 	a.selectDiff(gp, filePath)
 	key := a.gitPanelKey(e)
 	if !a.rightPanelOpen[key] {

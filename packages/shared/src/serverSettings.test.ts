@@ -736,6 +736,35 @@ describe("serverSettings helpers", () => {
     expect(edited.defaultAgentTeamId).toBeNull();
   });
 
+  it("keeps a role's backup models when an older client saves the team, and clears them on []", () => {
+    const id = AgentTeamId.make("mixed");
+    const model = (name: string) => createModelSelection(ProviderInstanceId.make("codex"), name);
+    const team = (roles: AgentTeam["roles"]): AgentTeam => ({
+      name: "Mixed",
+      lead: model("lead"),
+      roles,
+      flow: "auto",
+      steps: ["implementation"],
+      planApproval: true,
+      maxParallel: 4,
+      maxReviewRounds: 2,
+    });
+    const save = (current: typeof DEFAULT_SERVER_SETTINGS, roles: AgentTeam["roles"]) =>
+      applyServerSettingsPatch(current, { agentTeams: { [id]: team(roles) } });
+    const stored = save(DEFAULT_SERVER_SETTINGS, {
+      review: { modelSelection: model("a"), fallbacks: [model("b")] },
+    });
+
+    const older = save(stored, { review: { modelSelection: model("c") } });
+    expect(older.agentTeams[id]?.roles.review).toEqual({
+      modelSelection: model("c"),
+      fallbacks: [model("b")],
+    });
+    const cleared = save(stored, { review: { modelSelection: model("a"), fallbacks: [] } });
+    expect(cleared.agentTeams[id]?.roles.review?.fallbacks).toEqual([]);
+    expect(save(stored, {}).agentTeams[id]?.roles).toEqual({});
+  });
+
   it("replaces and removes individual usage prices without clobbering other models", () => {
     const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
     const current = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {

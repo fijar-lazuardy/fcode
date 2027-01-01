@@ -316,7 +316,7 @@ func (a *App) usageView() {
 	})
 }
 
-// limitsView is what each subscription has left.
+// limitsView is how much of each subscription is used.
 func (a *App) limitsView() {
 	u := &a.usage
 	sections := ui.NewMemoFunc(live(a, a.usageSections), func(x, y map[int]usageSection) bool { return reflect.DeepEqual(x, y) })
@@ -404,16 +404,18 @@ func (a *App) usageSection(section func() usageSection) {
 type usageReading struct {
 	label, driver string
 	used          float64 // percentage, 0 for a window past its reset
-	remaining     int
-	left          float64 // percentage of the window still to come
-	timed         bool    // the window has a clock, so left counts
+	percent       int     // used, as last reported
+	elapsed       float64 // percentage of the window gone by
+	timed         bool    // the window has a clock, so elapsed counts
 	pace, resets  string
 	credits       int
 }
 
 func readUsage(w state.UsageWindow, driver string, credits int, now time.Time) usageReading {
-	r := usageReading{label: w.Label, driver: driver, remaining: w.Remaining(), pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
-	r.left, r.timed = w.TimeLeft(now)
+	r := usageReading{label: w.Label, driver: driver, percent: w.Used(), pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
+	if left, ok := w.TimeLeft(now); ok {
+		r.elapsed, r.timed = 100-left, true
+	}
 	// A window that refilled since the server looked warns of nothing.
 	if at, err := time.Parse(time.RFC3339, w.ResetsAt); err != nil || at.After(now) {
 		r.used = w.UsedPercent
@@ -447,9 +449,9 @@ func (r usageReading) creditText() string {
 }
 
 func (r usageReading) summary() string {
-	out := fmt.Sprintf("%s: %d%% left", r.label, r.remaining)
+	out := fmt.Sprintf("%s: %d%% used", r.label, r.percent)
 	if r.timed {
-		out += fmt.Sprintf(", %.0f%% of the window left", r.left)
+		out += fmt.Sprintf(", %.0f%% of the window gone", r.elapsed)
 	}
 	switch r.resets {
 	case "":
@@ -480,8 +482,8 @@ func (a *App) usageCard(read func() usageReading) {
 		ui.Column().Style(s.Width(scaled(164)), s.Gap(4)).Children(func() {
 			ui.Text(func() string { return r.Get().label }).Style(s.FontWeight(500))
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().remaining) }).Style(fontSize(30), s.FontWeight(600))
-				ui.Text("left").Style(s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().percent) }).Style(fontSize(30), s.FontWeight(600))
+				ui.Text("used").Style(s.TextColor(s.Palette.TextMuted))
 				ui.DynamicOn(func() string { return r.Get().pace }, func(pace string) {
 					icon, tip := iconGauge, "On pace with the window"
 					switch pace {
@@ -490,7 +492,7 @@ func (a *App) usageCard(read func() usageReading) {
 					case "ahead":
 						icon, tip = iconTrendingUp, "Ahead of pace: spending faster than the window elapses"
 					case "under":
-						icon, tip = iconTrendingDown, "Under pace: headroom left for the rest of the window"
+						icon, tip = iconTrendingDown, "Under pace: spending slower than the window elapses"
 					}
 					ui.Icon(icon).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
 				})
@@ -510,8 +512,8 @@ func (a *App) usageCard(read func() usageReading) {
 	})
 }
 
-// usageBar fills what is left. The tick is where even spending would be, and
-// the hatched part comes back at the reset.
+// usageBar fills with what is used. The tick is where even spending would be,
+// and the hatched part comes back at the reset.
 func usageBar(reading *ui.Memo[usageReading]) {
 	summary := func() string { return reading.Get().summary() }
 	bar := ui.Row().Style(s.Grow(1), s.Basis(160), s.Height(32), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.End)).Label(summary).Tooltip(summary).
@@ -521,19 +523,18 @@ func usageBar(reading *ui.Memo[usageReading]) {
 			p.Clip(r, 6, func() {
 				p.Fill(r, t.SurfaceHover, 0)
 				fill := r
-				fill.W = r.W * float32(u.remaining) / 100
+				fill.W = r.W * float32(u.percent) / 100
+				p.Fill(fill, color.Alpha(0.35).Over(t.SurfaceHover), 6)
 				if u.resets != "" {
-					rest := ui.Rect{X: r.X + fill.W, Y: r.Y, W: r.W - fill.W, H: r.H}
-					p.Clip(rest, 0, func() {
-						for x := rest.X - r.H; x < rest.X+rest.W; x += 7 {
+					p.Clip(fill, 6, func() {
+						for x := fill.X - r.H; x < fill.X+fill.W; x += 7 {
 							p.StrokePolyline([][2]float32{{x, r.Y + r.H}, {x + r.H, r.Y}}, 1, color.Alpha(0.3))
 						}
 					})
 				}
-				p.Fill(fill, color.Alpha(0.35).Over(t.SurfaceHover), 6)
 			})
 			if u.timed && r.W >= 6 {
-				at := r.X + min(max(r.W*float32(u.left)/100, 3), r.W-3)
+				at := r.X + min(max(r.W*float32(u.elapsed)/100, 3), r.W-3)
 				p.Fill(ui.Rect{X: at - 3, Y: r.Y, W: 6, H: r.H}, t.Background, 0)
 				p.Fill(ui.Rect{X: at - 1, Y: r.Y + 2, W: 2, H: r.H - 4}, t.Text, 1)
 			}

@@ -139,6 +139,7 @@ func TestTimesFollowTheSystemUntilChosen(t *testing.T) {
 	h.settle()
 	want("3:04 PM")
 	h.openSettings()
+	h.resize(1100, 1000) // for the setting to be in view
 	h.click("24-hour")
 	want("15:04")
 	h.tt.SetRegion(i18n.Region{Locale: "en-GB", HourCycle: 24})
@@ -170,6 +171,7 @@ func TestWordWrapCoversCodeAndDiffs(t *testing.T) {
 		t.Error("diffs or files do not wrap by default")
 	}
 	h.openSettings()
+	h.resize(1100, 1000) // for the setting to be in view
 	h.click("Word wrap")
 	h.click("Back")
 	h.thread("t1", threadSnap{items: []any{reply("m1", 1, "```go\n"+longLine+"\n```", false)}})

@@ -99,6 +99,21 @@ export const taskTitle = (task: string): string =>
     ordinal: 1,
   });
 
+const READ_ONLY_LINE =
+  "You have read-only access: change nothing, and give your findings as your answer.";
+// Codex reads through its shell, in a sandbox. Elsewhere commands are refused, and Gemini then
+// ends its turn without an answer.
+const NO_SHELL_LINE =
+  "Use your tools for reading and searching files. Shell commands are refused, so do not try them. If you need the output of one, say which.";
+
+/** A prompt written by `taskPrompt`, adjusted for another provider taking the task over. */
+export function taskPromptForDriver(prompt: string, driver: ProviderDriverKind): string {
+  const base = prompt.replace(`\n\n${NO_SHELL_LINE}`, "");
+  return driver === "codex"
+    ? base
+    : base.replace(READ_ONLY_LINE, `${READ_ONLY_LINE}\n\n${NO_SHELL_LINE}`);
+}
+
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
@@ -110,14 +125,8 @@ export function taskPrompt(
     input.role === undefined || input.role === "general"
       ? undefined
       : `Act as the ${input.role} sub-agent for this task.`,
-    assignment?.access === "read-only"
-      ? "You have read-only access: change nothing, and give your findings as your answer."
-      : undefined,
-    // Codex reads through its shell, in a sandbox. Elsewhere commands are refused, and Gemini then
-    // ends its turn without an answer.
-    assignment?.access === "read-only" && assignment.driver !== "codex"
-      ? "Use your tools for reading and searching files. Shell commands are refused, so do not try them. If you need the output of one, say which."
-      : undefined,
+    assignment?.access === "read-only" ? READ_ONLY_LINE : undefined,
+    assignment?.access === "read-only" && assignment.driver !== "codex" ? NO_SHELL_LINE : undefined,
     assignment?.instructions,
     input.task,
   ]

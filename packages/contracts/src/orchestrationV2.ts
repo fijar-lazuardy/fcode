@@ -1084,6 +1084,22 @@ export const OrchestrationV2TaskRole = Schema.Literals([
 ]);
 export type OrchestrationV2TaskRole = typeof OrchestrationV2TaskRole.Type;
 
+export const OrchestrationV2ModelAttempt = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: Schema.String,
+  /** `skipped` or `failed`. A string, so released clients keep reading newer outcomes. */
+  outcome: Schema.String,
+  reason: Schema.String,
+});
+export type OrchestrationV2ModelAttempt = typeof OrchestrationV2ModelAttempt.Type;
+
+const delegatedTaskModelFields = {
+  /** Backup models still to try, in order. */
+  fallbackModels: Schema.optional(Schema.Array(ModelSelection)),
+  /** Models of this task that were passed over or gave up. */
+  modelAttempts: Schema.optional(Schema.Array(OrchestrationV2ModelAttempt)),
+};
+
 export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
@@ -1106,6 +1122,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   reviewVerdict: Schema.optional(AgentTeamReviewVerdict),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
+  ...delegatedTaskModelFields,
   executedModel: Schema.optional(Schema.String),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
@@ -2100,6 +2117,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    /** The turn stays paused until a usage limit resets. */
+    usageLimitPause: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3001,6 +3020,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    /** The turn stays paused until a usage limit resets. */
+    usageLimitPause: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -3864,6 +3885,7 @@ export const OrchestrationV2Command = Schema.Union([
     title: Schema.optional(TrimmedNonEmptyString),
     role: Schema.optional(OrchestrationV2TaskRole),
     modelSelection: ModelSelection,
+    ...delegatedTaskModelFields,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     access: Schema.optional(OrchestrationV2ThreadAccess),
@@ -3913,6 +3935,25 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  /**
+   * The server moves a delegated task whose run failed to its next model, in the same child thread,
+   * or, without `next`, records that none is left.
+   */
+  Schema.Struct({
+    type: Schema.Literal("delegated_task.model-fallback"),
+    commandId: CommandId,
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+    taskId: NodeId,
+    failedRunId: RunId,
+    next: Schema.optional(
+      Schema.Struct({
+        modelSelection: ModelSelection,
+        fallbackModels: Schema.Array(ModelSelection),
+      }),
+    ),
+    skipped: Schema.Array(OrchestrationV2ModelAttempt),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

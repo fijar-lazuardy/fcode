@@ -38,6 +38,7 @@ import {
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
+  type OrchestrationV2ModelAttempt,
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
@@ -222,6 +223,7 @@ import {
   makeSubagentChildThread,
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
+  DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX,
   delegatedTaskProgress,
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
@@ -235,7 +237,19 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { taskPromptForDriver } from "../mcp/delegatedTaskModes.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  delegatedTaskFallbackEffectId,
+  delegatedTaskFallbackReason,
+  canSwitchModel,
+  isStopRequest,
+  PAUSED_RUN_ITEM_TYPES,
+  pausedOnUsageLimit,
+  formatModelAttempts,
+  MODEL_FALLBACK_INTERRUPT_REASON,
+  modelAttemptsWithCurrent,
+} from "./delegatedTaskFallback.ts";
 import {
   TEAM_BRIEF_NO_TEAM_MESSAGE,
   TEAM_PLAN_APPROVAL_QUESTION_ID,
@@ -476,6 +490,23 @@ export interface OrchestratorV2DispatchResult {
   readonly replayed?: true;
 }
 
+export interface DelegatedTaskFallback {
+  readonly parentThreadId: ThreadId;
+  readonly task: OrchestrationV2Subagent;
+  readonly childThread: OrchestrationV2AppThread;
+  readonly run: OrchestrationV2Run;
+  /** The run is still running, paused on a usage limit. */
+  readonly paused: boolean;
+}
+
+export interface DelegatedTaskFallbackDecision {
+  readonly next?: {
+    readonly modelSelection: ModelSelection;
+    readonly fallbackModels: ReadonlyArray<ModelSelection>;
+  };
+  readonly skipped: ReadonlyArray<OrchestrationV2ModelAttempt>;
+}
+
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
@@ -492,6 +523,25 @@ export interface OrchestratorV2Shape {
       dispatch: OrchestratorV2Shape["dispatch"],
     ) => Effect.Effect<void, E, R>;
   }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
+  /**
+   * The open role task whose run `runId` should move to another model: its run ended in a way that
+   * switches, or is paused on a usage limit. Undefined when neither.
+   */
+  readonly readDelegatedTaskFallback: (
+    childThreadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<DelegatedTaskFallback | undefined, OrchestratorV2Error>;
+  /** Applies a decision if the task still needs one, then settles whatever no longer waits. */
+  readonly applyDelegatedTaskFallback: (input: {
+    readonly childThreadId: ThreadId;
+    readonly runId: RunId;
+    readonly decision?: DelegatedTaskFallbackDecision;
+  }) => Effect.Effect<void, OrchestratorV2Error>;
+  /** Stops a paused run so its task can move on, unless someone else already stopped it. */
+  readonly interruptForModelFallback: (
+    childThreadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
@@ -787,6 +837,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.wake-policy":
     case "delegated_task.completion-delivery.acknowledge":
     case "delegated_task.completion-delivery.dispose":
+    case "delegated_task.model-fallback":
     case "thread.created.record":
       return command.parentThreadId;
     case "secret_request.record":
@@ -1040,6 +1091,11 @@ function legacyPullRequestLink(
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 
+const CONTINUE_WITH_BACKUP_MODEL_NOTE =
+  "An earlier model started this task and stopped partway. Inspect what already exists and continue from there; do not redo finished work. A command or other action it started may still be running, so check before you repeat one that changes state.";
+
+const clip = (text: string) => (text.length > 600 ? `${text.slice(0, 600)}…` : text);
+
 function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
@@ -1060,7 +1116,13 @@ function delegatedCompletionWakeDetail(
       // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
       const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
       const label = `Delegated task ${taskId}${task?.title == null ? "" : ` (${task.title})`}${thread}${task === undefined ? " reached a terminal state" : ` [${task.status}]`}`;
-      const heading = verdict === undefined ? `${label}:` : `${label}:\n${verdict}\n`;
+      // A task with no model left already says so in its result.
+      const attempts =
+        task?.modelAttempts?.length && task.status !== "failed"
+          ? `\nModels passed over before ${task.model}:\n${formatModelAttempts(task.modelAttempts)}`
+          : "";
+      const heading =
+        verdict === undefined ? `${label}:${attempts}` : `${label}:\n${verdict}\n${attempts}`;
       if (task?.result != null) {
         const detail = `${heading}\n${task.result}`;
         const bytes = Buffer.byteLength(detail);
@@ -1070,7 +1132,9 @@ function delegatedCompletionWakeDetail(
         }
       }
       const readResult = `Use task_status with taskId ${taskId} to read the result.`;
-      if (verdict === undefined) return `${label}. ${readResult}`;
+      if (verdict === undefined) {
+        return attempts === "" ? `${label}. ${readResult}` : `${heading}\n${readResult}`;
+      }
       remainingBytes -= Buffer.byteLength(heading);
       return `${heading}\n${readResult}`;
     })
@@ -11243,6 +11307,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         access: command.access === "read-only" ? "read-only" : "write",
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
+        ...(command.fallbackModels === undefined ? {} : { fallbackModels: command.fallbackModels }),
+        ...(command.modelAttempts === undefined ? {} : { modelAttempts: command.modelAttempts }),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status: "running",
         result: null,
@@ -11401,6 +11467,211 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  const dispatchDelegatedTaskModelFallback = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "delegated_task.model-fallback" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { parentThreadId, childThreadId, taskId, failedRunId, next } = command;
+    const parent = yield* projectionStore
+      .getThreadRecords(parentThreadId, ["subagents", "nodes", "turnItems"], {
+        subagentIds: [taskId],
+        nodeIds: [taskId],
+        turnItemNodeIds: [taskId],
+        turnItemTypes: ["subagent"],
+      })
+      .pipe(mapDispatchError(command));
+    const child = yield* projectionStore
+      .getThreadRecords(childThreadId, ["runs", "turnItems"], {
+        turnItemTypes: [
+          "assistant_message",
+          "file_change",
+          "command_execution",
+          "error",
+          "run_interrupt_request",
+        ],
+      })
+      .pipe(mapDispatchError(command));
+    const task = parent.subagents.find((candidate) => candidate.id === taskId);
+    const failedRun = child.runs.find((candidate) => candidate.id === failedRunId);
+    const reason =
+      task === undefined || failedRun === undefined
+        ? undefined
+        : delegatedTaskFallbackReason(task, child.thread, failedRun, child.turnItems);
+    if (task === undefined || failedRun === undefined || reason === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Delegated task ${taskId} is no longer waiting for another model.`,
+      });
+    }
+    const now = yield* DateTime.now;
+    const modelAttempts = [
+      ...modelAttemptsWithCurrent(task, failedRun, reason),
+      ...command.skipped,
+    ];
+    const driver =
+      next === undefined
+        ? task.driver
+        : (yield* providerAdapters
+            .get(next.modelSelection.instanceId)
+            .pipe(mapDispatchError(command))).driver;
+    const switched =
+      next === undefined
+        ? undefined
+        : {
+            driver,
+            providerInstanceId: next.modelSelection.instanceId,
+            status: "running" as const,
+          };
+    const emitEvent = emit(events, command);
+    const scope = {
+      threadId: parentThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver,
+      providerInstanceId: next?.modelSelection.instanceId ?? task.providerInstanceId,
+      occurredAt: now,
+    };
+    yield* emitEvent({
+      ...scope,
+      type: "subagent.updated",
+      payload: {
+        ...task,
+        ...switched,
+        ...(next === undefined
+          ? {}
+          : {
+              providerThreadId: null,
+              model: next.modelSelection.model,
+              modelSelection: next.modelSelection,
+              completedAt: null,
+            }),
+        fallbackModels: next?.fallbackModels ?? [],
+        modelAttempts,
+        updatedAt: now,
+      },
+    });
+    if (next === undefined) return;
+    const node = parent.nodes.find((candidate) => candidate.id === task.id);
+    if (node !== undefined) {
+      yield* emitEvent({
+        ...scope,
+        type: "node.updated",
+        payload: { ...node, status: "running", completedAt: null },
+      });
+    }
+    const item = parent.turnItems.find(
+      (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
+    );
+    if (item?.type === "subagent") {
+      yield* emitEvent({
+        ...scope,
+        type: "turn-item.updated",
+        payload: {
+          ...item,
+          driver,
+          providerInstanceId: next.modelSelection.instanceId,
+          status: "running",
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+    }
+
+    // Without any output, file change or command there is nothing to continue from.
+    const partialWork = child.turnItems.some(
+      (candidate) =>
+        candidate.type === "assistant_message" ||
+        candidate.type === "file_change" ||
+        (candidate.type === "command_execution" && candidate.input !== WORKSPACE_PREPARATION_INPUT),
+    );
+    const prompt = taskPromptForDriver(task.prompt, driver);
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: command.commandId,
+        threadId: childThreadId,
+        senderThreadId: parentThreadId,
+        messageId: MessageId.make(`${DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX}${failedRunId}`),
+        text: partialWork ? `${prompt}\n\n${CONTINUE_WITH_BACKUP_MODEL_NOTE}` : prompt,
+        attachments: [],
+        modelSelection: next.modelSelection,
+        ...(failedRun.outputSchema === undefined ? {} : { outputSchema: failedRun.outputSchema }),
+        ...(partialWork ? {} : { freshContext: true }),
+        dispatchMode: { type: "start_immediately" },
+      },
+      events,
+      effects,
+    );
+    const pending = yield* Ref.get(events);
+    const run = pending
+      .flatMap((event) =>
+        (event.type === "run.created" || event.type === "run.updated") &&
+        event.threadId === childThreadId &&
+        event.payload.userMessageId === `${DELEGATED_TASK_FALLBACK_MESSAGE_PREFIX}${failedRunId}`
+          ? [event.payload]
+          : [],
+      )
+      .at(-1);
+    if (run === undefined || run.rootNodeId === null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Delegated child thread ${childThreadId} did not create a run.`,
+      });
+    }
+    yield* emitEvent({
+      type: "run.updated",
+      threadId: childThreadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, delegatedTaskId: task.id },
+    });
+    const notice = clip(
+      `Switched from ${task.providerInstanceId}/${task.model} to ${next.modelSelection.instanceId}/${next.modelSelection.model}. ${reason}`,
+    );
+    yield* emitEvent({
+      type: "turn-item.updated",
+      threadId: childThreadId,
+      runId: run.id,
+      nodeId: run.rootNodeId,
+      providerInstanceId: next.modelSelection.instanceId,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make(`turn-item:delegated-task-fallback:${failedRunId}`),
+        threadId: childThreadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal({
+          thread: child.thread,
+          turnItems: pending.flatMap((event) =>
+            event.type === "turn-item.updated" && event.threadId === childThreadId
+              ? [event.payload]
+              : [],
+          ),
+        }),
+        status: "completed",
+        title: "Switched model",
+        message: notice,
+        level: "warning",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "system_notice",
+      },
+    });
+  });
 
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -11562,6 +11833,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A follow-up is a conversation: only a delegated review is asked for a verdict.
       briefRevisionId: undefined,
       reviewVerdict: undefined,
+      // A follow-up stays on the model that worked: no backups, and no history of its own.
+      fallbackModels: undefined,
+      modelAttempts: undefined,
       result: null,
       startedAt: now,
       completedAt: null,
@@ -14738,12 +15012,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const pendingItems = (yield* Ref.get(events)).flatMap((event) =>
       event.type === "turn-item.updated" ? [event.payload] : [],
     );
-    if (
-      pendingItems.some((item) => item.runId === run.id && item.type === "run_interrupt_request") ||
-      (yield* stopReachedRun(command, thread.id, run.id))
-    ) {
-      return;
-    }
+    // A Stop replaces the internal interrupt of a run that was ending only to switch models.
+    const requests = [
+      ...pendingItems,
+      ...(yield* projectionStore
+        .getThreadRecords(thread.id, ["turnItems"], {
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemRunIds: [run.id],
+        })
+        .pipe(mapDispatchError(command))).turnItems,
+    ];
+    if (requests.some((item) => item.runId === run.id && isStopRequest(item))) return;
     yield* emit(
       events,
       command,
@@ -16555,6 +16834,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Whether the task waits for another model, and whether the switch is queued yet. */
+  const modelFallbackHold = Effect.fn("Orchestrator.modelFallbackHold")(function* (
+    task: OrchestrationV2Subagent,
+    childThread: OrchestrationV2AppThread,
+    run: OrchestrationV2Run,
+  ) {
+    if (!task.fallbackModels?.length) return "none" as const;
+    const { turnItems } = yield* projectionStore.getThreadRecords(childThread.id, ["turnItems"], {
+      turnItemTypes: ["error", "run_interrupt_request"],
+      turnItemRunIds: [run.id],
+    });
+    if (delegatedTaskFallbackReason(task, childThread, run, turnItems) === undefined) {
+      return "none" as const;
+    }
+    const effect = yield* effectOutbox.get(delegatedTaskFallbackEffectId(run.id));
+    if (Option.isNone(effect)) return "unqueued" as const;
+    // A switch that ran and left the task as it was must not keep it open for good.
+    return effect.value.status === "pending" || effect.value.status === "running"
+      ? ("queued" as const)
+      : ("none" as const);
+  });
+
+  /** Holds the task open for its next model, queuing the switch when nothing has. */
+  const holdForModelFallback = Effect.fn("Orchestrator.holdForModelFallback")(function* (
+    task: OrchestrationV2Subagent,
+    childThread: OrchestrationV2AppThread,
+    run: OrchestrationV2Run,
+  ) {
+    const hold = yield* modelFallbackHold(task, childThread, run);
+    if (hold === "unqueued") {
+      yield* writeSystemEvents(
+        [],
+        [
+          {
+            id: delegatedTaskFallbackEffectId(run.id),
+            commandId: CommandId.make(`command:delegated-task-fallback:${run.id}`),
+            threadId: childThread.id,
+            request: { type: "delegated-task.fallback", runId: run.id },
+          },
+        ],
+      );
+    }
+    return hold !== "none";
+  });
+
   /**
    * Callers must hold the parent thread's dispatch lock: wake-policy updates the same
    * subagent row with full-row payloads, so unserialized writers clobber policy or terminal status.
@@ -16664,6 +16988,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return;
       }
+      // After the restart check: a continuation still coming is not a model failure.
+      if (yield* holdForModelFallback(options.task, childControls.thread, childRun)) return;
 
       // A run queued behind the report can end the task without saying anything.
       const reportFrom = { ...childRun, status: outcome };
@@ -16731,16 +17057,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // parent's Stop interrupted to kill background work. Stop's marker on an idle run names no
       // provider turn and interrupted nothing.
       const cancelled = task.cancelledRunId === childRun.id;
+      // So is one that Stop reached between models, with backups it now will not try.
       const stopped =
         task.completionDelivery?.state === "disposed" &&
+        ((terminalStatus !== "completed" && (task.fallbackModels?.length ?? 0) > 0) ||
+          childResult.turnItems.some(
+            (item) =>
+              item.runId === childRun.id &&
+              item.type === "run_interrupt_request" &&
+              item.providerTurnId !== null,
+          ));
+      // A cancel or Stop that reached a task between models settles it as interrupted too.
+      if (
+        (cancelled || stopped) &&
+        (terminalStatus === "completed" ||
+          (terminalStatus === "failed" && (task.fallbackModels?.length ?? 0) > 0))
+      )
+        outcome = terminalStatus = "interrupted";
+      // A paused run stopped to switch, with no model left to switch to, has failed.
+      if (
+        !cancelled &&
+        !stopped &&
+        (terminalStatus === "interrupted" || terminalStatus === "cancelled") &&
         childResult.turnItems.some(
           (item) =>
             item.runId === childRun.id &&
             item.type === "run_interrupt_request" &&
-            item.providerTurnId !== null,
-        );
-      if ((cancelled || stopped) && terminalStatus === "completed")
-        outcome = terminalStatus = "interrupted";
+            item.message === MODEL_FALLBACK_INTERRUPT_REASON,
+        )
+      )
+        outcome = terminalStatus = "failed";
       // Every result the child sent is among its own transfers, far fewer than the parent's.
       const childTransfers = yield* projectionStore.getThreadRecords(childThreadId, [
         "contextTransfers",
@@ -16758,7 +17104,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const runResult = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const result =
+        terminalStatus !== "failed" || !task.modelAttempts?.length
+          ? runResult
+          : {
+              ...runResult,
+              text: `No model of this role could finish the task:\n${formatModelAttempts(
+                modelAttemptsWithCurrent(task, childRun, runResult.text),
+              )}\n\n${runResult.text}`,
+            };
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -16969,6 +17324,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     const status = delegatedTaskTerminalStatus(runOutcome(resultRun));
     if (status !== "interrupted" && status !== "cancelled" && !taskCancelled) return;
+    if (
+      resultTask !== undefined &&
+      (yield* modelFallbackHold(resultTask, childControls.thread, resultRun)) !== "none"
+    )
+      return;
     if (
       yield* childAwaitsRestartContinuation(
         childControls.runs,
@@ -17668,6 +18028,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "delegated_task.request":
         yield* dispatchDelegatedTaskRequest(command, events, effects);
+        break;
+      case "delegated_task.model-fallback":
+        yield* dispatchDelegatedTaskModelFallback(command, events, effects);
         break;
       case "delegated_task.remote.request":
         yield* dispatchRemoteDelegatedTaskRequest(command, events);
@@ -18529,6 +18892,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
+  const awaitsModelFallback = Effect.fn("Orchestrator.awaitsModelFallback")(function* (
+    childThread: OrchestrationV2AppThread,
+    run: OrchestrationV2Run,
+    taskId: NodeId | undefined,
+  ) {
+    const parentThreadId = childThread.lineage.parentThreadId;
+    const id =
+      taskId ??
+      (childThread.forkedFrom?.type === "node" ? childThread.forkedFrom.nodeId : undefined);
+    if (parentThreadId === null || id === undefined) return false;
+    const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentIds: [id],
+    });
+    const task = subagents.find((candidate) => candidate.id === id);
+    return task !== undefined && (yield* modelFallbackHold(task, childThread, run)) !== "none";
+  });
+
   const delegatedTaskResultPending = Effect.fn("Orchestrator.delegatedTaskResultPending")(
     function* (childThreadId: ThreadId, taskId?: NodeId) {
       const child = yield* projectionStore.getThreadRecords(
@@ -18545,12 +18925,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           delegatedTaskAwaitsWork(runs, child)
         )
           return true;
-        return yield* childAwaitsRestartContinuation(runs, run);
+        return (
+          (yield* childAwaitsRestartContinuation(runs, run)) ||
+          (yield* awaitsModelFallback(child.thread, run, taskId))
+        );
       }
       const progress = delegatedTaskProgress(child);
       if (progress.state !== "result_available") return true;
       if (progress.resultRun === undefined) return false;
-      return yield* childAwaitsRestartContinuation(child.runs, progress.resultRun);
+      return (
+        (yield* childAwaitsRestartContinuation(child.runs, progress.resultRun)) ||
+        (yield* awaitsModelFallback(child.thread, progress.resultRun, undefined))
+      );
     },
     (effect, childThreadId, _taskId?) =>
       effect.pipe(
@@ -18558,6 +18944,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
         ),
       ),
+  );
+
+  /** Whether the run is of a role task that had backup models, whether or not any are left. */
+  const runBelongsToTaskWithBackups = Effect.fn("Orchestrator.runBelongsToTaskWithBackups")(
+    function* (childThread: OrchestrationV2AppThread, runId: RunId) {
+      const parentThreadId = childThread.lineage.parentThreadId;
+      if (childThread.lineage.relationshipToParent !== "subagent" || parentThreadId === null)
+        return false;
+      const run = yield* projectionStore.getRun(childThread.id, runId);
+      const taskId =
+        run?.delegatedTaskId ??
+        (childThread.forkedFrom?.type === "node" ? childThread.forkedFrom.nodeId : undefined);
+      if (taskId === undefined) return false;
+      const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentIds: [taskId],
+      });
+      return subagents.some(
+        (task) =>
+          task.id === taskId &&
+          (task.fallbackModels !== undefined || task.modelAttempts !== undefined),
+      );
+    },
   );
 
   const recoverDelegatedTask = Effect.fn("Orchestrator.recoverDelegatedTask")(
@@ -18639,6 +19047,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               progressAfterTurn(child).state !== "result_available"
             : delegatedTaskTerminalStatus(runOutcome(followUpRun)) === null ||
               delegatedTaskAwaitsWork(delegatedTaskRuns(child, input.taskId), child);
+        // Between models the failed run looks settled, but the task is still to be cancelled.
+        const lastRun = followUpRun ?? progressAfterTurn(child).resultRun;
+        const betweenModels =
+          task !== undefined &&
+          lastRun !== undefined &&
+          (yield* modelFallbackHold(task, child.thread, lastRun).pipe(
+            mapDispatchError(command),
+          )) !== "none";
         yield* threadDispatch.withLock(
           command.threadId,
           Effect.gen(function* () {
@@ -18669,7 +19085,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const cancelledRun = followUpRun ?? activeRun ?? progressAfterTurn(child).resultRun;
             const now = yield* DateTime.now;
             const cancelledTask =
-              task !== undefined && unsettled && cancelledRun !== undefined
+              task !== undefined && (unsettled || betweenModels) && cancelledRun !== undefined
                 ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
@@ -18681,6 +19097,163 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
+  const readDelegatedTaskFallback = Effect.fn("Orchestrator.readDelegatedTaskFallback")(
+    function* (childThreadId: ThreadId, runId: RunId) {
+      const parentThreadId = yield* appOwnedSubagentParentThreadId(childThreadId);
+      if (parentThreadId === undefined) return;
+      const child = yield* readAllDelegatedChildControls(childThreadId);
+      const run = child.runs.find((candidate) => candidate.id === runId);
+      const taskId =
+        run?.delegatedTaskId ??
+        (child.thread.forkedFrom?.type === "node" ? child.thread.forkedFrom.nodeId : undefined);
+      if (run === undefined || taskId === undefined) return;
+      const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentIds: [taskId],
+      });
+      const task = subagents.find(
+        (candidate) => candidate.id === taskId && candidate.childThreadId === childThreadId,
+      );
+      if (task === undefined) return;
+      const { turnItems } = yield* projectionStore.getThreadRecords(childThreadId, ["turnItems"], {
+        turnItemTypes: ["error", ...PAUSED_RUN_ITEM_TYPES],
+        turnItemRunIds: [runId],
+      });
+      // One model at a time: nothing else of this child may be running or about to.
+      if (
+        child.runs.some(
+          (other) =>
+            other.id !== runId &&
+            (isActiveRun(other) || (other.status === "queued" && other.queueHeld !== true)),
+        )
+      )
+        return;
+      const paused = canSwitchModel(task) && pausedOnUsageLimit(run, turnItems);
+      if (!paused) {
+        const taskRuns = delegatedTaskRuns(child, task.id);
+        const latest =
+          taskRuns.length === 0
+            ? delegatedTaskProgress(child).resultRun
+            : delegatedTaskResultRun(taskRuns);
+        if (
+          latest?.id !== runId ||
+          delegatedTaskFallbackReason(task, child.thread, run, turnItems) === undefined ||
+          (yield* awaitsRestartContinuation(run))
+        )
+          return;
+      }
+      return { parentThreadId, task, childThread: child.thread, run, paused };
+    },
+    (effect, childThreadId, _runId) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+        ),
+      ),
+  );
+
+  const applyDelegatedTaskFallback: OrchestratorV2Shape["applyDelegatedTaskFallback"] = Effect.fn(
+    "Orchestrator.applyDelegatedTaskFallback",
+  )(function* ({ childThreadId, runId, decision }) {
+    const parentThreadId = yield* appOwnedSubagentParentThreadId(childThreadId).pipe(
+      Effect.mapError(
+        (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+      ),
+    );
+    if (parentThreadId === undefined) return;
+    yield* threadDispatch.withLock(
+      parentThreadId,
+      Effect.gen(function* () {
+        if (decision !== undefined) {
+          yield* threadDispatch.withLock(
+            childThreadId,
+            Effect.gen(function* () {
+              const source = yield* readDelegatedTaskFallback(childThreadId, runId);
+              if (source === undefined || source.paused) return;
+              yield* dispatchWithReceiptEffect({
+                type: "delegated_task.model-fallback",
+                commandId: CommandId.make(
+                  `command:delegated-task-fallback:${runId}${decision.next === undefined ? ":none" : ""}`,
+                ),
+                parentThreadId,
+                childThreadId,
+                taskId: source.task.id,
+                failedRunId: runId,
+                ...decision,
+              });
+            }),
+          );
+        }
+        yield* finalizeAppOwnedSubagent(childThreadId).pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+          ),
+        );
+      }),
+    );
+  });
+
+  const interruptForModelFallback: OrchestratorV2Shape["interruptForModelFallback"] = Effect.fn(
+    "Orchestrator.interruptForModelFallback",
+  )(function* (childThreadId, runId) {
+    yield* threadDispatch.withLock(
+      childThreadId,
+      Effect.gen(function* () {
+        const source = yield* readDelegatedTaskFallback(childThreadId, runId);
+        if (!source?.paused) return;
+        yield* dispatchWithReceiptEffect({
+          type: "run.interrupt",
+          commandId: CommandId.make(`command:delegated-task-fallback:pause:${runId}`),
+          threadId: childThreadId,
+          runId,
+          reason: MODEL_FALLBACK_INTERRUPT_REASON,
+        });
+      }),
+    );
+  });
+
+  // A paused run emits no run update, so its notice queues the switch.
+  const queuePausedRunFallback = Effect.fn("Orchestrator.queuePausedRunFallback")(function* (
+    childThreadId: ThreadId,
+    runId: RunId,
+  ) {
+    const source = yield* readDelegatedTaskFallback(childThreadId, runId);
+    if (!source?.paused) return;
+    yield* writeSystemEvents(
+      [],
+      [
+        {
+          id: `${delegatedTaskFallbackEffectId(runId)}:pause`,
+          commandId: CommandId.make(`command:delegated-task-fallback:pause:${runId}`),
+          threadId: childThreadId,
+          request: { type: "delegated-task.fallback", runId, pause: true },
+        },
+      ],
+    );
+  });
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "turn-item.updated" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "turn-item.updated" &&
+          stored.event.payload.type === "system_notice" &&
+          stored.event.payload.usageLimitPause === true,
+      ),
+      Stream.runForEach((stored) =>
+        stored.event.type !== "turn-item.updated" || stored.event.payload.runId === null
+          ? Effect.void
+          : threadReactions.run(
+              stored.event.threadId,
+              queuePausedRunFallback(stored.event.threadId, stored.event.payload.runId).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Failed to queue a switch from a paused run", { cause }),
+                ),
+              ),
+            ),
+      ),
+      Effect.forkScoped,
+    );
+
   const shellProjectionError = (cause: unknown) =>
     new OrchestratorProjectionError({ threadId: ThreadId.make("thread:shell"), cause });
 
@@ -18690,6 +19263,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recoverDelegatedTask,
     cancelDelegatedTask,
     delegatedTaskResultPending,
+    readDelegatedTaskFallback,
+    applyDelegatedTaskFallback,
+    interruptForModelFallback,
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {
         return awaitsRestartContinuation(run).pipe(Effect.orElseSucceed(() => false));
@@ -18719,8 +19295,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const command = { type: "thread.metadata.update", ...input } as const;
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
           const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          // A role task's backups take over from a limit; resuming it would start a second run.
+          const backedUp = yield* runBelongsToTaskWithBackups(
+            thread,
+            input.limitRecovery.runId,
+          ).pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+            ),
+          );
           yield* dispatchWithReceiptEffect(
-            stopped
+            stopped || backedUp
               ? {
                   ...command,
                   limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },

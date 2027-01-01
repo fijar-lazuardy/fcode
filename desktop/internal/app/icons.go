@@ -10,7 +10,7 @@ import (
 )
 
 // Interface icons are Lucide's (ISC license); the provider glyphs come from
-// apps/mobile/src/components/ProviderIcon.tsx.
+// apps/mobile/src/components/ProviderIcon.tsx, and Grok's from Lobe Icons (MIT).
 //
 //go:embed icons/*.svg
 var iconFiles embed.FS
@@ -95,6 +95,14 @@ var (
 	iconStarFilled     = mustIcon("star-filled")
 	iconClock          = mustIcon("clock")
 	iconFilter         = mustIcon("list-filter")
+	iconGrip           = mustIcon("grip-vertical")
+	iconEllipsis       = mustIcon("ellipsis")
+	iconPlus           = mustIcon("plus")
+	iconTrash          = mustIcon("trash-2")
+	iconArrowDown      = mustIcon("arrow-down")
+	iconArrowToTop     = mustIcon("arrow-up-to-line")
+	iconZapFilled      = mustIcon("zap-filled")
+	iconGrok           = mustIcon("grok")
 )
 
 // antigravityLogo is a bitmap: its soft color blend has no SVG.
@@ -141,6 +149,8 @@ func providerIcon(driver, name string, size float32) ui.Element {
 		return ui.Icon(iconClaude).Style(fontSize(size), s.TextColor(claudeOrange))
 	case "codex":
 		return ui.Icon(iconOpenAI).Style(fontSize(size))
+	case "grok":
+		return ui.Icon(iconGrok).Style(fontSize(size))
 	case "antigravity":
 		return ui.Image(antigravityLogo).Style(s.Width(scaled(size)), s.Height(scaled(size)))
 	}

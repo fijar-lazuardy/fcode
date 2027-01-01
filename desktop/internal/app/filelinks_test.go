@@ -70,7 +70,7 @@ func TestAFileLinkOpensTheFileInThePanel(t *testing.T) {
 		"bifast.go": code, "docs/bag.md": []byte("# BAG\n\n[beside](other.md)\n"), "docs/other.md": []byte("Beside it"), "/etc/hosts": []byte("127.0.0.1 here"),
 	})
 	h.clickLink("the code")
-	if !h.a.rightPanelOpen[h.a.gitPanelKey(h.a.env(h.a.envID))] || gp.viewIdx.Peek() != filesPane {
+	if !h.a.rightPanelOpen[h.a.gitPanelKey(h.a.env(h.a.envID))] || gp.view != panelFiles {
 		t.Fatal("the panel does not show the files")
 	}
 	if gp.fileView.Path != "bifast.go" || gp.fileEditor.CursorPos().Line != 200 || gp.fileEditor.SelectedText() != "the spot" {

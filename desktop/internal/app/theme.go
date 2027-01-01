@@ -535,6 +535,8 @@ func lokalTheme(base *ui.Theme, p colorPalette) *ui.Theme {
 	t.SurfacePressed = s.surfacePressed
 	t.Border = s.border
 	t.Text = s.text
+	// Menus highlight as rows hover, not in the accent.
+	t.MenuHighlight, t.MenuHighlightText = s.surfaceHover, s.text
 	t.TextMuted = s.textMuted
 	t.Danger = s.danger
 	t.Warning = s.warning
@@ -657,16 +659,72 @@ func iconButton[V ui.StringValue](icon *ui.SVG, label V) ui.Element {
 
 // toggleIconButton is a quiet icon button that stays lit while active.
 func toggleIconButton[V ui.StringValue](icon *ui.SVG, label V, active func() bool) ui.Element {
+	return barButton(icon, label, nil, active)
+}
+
+// barButton is a button of the top bar and the right panel: an icon, with text
+// beside it unless text is nil. It is grey while hovered, darker while open.
+func barButton[V ui.StringValue](icon *ui.SVG, label V, text func() string, open func() bool) ui.Element {
+	ink := func() style.Color {
+		if open() {
+			return style.Palette.Text
+		}
+		return style.Palette.TextMuted
+	}
+	size := style.Of(style.Width(scaled(28)), style.NoShrink(true))
+	if text != nil {
+		size = style.Of(style.Padding(0, 8), style.Gap(6))
+	}
 	return ui.ButtonBase().Label(label).Tooltip(label).
-		Style(style.Padding(6), style.Radius(8), lit(active, style.Palette.SurfacePressed, style.Palette.SurfacePressed)).
+		Style(size, style.Height(scaled(28)), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
+			lit(open, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Icon(icon).Style(fontSize(16), style.TextColor(func() style.Color {
-				if active() {
-					return style.Palette.Text
-				}
-				return style.Palette.TextMuted
-			}))
+			ui.Icon(icon).Style(fontSize(16), style.TextColor(ink))
+			if text != nil {
+				ui.Text(text).Style(fontSize(12), style.SingleLine(true), style.TextColor(ink))
+			}
 		})
+}
+
+// menuLook styles a menu the window draws. Call it first in the menu's build:
+// its styles are constants, read as it opens. The highlighted row's colors are
+// the theme's, as a row's style lies under them.
+func menuLook(m *ui.Menu) {
+	k := textScale.Peek()
+	m.Style(style.Width(220*k), style.Radius(12), style.Background(ui.Untrack(pal.card)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Padding(6))
+	m.ItemStyle(style.Height(32*k), style.Radius(8), style.Padding(0, 8), style.FontSize(13*k))
+	m.SeparatorStyle(style.Background(style.Palette.Border))
+}
+
+// menuAt places a menu 6 from its button; open tells whether it shows.
+func menuAt(align style.Alignment, open *ui.Signal[bool]) ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: align, Offset: 6}, Open: open}
+}
+
+// filterDropdown is a filter showing the option chosen, which opens a menu of
+// the others. label names it to a screen reader.
+func filterDropdown(label string, options func() []string, chosen func() int, choose func(int)) ui.Element {
+	open := ui.NewSignal(false)
+	shown := func() string {
+		if all, i := options(), chosen(); i >= 0 && i < len(all) {
+			return all[i]
+		}
+		return ""
+	}
+	return ui.ButtonBase().Label(func() string { return label + ": " + shown() }).Tooltip(label).
+		Style(style.Height(scaled(28)), style.Padding(0, 8), style.Gap(6), style.Radius(8), style.Align(style.Center),
+			lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+		Children(func() {
+			ui.Text(shown).Style(fontSize(13), style.LineHeight(18.0/13), style.SingleLine(true))
+			ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+		}).
+		PopoverMenuButton(func(m *ui.Menu) {
+			menuLook(m)
+			at := chosen()
+			for i, option := range options() {
+				m.Item(option).Checked(i == at).OnClick(func() { choose(i) })
+			}
+		}, menuAt(style.Start, open))
 }
 
 // roundButton is the composer's send or stop button, filled with fill while it

@@ -18,7 +18,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		h.b.reply["pullRequests.detail"] = func(map[string]any) (any, error) { return json.RawMessage(prWritableDetail), nil }
 		e := h.a.env(h.a.envID)
 		pp := h.a.getPRPanel(e, "p1")
-		pp.open.Set(true)
+		h.showPanel(panelPRs)
 		h.a.loadPRDetail(e, "p1", prListEntry{ProjectID: "p1", Repository: "acme/app", Number: 42})
 		h.settle()
 		return pp
@@ -30,7 +30,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		}
 		e := h.a.env(h.a.envID)
 		ip := h.a.getIssuePanel(e, "p1")
-		ip.open.Set(true)
+		h.showPanel(panelIssues)
 		h.a.loadIssueDetail(e, "p1", issueListEntry{ProjectID: "p1", Tracker: "jira", Scope: "ENG", Key: "ENG-7"})
 		h.settle()
 		return ip
@@ -65,10 +65,10 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 		}, []string{"Edit", "Linus", "Apply"}},
 		{"new issue scope", func(h *harness) func() bool {
 			ip := h.a.getIssuePanel(h.a.env(h.a.envID), "p1")
+			h.showPanel(panelIssues)
 			ip.scopes = []issueScopeRef{{Tracker: "jira", Scope: "ENG"}, {Tracker: "jira", Scope: "OPS"}}
 			ip.entries = []issueListEntry{}
 			ip.composing, ip.createScope = true, "ENG"
-			ip.open.Set(true)
 			h.settle()
 			return func() bool { return ip.scopePickOpen.Peek() }
 		}, []string{"ENG", "OPS"}},

@@ -56,7 +56,7 @@ func TestIssueBrowserListsAndOpensDetail(t *testing.T) {
 	h.settle()
 
 	ip := h.a.getIssuePanel(e, "p1")
-	if !ip.open.Peek() {
+	if !h.panelOn(panelIssues) {
 		t.Fatal("issue popover did not open")
 	}
 	if got := h.b.last("issues.list"); got == nil || got["state"] != "open" || got["projectId"] != "p1" || got["involvement"] != "all" {
@@ -90,7 +90,7 @@ func TestIssueBrowserListsAndOpensDetail(t *testing.T) {
 	}
 	h.snapshot("issue-detail")
 
-	h.click("Back")
+	h.click("Back to list")
 	h.settle()
 	if ip.selected != nil {
 		t.Fatal("Back did not return to the list")
@@ -413,10 +413,16 @@ func TestIssueListFollowsLatestFilter(t *testing.T) {
 					}
 					return answer(p)
 				}
-				for _, l := range append([]string{"Issues"}, tc.clicks...) {
-					if err := h.tt.Click(l); err != nil { // not h.click, which delivers the replies
-						t.Fatalf("click %q: %v; texts %q", l, err, h.tt.Texts())
+				if err := h.tt.Click("Issues"); err != nil { // not h.click, which delivers the replies
+					t.Fatalf("%v; texts %q", err, h.tt.Texts())
+				}
+				h.tt.Frame()
+				for _, l := range tc.clicks {
+					name := "Involvement"
+					if l == "Open" || l == "Closed" {
+						name = "State"
 					}
+					h.pick(name, l)
 				}
 				if lateFirst {
 					slices.Reverse(h.w.pending)
@@ -479,7 +485,7 @@ func TestIssueRefreshKeepsWhatTheUserIsDoing(t *testing.T) {
 	}
 	e := h.a.env(h.a.envID)
 	ip := h.a.getIssuePanel(e, "p1")
-	ip.open.Set(true)
+	h.showPanel(panelIssues)
 	h.a.loadIssueDetail(e, "p1", issueListEntry{ProjectID: "p1", Tracker: "jira", Scope: "ENG", Key: "ENG-7"})
 	h.settle()
 
@@ -509,8 +515,7 @@ func TestFailedIssueRefreshKeepsTheIssue(t *testing.T) {
 	h, fails := openThread(t, threadSnap{}), new(bool)
 	repliesByIdentity(h, fails)
 	e := h.a.env(h.a.envID)
-	ip := h.a.getIssuePanel(e, "p1")
-	ip.open.Set(true)
+	h.showPanel(panelIssues)
 	h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
 	h.settle()
 
@@ -540,7 +545,7 @@ func TestIssueStateWithoutNameOrCategory(t *testing.T) {
 		return map[string]any{"key": "ENG-1", "title": "x", "state": map[string]any{}}, nil
 	}
 	e := h.a.env(h.a.envID)
-	h.a.getIssuePanel(e, "p1").open.Set(true)
+	h.showPanel(panelIssues)
 	h.a.loadIssueDetail(e, "p1", issueEntry("ENG", 1))
 	h.settle()
 	if !h.tt.HasText("Unknown") {

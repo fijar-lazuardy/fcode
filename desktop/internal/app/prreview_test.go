@@ -134,7 +134,7 @@ func TestPullRequestChangesTabAndDiffPagination(t *testing.T) {
 		return http.StatusOK, string(b)
 	})
 
-	h.click("Changes")
+	h.filter("Show", "Changes")
 	if len(calls) != 1 || paths[0] != "/api/pull-requests/diff" || auths[0] != "Bearer "+h.a.env(h.a.envID).cred.AccessToken {
 		t.Fatalf("diff request mismatch: paths=%v auths=%v calls=%v", paths, auths, calls)
 	}
@@ -179,7 +179,7 @@ func TestPullRequestLineCommentsAndSubmitReview(t *testing.T) {
 	})
 	h.b.reply["pullRequests.submitReview"] = func(map[string]any) (any, error) { return json.RawMessage(`{}`), nil }
 
-	h.click("Changes")
+	h.filter("Show", "Changes")
 	h.click("ui/theme.go")
 	f := pp.diff.files[0]
 
@@ -266,7 +266,7 @@ func TestPullRequestLineCommentDraftRemoveButton(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"patch": prReviewPatchPage1, "truncated": false, "nextCursor": nil})
 		return http.StatusOK, string(b)
 	})
-	h.click("Changes")
+	h.filter("Show", "Changes")
 	h.click("ui/theme.go")
 	f := pp.diff.files[0]
 	h.a.commentOnLine(pp, f, f.new[2], "right")
@@ -468,12 +468,12 @@ func TestPullRequestFixInThread(t *testing.T) {
 			t.Fatalf("current draft missing %q: %q", want, curDraft)
 		}
 	}
-	if pp.open.Peek() {
-		t.Fatal("PR popover should close after drafting fix")
+	if !h.panelOn(panelPRs) {
+		t.Fatal("the panel beside the chat should stay after drafting a fix")
 	}
 
 	// Re-drafting the same check does not duplicate the quoted block.
-	pp.open.Set(true)
+	h.showPanel(panelPRs)
 	h.settle()
 	h.click("Fix build")
 	h.click("In this thread")
@@ -482,7 +482,7 @@ func TestPullRequestFixInThread(t *testing.T) {
 	}
 
 	// Fix all open threads in a new thread excludes resolved threads.
-	pp.open.Set(true)
+	h.showPanel(panelPRs)
 	h.settle()
 	h.click("Fix all open threads")
 	h.click("In a new thread")
@@ -507,7 +507,7 @@ func TestPullRequestFixInThread(t *testing.T) {
 		Lineage: state.Lineage{RelationshipToParent: "subagent"},
 	}}, 2)
 	h.a.page, h.a.threadID = pageThread, "t-ro"
-	pp.open.Set(true)
+	h.showPanel(panelPRs)
 	h.settle()
 	h.a.draftPRFix(e, pp, "p1", []string{"Fix something"}, false)
 	if h.a.toast != readOnlyText {
@@ -521,13 +521,13 @@ func TestPullRequestErrorStatesAndLostReplyRecovery(t *testing.T) {
 	})
 
 	// Diff HTTP error shows the server detail.
-	h.click("Changes")
+	h.filter("Show", "Changes")
 	if !h.tt.HasText("The changes could not be loaded: Host timed out") {
 		t.Fatalf("missing diff error; texts %q", h.tt.Texts())
 	}
 
 	// Picker load error shows in popover.
-	h.click("Overview")
+	h.filter("Show", "Overview")
 	h.b.reply["pullRequests.labelCandidates"] = func(map[string]any) (any, error) {
 		return nil, errors.New("rate limited")
 	}
@@ -586,9 +586,10 @@ func TestPullRequestNarrowLayout(t *testing.T) {
 		return http.StatusOK, string(b)
 	})
 	h.resize(480, 360)
-	h.click("Changes")
+	h.filter("Show", "Changes")
 	h.click("ui/theme.go")
 	if pp.diff.file != "ui/theme.go" || !h.tt.HasText("Prefer a named constant here.") {
+		h.snapshot("pr-narrow")
 		t.Fatalf("narrow diff failed; file=%q texts %q", pp.diff.file, h.tt.Texts())
 	}
 	h.snapshot("pr-narrow")

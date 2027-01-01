@@ -302,10 +302,8 @@ func (a *App) jumpToComment(e *Env, c state.ReviewComment) {
 		return
 	}
 	a.closeCommentBoxBut(c.ContextID)
-	gp.view = 0
-	gp.viewIdx.Set(0)
+	gp.setView(panelChanges)
 	gp.source = source
-	gp.sourceIdx.Set(slices.Index(changesSources, source))
 	gp.selectedFile = c.FilePath
 	gp.jump = c.ContextID
 	a.rightPanelOpen[a.gitPanelKey(e)] = true
@@ -343,7 +341,7 @@ func (a *App) draftComments(e *Env, key string) {
 										ui.Text(place).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 									}).OnClick(a.do(func() { a.jumpToComment(e, c.ReviewComment) }))
 								ui.Show(stale, func() {
-									ui.Text("diff changed since").Style(fontSize(11), s.TextColor(s.Palette.Warning), s.NoWrap(true))
+									ui.Text("diff changed since").Style(fontSize(12), s.TextColor(s.Palette.Warning), s.NoWrap(true))
 								})
 							})
 							if c.PullRequest() {
@@ -382,7 +380,7 @@ func sentComments(comments func() []state.ReviewComment) {
 		isPR := func() bool { return c().PullRequest() }
 		ui.Column().Style(s.Gap(4), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconMessageCircle).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconMessageCircle).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string {
 					if isPR() {
 						return firstNonEmpty(c().RangeLabel, c().FilePath) + " · " + c().SectionTitle
@@ -392,7 +390,7 @@ func sentComments(comments func() []state.ReviewComment) {
 			})
 			ui.Show(func() bool { return !isPR() && c().Diff != "" }, func() {
 				ui.Text(func() string { return excerptBody(c().Diff) }).Selectable().
-					Style(breakLong(func() string { return excerptBody(c().Diff) }), s.Font("monospace"), fontSize(11), s.MaxLines(6))
+					Style(breakLong(func() string { return excerptBody(c().Diff) }), s.Font("monospace"), fontSize(12), s.MaxLines(6))
 			})
 			ui.Show(func() bool { return !isPR() && c().Text != "" }, func() {
 				ui.Text(func() string { return c().Text }).Selectable().Style(breakLong(func() string { return c().Text }))
@@ -472,9 +470,9 @@ func (a *App) diffNotes(e *Env, gp *gitPanel, fd *parsedFileDiff, st *editor.Dif
 				}
 				if !open {
 					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8)).Children(func() {
-						ui.Icon(iconMessageCircle).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+						ui.Icon(iconMessageCircle).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 						ui.Text(func() string { return "Comment: " + firstLine(c.text.Get(), "not written yet") }).
-							Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+							Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
 					})
 					return
 				}
@@ -527,7 +525,7 @@ func (a *App) commentBoxView(c diffComment) {
 			}).
 			Label("Comment on " + commentPlace(c.ReviewComment)).AutoFocus()
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Goes with your next message").Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
+			ui.Text("Goes with your next message").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
 			ui.Button("Remove").Style(fontSize(12), s.Padding(3, 10)).
 				OnClick(a.do(func() {
 					a.commentBox = ""

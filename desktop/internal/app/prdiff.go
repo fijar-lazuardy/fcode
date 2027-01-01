@@ -258,6 +258,11 @@ func (a *App) showInPRDiff(e *Env, projectID string, t *prThread) {
 // comments written there go with.
 func (a *App) prChanges(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	df := &pp.diff
+	column := ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(0, 16, 12, 16), style.Gap(8))
+	column.Children(func() { a.prChangesBody(e, pp, projectID, d, df) })
+}
+
+func (a *App) prChangesBody(e *Env, pp *prPanel, projectID string, d func() *prDetail, df *prDiff) {
 	ui.DynamicOn(live(a, func() string {
 		switch {
 		case pp.reviewOpen && len(d().offeredVerdicts()) > 0:
@@ -269,12 +274,12 @@ func (a *App) prChanges(e *Env, pp *prPanel, projectID string, d func() *prDetai
 	}), func(part string) {
 		switch part {
 		case "review":
-			ui.ScrollView().Style(style.MaxHeight(roomFor(440))).Children(func() {
+			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Padding(0, 2)).Children(func() { a.prReviewComposer(e, pp, projectID, d) })
 			})
 			return
 		case "file":
-			a.prFileView(e, pp, projectID, d)
+			scrollWhenShort(260, func() { a.prFileView(e, pp, projectID, d) })
 		default:
 			a.prFileList(e, pp, projectID)
 		}
@@ -289,9 +294,18 @@ func (a *App) prChanges(e *Env, pp *prPanel, projectID string, d func() *prDetai
 	})
 }
 
-// prDiffProblem shows that the diff loads, or why it did not.
+// scrollWhenShort fills the room there is, and scrolls in a panel too short for
+// a diff to be read.
+func scrollWhenShort(least float32, children func()) {
+	view := ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
+	size := view.Size()
+	view.Children(func() {
+		ui.Column().Style(style.Height(func() float32 { return max(size.Get().Height, least) }), style.Gap(8)).Children(children)
+	})
+}
+
+// prDiffProblem says why the diff did not load; the refresh turns as it does.
 func (a *App) prDiffProblem(pp *prPanel) {
-	ui.Show(live(a, func() bool { return pp.diff.loading }), func() { ui.Spinner() })
 	failure := live(a, func() string { return pp.diff.err })
 	ui.Show(func() bool { return failure() != "" }, func() {
 		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger))
@@ -328,23 +342,23 @@ func (a *App) prFileList(e *Env, pp *prPanel, projectID string) {
 	ui.Show(live(a, func() bool { return df.loaded && len(df.files) == 0 && !df.loading }), func() { prNote("No changes to show.") })
 	ui.List(rows, func(f prFileRow) string { return f.path }, func(f prFileRow, _ ui.ListRow) {
 		ui.ButtonBase().Label(f.path).
-			Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+			Style(style.Height(scaled(32)), style.PaddingX(8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
 			Children(func() {
 				prChangeMark(f.change)
-				ui.Text(f.path).Style(fontSize(12), style.Grow(1), style.SingleLine(true))
+				ui.Text(f.path).Style(fontSize(13), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 				if f.comments > 0 {
-					ui.Icon(iconMessageCircle).Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Icon(iconMessageCircle).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 					prNote(fmt.Sprint(f.comments))
 				}
 				if f.adds > 0 {
-					ui.Textf("+%d", f.adds).Style(fontSize(10), style.TextColor(style.Palette.Success))
+					ui.Textf("+%d", f.adds).Style(fontSize(12), style.Font("monospace"), style.TextColor(style.Palette.Success))
 				}
 				if f.dels > 0 {
-					ui.Textf("-%d", f.dels).Style(fontSize(10), style.TextColor(style.Palette.Danger))
+					ui.Textf("-%d", f.dels).Style(fontSize(12), style.Font("monospace"), style.TextColor(style.Palette.Danger))
 				}
 			}).
 			OnClick(a.do(func() { df.file, df.thread = f.path, "" }))
-	}).Style(style.MaxHeight(roomFor(400)))
+	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0))
 	left := live(a, func() string { return strings.Join(df.omitted, ", ") })
 	ui.Show(func() bool { return left() != "" }, func() {
 		prNote(func() string { return "Too large to show here: " + left() })
@@ -358,7 +372,7 @@ func (a *App) prFileList(e *Env, pp *prPanel, projectID string) {
 }
 
 func prChangeMark(change string) {
-	ui.Text(changeLabel(change)).Style(fontSize(10), style.FontWeight(600), style.TextColor(func() style.Color {
+	ui.Text(changeLabel(change)).Style(fontSize(12), style.FontWeight(600), style.TextColor(func() style.Color {
 		return changeColor(ui.Current().Theme(), change)
 	}))
 }
@@ -368,7 +382,7 @@ func (a *App) prFileView(e *Env, pp *prPanel, projectID string, d func() *prDeta
 	back := a.do(func() { df.file, df.thread = "", "" })
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		backButton("Back to files").OnClick(back)
-		ui.Text(live(a, func() string { return df.file })).Selectable().Style(fontSize(12), style.Grow(1), style.SingleLine(true))
+		ui.Text(live(a, func() string { return df.file })).Selectable().Style(fontSize(12), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 	})
 	a.prDiffProblem(pp)
 	ui.DynamicOn(live(a, func() *prFile {
@@ -495,8 +509,9 @@ func (a *App) prFileDiff(e *Env, pp *prPanel, projectID string, d func() *prDeta
 			comment(r)
 		}
 	}
-	editor.DiffView(st).Style(style.Height(roomFor(400)), style.Width(style.Fill), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip))
+	editor.DiffView(st).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Width(style.Fill), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip))
 	followCodeFont(&st.Font, st.Refresh)
+	followCodeColors(&st.Theme, st.Refresh)
 	if t := pp.thread(pp.diff.thread); t != nil {
 		if side, i, ok := f.at(t.Line, t.Side); ok {
 			ui.Current().After(0, func() { st.SetScrollY(max(st.LineTop(side, i)-40, 0)) })
@@ -529,12 +544,12 @@ func (a *App) prLineDraft(pp *prPanel, l *lineDraft, named bool) {
 			if named {
 				text = linePlace(l.path, l.number(), l.side)
 			}
-			ui.Text(text).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
+			ui.Text(text).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 			iconButton(iconX, "Remove this comment").Disabled(live(a, func() bool { return pp.writing })).
 				OnClick(a.do(func() { pp.draft.drop(l.id) }))
 		})
 		if named && !blank(l.line.text) {
-			ui.Text(strings.TrimSpace(l.line.text)).Style(style.Font("monospace"), fontSize(11), style.SingleLine(true))
+			ui.Text(strings.TrimSpace(l.line.text)).Style(style.Font("monospace"), fontSize(12), style.SingleLine(true))
 		}
 		area := ui.TextAreaBase(l.text).Placeholder("Comment on this line…").Lines(2, 8).Label("Comment on line " + fmt.Sprint(l.number())).
 			Disabled(live(a, func() bool { return pp.writing }))

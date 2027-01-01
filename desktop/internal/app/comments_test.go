@@ -520,9 +520,11 @@ func TestTypingAChipsCommentEnablesSend(t *testing.T) {
 func TestAnEmptyCommentGoesWithItsBox(t *testing.T) {
 	for name, leave := range map[string]func(h *harness){
 		"back to the files": func(h *harness) { h.click("Back to files") },
-		"another source":    func(h *harness) { h.a.getGitPanel(h.a.envs[0]).sourceIdx.Set(1) },
-		"the panel closed":  func(h *harness) { h.a.toggleChangesPanelShortcut() },
-		"another page":      func(h *harness) { h.a.openSettings() },
+		"another source": func(h *harness) {
+			h.a.do(func() { h.a.chooseSource(h.a.envs[0], h.a.getGitPanel(h.a.envs[0]), "/home/u/app", 1) })()
+		},
+		"the panel closed": func(h *harness) { h.a.toggleChangesPanelShortcut() },
+		"another page":     func(h *harness) { h.a.openSettings() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := commentThread(t)

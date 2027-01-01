@@ -19,6 +19,7 @@ import {
   RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
+  type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -199,6 +200,8 @@ const delegate = (input: {
     | "test"
     | "general";
   readonly access?: "read-only";
+  readonly fallbackModels?: ReadonlyArray<typeof modelSelection>;
+  readonly modelAttempts?: OrchestrationV2Subagent["modelAttempts"];
 }) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -212,6 +215,8 @@ const delegate = (input: {
       ...(input.role === undefined ? {} : { role: input.role }),
       ...(input.access === undefined ? {} : { access: input.access }),
       modelSelection,
+      ...(input.fallbackModels === undefined ? {} : { fallbackModels: input.fallbackModels }),
+      ...(input.modelAttempts === undefined ? {} : { modelAttempts: input.modelAttempts }),
       runtimeMode: "full-access",
       interactionMode: "default",
       completionWake: "always",
@@ -501,11 +506,22 @@ it.layer(
         role: "research",
         access: "read-only",
         task: "Find the entry point",
+        fallbackModels: [modelSelection],
+        modelAttempts: [
+          {
+            providerInstanceId: modelSelection.instanceId,
+            model: "first",
+            outcome: "skipped",
+            reason: "Usage limit reached.",
+          },
+        ],
       });
       const projection = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(projection.subagents.length, 1);
       const subagent = projection.subagents[0]!;
       assert.equal(subagent.role, "research");
+      assert.deepEqual(subagent.fallbackModels, [modelSelection]);
+      assert.equal(subagent.modelAttempts?.[0]?.model, "first");
       assert.equal(subagent.briefRevisionId, projection.thread.teamBrief?.revisionId);
       assert.include(subagent.prompt, "Goal: Ship X");
       assert.include(subagent.prompt, "- Tests pass");

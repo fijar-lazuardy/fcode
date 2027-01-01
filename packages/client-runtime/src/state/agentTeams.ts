@@ -38,6 +38,11 @@ export function supportsAgentTeams(config: ServerConfig | null | undefined): boo
   return config?.environment.capabilities.agentTeams === true;
 }
 
+/** False for a server that would not use a role's backup models. */
+export function supportsAgentTeamFallbacks(config: ServerConfig | null | undefined): boolean {
+  return config?.environment.capabilities.agentTeamFallbacks === true;
+}
+
 export function agentTeamById(
   teams: AgentTeams,
   id: AgentTeamId | null | undefined,
@@ -151,21 +156,28 @@ export function enforcesReadOnly(driver: ProviderDriverKind): boolean {
   return READ_ONLY_DRIVERS.has(driver);
 }
 
-/** The lead and who it works with, each model once. */
+/** The lead and who it works with, each model once, then how many backups they have. */
 export function teamSummary(
   team: AgentTeam,
   modelName: (selection: ModelSelection) => string,
   resolve: MFunctionType = mFallback,
 ): string {
   const others = new Set<string>();
+  let backups = 0;
   for (const role of AGENT_TEAM_ROLES) {
     const member = team.roles[role];
-    if (member !== undefined) others.add(modelName(member.modelSelection));
+    if (member === undefined) continue;
+    others.add(modelName(member.modelSelection));
+    backups += member.fallbacks?.length ?? 0;
   }
   const lead = modelName(team.lead);
-  return others.size === 0
-    ? resolve(msg("{lead} leads, with no one to hand work to"), { lead })
-    : resolve(msg("{lead} leads {others}"), { lead, others: [...others].join(", ") });
+  const summary =
+    others.size === 0
+      ? resolve(msg("{lead} leads, with no one to hand work to"), { lead })
+      : resolve(msg("{lead} leads {others}"), { lead, others: [...others].join(", ") });
+  return backups === 0
+    ? summary
+    : `${summary} · ${resolve(msg("{count, plural, one {{count} backup} other {{count} backups}}"), { count: backups })}`;
 }
 
 // Editing. A team is replaced whole, so every change spreads the stored one, unknown fields too.
@@ -241,17 +253,109 @@ function withMember(
   return { ...team, roles: member === undefined ? others : { ...others, [role]: member } };
 }
 
-/** Null takes the model away. A changed model keeps the role's instructions. */
+/** As the server counts them, without the first choice. */
+export const MAX_TEAM_BACKUPS = 8;
+
+const isSameModel = (left: ModelSelection, right: ModelSelection): boolean =>
+  left.instanceId === right.instanceId && left.model === right.model;
+
+/** A role's models in the order they are tried: the first choice, then the backups. */
+export function teamRoleModels(
+  team: AgentTeam,
+  role: AgentTeamRole,
+): ReadonlyArray<ModelSelection> {
+  const member = team.roles[role];
+  return member === undefined ? [] : [member.modelSelection, ...(member.fallbacks ?? [])];
+}
+
+// The server keeps stored backups when `fallbacks` is left out, so an emptied list is sent as [].
+function withRoleModels(
+  team: AgentTeam,
+  role: AgentTeamRole,
+  models: ReadonlyArray<ModelSelection>,
+): AgentTeam {
+  const [modelSelection, ...fallbacks] = models;
+  if (modelSelection === undefined) return withMember(team, role, undefined);
+  const member = team.roles[role];
+  return withMember(team, role, {
+    ...member,
+    modelSelection,
+    ...(fallbacks.length > 0 || member?.fallbacks !== undefined ? { fallbacks } : {}),
+  });
+}
+
+/** Changes the model at a place in the order; the same model elsewhere in it goes. */
+export function setTeamRoleModelAt(
+  team: AgentTeam,
+  role: AgentTeamRole,
+  index: number,
+  selection: ModelSelection,
+): AgentTeam {
+  const models = teamRoleModels(team, role);
+  if (index < 0 || index >= models.length) return team;
+  return withRoleModels(
+    team,
+    role,
+    models.flatMap((model, at) =>
+      at === index ? [selection] : isSameModel(model, selection) ? [] : [model],
+    ),
+  );
+}
+
+/** Sets the first choice; null takes the role's models away. Instructions stay with a change. */
 export function setTeamRoleModel(
   team: AgentTeam,
   role: AgentTeamRole,
   modelSelection: ModelSelection | null,
 ): AgentTeam {
-  return withMember(
+  if (modelSelection === null) return withMember(team, role, undefined);
+  return team.roles[role] === undefined
+    ? withRoleModels(team, role, [modelSelection])
+    : setTeamRoleModelAt(team, role, 0, modelSelection);
+}
+
+/** Adds a model to try last, unless the role has none yet, has it already or is full. */
+export function addTeamRoleBackup(
+  team: AgentTeam,
+  role: AgentTeamRole,
+  selection: ModelSelection,
+): AgentTeam {
+  const models = teamRoleModels(team, role);
+  return models.length === 0 ||
+    models.length > MAX_TEAM_BACKUPS ||
+    models.some((model) => isSameModel(model, selection))
+    ? team
+    : withRoleModels(team, role, [...models, selection]);
+}
+
+/** Removing the first choice promotes the next; removing the only model empties the role. */
+export function removeTeamRoleModel(
+  team: AgentTeam,
+  role: AgentTeamRole,
+  index: number,
+): AgentTeam {
+  const models = teamRoleModels(team, role);
+  if (index < 0 || index >= models.length) return team;
+  return withRoleModels(
     team,
     role,
-    modelSelection === null ? undefined : { ...team.roles[role], modelSelection },
+    models.filter((_, at) => at !== index),
   );
+}
+
+/** Moves a model in the order; whichever ends up first is the first choice. */
+export function moveTeamRoleModel(
+  team: AgentTeam,
+  role: AgentTeamRole,
+  from: number,
+  to: number,
+): AgentTeam {
+  const models = teamRoleModels(team, role);
+  const moved = models[from];
+  if (moved === undefined || from === to || to < 0 || to >= models.length) return team;
+  const next = models.filter((_, at) => at !== from);
+  next.splice(to, 0, moved);
+  return withRoleModels(team, role, next);
 }
 
 /** Empty text removes them. A role without a model has none. */

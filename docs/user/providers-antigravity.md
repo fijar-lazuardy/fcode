@@ -152,7 +152,7 @@ Limits are off by default. To read them, Lokal uses your Google sign-in outside
 Google's own app, which may break Google's terms and could get your Antigravity
 access suspended.
 
-To opt in, turn on **Show usage limits** for the instance in **Settings → Providers**. **Usage → Limits** then shows the remaining Gemini and shared
+To opt in, turn on **Show usage limits** for the instance in **Settings → Providers**. **Usage → Limits** then shows the Gemini and shared
 Claude/GPT allowances for Google sign-ins. Each group has separate five-hour and
 weekly limits and reset times. Limits refresh with provider status and include usage
 outside Lokal. Turn the switch off to stop reading limits and remove them.
