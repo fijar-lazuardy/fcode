@@ -85,7 +85,7 @@ func TestLimitBanner(t *testing.T) {
 	h.hides("weekly limit")
 	low := claudeIs(limits(`{"id":"seven_day","kind":"weekly","label":"Weekly","usedPercent":92,"resetsAt":"2999-01-01T00:00:00Z"}`))
 	h.config(low)
-	h.shows("Claude has 8% of its weekly limit left", "Resets ", "Change model")
+	h.shows("Claude has used 92% of its weekly limit", "Resets ", "Change model")
 	h.snapshot("limit-banner")
 	h.click("Dismiss")
 	h.hides("weekly limit")

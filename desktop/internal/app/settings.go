@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/syntax"
 
 	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
@@ -25,6 +26,8 @@ type prefs struct {
 	Version int    `json:"version"`
 	Theme   string `json:"theme"`
 	Palette string `json:"palette,omitempty"`
+	// CodePalette is the id of the palette of colorPalettes that colors code.
+	CodePalette string `json:"codePalette,omitempty"`
 
 	// Muted lists the events that do not notify, rather than those that do,
 	// so that a file without it keeps them all on.
@@ -64,6 +67,7 @@ func loadPrefs(path string) prefs {
 		p.Theme = "system"
 	}
 	p.Palette = normalizePaletteID(p.Palette)
+	p.CodePalette = normalizePaletteID(p.CodePalette)
 	if !slices.Contains(clocks, p.Clock) {
 		p.Clock = ""
 	}
@@ -175,6 +179,13 @@ func (a *App) setPalette(id string) {
 	activePalette.Set(id)
 	a.rethemeDiagrams(paletteByID(id))
 	a.savePrefs("The color palette")
+}
+
+func (a *App) setCodePalette(id string) {
+	id = normalizePaletteID(id)
+	a.prefs.CodePalette = id
+	activeCodePalette.Set(id)
+	a.savePrefs("The code colors")
 }
 
 // savePrefs writes the settings after what was changed. It does so on the main
@@ -304,7 +315,22 @@ func (a *App) appearanceSettings() {
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					for _, p := range colorPalettes {
-						a.paletteOption(p)
+						a.paletteOption(p, p.label, func() bool { return a.prefs.Palette == p.id },
+							func() { paletteSwatch(p) }, func() { a.setPalette(p.id) })
+					}
+				})
+			})
+		})
+		divided(func() {
+			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					ui.Text("Code colors")
+					ui.Text("Syntax colors in replies, drafts, files and diffs.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+					for _, p := range colorPalettes {
+						a.paletteOption(p, "Code colors: "+p.label, func() bool { return a.prefs.CodePalette == p.id },
+							func() { codeSwatch(p) }, func() { a.setCodePalette(p.id) })
 					}
 				})
 			})
@@ -313,9 +339,11 @@ func (a *App) appearanceSettings() {
 	a.displaySettings()
 }
 
-func (a *App) paletteOption(p colorPalette) {
-	selected := live(a, func() bool { return a.prefs.Palette == p.id })
-	ui.ButtonBase().Label(p.label).AccessSelected(selected).
+// paletteOption is a choice of one of colorPalettes: label names it to a screen
+// reader, which hears no difference in the words shown.
+func (a *App) paletteOption(p colorPalette, label string, chosen func() bool, swatch, choose func()) {
+	selected := live(a, chosen)
+	ui.ButtonBase().Label(label).AccessSelected(selected).
 		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.BorderWidth(1),
 			style.Dynamic(func() style.Attr {
 				if selected() {
@@ -324,7 +352,7 @@ func (a *App) paletteOption(p colorPalette) {
 				return style.Of(style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover)))
 			})).
 		Children(func() {
-			paletteSwatch(p)
+			swatch()
 			ui.Text(p.label).Style(fontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
 				if selected() {
 					return style.FontWeight(600)
@@ -335,7 +363,7 @@ func (a *App) paletteOption(p colorPalette) {
 				ui.Icon(iconCheck).Style(fontSize(13), style.TextColor(style.Palette.Accent))
 			})
 		}).
-		OnClick(a.do(func() { a.setPalette(p.id) }))
+		OnClick(a.do(choose))
 }
 
 // paletteSwatch previews a palette's sidebar, canvas, border, text and accent
@@ -357,6 +385,30 @@ func paletteSwatch(p colorPalette) {
 					ui.Box().Style(style.Width(8), style.Height(2), style.Radius(1),
 						style.Background(ld(func(s colorScheme) style.Color { return s.text })))
 				})
+		})
+}
+
+// codeSwatch previews a code palette as a few short lines of its colors, on the
+// window's background.
+func codeSwatch(p colorPalette) {
+	c := ui.Current()
+	color := func(kind syntax.TokenKind) func() style.Color {
+		return func() style.Color { return codeThemes[codeLook{p.id, c.Theme().Dark}].markdown.Tokens[kind].Color }
+	}
+	ui.Column().Style(style.Width(30), style.Height(20), style.Radius(5), style.Padding(4), style.Gap(2), style.Justify(style.Center),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background)).
+		Children(func() {
+			for _, line := range [][]syntax.TokenKind{
+				{syntax.TokenKeyword, syntax.TokenFunction},
+				{syntax.TokenString, syntax.TokenNumber},
+				{syntax.TokenComment, syntax.TokenType},
+			} {
+				ui.Row().Style(style.Gap(2)).Children(func() {
+					for i, kind := range line {
+						ui.Box().Style(style.Width(11-4*float32(i)), style.Height(2), style.Radius(1), style.Background(color(kind)))
+					}
+				})
+			}
 		})
 }
 

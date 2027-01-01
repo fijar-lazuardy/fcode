@@ -1,8 +1,8 @@
 # Terminal
 
 The phone app has a full terminal on the server's machine. Open it from a thread to work in that thread's
-folder. The desktop app shows the output of your [scripts](./project-settings.md#scripts) but has no
-terminal to type in.
+folder. The desktop app shows the output of your [scripts](./project-settings.md#scripts) in the
+**Output** tab of the changes panel, but has no terminal to type in.
 
 A device needs [permission](./remote-access.md#give-a-device-fewer-permissions) to use the terminal. It
 runs as the user that runs Lokal, so it can do anything that user can.

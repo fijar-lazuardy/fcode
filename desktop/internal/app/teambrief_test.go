@@ -422,9 +422,9 @@ func TestThreadDetailsSayWhereThePlanStands(t *testing.T) {
 	} {
 		h := openPlan(t, teamPlan())
 		h.thread("t1", tc.snap)
-		h.a.details.open.Set(true)
-		h.settle()
-		h.shows("Team plan", "Let people sign in", "Tests pass", tc.want)
+		h.click("Context window: not reported yet")
+		h.click("Show all")
+		h.shows("Team plan", "Let people sign in", "Tests pass", "Show less", tc.want)
 		for _, other := range all {
 			// "Approve plan" and the like are the card's.
 			if other != tc.want && countText(h, other) > 0 {
@@ -439,8 +439,7 @@ func TestThreadDetailsSayWhereThePlanStands(t *testing.T) {
 	// A team that does not ask has no status.
 	h := openPlan(t, teamPlan())
 	h.b.opts.OnConfig(withSettings(twoModels, strings.Replace(teamsNow, `"flow":"fixed"`, `"flow":"fixed","planApproval":false`, 1)))
-	h.a.details.open.Set(true)
-	h.settle()
+	h.click("Context window: not reported yet")
 	h.shows("Team plan")
 	for _, status := range all {
 		if countText(h, status) > 0 {

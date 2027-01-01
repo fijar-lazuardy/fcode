@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
@@ -261,16 +262,18 @@ func (a *App) dismissOverlays() {
 	a.mention.open.Set(false)
 	a.dismissMention()
 	a.details.open.Set(false)
+	a.closeBarPopups()
 	a.stashOpen.Set(false)
 	a.rename.id = ""
+	// The panel's own popups; its tabs stay.
 	for _, pp := range a.prPanels {
-		if pp != nil && pp.open != nil {
-			pp.open.Set(false)
+		for _, open := range []*ui.Signal[bool]{pp.authorPickerOpen, pp.mergeMenuOpen, pp.labels.open, pp.reviewers.open} {
+			open.Set(false)
 		}
 	}
 	for _, ip := range a.issuePanels {
-		if ip != nil && ip.open != nil {
-			ip.open.Set(false)
+		for _, open := range []*ui.Signal[bool]{ip.statePickerOpen, ip.labelPickerOpen, ip.assigneePickerOpen, ip.scopePickOpen} {
+			open.Set(false)
 		}
 	}
 	for _, open := range a.verdictsOpen {

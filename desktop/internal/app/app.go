@@ -82,113 +82,116 @@ type App struct {
 	redrawing atomic.Bool // redraw has posted
 
 	// Everything below is touched only on the main thread.
-	rev             *ui.Signal[int] // see live.go
-	refs            viewRefs
-	find            findState
-	selected        string          // sidebar item id
-	openRow         string          // the row lit for it: a child thread's is its listed ancestor's
-	childrenOpen    map[string]bool // child lists the user opened or closed, by env/thread id
-	page            int
-	history         history
-	details         threadDetails
-	stashOpen       *ui.Signal[bool]           // the list of stashed messages
-	selection       *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
-	quotes          map[string][]quote         // that go with a draft, by draft key
-	nextQuote       int
-	quoteFocus      int       // the quote whose comment takes the focus as it shows
-	newSince        time.Time // when the open thread was last visited, if it had news
-	reopen          string    // sidebar item id of the thread an undo brings back
-	envID           string    // environment of the page
-	threadID        string
-	projectID       string
-	sidebarWidth    *ui.Signal[float32]
-	sidebarShown    float32 // the width last seen, to tell a drag from our own
-	sidebarUnsaved  bool
-	textStep        *ui.Signal[int] // index in textSizes
-	md              markdown.Options
-	replyMD         markdown.Options // md, with the pictures of an agent\'s reply
-	previewMD       markdown.Options // md, for the file in the panel, whose links start at its folder
-	diagrams        diagrams
-	maths           maths
-	pdfs            pdf.Engine
-	viewing         *ui.Signal[imageRef]          // the picture the viewer shows, if any
-	drafts          map[string]*ui.Signal[string] // by draft key, see draft
-	savedDrafts     map[string]savedDraft         // drafts as last written to disk
-	draftsSaving    bool                          // a save is waiting or being written
-	draftsFailed    bool                          // the last save did not make it to disk
-	draftWrites     sync.WaitGroup
-	sendErr         string
-	sending         map[string]string // the text of each message on its way, by draft key
-	comments        map[string][]diffComment // comments on diff lines, by draft key
-	commentBox      string                   // the comment whose box is open under its line
-	staleComments   map[string]bool          // comments on lines the diff no longer has
-	responding      map[string]bool   // runtime request ids answered
-	stopping        map[string]bool   // run ids asked to stop
-	fileScripts     fileScripts
-	scriptsStarting map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
-	scriptsStarted  map[string]time.Time                     // when each was started, until something reports it running
-	devPagesOpening map[string]bool                          // web pages of a server on their way to the browser, by env/port
-	pagesOpening    map[string]bool                          // agents' pages waiting for a link, by env/attachment id
-	queueEdits      map[string]*queueEdit                    // queued message being edited, per draft key
-	queueBusy       map[string]bool                          // a queue command is on its way, per draft key
-	questionDrafts  map[string]questionDraft                 // user_input answers in progress, keyed by request id
-	requestInputs   map[string]map[string]*ui.Signal[string] // typed into secret and link cards, by request id; never saved
-	models          map[string]state.ModelSelection          // model picked per draft key
-	modes           map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
-	modeChanges     map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
-	permissions     *ui.Signal[bool]                         // the permissions menu is open
-	teams           map[string]string                        // team picked for a new thread, per draft key; "" is none
-	teamMenu        *ui.Signal[bool]
-	planOpen        map[string]bool             // long plans shown whole, by env/item id
-	briefDrafts     map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
-	teamWatches     map[string]*teamWatch       // where a team's work stands, by env/thread id
-	teamWatched     string                      // the env/thread id that was last open
-	verdictsOpen    map[string]*ui.Signal[bool] // a review's checks shown, by env/child id
-	planAnswers     map[string]bool             // runtime request ids answered from a plan's card
-	noticesSeen     map[string]string           // the notice dismissed of each kind, by pageNotice.kind
-	bannerOpen      string                      // the banner message shown whole
-	implementing    map[string]bool             // plan ids sent to be implemented
-	modelCommands   map[string]string           // command id of the last model pick, per draft key
-	modelSeqs       map[string]int              // the thread's stream has that pick from here on; 0 until the server answers
-	workspaces      map[string]*workspaceChoice // where a new thread runs, per draft key
-	attachments     map[string][]attachment     // files per draft key
-	uploads         map[string]uploading        // files on their way, by draft key
-	images          map[string]*cachedImage     // decoded chat images, by env/attachment id
-	imageCache      imageCache
-	decoding        chan struct{}               // a slot per image being decoded
-	openWork        map[string]*openWork        // timeline work rows the user opened, by env/thread/item id
-	places          map[string]*timelinePlace   // where each timeline was scrolled to, by env/thread id
-	filesOver       *ui.Signal[bool]            // files are dragged over the window
-	showPreview     bool                        // render the draft as Markdown below the composer
-	gitPanels       map[string]*gitPanel        // git operations state per thread workspace
-	prPanels        map[string]*prPanel         // pull request browser state per project
-	issuePanels     map[string]*issuePanel      // issue browser state per project
-	draftIssues     map[string][]draftIssue     // issues a new thread is to be linked to, per draft key; not saved
-	issueTrackerUI  map[string]*itSettings      // issue-tracker connect/bind state per env
-	rightPanelOpen  map[string]bool             // changes panel open per thread (gitPanelKey)
-	rightPanelW     *ui.Signal[float32]         // changes panel width the user chose
-	rename          threadEdit                  // sidebar title being edited
-	confirmDelete   []string                    // sidebar item ids of the threads the delete dialog asks about
-	deleting        *ui.Signal[bool]            // the delete dialog is open
-	snoozing        snoozeForm
-	grouping        groupForm
-	showArchived    bool
-	picks           threadPicks
-	lots            int               // how many times an undo was offered for several threads
-	lotUndos        map[string]string // the toast that offers it, by undoToastID of each thread
-	filter          *threadFilter     // nil shows every thread
-	filterKept      string            // sidebar item id of the open thread while it stays in the filtered list
-	groupCollapse   map[string]bool   // sidebar groups and long lists the user opened or closed, by key
-	sidebarErr      string
-	sides           sideChats
-	commands        *command.State
-	messages        messageSearch
-	picker          pickerState
-	mention         mentionState
-	prefs           prefs
-	palette         *ui.Signal[string]
-	systemHours     int                        // 12 or 24 as the system writes times, 0 if unknown
-	projectIcons    map[string]*projectPicture // by projectPictureKey
+	rev               *ui.Signal[int] // see live.go
+	refs              viewRefs
+	find              findState
+	selected          string          // sidebar item id
+	openRow           string          // the row lit for it: a child thread's is its listed ancestor's
+	childrenOpen      map[string]bool // child lists the user opened or closed, by env/thread id
+	page              int
+	history           history
+	details           threadDetails
+	ring              ringSignals
+	runSeen           runSeen
+	menus             barMenus
+	stashOpen         *ui.Signal[bool]           // the list of stashed messages
+	selection         *ui.Signal[state.Citation] // what is selected in an agent's reply, if anything
+	quotes            map[string][]quote         // that go with a draft, by draft key
+	nextQuote         int
+	quoteFocus        int       // the quote whose comment takes the focus as it shows
+	newSince          time.Time // when the open thread was last visited, if it had news
+	reopen            string    // sidebar item id of the thread an undo brings back
+	envID             string    // environment of the page
+	threadID          string
+	projectID         string
+	sidebarWidth      *ui.Signal[float32]
+	sidebarShown      float32 // the width last seen, to tell a drag from our own
+	sidebarUnsaved    bool
+	textStep          *ui.Signal[int] // index in textSizes
+	md                markdown.Options
+	replyMD           markdown.Options // md, with the pictures of an agent\'s reply
+	previewMD         markdown.Options // md, for the file in the panel, whose links start at its folder
+	diagrams          diagrams
+	maths             maths
+	pdfs              pdf.Engine
+	viewing           *ui.Signal[imageRef]          // the picture the viewer shows, if any
+	drafts            map[string]*ui.Signal[string] // by draft key, see draft
+	savedDrafts       map[string]savedDraft         // drafts as last written to disk
+	draftsSaving      bool                          // a save is waiting or being written
+	draftsFailed      bool                          // the last save did not make it to disk
+	draftWrites       sync.WaitGroup
+	sendErr           string
+	sending           map[string]string        // the text of each message on its way, by draft key
+	comments          map[string][]diffComment // comments on diff lines, by draft key
+	commentBox        string                   // the comment whose box is open under its line
+	staleComments     map[string]bool          // comments on lines the diff no longer has
+	responding        map[string]bool          // runtime request ids answered
+	stopping          map[string]bool          // run ids asked to stop
+	fileScripts       fileScripts
+	scriptsStarting   map[string]bool                          // scripts on their way to a terminal, by env/thread/terminal id
+	scriptsStarted    map[string]time.Time                     // when each was started, until something reports it running
+	devPagesOpening   map[string]bool                          // web pages of a server on their way to the browser, by env/port
+	pagesOpening      map[string]bool                          // agents' pages waiting for a link, by env/attachment id
+	queueEdits        map[string]*queueEdit                    // queued message being edited, per draft key
+	queueBusy         map[string]bool                          // a queue command is on its way, per draft key
+	questionDrafts    map[string]questionDraft                 // user_input answers in progress, keyed by request id
+	requestInputs     map[string]map[string]*ui.Signal[string] // typed into secret and link cards, by request id; never saved
+	models            map[string]state.ModelSelection          // model picked per draft key
+	modes             map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
+	modeChanges       map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
+	permissions       *ui.Signal[bool]                         // the permissions menu is open
+	teams             map[string]string                        // team picked for a new thread, per draft key; "" is none
+	teamMenu          *ui.Signal[bool]
+	planOpen          map[string]bool             // long plans shown whole, by env/item id
+	briefDrafts       map[string]*briefDraft      // what is being written about a team's plan, by env/thread id
+	teamWatches       map[string]*teamWatch       // where a team's work stands, by env/thread id
+	teamWatched       string                      // the env/thread id that was last open
+	verdictsOpen      map[string]*ui.Signal[bool] // a review's checks shown, by env/child id
+	planAnswers       map[string]bool             // runtime request ids answered from a plan's card
+	noticesSeen       map[string]string           // the notice dismissed of each kind, by pageNotice.kind
+	bannerOpen        string                      // the banner message shown whole
+	implementing      map[string]bool             // plan ids sent to be implemented
+	modelCommands     map[string]string           // command id of the last model pick, per draft key
+	modelSeqs         map[string]int              // the thread's stream has that pick from here on; 0 until the server answers
+	workspaces        map[string]*workspaceChoice // where a new thread runs, per draft key
+	attachments       map[string][]attachment     // files per draft key
+	uploads           map[string]uploading        // files on their way, by draft key
+	images            map[string]*cachedImage     // decoded chat images, by env/attachment id
+	imageCache        imageCache
+	decoding          chan struct{}             // a slot per image being decoded
+	openWork          map[string]*openWork      // timeline work rows the user opened, by env/thread/item id
+	places            map[string]*timelinePlace // where each timeline was scrolled to, by env/thread id
+	filesOver         *ui.Signal[bool]          // files are dragged over the window
+	showPreview       bool                      // render the draft as Markdown below the composer
+	gitPanels         map[string]*gitPanel      // git operations state per thread workspace
+	prPanels          map[string]*prPanel       // pull request browser state per project
+	issuePanels       map[string]*issuePanel    // issue browser state per project
+	draftIssues       map[string][]draftIssue   // issues a new thread is to be linked to, per draft key; not saved
+	issueTrackerUI    map[string]*itSettings    // issue-tracker connect/bind state per env
+	rightPanelOpen    map[string]bool           // changes panel open per thread (gitPanelKey)
+	rightPanelW       *ui.Signal[float32]       // changes panel width the user chose
+	rename            threadEdit                // sidebar title being edited
+	confirmDelete     []string                  // sidebar item ids of the threads the delete dialog asks about
+	deleting          *ui.Signal[bool]          // the delete dialog is open
+	snoozing          snoozeForm
+	grouping          groupForm
+	showArchived      bool
+	picks             threadPicks
+	lots              int               // how many times an undo was offered for several threads
+	lotUndos          map[string]string // the toast that offers it, by undoToastID of each thread
+	filter            *threadFilter     // nil shows every thread
+	filterKept        string            // sidebar item id of the open thread while it stays in the filtered list
+	groupCollapse     map[string]bool   // sidebar groups and long lists the user opened or closed, by key
+	sidebarErr        string
+	sides             sideChats
+	commands          *command.State
+	messages          messageSearch
+	picker            pickerState
+	mention           mentionState
+	prefs             prefs
+	palette           *ui.Signal[string]
+	systemHours       int                        // 12 or 24 as the system writes times, 0 if unknown
+	projectIcons      map[string]*projectPicture // by projectPictureKey
 	badge             int
 	title             string // last window title set
 	nextAttachment    int
@@ -262,6 +265,8 @@ func New(opts Options) *App {
 		viewing:         ui.NewSignal(imageRef{}),
 		stashOpen:       ui.NewSignal(false),
 		details:         threadDetails{open: ui.NewSignal(false), link: ui.NewSignal("")},
+		ring:            ringSignals{ui.NewSignal(false), ui.NewSignal(false)},
+		menus:           barMenus{ui.NewSignal(false), ui.NewSignal(false)},
 		quotes:          map[string][]quote{},
 		scriptsStarting: map[string]bool{},
 		scriptsStarted:  map[string]time.Time{},
@@ -316,9 +321,11 @@ func New(opts Options) *App {
 	}
 	a.sidebarShown = a.sidebarWidth.Peek()
 	activePalette.Set(a.prefs.Palette)
+	activeCodePalette.Set(a.prefs.CodePalette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
+		md.Theme = &markdown.Theme{}
 		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}
 		md.OnLink, md.CodeLink = a.openLink, a.codeLink
@@ -435,6 +442,7 @@ func (a *App) View() {
 			OnFileDragOver(a.filesOver.Set).OnFileDrop(func(files []string) { a.do(func() { a.dropFiles(files) })() })
 	})
 	a.deleteDialog()
+	a.detailsDialog()
 	a.snoozeDialog()
 	a.groupDialog()
 	a.imageViewer()
@@ -526,6 +534,7 @@ func (a *App) choose(id string) {
 	a.leavePage()
 	a.selected, a.newSince = id, time.Time{}
 	a.details.open.Set(false)
+	a.closeBarPopups()
 	a.stashOpen.Set(false)
 	a.details.link.Set("")
 	a.envID = parts[1]
@@ -559,10 +568,10 @@ func (a *App) toggleChangesPanel(e *Env, cwd string) {
 		return
 	}
 	a.rightPanelOpen[key] = true
-	a.loadChangesSource(e, cwd)
+	a.loadPanelView(e, cwd)
 }
 
-// loadChangesSource loads the selected source's diff when the panel opens.
+// loadChangesSource loads the selected source's diff.
 // Render never loads; the loaders guard themselves against repeats.
 func (a *App) loadChangesSource(e *Env, cwd string) {
 	gp := a.getGitPanel(e)
@@ -576,6 +585,7 @@ func (a *App) loadChangesSource(e *Env, cwd string) {
 	}
 	a.loadGitStatus(e, cwd)
 	a.loadDiffPreview(e, cwd)
+	a.loadTextGenModel(e)
 }
 
 // threadCwd is the folder a thread works in, "" when the shell does not know
@@ -606,19 +616,17 @@ func (a *App) syncWorkFolder() {
 	key := a.gitPanelKey(e)
 	delete(a.gitPanels, key)
 	gp := a.getGitPanel(e)
-	gp.folder, gp.open, gp.commitMsg = cwd, old.open, old.commitMsg
-	gp.view, gp.viewIdx, gp.source, gp.sourceIdx, gp.terminal = old.view, old.viewIdx, old.source, old.sourceIdx, old.terminal
+	gp.folder, gp.branches.open, gp.commitMsg = cwd, old.branches.open, old.commitMsg
+	gp.commitMenu, gp.textGenModelOpen = old.commitMenu, old.textGenModelOpen
+	gp.view, gp.viewIdx, gp.source, gp.terminal = old.view, old.viewIdx, old.source, old.terminal
 	gp.search.mode, gp.search.query, gp.search.matchCase, gp.search.wholeWord, gp.search.regex = old.search.mode, old.search.query, old.search.matchCase, old.search.wholeWord, old.search.regex
 	a.searchFiles(e, gp, cwd)
 	gp.textGenModel, gp.textGenModelLoaded = old.textGenModel, old.textGenModelLoaded
-	if !a.rightPanelOpen[key] || gp.source != "working" {
+	if !a.rightPanelOpen[key] || gp.view != panelChanges || gp.source != "working" {
 		a.loadGitStatus(e, cwd) // the header shows it
 	}
 	if a.rightPanelOpen[key] {
-		a.loadChangesSource(e, cwd)
-		if gp.view == 1 {
-			a.loadTreeFolder(e, cwd, "")
-		}
+		a.loadPanelView(e, cwd)
 	}
 }
 

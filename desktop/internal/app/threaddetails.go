@@ -107,125 +107,31 @@ func (a *App) relatedThreads(e *Env) []relatedThread {
 	return out
 }
 
-func (a *App) detailsButton(e *Env) {
-	d := &a.details
-	b := toggleIconButton(iconInfo, "Thread details", d.open.Get).OnClick(a.do(func() {
-		d.open.Set(!d.open.Peek())
-		d.err = ""
-	}))
-	ui.PopoverBase(b, d.open, func(panel ui.Element) {
-		panel.Style(s.Width(fitWindow(400)), caret)
-		card().Children(func() {
-			ui.ScrollView().Style(s.MaxHeight(560)).Children(func() {
-				ui.Column().Style(s.Gap(16), s.Padding(14, 16)).Children(func() { a.detailsContent(e) })
+// detailsDialog shows what the thread is linked to and where it runs.
+func (a *App) detailsDialog() {
+	ui.Dialog(a.details.open, func(panel ui.Element) {
+		e := a.env(a.envID)
+		if e == nil || a.page != pageThread {
+			return
+		}
+		panel.Style(s.Width(400), s.Padding(0), caret)
+		window := ui.Current().Size()
+		ui.ScrollView().Style(s.MaxHeight(func() float32 { return window.Get().Height - 96 })).Children(func() {
+			ui.Column().Style(s.Gap(16), s.Padding(16)).Children(func() {
+				ui.Text("Thread details").Style(s.FontWeight(600))
+				a.detailsContent(e)
 			})
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+	})
 }
 
 func detailHeading(text string) {
 	ui.Text(text).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 }
 
-// meter is a thin bar with a label and a value.
-func meter(label, value func() string, percent func() int, color func() s.Color, tip func() string) {
-	ui.Column().Style(s.Gap(4)).Label(tip).Tooltip(tip).Children(func() {
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Text(label).Style(fontSize(13))
-			ui.Spacer()
-			ui.Text(value).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-		})
-		ui.Show(func() bool { return percent() >= 0 }, func() {
-			ui.Row().Style(s.Height(5), s.Radius(3), s.Overflow(s.Clip), s.Background(s.Palette.SurfaceHover)).Children(func() {
-				ui.Box().Style(s.Height(5), s.Radius(3), s.Background(color), s.Width(func() s.Length { return s.Percent(float32(percent())) }))
-			})
-		})
-	})
-}
-
 func (a *App) detailsContent(e *Env) {
 	d := &a.details
 	small := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
-	warn := func(bad, low bool) s.Color {
-		switch {
-		case bad:
-			return s.Palette.Danger
-		case low:
-			return s.Palette.Warning
-		}
-		return s.Palette.Accent
-	}
-
-	// How full the conversation is.
-	usage := live(a, func() state.TokenUsage {
-		if th := a.loaded(e); th != nil {
-			if u, ok := th.ContextUsage(); ok {
-				return u
-			}
-		}
-		return state.TokenUsage{}
-	})
-	ui.Show(func() bool { return usage().UpdatedAt != "" }, func() {
-		meter(func() string { return "Context" }, func() string {
-			u := usage()
-			if u.MaxTokens <= 0 {
-				return state.ShortTokens(u.UsedTokens) + " tokens"
-			}
-			return fmt.Sprintf("%s of %s", state.ShortTokens(u.UsedTokens), state.ShortTokens(u.MaxTokens))
-		}, func() int { return usage().Percent() }, func() s.Color { return warn(usage().Percent() >= 90, usage().Percent() >= 80) }, func() string {
-			u := usage()
-			tip := fmt.Sprintf("%s tokens of the conversation's context are used", state.ShortTokens(u.UsedTokens))
-			if u.AutoCompactThreshold > 0 {
-				tip += fmt.Sprintf(". It is compacted at %s", state.ShortTokens(u.AutoCompactThreshold))
-			}
-			return tip
-		})
-	})
-
-	// What is left of the limits the model counts against.
-	limits := live(a, func() []state.UsageWindow {
-		sel, p, _ := a.pageModel(e)
-		return p.ModelWindows(sel.Model, time.Now())
-	})
-	ui.Show(func() bool { return len(limits()) > 0 }, func() {
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Align(s.Center)).Children(func() {
-				detailHeading("Usage limits")
-				ui.Spacer()
-				ui.ButtonBase().Label("Open usage").Style(s.Padding(2, 4), s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text("All usage").Style(small) }).
-					OnClick(a.do(func() { d.open.Set(false); a.openUsage() }))
-			})
-			ui.For(func() []string {
-				var ids []string
-				for _, w := range limits() {
-					ids = append(ids, w.ID)
-				}
-				return ids
-			}, func(id string) string { return id }, func(id string) {
-				w := func() state.UsageWindow {
-					for _, w := range limits() {
-						if w.ID == id {
-							return w
-						}
-					}
-					return state.UsageWindow{}
-				}
-				meter(func() string { return w().Label }, func() string {
-					out := fmt.Sprintf("%d%% left", w().Remaining())
-					if in := w().ResetsIn(time.Now()); in != "" {
-						out += " · resets in " + in
-					}
-					return strings.Replace(out, "in now", "now", 1)
-				}, func() int { return w().Remaining() }, func() s.Color { return warn(w().Remaining() <= 10, w().Remaining() <= 20) }, func() string {
-					return fmt.Sprintf("%s: %d%% left", w().Label, w().Remaining())
-				})
-			})
-		})
-	})
-
-	a.teamPlanDetails(e)
-
 	// Where it runs.
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		detailHeading("Workspace")

@@ -37,7 +37,7 @@ func (h *harness) typeInto(field, text string) {
 func (h *harness) searchContents() {
 	h.t.Helper()
 	h.click("Files")
-	h.click("Contents")
+	h.filter("Search by", "Contents")
 }
 
 // walrusFiles has a server that finds walruses, in files of 200 lines.

@@ -32,7 +32,7 @@ func (h *harness) openIssueNamed(key, title string) {
 	h.a.choose(itemID("thread", envID, "t1"))
 	h.settle()
 	e := h.a.env(envID)
-	h.a.getIssuePanel(e, "p1").open.Set(true)
+	h.showPanel(panelIssues)
 	h.a.loadIssueDetail(e, "p1", issueListEntry{ProjectID: "p1", Tracker: "jira", Host: "acme.atlassian.net", Scope: "ENG", Key: key})
 	h.settle()
 }
@@ -70,7 +70,7 @@ func TestStartThreadFromAnIssue(t *testing.T) {
 	h.snapshot("issue-start-thread")
 	h.click("Start thread")
 
-	if h.a.page != pageNewThread || h.a.projectID != "p1" || h.a.getIssuePanel(h.a.env(envID), "p1").open.Peek() {
+	if h.a.page != pageNewThread || h.a.projectID != "p1" {
 		t.Fatalf("page %d, project %q, texts %q", h.a.page, h.a.projectID, h.tt.Texts())
 	}
 	if h.b.last("orchestration.launchThread") != nil || len(h.links()) != 0 {
@@ -205,7 +205,7 @@ func TestStartThreadFitsANarrowWindow(t *testing.T) {
 	h.openIssueNamed("ENG-7", longName)
 	h.snapshot("issue-start-thread-narrow")
 	h.withinWindow(480)
-	h.inOrder(480, "Back", "Start thread", "Edit title and description", "Open in browser")
+	h.inOrder(480, "Back to list", "Start thread", "Edit title and description", "Open in browser")
 	h.click("Start thread")
 	h.snapshot("issue-new-thread-narrow")
 	h.withinWindow(480)

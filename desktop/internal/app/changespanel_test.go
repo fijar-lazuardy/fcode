@@ -385,7 +385,6 @@ func TestThreadDiffUsesNewestCompletedRunOrdinal(t *testing.T) {
 	}
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
 	gp.source = "thread"
-	gp.sourceIdx.Set(1)
 	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
 	h.settle()
 	p := h.b.last("orchestration.getFullThreadDiff")
@@ -409,7 +408,6 @@ func TestThreadDiffWithoutCompletedRunSkipsRPC(t *testing.T) {
 	h := openThread(t, threadSnap{runs: []state.Run{{ID: "r1", Ordinal: 1, Status: "running"}}})
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
 	gp.source = "thread"
-	gp.sourceIdx.Set(1)
 	h.a.loadThreadDiff(h.a.env(h.a.envID), "t1")
 	h.settle()
 	if h.b.last("orchestration.getFullThreadDiff") != nil {
@@ -439,7 +437,6 @@ func TestBranchCompareUsesChosenBaseRef(t *testing.T) {
 	}
 	gp := h.a.getGitPanel(h.a.env(h.a.envID))
 	gp.source = "branch"
-	gp.sourceIdx.Set(2)
 	env := h.a.env(h.a.envID)
 	h.a.loadBranchDiff(env, "/home/u/app")
 	h.settle()
@@ -719,7 +716,7 @@ func TestOpenDiffKeepsItsFileAndPickingASourceDropsIt(t *testing.T) {
 	if !shows("new a") || shows("new b") {
 		t.Fatalf("the viewer kept the last file: %q", h.tt.Texts())
 	}
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	if gp.source != "branch" || gp.selectedFile != "" {
 		t.Fatalf("source %q, selected %q", gp.source, gp.selectedFile)
 	}
@@ -733,7 +730,7 @@ func TestOpenDiffKeepsItsFileAndPickingASourceDropsIt(t *testing.T) {
 func TestPickingABaseBranchComparesWithIt(t *testing.T) {
 	h, gp := panelThread(t)
 	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop", "origin/develop")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	want := map[string]any{"cwd": "/home/u/app", "limit": 200.0, "includeMatchingRemoteRefs": true}
 	if got := h.b.last("vcs.listRefs"); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -757,7 +754,7 @@ func TestPickingABaseBranchComparesWithIt(t *testing.T) {
 func TestBasePickerSearches(t *testing.T) {
 	h, gp := panelThread(t)
 	h.b.reply["vcs.listRefs"] = branchRefs("main", "develop")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	h.b.reply["vcs.listRefs"] = branchRefs("origin/topic")
 	h.tt.Type("  topic ")
@@ -783,7 +780,7 @@ func TestBasePickerSearches(t *testing.T) {
 func TestBasePickerFetches(t *testing.T) {
 	h, gp := panelThread(t)
 	h.b.reply["vcs.listRefs"] = branchRefs("main", "origin/gone")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	h.click("Compare with origin/gone (remote)")
 
@@ -823,7 +820,7 @@ func TestFailedFetchKeepsTheDiff(t *testing.T) {
 		return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": "main", "diff": "x"}}}, nil
 	}
 	h.b.reply["vcs.fetchAll"] = func(map[string]any) (any, error) { return nil, errors.New("offline") }
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	before := len(h.b.sent)
 	h.click("Fetch")
@@ -836,7 +833,7 @@ func TestFailedFetchKeepsTheDiff(t *testing.T) {
 func TestBasePickerRefusesALongSearchAndClosesOnRefresh(t *testing.T) {
 	h, gp := panelThread(t)
 	h.b.reply["vcs.listRefs"] = branchRefs("main")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	h.click("Base branch")
 	before := len(h.b.sent)
 	h.tt.Type(strings.Repeat("x", fileSearchMax+1))
@@ -868,7 +865,7 @@ func TestBasePickerSaysWhenItCannotFetch(t *testing.T) {
 		h, _ := panelThread(t)
 		h.b.reply["vcs.listRefs"] = branchRefs("main")
 		h.b.reply["vcs.fetchAll"] = tc.reply
-		h.click("Branch")
+		h.filter("Changes of", "Branch")
 		h.click("Base branch")
 		h.click("Fetch")
 		h.shows(tc.want)
@@ -880,7 +877,7 @@ func TestBasePickerSaysWhenItCannotFetch(t *testing.T) {
 func TestFetchReplyAfterThePanelMovedOn(t *testing.T) {
 	h, gp := panelThread(t)
 	h.b.reply["vcs.listRefs"] = branchRefs("main")
-	h.click("Branch")
+	h.filter("Changes of", "Branch")
 	env := h.a.env(h.a.envID)
 	h.a.fetchRemotes(env, gp, "/home/u/elsewhere")
 	before := len(h.b.sent)
@@ -924,11 +921,11 @@ func TestFilteringTheChangedFiles(t *testing.T) {
 	}
 	h.click("Refresh")
 	h.typeInto("Filter changed files", "mgo")
-	h.shows("main.go", "map.go", "3 files changed  (+3 / -0)")
+	h.shows("main.go", "map.go", "3 files", "+3")
 	h.hides("readme.md")
 	h.snapshot("changes-filtered")
 	h.typeInto("Filter changed files", "zzz")
-	h.shows("No files match.", "3 files changed  (+3 / -0)")
+	h.shows("No files match.", "3 files", "+3")
 }
 
 // The best matches come first; equal ones keep the order they came in.
@@ -997,7 +994,7 @@ func TestPanelKeepsItsPlace(t *testing.T) {
 		t.Error("the tree is drawn over the tabs")
 	}
 	at := gp.treeScroll.Y()
-	h.click("f040.go")
+	h.click("f030.go")
 	h.click("Back to tree")
 	h.tt.Frame()
 	if got := gp.treeScroll.Y(); got != at {
@@ -1074,7 +1071,7 @@ func TestPickingABaseBranchWhileADiffLoads(t *testing.T) {
 			return map[string]any{"sources": []any{map[string]any{"kind": "branch-range", "baseRef": base,
 				"files": []any{map[string]any{"path": fmt.Sprint("vs-", base)}}}}}, nil
 		}
-		h.click("Branch")
+		h.filter("Changes of", "Branch")
 		h.a.loadBranchDiff(h.a.env(h.a.envID), "/home/u/app") // its reply is on the way
 		h.a.chooseBase(h.a.env(h.a.envID), gp, "/home/u/app", "refs/heads/develop")
 		h.tt.Frame()

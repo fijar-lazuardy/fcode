@@ -112,13 +112,12 @@ func (a *App) openFileSearch(mode int) {
 		a.toggleChangesPanel(e, cwd)
 	}
 	gp := a.getGitPanel(e)
-	shown := gp.view == filesPane && gp.fileView.Path == ""
+	shown := gp.view == panelFiles && gp.fileView.Path == ""
 	if a.find.open && a.refs.panelCovers != nil && a.refs.panelCovers() {
 		a.closeFind() // it has the panel's place
 		shown = false
 	}
-	a.showPanelView(e, gp, cwd, filesPane)
-	gp.viewIdx.Set(filesPane)
+	a.showPanelView(e, gp, cwd, panelFiles)
 	if gp.search.mode.Peek() != mode {
 		gp.search.mode.Set(mode)
 		a.switchFileSearch(e, gp, cwd)
@@ -349,13 +348,26 @@ func (a *App) showFileSpot(gp *gitPanel) {
 	st.Select(st.Buffer.Offset(editor.Pos{Line: line, Col: spot.from}), st.Buffer.Offset(editor.Pos{Line: line, Col: spot.to}))
 }
 
-// fileSearchField is the field above the file tree, with what it searches and,
-// for text, how to match.
+// fileSearchFilter picks what the search looks in.
+func (a *App) fileSearchFilter(e *Env, gp *gitPanel, cwd string) {
+	f := &gp.search
+	filterRow(func() {
+		filterDropdown("Search by", func() []string { return []string{"Names", "Contents"} }, f.mode.Get, func(i int) {
+			a.do(func() {
+				if f.mode.Peek() != i {
+					f.mode.Set(i)
+					a.switchFileSearch(e, gp, cwd)
+				}
+			})()
+		})
+	})
+}
+
+// fileSearchField is the field above the file tree and, for text, how to
+// match.
 func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 	f := &gp.search
-	segmented(f.mode, "Names", "Contents").Label("Search by").Style(s.NoShrink(true), s.MarginBottom(6)).
-		OnChange(a.do(func() { a.switchFileSearch(e, gp, cwd) }))
-	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.PaddingBottom(6), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.PaddingX(8), s.PaddingBottom(4), s.NoShrink(true)).Children(func() {
 		label := live(a, func() string {
 			if f.mode.Get() == searchNames {
 				return "Find a file"
@@ -380,7 +392,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 				}
 				return true
 			}).
-			Style(s.Grow(1), s.MinWidth(80), fontSize(12))
+			Style(s.Grow(1), s.MinWidth(80), s.Height(scaled(32)), s.Radius(8), fontSize(13))
 		field.Placeholder(label).Label(label)
 		a.refs.fileSearch = field
 		if f.focus {
@@ -399,7 +411,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 					sign, label string
 				}{{f.matchCase, "Aa", "Match case"}, {f.wholeWord, "ab", "Match whole word"}, {f.regex, ".*", "Use regular expression"}} {
 					ui.Toggle(o.on, "").Label(o.label).Tooltip(o.label).
-						Style(s.Padding(3, 6), fontSize(11), s.Font("monospace")).
+						Style(s.Padding(4, 8), s.Radius(8), fontSize(12), s.Font("monospace")).
 						Children(func() { ui.Text(o.sign).Style(s.Underline(o.on == f.wholeWord)) }).
 						OnChange(a.do(func() { a.searchFiles(e, gp, cwd) }))
 				}
@@ -506,12 +518,12 @@ func (a *App) fileNameResults(e *Env, gp *gitPanel, cwd string) {
 		func(entry fileEntry, r ui.ListRow) {
 			picked := func() bool { return f.pick.Get() == r.Index() }
 			ui.ButtonBase().Label(entry.Path).
-				Style(s.Gap(6), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+				Style(s.Height(scaled(32)), s.Gap(8), s.PaddingX(8), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 				Children(func() {
 					dir, name := path.Split(entry.Path)
 					fileIcon(fileIconFor(entry.Path))
-					ui.Text(name).Style(fontSize(12), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
-					ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+					ui.Text(name).Style(fontSize(13), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+					ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 				}).
 				OnClick(a.do(func() {
 					f.pick.Set(r.Index())
@@ -525,14 +537,14 @@ func (a *App) fileNameResults(e *Env, gp *gitPanel, cwd string) {
 // fileSearchResults lists what was found.
 func (a *App) fileSearchResults(e *Env, gp *gitPanel, cwd string) {
 	f := &gp.search
-	ui.Text(live(a, f.status)).Role(ui.RoleStatus).Style(fontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(live(a, func() s.Color {
+	ui.Text(live(a, f.status)).Role(ui.RoleStatus).Style(fontSize(12), s.PaddingX(8), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(live(a, func() s.Color {
 		if f.err != "" {
 			return s.Palette.Danger
 		}
 		return s.Palette.TextMuted
 	})))
 	ui.Show(live(a, func() bool { return f.badRegex }), func() {
-		ui.Text("Not a valid regular expression, so this looks for the text as typed.").Style(fontSize(12), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(s.Palette.Warning))
+		ui.Text("Not a valid regular expression, so this looks for the text as typed.").Style(fontSize(12), s.PaddingX(8), s.PaddingBottom(4), s.NoShrink(true), s.TextColor(s.Palette.Warning))
 	})
 	ui.DynamicOn(live(a, f.mode.Get), func(mode int) {
 		if mode == searchNames {
@@ -555,9 +567,9 @@ func (a *App) foundLineResults(e *Env, gp *gitPanel, cwd string) {
 		}
 		picked := func() bool { return f.pick.Get() == r.Index() }
 		ui.ButtonBase().Label(fmt.Sprintf("%s line %d", l.path, l.spot.line)).
-			Style(s.Gap(8), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+			Style(s.Gap(8), s.Padding(4, 8), s.Radius(8), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 			Children(func() {
-				ui.Text(fmt.Sprint(l.spot.line)).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(32), s.TextAlign(s.End), s.NoShrink(true))
+				ui.Text(fmt.Sprint(l.spot.line)).Style(fontSize(12), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(32), s.TextAlign(s.End), s.NoShrink(true))
 				spans := make([]ui.Span, len(l.parts))
 				for i, p := range l.parts {
 					spans[i].Text = p.text
@@ -565,7 +577,7 @@ func (a *App) foundLineResults(e *Env, gp *gitPanel, cwd string) {
 						spans[i].Style = s.Of(s.Background(foundBg), s.Radius(2))
 					}
 				}
-				ui.Spans(spans).Style(fontSize(11), s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				ui.Spans(spans).Style(fontSize(12), s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 			}).
 			OnClick(a.do(func() {
 				f.pick.Set(r.Index())
@@ -582,10 +594,10 @@ var foundBg = s.LightDark(s.RGBA(250, 204, 21, 0.45), s.RGBA(250, 204, 21, 0.3))
 // foundFile heads the lines found in a file: its name, then its folder.
 func foundFile(l foundLine) {
 	dir, name := path.Split(l.path)
-	ui.Row().Style(s.Gap(6), s.Padding(6, 8, 3, 8), s.Align(s.Center), s.Background(s.Palette.Background)).Children(func() {
+	ui.Row().Style(s.Gap(6), s.Padding(8, 8, 4, 8), s.Align(s.Center), s.Background(s.Palette.Background)).Children(func() {
 		fileIcon(fileIconFor(l.path))
-		ui.Text(name).Style(fontSize(12), s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
-		ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-		ui.Text(fmt.Sprint(l.count)).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		ui.Text(name).Style(fontSize(13), s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		ui.Text(cmp.Or(strings.TrimSuffix(dir, "/"), " ")).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+		ui.Text(fmt.Sprint(l.count)).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	})
 }

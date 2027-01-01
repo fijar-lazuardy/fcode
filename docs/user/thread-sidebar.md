@@ -62,8 +62,9 @@ chat** under **Settings → Appearance** hides those steps: **Hide successful** 
 **Hide all** none, and **Zen** only your message and the final reply. In the desktop app, you can fold
 them into one line under **Settings → Appearance**.
 
-**Thread details** in the desktop app shows how full the conversation's context is, what is left of your
-limits, and the thread's pull requests and issues.
+In the desktop app, the ring at the top of a thread shows how full the conversation's context is and how
+much of your limits is used. **Thread details**, in the thread's menu, lists its pull requests, issues and
+related threads.
 
 ### Subagents
 

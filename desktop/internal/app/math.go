@@ -215,7 +215,35 @@ func (a *App) withMath(src func() string, streaming func() bool, view func()) {
 		}
 		return last
 	})
-	ui.DynamicOn(key.Get, func(shown) { view() })
+	// A view takes its code colors as it is made. One without code to color
+	// stays, for a new one loses the selection and a diagram shown as code.
+	var worn codeLook
+	turns := 0
+	recolored := ui.NewMemo(func() int {
+		if now := codeLookOf(c); worn != (codeLook{}) && worn != now && hasColoredCode(src()) {
+			turns++
+		}
+		return turns
+	})
+	type made struct {
+		shown shown
+		turn  int
+	}
+	ui.DynamicOn(func() made { return made{key.Get(), recolored.Get()} }, func(made) {
+		look := ui.Untrack(func() codeLook { return codeLookOf(c) })
+		a.wearCodeColors(look)
+		// Made anew for its colors, a view shows at once what it showed,
+		// rather than reveal a reply still coming in from the start.
+		if worn != (codeLook{}) && worn != look {
+			for _, md := range []*markdown.Options{&a.md, &a.replyMD} {
+				was := md.Reveal
+				md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce}
+				defer func() { md.Reveal = was }()
+			}
+		}
+		worn = look
+		view()
+	})
 }
 
 func neverStreaming() bool { return false }

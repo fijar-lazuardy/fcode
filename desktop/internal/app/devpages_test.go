@@ -99,6 +99,7 @@ func TestALinkToTheServersLocalhostOpensItsPage(t *testing.T) {
 		t.Fatalf("a second click opened %s, with %d forwards", u, len(h.a.envs[0].forwards))
 	}
 
+	h.click("Thread actions")
 	h.click("Thread details")
 	h.b.push(t, devServersRPC, devServersMsg(port, "t1"))
 	h.settle()

@@ -4,102 +4,350 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// changesPanel is the thread's right-hand panel. It shows the changed files
-// of a source — the working tree or this thread — and the diff of the file
-// selected below the list. It also has a Files view showing the workspace tree,
-// and an Output view of what runs in the thread's terminals.
-func (a *App) changesPanel(e *Env, cwd string) {
+// changesPanel is the thread's right-hand panel: a row of tabs, and below it
+// the open tab's filters and content. Each thread keeps its own tab.
+func (a *App) changesPanel(e *Env, w workplace) {
 	gp := a.getGitPanel(e)
 
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Icon(iconFileDiff).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-			ui.Text("Changes").Style(s.FontWeight(600), s.Grow(1))
-			ui.Show(live(a, func() bool {
-				return gp.loading || gp.diffLoading || gp.branchDiffLoading || gp.turnDiffLoading || gp.fileView.Loading || gp.search.loading
-			}), func() { ui.Spinner() })
-			iconButton(iconRefresh, "Refresh").OnClick(a.do(func() {
-				switch {
-				case gp.viewIdx.Peek() == 0:
-					a.refreshChanges(e, cwd)
-				case gp.viewIdx.Peek() == outputView: // it streams
-				case gp.fileView.Path != "":
-					a.loadViewer(e, gp.fileView.fileSource)
-				case !blank(gp.search.query.Peek()):
-					a.searchFiles(e, gp, cwd)
-				default:
-					a.refreshFiles(e, cwd)
-				}
-			}))
-		})
-
-		// The view selector.
-		ui.Row().Style(s.Padding(8, 12, 0, 12)).Children(func() {
-			segmented(gp.viewIdx, "Changes", "Files", "Output").Style(s.Grow(1))
-		})
-		ui.Watch(gp.viewIdx.Get, func(view, _ int) {
-			if view == gp.view { // not picked here
-				return
-			}
-			a.showPanelView(e, gp, cwd, view)
-			a.changed()
-		})
-		ui.DynamicOn(gp.viewIdx.Get, func(view int) {
-			switch view {
-			case filesPane:
-				a.filesView(e, gp, cwd)
-			case outputView:
+		a.panelTabRow(e, gp, w)
+		ui.DynamicOn(gp.viewIdx.Get, func(i int) {
+			switch panelTabs[i] {
+			case panelPRs:
+				a.prTab(e, w.projectID)
+			case panelIssues:
+				a.issueTab(e, w.projectID)
+			case panelFiles:
+				a.filesView(e, gp, w.cwd)
+			case panelOutput:
 				a.outputPane(e)
 			default:
-				a.changesView(e, gp, cwd)
+				a.changesView(e, gp, w.cwd)
 			}
 		})
 	})
 }
 
-// filesPane is the index of the panel's Files view.
-const filesPane = 1
+// panelView is one of the views of the right panel.
+type panelView int
+
+const (
+	panelChanges panelView = iota
+	panelPRs
+	panelIssues
+	panelFiles
+	panelOutput
+)
+
+// panelTabs are the views in the order of the tab row.
+var panelTabs = []panelView{panelChanges, panelPRs, panelIssues, panelFiles, panelOutput}
+
+var panelTabNames = []string{"Changes", "PRs", "Issues", "Files", "Output"}
+
+// panelNarrowW is the panel width under which the tabs sit closer.
+const panelNarrowW = 320
+
+// panelTabRow is the tabs, and the one refresh of whichever is open.
+func (a *App) panelTabRow(e *Env, gp *gitPanel, w workplace) {
+	row := ui.Row().Style(s.Height(scaled(40)), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	size := row.Size()
+	narrow := func() bool { width := size.Get().Width; return width > 0 && width < panelNarrowW }
+	row.Children(func() {
+		tabs := ui.TabsBase(gp.viewIdx)
+		// A panel taking over a small window is narrower than the tabs.
+		tabs.List.Style(s.Direction(s.Horizontal), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.AlignSelf(s.Stretch), s.Align(s.Stretch), s.Overflow(s.Scroll))
+		tabs.List.Label("Panel views").Children(func() {
+			for i, name := range panelTabNames {
+				on := func() bool { return gp.viewIdx.Get() == i }
+				tabs.Tab().Label(name).Style(s.Height(scaled(39)), s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr {
+					if narrow() {
+						return s.PaddingX(6)
+					}
+					return s.PaddingX(8)
+				})).Children(func() {
+					ui.Text(name).Style(s.NoWrap(true), fontSize(13), s.LineHeight(18.0/13), s.Dynamic(func() s.Attr {
+						if on() {
+							return s.Of(s.FontWeight(600), s.TextColor(s.Palette.Text))
+						}
+						return s.Of(s.FontWeight(400), s.TextColor(s.Palette.TextMuted))
+					}))
+					// Over the row's border line.
+					ui.Show(on, func() {
+						ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(2), s.Background(s.Palette.Accent))
+					})
+				})
+			}
+		})
+		a.panelRefresh(e, gp, w)
+	})
+	ui.Watch(gp.viewIdx.Get, func(i, _ int) {
+		if panelTabs[i] == gp.view { // not picked here
+			return
+		}
+		a.showPanelView(e, gp, w.cwd, panelTabs[i])
+		a.changed()
+	})
+}
+
+// panelLoading reports that the open tab is reading what it shows.
+func (a *App) panelLoading(e *Env, gp *gitPanel, projectID string) bool {
+	switch gp.view {
+	case panelPRs:
+		if projectID == "" {
+			return false
+		}
+		pp := a.getPRPanel(e, projectID)
+		if pp.selected != nil {
+			return pp.detailLoading || pp.activityLoading || pp.diff.loading
+		}
+		return pp.loading
+	case panelIssues:
+		if projectID == "" {
+			return false
+		}
+		ip := a.getIssuePanel(e, projectID)
+		if ip.selected != nil {
+			return ip.detailLoading
+		}
+		return ip.loading
+	case panelFiles:
+		if gp.fileView.Path != "" {
+			return gp.fileView.Loading
+		}
+		for _, on := range gp.treeLoading {
+			if on {
+				return true
+			}
+		}
+		return gp.search.loading
+	case panelOutput:
+		return false
+	}
+	switch gp.source {
+	case "thread":
+		return gp.turnDiffLoading
+	case "branch":
+		return gp.branchDiffLoading
+	}
+	return gp.loading || gp.diffLoading
+}
+
+// refreshPanel reads again what the open tab shows.
+func (a *App) refreshPanel(e *Env, gp *gitPanel, w workplace) {
+	switch {
+	case gp.view == panelChanges:
+		a.refreshChanges(e, w.cwd)
+	case gp.view == panelPRs && w.projectID != "":
+		if pp := a.getPRPanel(e, w.projectID); pp.selected != nil {
+			a.rereadPR(e, w.projectID)
+		} else {
+			a.reloadPRList(e, pp, w.projectID)
+		}
+	case gp.view == panelIssues && w.projectID != "":
+		a.rereadIssues(e, w.projectID)
+	case gp.view != panelFiles: // output streams
+	case gp.fileView.Path != "":
+		a.loadViewer(e, gp.fileView.fileSource)
+	case !blank(gp.search.query.Peek()):
+		a.searchFiles(e, gp, w.cwd)
+	default:
+		a.refreshFiles(e, w.cwd)
+	}
+}
+
+// panelRefresh is the refresh of the tab row. Its icon turns while the open
+// tab loads, and only then is there an animation at all.
+func (a *App) panelRefresh(e *Env, gp *gitPanel, w workplace) {
+	loading := live(a, func() bool { return a.panelLoading(e, gp, w.projectID) })
+	// Output streams, so there is nothing to ask for.
+	off := live(a, func() bool { return gp.view == panelOutput })
+	ui.ButtonBase().Label("Refresh").Tooltip("Refresh").Disabled(off).
+		Style(s.Width(scaled(28)), s.Height(scaled(28)), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.4))).
+		Children(func() {
+			ui.DynamicOn(loading, func(on bool) {
+				icon := ui.Icon(iconRefresh).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
+				if on {
+					turn := ui.Loop(time.Second, ui.Linear)
+					icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: turn.Get() * 360} }))
+				}
+			})
+		}).
+		OnClick(a.do(func() { a.refreshPanel(e, gp, w) }))
+}
+
+// setView turns the panel and its tabs to a view, keeping what is open in it.
+func (gp *gitPanel) setView(view panelView) {
+	gp.view = view
+	gp.viewIdx.Set(slices.Index(panelTabs, view))
+}
 
 // showPanelView turns the panel to a view, at its start.
-func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view int) {
-	gp.view = view
+func (a *App) showPanelView(e *Env, gp *gitPanel, cwd string, view panelView) {
+	gp.setView(view)
 	a.selectDiff(gp, "")
 	a.closeFile(gp)
-	if view == filesPane && gp.treeChildren[""] == nil && !gp.treeLoading[""] {
-		a.loadTreeFolder(e, cwd, "")
+	if view == panelChanges && !gp.needsChanges() {
+		return
 	}
+	a.loadPanelView(e, cwd)
+}
+
+// loadPanelView loads what the panel's view shows, as it is opened or turned
+// to. Render never loads; the loaders guard themselves against repeats.
+func (a *App) loadPanelView(e *Env, cwd string) {
+	gp := a.getGitPanel(e)
+	switch gp.view {
+	case panelChanges:
+		a.loadChangesSource(e, cwd)
+	case panelPRs:
+		if id := a.threadProject(e); id != "" {
+			a.loadPRList(e, id)
+		}
+	case panelIssues:
+		if id := a.threadProject(e); id != "" {
+			a.loadIssueList(e, id)
+		}
+	case panelFiles:
+		if gp.treeChildren[""] == nil && !gp.treeLoading[""] {
+			a.loadTreeFolder(e, cwd, "")
+		}
+	}
+}
+
+// needsChanges reports that the source was never read, or may be out of date.
+func (gp *gitPanel) needsChanges() bool {
+	if gp.changesStale {
+		return true
+	}
+	switch gp.source {
+	case "thread":
+		return !gp.turnDiffLoaded
+	case "branch":
+		return !gp.branchDiffLoaded
+	}
+	return !gp.diffLoaded
+}
+
+// threadProject is the open thread's project.
+func (a *App) threadProject(e *Env) string {
+	e.lock()
+	defer e.unlock()
+	th, _ := e.summary(a.threadID)
+	return th.ProjectID
+}
+
+// togglePanelTab is the header's PR and Issues buttons: they open the panel on
+// their tab, and close it when that tab is what shows.
+func (a *App) togglePanelTab(e *Env, view panelView) {
+	gp, key, cwd := a.getGitPanel(e), a.gitPanelKey(e), a.threadCwd(e, a.threadID)
+	if a.find.open && a.refs.panelCovers != nil && a.refs.panelCovers() {
+		a.closeFind() // it has the panel's place
+	} else if a.rightPanelOpen[key] && gp.view == view {
+		a.toggleChangesPanel(e, cwd)
+		return
+	}
+	a.rightPanelOpen[key] = true
+	if gp.view != view {
+		a.showPanelView(e, gp, cwd, view)
+		return
+	}
+	a.loadPanelView(e, cwd)
+}
+
+// emptyState is what a tab shows without content: a line, and one of help.
+func emptyState(title, help string) {
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Padding(24)).Children(func() {
+		ui.Text(title).Style(fontSize(13), s.LineHeight(18.0/13), s.TextAlign(s.Center))
+		if help != "" {
+			ui.Text(help).Style(fontSize(12), s.LineHeight(16.0/12), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
+		}
+	})
+}
+
+// panelButton is a text button in a filter row.
+func panelButton(label string) ui.Element {
+	return ui.Button(label).Style(s.Height(scaled(28)), s.Padding(0, 8), s.Radius(8), fontSize(13), s.NoShrink(true))
+}
+
+// filterRow holds a tab's filters, below the tabs.
+func filterRow(children func()) {
+	ui.Row().Style(s.MinHeight(scaled(40)), s.PaddingX(8), s.PaddingY(6), s.Gap(4), s.Align(s.Center), s.Wrap(true), s.NoShrink(true)).Children(children)
 }
 
 // changesSources are the values of gitPanel.source by the selector's index.
 var changesSources = []string{"working", "thread", "branch"}
 
+var changesSourceNames = []string{"Working tree", "This thread", "Branch"}
+
 // changesView picks a source and shows its files, or the diff of one.
 func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
-	// The source selector: the working tree, this thread, or a chosen
-	// branch. Branch compares the merge base with the picked base branch to the
-	// working tree, uncommitted and untracked files included.
-	ui.Row().Style(s.Padding(6, 12, 0, 12)).Children(func() {
-		segmented(gp.sourceIdx, "Working tree", "This thread", "Branch").Style(s.Grow(1))
-	})
-	ui.Watch(gp.sourceIdx.Get, func(i, _ int) {
-		if gp.source == changesSources[i] { // not picked here
-			return
-		}
-		gp.source = changesSources[i]
-		a.selectDiff(gp, "")
-		a.loadChangesSource(e, cwd)
-		a.changed()
+	filterRow(func() {
+		filterDropdown("Changes of", func() []string { return changesSourceNames },
+			live(a, func() int { return slices.Index(changesSources, gp.source) }),
+			func(i int) { a.do(func() { a.chooseSource(e, gp, cwd, i) })() })
+		ui.Spacer()
+		a.changesCounts(gp)
 	})
 
+	// Branch compares the merge base with the picked base branch to the
+	// working tree, uncommitted and untracked files included.
 	ui.Show(live(a, func() bool { return gp.source == "branch" }), func() { a.branchCompareRow(e, gp, cwd) })
 
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(scaled(80))).Children(func() { a.changesBody(e, gp, cwd) })
+	ui.Show(live(a, func() bool { return gp.source == "working" && gp.isRepo }), func() { a.commitArea(e, gp, cwd) })
+}
+
+func (a *App) chooseSource(e *Env, gp *gitPanel, cwd string, i int) {
+	if gp.source == changesSources[i] {
+		return
+	}
+	gp.source = changesSources[i]
+	a.selectDiff(gp, "")
+	a.loadChangesSource(e, cwd)
+}
+
+// changesCounts is how many files the source changed, and by how much.
+func (a *App) changesCounts(gp *gitPanel) {
+	type counts struct{ files, added, removed int }
+	now := live(a, func() counts {
+		files := a.changesFiles(gp)
+		c := counts{files: len(files)}
+		if gp.source == "working" {
+			c.added, c.removed = gp.insertions, gp.deletions
+			return c
+		}
+		for _, f := range files {
+			c.added += f.Insertions
+			c.removed += f.Deletions
+		}
+		return c
+	})
+	ui.Show(func() bool { return now().files > 0 }, func() {
+		ui.Row().Style(s.Gap(6), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(func() string { n := now().files; return fmt.Sprintf("%d file%s", n, plural(n)) }).
+				Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Show(func() bool { return now().added > 0 }, func() {
+				ui.Text(func() string { return fmt.Sprintf("+%d", now().added) }).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Success))
+			})
+			ui.Show(func() bool { return now().removed > 0 }, func() {
+				ui.Text(func() string { return fmt.Sprintf("-%d", now().removed) }).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Danger))
+			})
+		})
+	})
+}
+
+// changesBody is the files of the source, or the diff of one.
+func (a *App) changesBody(e *Env, gp *gitPanel, cwd string) {
 	ui.DynamicOn(live(a, func() string {
 		switch {
 		case gp.selectedFile != "":
@@ -118,42 +366,33 @@ func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 				if msg == "" {
 					return
 				}
-				centered(func() {
-					ui.Column().Style(s.Gap(6), s.Padding(16, 20), s.Align(s.Center)).Children(func() {
-						for _, line := range strings.Split(msg, "\n") {
-							ui.Text(line).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
-						}
-					})
-				})
+				title, help, _ := strings.Cut(msg, "\n")
+				emptyState(title, help)
 			})
 			return
 		}
-		cutNotice(live(a, gp.cut), truncatedText)
-		ui.Show(live(a, func() bool { return gp.source != "thread" }), func() {
-			ui.Text(live(a, func() string {
-				files := a.changesFiles(gp)
-				ins, del := gp.insertions, gp.deletions
-				if gp.source == "branch" {
-					ins, del = 0, 0
-					for _, f := range files {
-						ins += f.Insertions
-						del += f.Deletions
-					}
-				}
-				return fmt.Sprintf("%d file%s changed  (+%d / -%d)", len(files), plural(len(files)), ins, del)
-			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12, 0, 12))
+		// The list is of an older read when this one failed.
+		stale := live(a, func() string {
+			if gp.source != "working" {
+				return ""
+			}
+			return gp.err
 		})
-		ui.Row().Style(s.Padding(8, 12, 0, 12), s.NoShrink(true)).Children(func() {
-			ui.SearchField(gp.fileFilter).Placeholder("Filter files").Label("Filter changed files").Style(s.Grow(1), fontSize(12))
+		ui.Show(func() bool { return stale() != "" }, func() {
+			ui.Text(stale).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(8, 16), s.NoShrink(true))
+		})
+		cutNotice(live(a, gp.cut), truncatedText)
+		ui.Row().Style(s.PaddingX(16), s.PaddingBottom(4), s.NoShrink(true)).Children(func() {
+			ui.SearchField(gp.fileFilter).Placeholder("Filter files").Label("Filter changed files").Style(s.Grow(1), s.Height(scaled(32)), s.Radius(8), fontSize(13))
 		})
 		shown := live(a, func() []changedFile { return gp.shownFiles(a.changesFiles(gp), gp.fileFilter.Get()) })
 		ui.Show(func() bool { return len(shown()) == 0 }, func() {
-			ui.Text("No files match.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(10, 12, 0, 12))
+			ui.Text("No files match.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 16))
 		})
-		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(4, 8)).Children(func() {
 			ui.List(shown, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
 				a.fileRow(e, gp, f)
-			}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(2)).TrackScroll(gp.listScroll)
+			}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).TrackScroll(gp.listScroll)
 		})
 	})
 }
@@ -169,7 +408,7 @@ func (gp *gitPanel) changesEmptyMessage() string {
 		if gp.turnDiffErr != "" {
 			return gp.turnDiffErr
 		}
-		return "No changes from this thread yet.\nThis compares the thread's checkpoints from its first turn to its last completed turn."
+		return "No changes from this thread yet.\nWhat its finished turns changed shows here."
 	case "branch":
 		if gp.branchDiffErr != "" {
 			return gp.branchDiffErr
@@ -178,7 +417,7 @@ func (gp *gitPanel) changesEmptyMessage() string {
 		if base == "" {
 			base = "the default branch"
 		}
-		return "No changes vs " + base + ".\nBranch compares your working tree, uncommitted and untracked files included, with its merge base with that branch."
+		return "No changes vs " + base + ".\nChanges from the merge base show here, uncommitted files included."
 	default:
 		if gp.diffErr != "" {
 			return gp.diffErr
@@ -186,7 +425,7 @@ func (gp *gitPanel) changesEmptyMessage() string {
 		if gp.err != "" {
 			return gp.err
 		}
-		return "No uncommitted changes.\nWorking tree compares your uncommitted edits against HEAD, including untracked files."
+		return "No uncommitted changes.\nYour edits against HEAD show here, new files included."
 	}
 }
 
@@ -279,7 +518,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
 		if fd == nil {
 			back := a.do(func() { a.selectDiff(gp, "") })
-			ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
+			ui.Row().Style(s.Gap(8), s.PaddingX(8), s.PaddingY(4), s.Align(s.Center)).OnClick(back).Children(func() {
 				backButton("Back to files").OnClick(back)
 				ui.Text(live(a, func() string { return gp.selectedFile })).Style(fontSize(12), s.Grow(1), s.SingleLine(true))
 			})
@@ -297,7 +536,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 		back := a.do(func() { a.selectDiff(gp, "") })
 		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 			backButton("Back to files").OnClick(back)
-			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(10), s.FontWeight(600), s.TextColor(func() s.Color {
+			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(12), s.FontWeight(600), s.TextColor(func() s.Color {
 				return changeColor(ui.Current().Theme(), fd.ChangeType())
 			}))
 			ui.Text(fd.Path()).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
@@ -323,7 +562,7 @@ func (gp *gitPanel) cut() bool {
 
 func cutNotice(shown func() bool, text string) {
 	ui.Show(shown, func() {
-		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.Padding(8, 12, 0, 12), s.NoShrink(true))
+		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.Padding(8, 16), s.NoShrink(true))
 	})
 }
 
@@ -341,6 +580,7 @@ func (a *App) fileDiffView(e *Env, gp *gitPanel, fd *parsedFileDiff) {
 	a.diffNotes(e, gp, fd, st)
 	editor.DiffView(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 	followCodeFont(&st.Font, st.Refresh)
+	followCodeColors(&st.Theme, st.Refresh)
 }
 
 // diffViewerState returns the panel's diff viewer state for fd, rebuilding
@@ -423,7 +663,8 @@ func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
 			a.fileViewer(e, gp, src)
 			return
 		}
-		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(10, 12), s.Gap(2)).Children(func() {
+		a.fileSearchFilter(e, gp, cwd)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.PaddingX(8), s.PaddingBottom(8)).Children(func() {
 			a.fileSearchField(e, gp, cwd)
 			ui.Show(func() bool { return blank(gp.search.query.Get()) }, func() { a.treeBody(e, gp, cwd) }, func() { a.fileSearchResults(e, gp, cwd) })
 		})
@@ -432,9 +673,6 @@ func (a *App) filesView(e *Env, gp *gitPanel, cwd string) {
 
 // treeBody is the tree's content.
 func (a *App) treeBody(e *Env, gp *gitPanel, cwd string) {
-	muted := func(text string) {
-		centered(func() { ui.Text(text).Style(s.TextColor(s.Palette.TextMuted)) })
-	}
 	ui.DynamicOn(live(a, func() string {
 		children := gp.treeChildren[""]
 		switch {
@@ -450,16 +688,15 @@ func (a *App) treeBody(e *Env, gp *gitPanel, cwd string) {
 		return "tree"
 	}), func(state string) {
 		switch state {
-		case "loading":
-			ui.Spinner()
+		case "loading": // the refresh turns meanwhile
 		case "error":
 			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.PaddingX(8))
 			})
 		case "none":
-			muted("No files")
+			emptyState("No files", "Refresh to read the folder again.")
 		case "empty":
-			muted("Empty directory")
+			emptyState("Empty directory", "Files in the thread's folder show here.")
 		default:
 			a.fileTree(e, gp, cwd)
 		}
@@ -512,11 +749,11 @@ func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
 			r.Element().Style(s.PaddingLeft(8 + treeIndent*float32(r.Depth())))
 			switch {
 			case it.err != "":
-				ui.Text(it.err).Style(fontSize(11), s.TextColor(s.Palette.Danger))
+				ui.Text(it.err).Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			case it.note == "loading":
-				ui.Spinner()
+				ui.Text("Loading…").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			case it.note == "truncated":
-				ui.Text("list truncated").Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("list truncated").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 			default:
 				a.treeNode(e, gp, cwd, it.fileEntry, r)
 			}
@@ -533,14 +770,14 @@ const treeIndent = 14
 // the read-only viewer; clicking a folder toggles it (loading on first open).
 func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
 	row := r.Element().Focusable().
-		Style(s.Direction(s.Horizontal), s.Gap(6), s.PaddingY(3), s.PaddingRight(8), s.Radius(6), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
+		Style(s.Direction(s.Horizontal), s.Gap(6), s.Height(scaled(32)), s.PaddingRight(8), s.Radius(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	arrow := ui.Row().Style(s.Width(scaled(14)), s.Height(scaled(14)))
 	if entry.IsDir() {
 		dir := entry.Path
 		arrow.Children(func() {
-			ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
+			ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
 		})
-		ui.Icon(iconFolder).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(iconFolder).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
 		show := func(open bool) bool {
 			defer a.changed()
 			if open {
@@ -560,7 +797,7 @@ func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.T
 		fileIcon(fIcon, fColor)
 		row.OnClick(a.do(func() { a.loadFileViewer(e, cwd, entry.Path) }))
 	}
-	label := ui.Text(entry.Name()).Style(fontSize(12), s.SingleLine(true))
+	label := ui.Text(entry.Name()).Style(fontSize(13), s.SingleLine(true))
 	if entry.Ignored {
 		label.Style(s.TextColor(pal.subtle))
 	}
@@ -571,7 +808,7 @@ func fileIcon(icon *ui.SVG, color s.Color) ui.Element {
 	if !color.IsSet() {
 		color = s.Palette.TextMuted
 	}
-	return ui.Icon(icon).Style(fontSize(13), s.TextColor(color))
+	return ui.Icon(icon).Style(fontSize(16), s.TextColor(color))
 }
 
 // arrowAngle is the chevron rotation for a folder row: pointing right when
@@ -656,27 +893,26 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
 	path := src.Path
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Padding(10, 12), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.PaddingX(8), s.PaddingY(4), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			back := "Back to tree"
 			if !blank(gp.search.query.Peek()) {
 				back = "Back to results"
 			}
 			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
-			ui.Text(path).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
+			ui.Text(path).Selectable().Style(fontSize(13), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return src.attached.ID == "" && serverEditor(e) != "" }), func() {
 				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, src.cwd, path) }))
 			})
 			ui.Show(live(a, func() bool { return gp.fileView.Truncated }), func() {
-				ui.Text("truncated").Style(fontSize(10), s.TextColor(s.Palette.Warning))
+				ui.Text("truncated").Style(fontSize(12), s.TextColor(s.Palette.Warning))
 			})
 		})
 
 		a.previewBar(gp)
 		ui.DynamicOn(live(a, gp.fileViewState), func(state string) {
 			switch state {
-			case "loading":
-				centered(func() { ui.Spinner() })
+			case "loading": // the refresh turns meanwhile
 			case "error":
 				centered(func() {
 					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
@@ -687,6 +923,7 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
 				st := a.fileEditorState(gp)
 				editor.View(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
 				followCodeFont(&st.Font, st.Refresh)
+				followCodeColors(&st.Theme, st.Refresh)
 			default:
 				a.previewBody(e, gp, src, previewKind(state))
 			}

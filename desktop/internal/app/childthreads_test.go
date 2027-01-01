@@ -330,10 +330,11 @@ func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 	h.click("1 child thread · 1 done")
 	h.click("Write tests, done")
 	h.click("Thread actions")
-	if menu := strings.Join(h.tt.Menu(), "|"); strings.Contains(menu, "Pin") || strings.Contains(menu, "Archive") || strings.Contains(menu, "Rename") || !strings.Contains(menu, "Delete") {
+	if menu := strings.Join(h.drawnMenu(), "|"); strings.Contains(menu, "Pin") || strings.Contains(menu, "Archive") || strings.Contains(menu, "Rename") || !strings.Contains(menu, "Delete") {
 		t.Fatalf("menu %q", menu)
 	}
-	h.tt.CloseMenu()
+	h.keys(0, ui.KeyEscape)
+	h.settle()
 	n := len(h.b.sent)
 	h.stale = true // a toast is only in the window it was shown in
 	h.a.run(CmdArchiveThread)

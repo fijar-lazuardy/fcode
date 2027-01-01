@@ -89,11 +89,10 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		{"changes", func(t *testing.T) *harness {
 			h, _ := panel(t)
 			return h
-		}, [][]string{{longFile, "+21", "-12", "Comment on " + longFile}}},
+		}, [][]string{{longFile, "Comment on " + longFile, "+21", "-12"}}},
 		{"diff", func(t *testing.T) *harness {
 			h, gp := panel(t)
 			gp.source, gp.selectedFile = "thread", longPath
-			gp.sourceIdx.Set(1)
 			gp.turnDiffText = fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1 +1 @@\n-old\n+new\n", longPath)
 			h.a.parseThreadDiffFiles(gp)
 			return h
@@ -130,7 +129,7 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		{"check", func(t *testing.T) *harness {
 			h := thread(t)
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
-			pp.open.Set(true)
+			h.showPanel(panelPRs)
 			pp.selected = &prListEntry{ProjectID: "p1", Number: 1}
 			pp.detail = &prDetail{Number: 1, Title: "x", State: "open", HeadBranch: longFile, BaseBranch: "main",
 				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
@@ -190,7 +189,6 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 		return map[string]any{"trackers": []any{map[string]any{"tracker": "jira", "configured": true}},
 			"entries": []any{map[string]any{"projectId": "p1", "key": "K-1", "displayKey": "K-1", "title": longName}}}, nil
 	}
-	e := h.a.env(h.a.envID)
 	for _, panel := range []string{"Pull requests", "Issues"} {
 		h.click(panel)
 		h.snapshot("long-title-" + strings.ToLower(strings.ReplaceAll(panel, " ", "-")))
@@ -201,8 +199,7 @@ func TestLongNamesAreNotDrawnPastTheirBox(t *testing.T) {
 		if !h.blank(ui.Rect{X: row.X + row.W - 9, Y: row.Y + 4, W: 8, H: row.H - 8}) {
 			t.Errorf("%s: the title is drawn into its row's padding", panel)
 		}
-		h.a.getPRPanel(e, "p1").open.Set(false)
-		h.a.getIssuePanel(e, "p1").open.Set(false)
+		h.a.toggleChangesPanelShortcut()
 		h.settle()
 	}
 

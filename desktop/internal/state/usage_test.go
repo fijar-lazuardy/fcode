@@ -53,7 +53,7 @@ func TestSpentWeekClosesTheSession(t *testing.T) {
 		{ID: "five_hour", Kind: "session", UsedPercent: 4, ResetsAt: in(3 * time.Hour), WindowDurationMins: 300},
 	}}
 	got := limits.DisplayWindows("claudeAgent", usageNow)
-	if got[0].ID != "five_hour" || got[0].Remaining() != 0 || got[0].ResetsIn(usageNow) != "2d 0h" {
+	if got[0].ID != "five_hour" || got[0].Used() != 100 || got[0].ResetsIn(usageNow) != "2d 0h" {
 		t.Fatalf("blocked session = %+v", got[0])
 	}
 	if limits.Windows[1].UsedPercent != 4 {
@@ -61,12 +61,12 @@ func TestSpentWeekClosesTheSession(t *testing.T) {
 	}
 	// A spent model-only week leaves the session usable.
 	limits.Windows[0].ID = "seven_day_fable"
-	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Remaining() != 96 {
+	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Used() != 4 {
 		t.Fatalf("session = %+v", got[0])
 	}
 	// Nor does a spent week that has reset since the server looked.
 	limits.Windows[0].ID, limits.Windows[0].ResetsAt = "seven_day", in(-time.Hour)
-	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Remaining() != 96 {
+	if got := limits.DisplayWindows("claudeAgent", usageNow); got[0].Used() != 4 {
 		t.Fatalf("session after the week reset = %+v", got[0])
 	}
 }
@@ -113,6 +113,14 @@ func TestTightestWindowCountsOnlyWhatStopsTheModel(t *testing.T) {
 		got, ok := Provider{Driver: tc.driver, UsageLimits: &UsageLimits{Windows: tc.windows}}.TightestWindow(tc.model, now)
 		if got.ID != tc.want || ok != (tc.want != "") {
 			t.Errorf("%s: got %q, want %q", tc.name, got.ID, tc.want)
+		}
+	}
+}
+
+func TestUsageWindowUsed(t *testing.T) {
+	for percent, want := range map[float64]int{-5: 0, 0: 0, 41.5: 42, 99.4: 99, 100: 100, 130: 100} {
+		if got := (UsageWindow{UsedPercent: percent}).Used(); got != want {
+			t.Errorf("Used() of %v%% = %d, want %d", percent, got, want)
 		}
 	}
 }

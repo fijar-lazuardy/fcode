@@ -38,10 +38,7 @@ func (h *harness) runMenu(item string) {
 	h.t.Helper()
 	h.press("Run a script")
 	h.settle()
-	if err := h.tt.ChooseMenuItem(item); err != nil {
-		h.t.Fatalf("%v; items %q", err, h.tt.Menu())
-	}
-	h.settle()
+	h.click(item)
 }
 
 func (h *harness) terminalCalls() []string {
@@ -128,9 +125,7 @@ func TestARunningScriptIsShownNotStartedAgain(t *testing.T) {
 	h.terminal("script-test", true)
 	h.press("Run a script (one is running)")
 	h.settle()
-	if err := h.tt.ChooseMenuItem("Show Test (running)"); err != nil {
-		t.Fatalf("%v; items %q", err, h.tt.Menu())
-	}
+	h.click("Show Test (running)")
 	h.settle()
 	h.shows("go test ./...", "Stop")
 	if got := h.terminalCalls(); len(got) > 0 {
@@ -151,10 +146,7 @@ func (h *harness) runMenuBusy(item string) {
 	h.t.Helper()
 	h.press("Run a script (one is running)")
 	h.settle()
-	if err := h.tt.ChooseMenuItem(item); err != nil {
-		h.t.Fatal(err)
-	}
-	h.settle()
+	h.click(item)
 }
 
 func TestScriptThatCannotStartSaysSo(t *testing.T) {

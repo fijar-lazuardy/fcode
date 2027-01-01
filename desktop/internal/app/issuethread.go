@@ -15,7 +15,6 @@ type draftIssue struct {
 // startIssueThread opens the new-thread page of a project with the issue added
 // to its draft, and has the thread that draft starts linked to the issue.
 func (a *App) startIssueThread(e *Env, projectID string, issue *issueDetail) {
-	a.getIssuePanel(e, projectID).open.Set(false)
 	key := e.ID() + "/new/" + projectID
 	a.draftIssues[key] = append(a.draftIssues[key], draftIssue{
 		ProjectID: issue.ProjectID, Tracker: issue.Tracker, Host: issue.Host, Scope: issue.Scope,

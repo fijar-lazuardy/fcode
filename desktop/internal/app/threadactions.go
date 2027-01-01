@@ -40,7 +40,10 @@ func (a *App) dropRename() {
 }
 
 // threadMenu fills a thread's context menu.
-func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
+func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) { a.threadMenuWith(m, e, threadID, nil) }
+
+// threadMenuWith is threadMenu with more items, above Delete.
+func (a *App) threadMenuWith(m *ui.Menu, e *Env, threadID string, more func(*ui.Menu)) {
 	e.lock()
 	th, ok := e.summary(threadID)
 	e.unlock()
@@ -55,7 +58,7 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 	if !th.IsListed() {
 		item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
 		m.Separator()
-		a.threadMenuEnd(m, e, th)
+		a.threadMenuEnd(m, e, th, more)
 		return
 	}
 	m.Item("Rename").OnClick(a.do(func() { a.startRename(id, th.Title) }))
@@ -92,10 +95,10 @@ func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) {
 		item(m, "Archive", "thread.archive", nil)
 	}
 	m.Separator()
-	a.threadMenuEnd(m, e, th)
+	a.threadMenuEnd(m, e, th, more)
 }
 
-func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
+func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary, more func(*ui.Menu)) {
 	e.lock()
 	sideChats := a.canSideChat(e, th)
 	e.unlock()
@@ -113,6 +116,10 @@ func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary) {
 		}
 		a.toggleChangesPanel(e, a.threadCwd(e, th.ID))
 	}))
+	if more != nil {
+		m.Separator()
+		more(m)
+	}
 	m.Separator()
 	m.Item("Delete…").Danger().OnClick(a.do(func() {
 		a.confirmDelete = []string{itemID("thread", e.ID(), th.ID)}

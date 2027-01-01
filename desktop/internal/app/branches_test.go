@@ -23,7 +23,6 @@ func branchHarness(t *testing.T, others ...state.ThreadSummary) *harness {
 	h.shell([]state.Project{project}, append(worktreeThread(nil), others...), 1)
 	h.click("Fix the bug")
 	h.thread("t1", threadSnap{})
-	h.click("Git operations")
 	h.click("Switch branch")
 	return h
 }
@@ -45,6 +44,7 @@ func TestSwitchBranch(t *testing.T) {
 		t.Error("offers a branch another worktree has, which Git refuses")
 	}
 	h.b.reply["vcs.refreshStatus"] = gitStatusOf("feature")
+	h.stale = true // the toast is the window's own state, which a new view lacks
 	h.click("feature")
 	if p := h.b.last("vcs.switchRef"); p["refName"] != "feature" || p["cwd"] != project.WorkspaceRoot {
 		t.Fatalf("switched with %v", p)
@@ -52,8 +52,8 @@ func TestSwitchBranch(t *testing.T) {
 	if cmd := h.b.lastOfType("thread.metadata.update"); cmd["branch"] != "feature" || cmd["threadId"] != "t1" {
 		t.Fatalf("the thread was told %v", cmd)
 	}
-	h.shows("Switched to feature")
 	h.hides("Find a branch")
+	h.shows("Switched to feature")
 }
 
 func TestARefusedSwitchChangesNothing(t *testing.T) {
@@ -73,6 +73,7 @@ func TestCreateABranch(t *testing.T) {
 	h.tt.Type("my new idea")
 	h.settle()
 	h.hides("feature")
+	h.stale = true // as above, for the toast
 	h.click("Create “my-new-idea”")
 	if p := h.b.last("vcs.createRef"); p["refName"] != "my-new-idea" || p["switchRef"] != true {
 		t.Fatalf("created with %v", p)

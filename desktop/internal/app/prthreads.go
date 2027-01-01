@@ -210,7 +210,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 	folded := is(func(t *prThread) bool { return t.IsResolved && !pp.unfolded[id] })
 	writing := live(a, func() bool { return pp.writing })
 
-	ui.Column().Style(style.Gap(6), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(6), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		tags := is(func(t *prThread) bool { return t.IsResolved || t.IsOutdated })
 		ui.Show(func() bool { return !inDiff || tags() }, func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -219,7 +219,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 					place := ui.ButtonBase().Label(func() string { return "Show " + where() + " in the diff" }).
 						Style(style.Shrink(1), style.MinWidth(0), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed)))
 					place.Children(func() {
-						ui.Text(where).Style(fontSize(11), style.FontWeight(500), style.SingleLine(true))
+						ui.Text(where).Style(fontSize(12), style.FontWeight(500), style.SingleLine(true))
 					}).Disabled(live(a, func() bool { return t().Path == "" || !d().Capabilities.Diff })).
 						OnClick(a.do(func() { a.showInPRDiff(e, projectID, t()) }))
 				}
@@ -248,7 +248,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 			ui.For(comments, func(cm commentLine) string { return cm.id }, func(cm commentLine) {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					if cm.author != "" {
-						ui.Text(cm.author).Style(fontSize(11), style.FontWeight(600))
+						ui.Text(cm.author).Style(fontSize(12), style.FontWeight(600))
 					}
 					a.markdownView(func() string { return cm.body }, &a.md, nil)
 				})

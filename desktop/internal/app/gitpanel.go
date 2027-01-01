@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -11,18 +10,24 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // gitPanel holds the git operations state for a thread's workspace.
 type gitPanel struct {
 	folder  string // what it is about, see syncWorkFolder
-	open    *ui.Signal[bool]
 	loading bool
 	running bool
-	err     string
-	result  string
+	err     string // why the last status read failed
+
+	// the commit area
+	runningAction string // what running is about
+	actionErr     string // why the last action failed
+	modelErr      string // why the picked model was not saved
+	result        string // what the last action did, until the next change
+	resultURL     string // the pull request it made
+	resultSig     string // the status as of the result, see statusSig
+	statusSeq     int    // the latest status read; replies to earlier ones are dropped
 
 	// vcs status fields
 	isRepo         bool
@@ -35,7 +40,9 @@ type gitPanel struct {
 	aheadCount     int
 	behindCount    int
 	prURL          string
-	prNumber       int
+	prState        string
+	hasRemote      bool
+	aheadOfDefault int
 	sourceProvider string
 
 	// diff viewer
@@ -47,9 +54,9 @@ type gitPanel struct {
 
 	// changes view of the right panel
 	source              string          // "working", "thread" or "branch": which diff the panel shows
-	sourceIdx           *ui.Signal[int] // the segmented control's index: 0 working, 1 thread, 2 branch
-	viewIdx             *ui.Signal[int] // the segmented control's index: 0 changes, 1 files, 2 output
-	view                int             // the view shown; behind viewIdx only as the user picks one
+	viewIdx             *ui.Signal[int] // the tab row's index in panelTabs
+	view                panelView       // the view shown; behind viewIdx only as the user picks one
+	changesStale        bool            // a run ended while another view was shown
 	terminal            string          // the one picked in the output view
 	threadDiffFiles     []changedFile   // the thread's diff's files, parsed once on load
 	branchDiffFiles     []changedFile   // the branch comparison's files, parsed once on load
@@ -102,6 +109,7 @@ type gitPanel struct {
 
 	// user input
 	commitMsg    *ui.Signal[string]
+	commitMenu   *ui.Signal[bool]
 	selectedFile string // path of file selected for detail diff
 
 	// text generation model selection
@@ -147,6 +155,8 @@ type vcsStatusResult struct {
 		Deletions  int           `json:"deletions"`
 	} `json:"workingTree"`
 	HasUpstream           bool `json:"hasUpstream"`
+	HasPrimaryRemote      bool `json:"hasPrimaryRemote"`
+	AheadOfDefaultCount   *int `json:"aheadOfDefaultCount"`
 	AheadCount            int  `json:"aheadCount"`
 	BehindCount           int  `json:"behindCount"`
 	SourceControlProvider *struct {
@@ -226,7 +236,6 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 		gp = &gitPanel{
 			source:        "working",
 			treeChildren:  map[string][]fileEntry{},
-			sourceIdx:     ui.NewSignal(0),
 			viewIdx:       ui.NewSignal(0),
 			bases:         newBasePicker(),
 			listScroll:    ui.NewScrollState(),
@@ -240,8 +249,8 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 			previewIdx:    ui.NewSignal(0),
 			previewScroll: ui.NewScrollState(),
 
-			open:             ui.NewSignal(false),
 			commitMsg:        ui.NewSignal(""),
+			commitMenu:       ui.NewSignal(false),
 			branches:         newBranchPicker(),
 			textGenModelOpen: ui.NewSignal(false),
 		}
@@ -283,7 +292,7 @@ func (a *App) loadTextGenModel(e *Env) {
 
 func (a *App) setTextGenModel(e *Env, sel state.ModelSelection) {
 	gp := a.getGitPanel(e)
-	gp.textGenModel = &sel
+	gp.textGenModel, gp.modelErr = &sel, ""
 	later(a, func(ctx context.Context) (json.RawMessage, error) {
 		return e.backend.Call(ctx, "server.updateSettings", map[string]any{
 			"patch": map[string]any{
@@ -292,7 +301,7 @@ func (a *App) setTextGenModel(e *Env, sel state.ModelSelection) {
 		})
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
-			gp.err = "Model not saved: " + friendly(err)
+			gp.modelErr = "Model not saved: " + friendly(err)
 		}
 	})
 }
@@ -304,6 +313,8 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 	}
 	gp.loading = true
 	gp.err = ""
+	gp.statusSeq++
+	seq := gp.statusSeq
 	later(a, func(ctx context.Context) (vcsStatusResult, error) {
 		var res vcsStatusResult
 		raw, err := e.backend.Call(ctx, "vcs.refreshStatus", map[string]any{"cwd": cwd})
@@ -312,6 +323,9 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 		}
 		return res, err
 	}, func(res vcsStatusResult, err error) {
+		if seq != gp.statusSeq {
+			return
+		}
 		gp.loading = false
 		if err != nil {
 			gp.err = friendly(err)
@@ -330,15 +344,24 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 		gp.hasUpstream = res.HasUpstream
 		gp.aheadCount = res.AheadCount
 		gp.behindCount = res.BehindCount
+		gp.hasRemote = res.HasPrimaryRemote
+		gp.aheadOfDefault = res.AheadCount
+		if res.AheadOfDefaultCount != nil {
+			gp.aheadOfDefault = *res.AheadOfDefaultCount
+		}
+		gp.prURL, gp.prState = "", ""
 		if res.Pr != nil {
-			gp.prURL = res.Pr.URL
-			gp.prNumber = res.Pr.Number
-		} else {
-			gp.prURL = ""
-			gp.prNumber = 0
+			gp.prURL, gp.prState = res.Pr.URL, res.Pr.State
 		}
 		if res.SourceControlProvider != nil {
 			gp.sourceProvider = res.SourceControlProvider.Kind
+		}
+		switch sig := gp.statusSig(); {
+		case gp.result == "":
+		case gp.resultSig == "":
+			gp.resultSig = sig
+		case gp.resultSig != sig:
+			gp.result, gp.resultURL = "", ""
 		}
 	})
 }
@@ -349,6 +372,7 @@ func (a *App) loadDiffPreview(e *Env, cwd string) {
 		return
 	}
 	gp.diffLoading = true
+	gp.changesStale = false
 	gp.diffErr = ""
 	later(a, func(ctx context.Context) (diffPreviewResult, error) {
 		var res diffPreviewResult
@@ -553,201 +577,30 @@ func (a *App) parseThreadDiffFiles(gp *gitPanel) {
 	gp.threadDiffFiles = files
 }
 
-func (a *App) runGitAction(e *Env, cwd, action string) {
-	gp := a.getGitPanel(e)
-	if gp.running {
-		return
-	}
-	gp.running = true
-	gp.err, gp.result = "", ""
-
-	input := map[string]any{
-		"actionId": session.NewID(),
-		"cwd":      cwd,
-		"action":   action,
-	}
-	if msg := strings.TrimSpace(gp.commitMsg.Peek()); msg != "" {
-		input["commitMessage"] = msg
-	}
-	if a.threadID != "" {
-		input["threadId"] = a.threadID
-	}
-
-	later(a, func(ctx context.Context) (gitRunResult, error) {
-		var res gitRunResult
-		raw, err := e.backend.Call(ctx, "git.runStackedAction", input)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
-		}
-		return res, err
-	}, func(res gitRunResult, err error) {
-		gp.running = false
-		if err != nil {
-			gp.err = friendly(err)
-			return
-		}
-		gp.result = res.Toast.Title
-		if res.Toast.Description != "" {
-			gp.result += " — " + res.Toast.Description
-		}
-		if strings.Contains(action, "commit") && res.Commit.Status == "created" {
-			gp.commitMsg.Set("")
-		}
-		gp.loading = false
-		a.loadGitStatus(e, cwd)
-	})
-}
-
-// gitBranchBadge renders the git branch indicator in the thread header. When
-// narrow it leaves out the branch and count, which its popover shows too.
-func (a *App) gitBranchBadge(e *Env, cwd string, narrow func() bool) {
-	gp := a.getGitPanel(e)
-	muted := s.TextColor(s.Palette.TextMuted)
-	ui.Show(live(a, func() bool { return gp.isRepo || gp.loading }), func() {
-		b := ui.ButtonBase().Label("Git operations").Tooltip("Git operations").
-			Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Shrink(1), lit(gp.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-			Children(func() {
-				ui.Icon(iconGitBranch).Style(fontSize(12), muted)
-				ui.Show(func() bool { return !narrow() }, func() {
-					ui.Text(live(a, func() string { return firstNonEmpty(gp.refName, "git") })).Style(fontSize(11), muted, s.SingleLine(true))
-				})
-				ui.Show(live(a, func() bool { return gp.hasChanges }), func() {
-					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
-				})
-				ahead := live(a, func() int { return gp.aheadCount })
-				ui.Show(func() bool { return ahead() > 0 && !narrow() }, func() {
-					ui.Text(func() string { return fmt.Sprintf("↑%d", ahead()) }).Style(fontSize(10), muted)
-				})
-			}).
-			OnClick(a.do(func() {
-				gp.open.Set(!gp.open.Peek())
-				if gp.open.Peek() {
-					a.loadGitStatus(e, cwd)
-					a.loadTextGenModel(e)
-				}
-			}))
-		ui.Show(live(a, func() bool { return gp.isRepo }), func() { a.gitActionPopover(e, gp, cwd, b) })
-	})
-}
-
-// gitActionPopover renders the git operations card as a popover anchored to
-// the branch badge: it floats above the chat instead of pushing it down.
-// Clicking outside it, pressing Escape, or the close button closes it.
-// Files, Diff and Browse live in the right-side changes panel.
-func (a *App) gitActionPopover(e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
-	ui.PopoverBase(anchor, gp.open, func(panel ui.Element) {
-		panel.Style(s.Width(fitWindow(560)), caret)
-		card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconGitBranch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-				a.branchButton(e, gp, cwd)
-				ui.Spacer()
-				ui.Show(live(a, func() bool { return gp.loading }), func() { ui.Spinner() })
-				iconButton(iconRefresh, "Refresh").OnClick(a.do(func() { a.loadGitStatus(e, cwd) }))
-				iconButton(iconX, "Close").OnClick(func() { gp.open.Set(false) })
-			})
-			a.branchList(e, gp, cwd)
-			a.gitActionsTab(e, gp, cwd)
-		})
-	}, ui.Placement{Align: s.End, Offset: 6})
-}
-
-// remoteSummary says how the branch differs from its remote, "" if it does not.
-func (gp *gitPanel) remoteSummary() string {
-	var parts []string
-	if gp.aheadCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d ahead", gp.aheadCount))
-	}
-	if gp.behindCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d behind", gp.behindCount))
-	}
-	if !gp.hasUpstream || len(parts) == 0 {
-		return ""
-	}
-	return strings.Join(parts, ", ") + " of remote"
-}
-
-// gitActionsTab renders the commit/push/PR controls.
-func (a *App) gitActionsTab(e *Env, gp *gitPanel, cwd string) {
-	// line is a line of small text, there while it says something.
-	line := func(color s.Color, text func() string) {
-		text = live(a, text)
-		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(fontSize(12), s.TextColor(color)) })
-	}
-
-	line(s.Palette.TextMuted, func() string {
-		if !gp.hasChanges {
-			return ""
-		}
-		summary := fmt.Sprintf("%d changed file%s", len(gp.files), plural(len(gp.files)))
-		if gp.insertions > 0 || gp.deletions > 0 {
-			summary += fmt.Sprintf("  (+%d / -%d)", gp.insertions, gp.deletions)
-		}
-		return summary
-	})
-	line(s.Palette.Success, func() string {
-		if gp.hasChanges {
-			return ""
-		}
-		return "Working tree clean"
-	})
-	line(s.Palette.TextMuted, gp.remoteSummary)
-	line(s.Palette.Accent, func() string {
-		if gp.prURL == "" {
-			return ""
-		}
-		return fmt.Sprintf("PR #%d", gp.prNumber)
-	})
-
-	a.textGenModelRow(e, gp)
-
-	ui.Column().Style(s.Gap(4)).Children(func() {
-		sectionLabel("Commit message")
-		ui.TextAreaBase(gp.commitMsg).
-			Placeholder("Leave empty for auto-generated message").
-			Lines(2, 4).
-			Label("Commit message")
-	})
-
-	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		busy := live(a, func() bool { return gp.running })
-		canPush := live(a, func() bool { return e.conn.Kind == session.Ready && !gp.running })
-		canCommit := live(a, func() bool { return canPush() && gp.hasChanges })
-		canPR := live(a, func() bool { return canPush() && gp.sourceProvider != "" })
-		button := func(icon *ui.SVG, label, action string, enabled func() bool) {
-			gitActionButton(icon, label, enabled, busy).OnClick(a.do(func() { a.runGitAction(e, cwd, action) }))
-		}
-
-		button(iconGitCommit, "Commit", "commit", canCommit)
-		button(iconUpload, "Push", "push", canPush)
-		button(iconGitPullRequest, "Create PR", "create_pr", canPR)
-		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border))
-		button(iconArrowUp, "Commit & Push", "commit_push", canCommit)
-		button(iconGitPullRequest, "Commit, Push & PR", "commit_push_pr", func() bool { return canCommit() && canPR() })
-	})
-
-	line(s.Palette.Danger, func() string { return gp.err })
-	line(s.Palette.Success, func() string { return gp.result })
-}
-
-// fileRow renders one changed file with stats and a comment button.
+// fileRow renders one changed file with stats and a comment button, which
+// shows as the row is hovered or focused.
 func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 	selected := live(a, func() bool { return gp.selectedFile == f.Path })
+	name := filepath.Base(f.Path)
 	ui.ButtonBase().Label(f.Path).
-		Style(s.Padding(4, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+		Style(s.Height(scaled(32)), s.PaddingX(8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
-			fileIcon(fileIconFor(f.Path))
-			ui.Text(filepath.Base(f.Path)).Style(fontSize(12), s.Grow(1), s.MinWidth(60), s.SingleLine(true))
-			if dir := filepath.Dir(f.Path); dir != "." && dir != "" {
-				ui.Text(dir).Style(fontSize(10), s.TextColor(pal.subtle), s.SingleLine(true), s.MinWidth(10), s.MaxWidth(200), s.Shrink(1))
+			fileIcon(iconFileDiff, s.Color{})
+			ui.Text(name).Style(fontSize(13), s.Shrink(1), s.MinWidth(60), s.SingleLine(true))
+			dir := filepath.Dir(f.Path)
+			if dir == "." {
+				dir = ""
 			}
+			ui.Text(dir).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(4), s.MinWidth(0))
+			iconButton(iconMessageCircle, "Comment on "+name).
+				Style(s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1))).
+				OnClick(a.do(func() { a.prefillComposer(e, f.Path) }))
 			if f.Insertions > 0 {
-				ui.Textf("+%d", f.Insertions).Style(fontSize(10), s.TextColor(s.Palette.Success))
+				ui.Textf("+%d", f.Insertions).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Success))
 			}
 			if f.Deletions > 0 {
-				ui.Textf("-%d", f.Deletions).Style(fontSize(10), s.TextColor(s.Palette.Danger))
+				ui.Textf("-%d", f.Deletions).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Danger))
 			}
-			iconButton(iconMessageCircle, "Comment on "+filepath.Base(f.Path)).OnClick(a.do(func() { a.prefillComposer(e, f.Path) }))
 		}).
 		OnClick(a.do(func() {
 			if gp.selectedFile == f.Path {
@@ -755,7 +608,7 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 			} else {
 				a.selectDiff(gp, f.Path)
 			}
-		}))
+		})).Group()
 }
 
 // The tints of a diff's added, deleted and hunk header lines.
@@ -791,8 +644,8 @@ func (a *App) diffBlock(diff string) {
 		ui.ButtonBase().Label("Diff line").
 			Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start), s.Background(bg)).
 			Children(func() {
-				ui.Textf("%4d", l.n).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
-				ui.Text(l.text).Selectable().Style(fontSize(11), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
+				ui.Textf("%4d", l.n).Style(fontSize(12), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
+				ui.Text(l.text).Selectable().Style(fontSize(12), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
 			})
 	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
 }
@@ -863,25 +716,7 @@ func (gp *gitPanel) textGenModelLabel(e *Env) string {
 	if p.InstanceID == "" {
 		return sel.InstanceID + "/" + sel.Model
 	}
-	return p.Name() + " — " + firstNonEmpty(m.Name, m.Slug)
-}
-
-// textGenModelRow renders the text generation model selector in the actions tab.
-func (a *App) textGenModelRow(e *Env, gp *gitPanel) {
-	muted := s.TextColor(s.Palette.TextMuted)
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Icon(iconSparkles).Style(fontSize(12), muted)
-		ui.Text("Auto-generate model").Style(fontSize(12), muted)
-		ui.Spacer()
-		b := ui.ButtonBase().Label("Change model").
-			Style(s.Padding(3, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), lit(gp.textGenModelOpen.Get, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
-			Children(func() {
-				ui.Text(live(a, func() string { return gp.textGenModelLabel(e) })).Style(fontSize(11), s.SingleLine(true), s.MaxWidth(200))
-				ui.Icon(iconChevron).Style(fontSize(10), muted)
-			}).
-			OnClick(func() { gp.textGenModelOpen.Set(!gp.textGenModelOpen.Peek()) })
-		a.textGenModelPopover(e, gp, b)
-	})
+	return firstNonEmpty(m.Name, m.Slug)
 }
 
 // textGenChoice is a row of the text generation model dropdown.
@@ -898,10 +733,12 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 		}
 		return out
 	})
+	window := ui.Current().Size()
 	ui.PopoverBase(anchor, gp.textGenModelOpen, func(panel ui.Element) {
-		panel.Style(s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.2)}), s.Width(280), s.Overflow(s.Clip))
-		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
+		popupPanel(panel, 280)
+		panel.Style(s.Radius(12), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.2)}), s.Overflow(s.Clip))
+		ui.ScrollView().Style(s.MaxHeight(func() float32 { return min(300, window.Get().Height-120) })).Children(func() {
 			ui.Column().Style(s.Gap(2), s.Padding(6)).Children(func() {
 				ui.For(choices, func(m textGenChoice) string { return m.instanceID + "/" + m.slug }, func(m textGenChoice) {
 					sel := state.ModelSelection{InstanceID: m.instanceID, Model: m.slug}
@@ -911,7 +748,7 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 							providerIcon(m.driver, m.provider, 14)
 							ui.Column().Style(s.Grow(1)).Children(func() {
 								ui.Text(m.name).Style(fontSize(12), s.SingleLine(true))
-								ui.Text(m.provider).Style(fontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+								ui.Text(m.provider).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 							})
 							ui.Show(live(a, func() bool {
 								cur := gp.textGenModel
@@ -928,23 +765,7 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 				})
 			})
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
-}
-
-// gitActionButton is a small labeled button for git actions.
-func gitActionButton(icon *ui.SVG, label string, enabled, busy func() bool) ui.Element {
-	fg := s.TextColor(func() s.Color {
-		if enabled() {
-			return s.Palette.Text
-		}
-		return s.Palette.TextMuted
-	})
-	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
-		Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.When(enabled, s.Hover(s.Background(s.Palette.SurfaceHover)))).
-		Children(func() {
-			ui.Show(busy, func() { ui.Spinner() }, func() { ui.Icon(icon).Style(fontSize(14), fg) })
-			ui.Text(label).Style(fontSize(12), fg)
-		})
+	}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
 }
 
 // loadTreeFolder loads the children of a directory in the tree, if not already loaded.

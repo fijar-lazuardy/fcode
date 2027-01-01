@@ -56,7 +56,7 @@ func TestPullRequestBrowserListsAndOpensDetail(t *testing.T) {
 	h.settle()
 
 	pp := h.a.getPRPanel(e, "p1")
-	if !pp.open.Peek() {
+	if !h.panelOn(panelPRs) {
 		t.Fatal("PR popover did not open")
 	}
 	if got := h.b.last("pullRequests.list"); got == nil || got["state"] != "open" || got["projectId"] != "p1" {
@@ -88,7 +88,7 @@ func TestPullRequestBrowserListsAndOpensDetail(t *testing.T) {
 	h.snapshot("pr-detail")
 
 	// Back returns to the list without re-fetching.
-	h.click("Back")
+	h.click("Back to list")
 	h.settle()
 	if pp.selected != nil {
 		t.Fatal("Back did not return to the list")
@@ -286,7 +286,11 @@ func TestPullRequestListFollowsLatestFilter(t *testing.T) {
 	click := func(h *harness, labels ...string) {
 		t.Helper()
 		for _, l := range labels {
-			if err := h.tt.Click(l); err != nil { // not h.click, which delivers the replies
+			if l == "Merged" || l == "Open" {
+				h.pick("State", l) // not h.filter, which delivers the replies
+				continue
+			}
+			if err := h.tt.Click(l); err != nil { // not h.click, likewise
 				t.Fatalf("click %q: %v; texts %q", l, err, h.tt.Texts())
 			}
 		}
@@ -382,11 +386,11 @@ func TestPullRequestListKeepsItsPlace(t *testing.T) {
 		t.Fatalf("did not scroll; texts %q", h.tt.Texts())
 	}
 	h.click("Change 25")
-	h.click("Back")
+	h.click("Back to list")
 	if back, ok := h.tt.Find("Change 25"); !ok || back != left {
 		t.Errorf("Change 25 is at %+v after Back, was at %+v", back, left)
 	}
-	h.click("Merged")
+	h.filter("State", "Merged")
 	if top, ok := h.tt.Find("Change 0"); !ok || top.Y != row.Y-3*(row.H+2) {
 		t.Errorf("another filter starts at %+v, texts %q", top, h.tt.Texts())
 	}

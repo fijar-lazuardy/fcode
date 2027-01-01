@@ -184,14 +184,14 @@ func TestMermaidFilePreviewTogglesSourceAndFallsBack(t *testing.T) {
 	if got := ui.Untrack(gp.fileViewState); got != "mermaid" {
 		t.Fatalf("arch.mmd state = %q, want mermaid", got)
 	}
-	h.shows("Mermaid diagram", "Source", "Open larger")
+	h.shows("Mermaid diagram", "View as: Preview", "Open larger")
 	h.snapshot("preview-mermaid")
 
-	h.click("Source")
+	h.filter("View as", "Source")
 	if got := ui.Untrack(gp.fileViewState); got != "text" || gp.fileEditorText != diagramSrc {
 		t.Errorf("source toggle state=%q text=%q", got, gp.fileEditorText)
 	}
-	h.click("Preview")
+	h.filter("View as", "Preview")
 	if got := ui.Untrack(gp.fileViewState); got != "mermaid" {
 		t.Errorf("back to preview state=%q", got)
 	}
@@ -223,10 +223,10 @@ func TestOfficePreviewsRenderInlineAndHandleBadFiles(t *testing.T) {
 	if got := ui.Untrack(gp.fileViewState); got != "table" {
 		t.Fatalf("budget.xlsx state = %q, want table", got)
 	}
-	h.shows("Revenue", "Notes", "Quarter", "Q1", "1200", "TRUE", "2 rows × 3 columns")
+	h.shows("Revenue", "Sheet: Revenue", "Quarter", "Q1", "1200", "TRUE", "2 rows × 3 columns")
 	h.snapshot("preview-xlsx")
 
-	h.click("Notes")
+	h.filter("Sheet", "Notes")
 	h.shows("Topic", "Owner", "Billing", "Maya", "1 row × 3 columns")
 
 	h.click("Back to tree")

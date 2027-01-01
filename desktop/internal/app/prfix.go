@@ -55,10 +55,18 @@ func (a *App) draftPRFix(e *Env, pp *prPanel, projectID string, items []string, 
 		text += part
 	}
 	a.draft(key).Set(text + "\n\n")
-	pp.open.Set(false)
 	if newThread {
 		a.choose(itemID("new", e.ID(), projectID))
 		return
+	}
+	a.showComposer(e)
+}
+
+// showComposer closes the panel where it covers the chat, and puts the focus
+// in the message box.
+func (a *App) showComposer(e *Env) {
+	if a.refs.panelCovers != nil && a.refs.panelCovers() {
+		a.toggleChangesPanel(e, a.threadCwd(e, a.threadID))
 	}
 	a.refs.composer.Focus()
 }

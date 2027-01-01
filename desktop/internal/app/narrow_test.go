@@ -75,7 +75,9 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 		{"model", press("Model")},
-		{"git", press("Git operations")},
+		{"branch", press("Switch branch")},
+		{"ring", press("Context window: not reported yet")},
+		{"more", press("Thread actions")},
 		{"prs", press("Pull requests")},
 		{"issues", press("Issues")},
 		{"pr", func(h *harness) {

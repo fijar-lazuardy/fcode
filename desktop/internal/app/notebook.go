@@ -13,7 +13,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 const (
@@ -235,13 +234,13 @@ func fenced(code, lang string) string {
 func (a *App) notebookRow(r notebookRow) {
 	ui.Column().Style(s.Gap(4), s.Padding(6, 16), s.Width(s.Fill)).Children(func() {
 		if r.label != "" {
-			ui.Text(r.label).Style(fontSize(11), s.Font("monospace"), s.TextColor(pal.subtle))
+			ui.Text(r.label).Style(fontSize(12), s.Font("monospace"), s.TextColor(pal.subtle))
 		}
 		switch r.kind {
 		case "markdown":
 			a.markdownView(func() string { return r.text }, &a.md, nil)
 		case "code":
-			markdown.View(fenced(r.text, r.lang), &a.md)
+			a.markdownView(func() string { return fenced(r.text, r.lang) }, &a.md, nil)
 		case "image":
 			a.notebookImage(r)
 		case "note":

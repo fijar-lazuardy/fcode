@@ -207,7 +207,7 @@ func (d *prDetail) canCommentOnLines() bool {
 	return d.Capabilities.Review.InlineComment && d.ViewerPerms.Comment && len(d.offeredVerdicts()) > 0
 }
 
-// prDetailTabs shows the loaded detail and, where the host has one, its diff.
+// prDetailTabs shows the loaded detail or its diff, as the filter row has it.
 func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 	last := pp.detail // shown until the body of a closed detail goes
 	d := live(a, func() *prDetail {
@@ -215,9 +215,6 @@ func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 			last = pp.detail
 		}
 		return last
-	})
-	ui.Show(func() bool { return d().Capabilities.Diff }, func() {
-		segmented(pp.tab, "Overview", "Changes").Label("Show").OnChange(a.do(func() { a.showPRTab(e, projectID) }))
 	})
 	ui.DynamicOn(pp.tab.Get, func(tab int) {
 		if tab == 1 {
@@ -229,20 +226,14 @@ func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 }
 
 func prNote[V ui.StringValue](text V) {
-	ui.Text(text).Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
+	ui.Text(text).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 }
 
 // prTextButton is a quiet small button, for the actions on a comment.
 func prTextButton[V ui.StringValue](text V, label string) ui.Element {
 	return ui.ButtonBase().Label(label).
-		Style(style.Padding(3, 7), style.Radius(6), style.Hover(style.Background(style.Palette.SurfacePressed))).
+		Style(style.Padding(4, 8), style.Radius(8), style.Hover(style.Background(style.Palette.SurfacePressed))).
 		Children(func() {
-			ui.Text(text).Style(fontSize(11), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			ui.Text(text).Style(fontSize(12), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 		})
-}
-
-// roomFor is a height that leaves the panel's other parts room in the window.
-func roomFor(h float32) func() float32 {
-	size := ui.Current().Size()
-	return func() float32 { return max(min(h, size.Get().Height-210), 140) }
 }

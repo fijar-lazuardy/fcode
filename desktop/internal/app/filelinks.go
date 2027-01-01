@@ -279,9 +279,8 @@ func (a *App) showFilesPane(e *Env, cwd string) *gitPanel {
 		a.toggleChangesPanel(e, cwd)
 	}
 	gp := a.getGitPanel(e)
-	if gp.view != filesPane {
-		a.showPanelView(e, gp, cwd, filesPane)
-		gp.viewIdx.Set(filesPane)
+	if gp.view != panelFiles {
+		a.showPanelView(e, gp, cwd, panelFiles)
 	}
 	return gp
 }

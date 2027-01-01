@@ -18,8 +18,6 @@ const (
 	subscribeTerminalsRPC = "subscribeTerminalMetadata"
 	observeTerminalRPC    = "terminal.observe"
 
-	outputView = 2 // of the changes panel
-
 	// A terminal of this app is one script's, so that running it again takes
 	// the place of the last run.
 	scriptTerminal = "script-"
@@ -178,7 +176,7 @@ func (a *App) shownTerminal(e *Env) (state.Terminal, bool) {
 // syncOutput streams the terminal in view, and only that. Called with e locked.
 func (a *App) syncOutput(e *Env) {
 	t, ok := state.Terminal{}, false
-	if a.rightPanelOpen[a.gitPanelKey(e)] && a.getGitPanel(e).view == outputView {
+	if a.rightPanelOpen[a.gitPanelKey(e)] && a.getGitPanel(e).view == panelOutput {
 		t, ok = a.shownTerminal(e)
 	}
 	o := &e.runs.output
@@ -280,8 +278,7 @@ func (a *App) readFileScripts() {
 func (a *App) showOutput(e *Env, id string) {
 	gp := a.getGitPanel(e)
 	a.rightPanelOpen[a.gitPanelKey(e)] = true
-	gp.view = outputView
-	gp.viewIdx.Set(outputView)
+	gp.setView(panelOutput)
 	if id != "" {
 		gp.terminal = id
 	}
@@ -363,7 +360,14 @@ func (a *App) scriptMenu(e *Env) {
 		}
 		return "Run a script"
 	}
-	toggleIconButton(iconPlay, label, busy).Disabled(live(a, func() bool { return !a.canRun(e) })).Menu(func(m *ui.Menu) {
+	open := a.menus.run
+	toggleIconButton(iconPlay, label, open.Get).Disabled(live(a, func() bool { return !a.canRun(e) })).Children(func() {
+		// Grey means open, so what runs shows as a dot.
+		ui.Show(busy, func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Accent))
+		})
+	}).PopoverMenuButton(func(m *ui.Menu) {
+		menuLook(m)
 		e.lock()
 		list, terminals, keys := a.scripts(e), e.runs.terminals.Of(a.threadID), a.scriptKeys(e)
 		th, _ := e.summary(a.threadID)
@@ -387,7 +391,7 @@ func (a *App) scriptMenu(e *Env) {
 		if projectID != "" {
 			m.Item("Edit Scripts…").OnClick(a.do(func() { a.openProjectSettings(e, projectID) }))
 		}
-	})
+	}, menuAt(s.End, open))
 }
 
 // outputTab is a terminal as the Output view lists it.
@@ -412,7 +416,6 @@ func (a *App) terminalTitle(t state.Terminal, scripts []state.Script) string {
 // outputPane shows what the thread's terminals print. It takes no typing.
 func (a *App) outputPane(e *Env) {
 	gp := a.getGitPanel(e)
-	muted := s.TextColor(s.Palette.TextMuted)
 	tabs := live(a, func() []outputTab {
 		scripts := a.scripts(e)
 		var out []outputTab
@@ -423,33 +426,39 @@ func (a *App) outputPane(e *Env) {
 		return out
 	})
 	shown := live(a, func() state.Terminal { t, _ := a.shownTerminal(e); t.ExitCode = nil; return t })
+	names := func() []string {
+		var out []string
+		for _, t := range tabs() {
+			if t.running {
+				t.title += " · running"
+			}
+			out = append(out, t.title)
+		}
+		return out
+	}
+	at := func() int {
+		return slices.IndexFunc(tabs(), func(t outputTab) bool { return t.id == shown().ID })
+	}
 	ui.Show(func() bool { return len(tabs()) > 0 }, func() {
-		ui.Row().Style(s.Gap(4), s.Padding(8, 12, 4, 12), s.Wrap(true)).Children(func() {
-			ui.For(tabs, func(t outputTab) string { return t.id }, func(t outputTab) {
-				on := func() bool { return shown().ID == t.id }
-				ui.ButtonBase().Label(t.title).Style(s.Padding(3, 8), s.Radius(6), s.Gap(6), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
-					Children(func() {
-						ui.Text(t.title).Style(fontSize(12), s.SingleLine(true), s.MaxWidth(180))
-						if t.running {
-							ui.Text("running").Style(fontSize(11), s.TextColor(s.Palette.Accent))
-						}
-					}).
-					OnClick(a.do(func() { gp.terminal = t.id }))
+		filterRow(func() {
+			filterDropdown("Terminal", names, at, func(i int) {
+				a.do(func() {
+					if all := tabs(); i < len(all) {
+						gp.terminal = all[i].id
+					}
+				})()
 			})
+			ui.Spacer()
+			ui.DynamicOn(func() string { return shown().ID }, func(id string) { a.terminalButtons(e, id) })
 		})
 		ui.DynamicOn(func() [2]string { t := shown(); return [2]string{t.ThreadID, t.ID} }, func(at [2]string) { a.terminalOutput(e, at[1]) })
 	}, func() {
-		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Padding(24)).Children(func() {
-			ui.Icon(iconPlay).Style(fontSize(22), s.TextColor(pal.subtle))
-			ui.Text("Nothing has run in this thread yet.").Style(muted)
-			ui.Text("Run a script with the button at the top. To add one, choose Edit Scripts there.").Style(muted, fontSize(12), s.TextAlign(s.Center))
-		})
+		emptyState("Nothing has run in this thread yet.", "Run a script with the play button at the top.")
 	})
 }
 
-func (a *App) terminalOutput(e *Env, id string) {
-	mine := strings.HasPrefix(id, scriptTerminal)
-	script := live(a, func() state.Script {
+func (a *App) scriptOf(e *Env, id string) func() state.Script {
+	return live(a, func() state.Script {
 		for _, sc := range a.scripts(e) {
 			if scriptTerminalID(sc) == id {
 				return sc
@@ -457,28 +466,40 @@ func (a *App) terminalOutput(e *Env, id string) {
 		}
 		return state.Script{}
 	})
+}
+
+// terminalButtons stops, runs again or closes a script's terminal.
+func (a *App) terminalButtons(e *Env, id string) {
+	if !strings.HasPrefix(id, scriptTerminal) {
+		return
+	}
+	script := a.scriptOf(e, id)
 	running := live(a, func() bool { t, ok := a.shownTerminal(e); return ok && a.running(e, t) })
 	off := live(a, func() bool { return !a.canRun(e) })
-	ui.Show(func() bool { return mine }, func() {
-		ui.Row().Style(s.Gap(8), s.Padding(4, 12, 8, 12), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string { return script().Command }).Selectable().Style(s.Font("monospace"), fontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
-			ui.Show(running, func() {
-				ui.Button("Stop").Disabled(off).OnClick(a.do(func() {
-					a.terminalCall(e, "terminal.write", id, "Not stopped: ", map[string]any{"data": "\x03"}) // Ctrl+C
-				}))
-			}, func() {
-				ui.Show(func() bool { return script().Command != "" }, func() {
-					ui.Button("Run again").Disabled(off).OnClick(a.do(func() { a.runScript(e, ui.Untrack(script)) }))
-				})
-				ui.Button("Close").Disabled(off).OnClick(a.do(func() {
-					a.terminalCall(e, "terminal.close", id, "Not closed: ", map[string]any{"deleteHistory": true})
-				}))
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Show(running, func() {
+			panelButton("Stop").Disabled(off).OnClick(a.do(func() {
+				a.terminalCall(e, "terminal.write", id, "Not stopped: ", map[string]any{"data": "\x03"}) // Ctrl+C
+			}))
+		}, func() {
+			ui.Show(func() bool { return script().Command != "" }, func() {
+				panelButton("Run again").Disabled(off).OnClick(a.do(func() { a.runScript(e, ui.Untrack(script)) }))
 			})
+			panelButton("Close").Disabled(off).OnClick(a.do(func() {
+				a.terminalCall(e, "terminal.close", id, "Not closed: ", map[string]any{"deleteHistory": true})
+			}))
 		})
+	})
+}
+
+func (a *App) terminalOutput(e *Env, id string) {
+	script := a.scriptOf(e, id)
+	ui.Show(func() bool { return strings.HasPrefix(id, scriptTerminal) && script().Command != "" }, func() {
+		ui.Text(func() string { return script().Command }).Selectable().Style(s.Font("monospace"), fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.Padding(0, 16, 8, 16))
 	})
 	problem := live(a, func() string { return e.runs.output.err })
 	ui.Show(func() bool { return problem() != "" }, func() {
-		ui.Text(problem).Selectable().Style(s.TextColor(s.Palette.Danger), s.Padding(4, 12))
+		ui.Text(problem).Selectable().Style(s.TextColor(s.Palette.Danger), s.Padding(4, 16))
 	})
 	// The screen makes new lines on a change, so these stay as they are.
 	lines := live(a, func() []state.Line {
@@ -488,7 +509,7 @@ func (a *App) terminalOutput(e *Env, id string) {
 		return nil
 	})
 	list := ui.List(lines, func(l state.Line) int { return l.N }, func(l state.Line, _ ui.ListRow) {
-		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), fontSize(11), s.Padding(0, 12))
-	}).EstimatedRowHeight(15).FollowEnd().Label("Output")
+		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), fontSize(12), s.Padding(0, 16))
+	}).EstimatedRowHeight(16).FollowEnd().Label("Output")
 	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 10, 0))
 }

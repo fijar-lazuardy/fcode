@@ -5,11 +5,12 @@ GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe and Cursor Orig
 
 ## Review changes
 
-Open the changes panel in the desktop app (Cmd/Ctrl+Shift+D), or a turn's changed files on the phone.
+Open the changes panel in the desktop app (Cmd/Ctrl+Shift+D), or a turn's changed files on the phone. The
+desktop panel has tabs for **Changes**, **PRs**, **Issues**, **Files** and script **Output**.
 
 - **A turn** shows only what the agent changed in it. Files that a pull, merge or rebase brought in are
   left out.
-- **Uncommitted** changes show what is not committed yet.
+- **Uncommitted** changes (**Working tree** in the desktop app) show what is not committed yet.
 - **Branch**, in the **Changes** tab of the desktop app, compares everything with another branch. Pick one
   under **Compare with**. **Fetch** gets the newest branches first.
 
@@ -19,8 +20,15 @@ In a project with several repositories, see [Review changes](./multi-repo-projec
 
 ## Commit, push and open a pull request
 
-Use the git button at the top of a thread in the desktop app, or **Git controls** on the phone: **Commit**,
-**Commit & Push** or **Commit, Push & PR**. Leave the message empty to have it written for you.
+In the desktop app, open the **Changes** tab of the changes panel and choose **Working tree**. With
+uncommitted changes, press **Commit & push** at the bottom; with only commits left to send, press **Push**.
+The arrow beside it has **Commit**, **Commit, push & create PR**, **Push** and **Create PR**. Where the
+branch can't be pushed, for example without a remote, the button says **Commit**.
+
+On the phone, use **Git controls**: **Commit**, **Commit & Push** or **Commit, Push & PR**.
+
+Leave the message empty to have it written for you. In the desktop app, pick the model that writes it
+beside the button. Once a branch is pushed, **Create PR** is also in the thread's menu.
 
 A pull request made this way is linked to the thread. So is one that an agent makes with `gh pr create` or
 `glab mr create`.
@@ -36,7 +44,8 @@ works there.
 
 **Pull requests** lists the pull requests of your projects. Open one to read it, look at its checks,
 comment on lines, submit a review, merge it, or change its title, labels and reviewers, as far as the host
-allows it. GitLab calls them merge requests.
+allows it. GitLab calls them merge requests. In the desktop app, the pull request button at the top of a
+thread opens them in the **PRs** tab; press it again to close the panel.
 
 A merge or review counts for the commits you were looking at. If someone pushed since, refresh first.
 
@@ -71,8 +80,8 @@ issues**, open a pull request's **Guide** tab and choose **Write guide**. Claude
 ## Issues
 
 **Issues** lists the issues of your projects on GitHub, GitLab, Azure DevOps and Forgejo. Open one to read,
-comment, edit or close it. In the desktop app, **Start thread** opens a new thread with the issue in the
-message.
+comment, edit or close it. In the desktop app, the issue button at the top of a thread opens them in the
+**Issues** tab, and **Start thread** opens a new thread with the issue in the message.
 
 To add Linear issues, connect Linear with an API key under **Settings → Source control & issues** in the
 desktop app or on the phone, then pick the teams for each project.

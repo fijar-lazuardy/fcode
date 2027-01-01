@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"math"
 	"os"
 	"strings"
@@ -227,4 +228,63 @@ func TestColorPaletteSnapshots(t *testing.T) {
 	h.a.setPalette("nord")
 	h.settle()
 	h.snapshot("palette-settings-nord")
+}
+
+// A button is grey in the hover color under the pointer, and darker while what
+// it opens shows.
+func TestOpenButtonIsDarkerThanHovered(t *testing.T) {
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(lokalTheme(ui.LightTheme(), colorPalettes[0]))
+		ui.Row().Children(func() {
+			toggleIconButton(iconInfo, "Details", open.Get).OnClick(func() { open.Set(!open.Peek()) })
+		})
+	}, 200, 100)
+	ground := func() style.Color {
+		tt.Frame()
+		r, _ := tt.Find("Details")
+		if r.W != 28 || r.H != 28 {
+			t.Fatalf("the button is %v by %v, want 28 by 28", r.W, r.H)
+		}
+		img := tt.Image()
+		scale := float32(img.Bounds().Dx()) / 200
+		c := color.NRGBAModel.Convert(img.At(int((r.X+3)*scale), int((r.Y+r.H/2)*scale))).(color.NRGBA)
+		return style.RGB(c.R, c.G, c.B)
+	}
+	scheme := colorPalettes[0].light
+	if err := tt.Hover("Details"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ground(); got != scheme.surfaceHover.SRGB() {
+		t.Errorf("hovered is %+v, want %+v", got, scheme.surfaceHover)
+	}
+	if err := tt.Click("Details"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ground(); got != scheme.surfacePressed.SRGB() {
+		t.Errorf("open is %+v, want %+v", got, scheme.surfacePressed)
+	}
+}
+
+func TestFilterDropdownChooses(t *testing.T) {
+	options, at := []string{"Open", "Closed"}, ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		ui.Row().Children(func() {
+			filterDropdown("State", func() []string { return options }, at.Get, at.Set)
+		})
+	}, 600, 400)
+	if err := tt.Click("State: Open"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Checked("Open") || tt.Checked("Closed") {
+		t.Errorf("the check is not on the chosen option alone: %q", tt.Texts())
+	}
+	if err := tt.Click("Closed"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("State: Closed"); !ok || at.Peek() != 1 {
+		t.Errorf("chose %d, showing %q", at.Peek(), tt.Texts())
+	}
 }

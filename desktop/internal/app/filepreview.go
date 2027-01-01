@@ -542,15 +542,19 @@ func (a *App) previewBar(gp *gitPanel) {
 	})
 	both := shown(func(f *openFile) bool { return f.Preview.kind != showsSource && f.Contents != "" })
 	ui.Show(shown(func(f *openFile) bool { return f.Contents != "" || f.Preview.info != "" }), func() {
-		ui.Column().Style(s.Gap(6), s.Padding(8, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Show(both, func() { segmented(gp.previewIdx, "Preview", "Source") })
+		ui.Column().Style(s.Gap(4), s.PaddingX(8), s.PaddingY(4), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true), s.MinHeight(scaled(28))).Children(func() {
+				ui.Show(both, func() {
+					filterDropdown("View as", func() []string { return []string{"Preview", "Source"} }, gp.previewIdx.Get, func(i int) {
+						a.do(func() { gp.previewIdx.Set(i) })()
+					})
+				})
 				ui.Show(func() bool { return info() != "" }, func() {
 					ui.Text(info).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.Show(func() bool { return note() != "" }, func() {
-				ui.Text(note).Style(fontSize(12), s.TextColor(s.Palette.Warning))
+				ui.Text(note).Style(fontSize(12), s.PaddingX(8), s.TextColor(s.Palette.Warning))
 			})
 		})
 	})
@@ -589,27 +593,24 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 		ui.DynamicOn(p.Get, func(cur *filePreview) {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				if len(cur.sheets) > 1 {
-					ui.Row().Style(s.Gap(4), s.Padding(6, 12), s.Wrap(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-						for i, sh := range cur.sheets {
-							idx := i
-							active := func() bool { return cur.sheetIdx != nil && cur.sheetIdx.Get() == idx }
-							ui.ButtonBase().Label(sh.name).
-								Style(s.Padding(3, 8), s.Radius(6), lit(active, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-								Children(func() {
-									ui.Text(sh.name).Style(fontSize(12), s.SingleLine(true), s.TextColor(func() s.Color {
-										if active() {
-											return s.Palette.Text
-										}
-										return s.Palette.TextMuted
-									}))
-								}).
-								OnClick(a.do(func() {
-									if cur.sheetIdx != nil {
-										cur.sheetIdx.Set(idx)
-										gp.previewScroll = ui.NewScrollState()
-									}
-								}))
-						}
+					names := make([]string, len(cur.sheets))
+					for i, sh := range cur.sheets {
+						names[i] = sh.name
+					}
+					filterRow(func() {
+						filterDropdown("Sheet", func() []string { return names }, func() int {
+							if cur.sheetIdx == nil {
+								return 0
+							}
+							return cur.sheetIdx.Get()
+						}, func(i int) {
+							a.do(func() {
+								if cur.sheetIdx != nil {
+									cur.sheetIdx.Set(i)
+									gp.previewScroll = ui.NewScrollState()
+								}
+							})()
+						})
 					})
 				}
 				ui.DynamicOn(func() string {

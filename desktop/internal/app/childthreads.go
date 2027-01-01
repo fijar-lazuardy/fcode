@@ -524,7 +524,7 @@ func (a *App) childRow(e *Env, r childRow) {
 				ui.Show(wide, func() { a.verdictButton(e, r, verdict) })
 			}
 			if r.stop.ok() {
-				a.childStopButton(e, r.title, r.stop, false, nil)
+				a.childStopButton(e, r.title, r.stop)
 			}
 		})
 		// A narrow list keeps the title's room for the title.
@@ -536,24 +536,11 @@ func (a *App) childRow(e *Env, r childRow) {
 	})
 }
 
-func (a *App) childStopButton(e *Env, title string, stop childStop, header bool, narrow func() bool) {
+func (a *App) childStopButton(e *Env, title string, stop childStop) {
 	busy := live(a, func() bool { return a.stopping[stop.key()] })
-	attrs := []s.Attr{s.Radius(6), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Disabled(s.Opacity(0.5))}
-	if header {
-		attrs = append(attrs, s.Padding(5, 8), s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed)))
-	} else {
-		attrs = append(attrs, s.Padding(3, 8), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	}
-	ui.ButtonBase().Label("Stop " + title).Disabled(busy).
-		Style(attrs...).
-		Children(func() {
-			if header && narrow != nil {
-				ui.Show(narrow, func() {}, func() {
-					ui.Icon(iconStop).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
-				})
-			}
-			ui.Text("Stop").Style(fontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted))
-		}).
+	ui.ButtonBase().Label("Stop "+title).Disabled(busy).
+		Style(s.Radius(6), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Disabled(s.Opacity(0.5)), s.Padding(3, 8), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Children(func() { ui.Text("Stop").Style(fontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted)) }).
 		OnClick(a.do(func() { a.stopChild(e, stop) }))
 }
 
@@ -580,7 +567,16 @@ func (a *App) childHeaderStop(e *Env, narrow func() bool) {
 		if !tg.stop.ok() {
 			return
 		}
-		a.childStopButton(e, tg.title, tg.stop, true, narrow)
+		busy := live(a, func() bool { return a.stopping[tg.stop.key()] })
+		ui.DynamicOn(narrow, func(slim bool) {
+			var text func() string
+			if !slim {
+				text = func() string { return "Stop" }
+			}
+			barButton(iconStop, "Stop "+tg.title, text, never).Disabled(busy).
+				Style(s.Disabled(s.Opacity(0.5))).
+				OnClick(a.do(func() { a.stopChild(e, tg.stop) }))
+		})
 	})
 }
 
@@ -621,11 +617,18 @@ func (a *App) parentLink(e *Env, narrow func() bool) {
 			return
 		}
 		ui.ButtonBase().Label("Back to "+p.title).Tooltip("Back to "+p.title).
-			Style(s.Padding(5, 8), s.Radius(6), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed))).
+			Style(s.Height(scaled(28)), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(scaled(28)), s.Shrink(1), s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Dynamic(func() s.Attr {
+					// Narrow, every point is the title's.
+					if narrow() {
+						return s.Of(s.Padding(0), s.Margin(0, 0, 0, -6))
+					}
+					return s.Of(s.Padding(0, 6), s.Margin(0, 8, 0, -6))
+				})).
 			Children(func() {
-				ui.Icon(iconArrowLeft).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconArrowLeft).Style(fontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Show(narrow, func() {}, func() {
-					ui.Text(p.title).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180))
+					ui.Text(p.title).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180), s.MinWidth(0), s.Shrink(1))
 				})
 			}).
 			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), p.id)) }))

@@ -17,7 +17,6 @@ import (
 const maxStyledDraft = 50_000
 
 var (
-	codeColors  = markdown.DefaultCodeColors()
 	codeTint    = style.Palette.Text.Alpha(0.07)
 	headingMark = regexp.MustCompile(`^ {0,3}#{1,6} `)
 	codeSpan    = regexp.MustCompile("`[^`]+`")
@@ -26,7 +25,7 @@ var (
 )
 
 // draftRanges styles a draft as Markdown, its marks staying in view.
-func draftRanges(text string) []ui.TextRange {
+func draftRanges(text string, code *markdown.CodeColors) []ui.TextRange {
 	if len(text) > maxStyledDraft {
 		return nil
 	}
@@ -35,7 +34,7 @@ func draftRanges(text string) []ui.TextRange {
 	blocks := codeBlocks(lines)
 	for i := 0; i < len(lines); i++ {
 		if b, ok := blockAt(blocks, i); ok {
-			out = append(out, codeRanges(lines, b)...)
+			out = append(out, codeRanges(lines, b, code)...)
 			i = b.last
 			continue
 		}
@@ -86,7 +85,7 @@ func lineRanges(l textLine) []ui.TextRange {
 	return out
 }
 
-func codeRanges(lines []textLine, b codeBlock) []ui.TextRange {
+func codeRanges(lines []textLine, b codeBlock, code *markdown.CodeColors) []ui.TextRange {
 	fence := func(i int) ui.TextRange {
 		return ui.TextRange{Start: lines[i].start, End: lines[i].end(), Color: pal.subtle()}
 	}
@@ -106,7 +105,7 @@ func codeRanges(lines []textLine, b codeBlock) []ui.TextRange {
 		at, from := l.start, 0
 		for _, tok := range tokens {
 			end := at + utf8.RuneCountInString(l.text[from:tok.End])
-			if c := codeColors.Tokens[tok.Kind].Color; c.IsSet() {
+			if c := code.Tokens[tok.Kind].Color; c.IsSet() {
 				out = append(out, ui.TextRange{Start: at, End: end, Color: c})
 			}
 			at, from = end, tok.End
@@ -186,11 +185,12 @@ func (a *App) codeFrame(draft *ui.Signal[string], makeArea func() *ui.TextAreaEl
 		}
 		return codeBlocks(textLines(draft.Get()))
 	}, slices.Equal)
+	c := ui.Current()
 	var area *ui.TextAreaElement
 	frame := ui.Column()
 	frame.Children(func() {
 		area = makeArea()
-		area.TextRanges(func() []ui.TextRange { return draftRanges(draft.Get()) })
+		area.TextRanges(func() []ui.TextRange { return draftRanges(draft.Get(), codeThemes[codeLookOf(c)].markdown) })
 	})
 	places := area.TrackLines()
 	// top is where line i shows in the frame.
@@ -249,8 +249,8 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 	b := ui.ButtonBase().Label(func() string { return "Code language: " + current().label }).
 		Style(style.Padding(2, 6), style.Radius(6), style.Gap(4), style.Align(style.Center), lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Text(func() string { return current().label }).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
-			ui.Icon(iconChevron).Style(fontSize(10), style.TextColor(style.Palette.TextMuted))
+			ui.Text(func() string { return current().label }).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
+			ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
 		}).
 		OnClick(func() {
 			query.Set("")
