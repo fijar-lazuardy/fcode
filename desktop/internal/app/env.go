@@ -19,6 +19,7 @@ type backend interface {
 	Stop()
 	Call(ctx context.Context, tag string, payload any) (json.RawMessage, error)
 	Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error)
+	Stream(ctx context.Context, tag string, payload any, onValue func(json.RawMessage)) error
 	Subscribe(tag string, payload func() any, onValue func(json.RawMessage) error) subscription
 }
 

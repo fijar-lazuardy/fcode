@@ -174,7 +174,7 @@ The ring at the top of a thread shows how full the conversation's context is. Cl
 
 ## Threads with their own worktree
 
-A thread that works in its own worktree shows that folder at the top. Its changes, files, commits, scripts and @-mentions are all about the worktree, not the project's folder.
+A thread that works in its own worktree has that folder under **Thread details**, and **Copy folder path** in the thread's menu copies it. Its changes, files, commits, scripts and @-mentions are all about the worktree, not the project's folder.
 
 ## Switch branches
 

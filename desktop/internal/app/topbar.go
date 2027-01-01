@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"math"
 	"time"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
@@ -17,6 +17,9 @@ const (
 	// projectNeededW is the sidebar width under which its rows no longer say
 	// which project a thread is in, so the bar does.
 	projectNeededW = 80
+	// What the project and a long title keep beside each other.
+	projectKeepsW = 54
+	titleKeepsW   = 60
 )
 
 // topBar is the header of the thread and new thread pages.
@@ -30,8 +33,10 @@ func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOp
 		}
 	}
 	ui.Row().Style(s.Gap(pick(16, 12)), s.PaddingLeft(pick(16, 12)), s.PaddingRight(8), s.MinHeight(topBarH), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			a.barTitle(e, inThread, narrow)
+		cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Overflow(s.Clip))
+		size := cell.Size()
+		cell.Children(func() {
+			a.barTitle(e, inThread, narrow, func() float32 { return size.Get().Width })
 		})
 		ui.DynamicOn(at, func(w workplace) {
 			if w.cwd == "" || !inThread {
@@ -74,24 +79,63 @@ func (a *App) panelTabButton(e *Env, icon *ui.SVG, label string, view panelView)
 }
 
 // barTitle is the parent of a child thread, the project, the title and the
-// status, which keeps beside the title rather than the far end.
-func (a *App) barTitle(e *Env, inThread bool, narrow func() bool) {
+// status, which keeps beside the title rather than the far end. width is the
+// room they share.
+func (a *App) barTitle(e *Env, inThread bool, narrow func() bool, width func() float32) {
 	a.parentLink(e, narrow)
+	heading := live(a, func() string { return a.threadHeading(e) })
+	project := live(a, func() string {
+		if p := a.pageProject(e); inThread && p != nil && a.sidebarRoom() <= projectNeededW {
+			return p.Title
+		}
+		return ""
+	})
+	child := live(a, func() bool { th, ok := e.summary(a.threadID); return inThread && ok && !th.IsListed() })
+	word := live(a, func() string { th, _ := e.summary(a.threadID); return statusOf(th).word })
+	// The prefix goes, gap and all, where it and the title could not both be
+	// read. A narrow child thread has its back link there, and room for no more.
+	prefixed := func() bool {
+		if project() == "" || narrow() && child() {
+			return false
+		}
+		need := float32(projectKeepsW + 6 + titleKeepsW)
+		switch {
+		case word() == "":
+		case narrow():
+			need += 6 + 8
+		default:
+			need += 12 + 8 + 6 + 6.5*float32(len(word()))
+		}
+		if child() {
+			need += 36 // the back link
+		}
+		w := width()
+		return w == 0 || w >= need*textScale.Get()
+	}
+	// keeps is how a text gives way: a short one not at all, a long one down to
+	// least.
+	keeps := func(text string, least, shrink float32) s.Attr {
+		if utf8.RuneCountInString(text) <= int(least/8) {
+			return s.Shrink(0)
+		}
+		return s.Of(s.Shrink(shrink), s.MinWidth(least*textScale.Get()))
+	}
 	if inThread {
-		project := live(a, func() string {
-			if p := a.pageProject(e); p != nil && a.sidebarRoom() <= projectNeededW {
-				return p.Title + " /"
-			}
-			return ""
-		})
-		// A narrow child thread has its back link there, and room for no more.
-		child := live(a, func() bool { th, ok := e.summary(a.threadID); return ok && !th.IsListed() })
-		ui.Show(func() bool { return project() != "" && !(narrow() && child()) }, func() {
-			ui.Text(project).Style(fontSize(14), s.LineHeight(20.0/14), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(4), s.MarginRight(6))
+		ui.Show(prefixed, func() {
+			ui.Row().Label(func() string { return project() + " /" }).Style(s.Gap(4), s.Align(s.Center), s.MarginRight(6), s.Dynamic(func() s.Attr { return keeps(project(), projectKeepsW, 1) })).Children(func() {
+				muted := s.Of(fontSize(14), s.LineHeight(20.0/14), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(project).Style(muted, s.MinWidth(0), s.Shrink(1))
+				ui.Text("/").Style(muted, s.NoShrink(true))
+			})
 		})
 	}
-	ui.Text(live(a, func() string { return a.threadHeading(e) })).
-		Style(fontSize(14), s.LineHeight(20.0/14), s.FontWeight(600), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+	// The title is cut first.
+	ui.Text(heading).Style(fontSize(14), s.LineHeight(20.0/14), s.FontWeight(600), s.SingleLine(true), s.Dynamic(func() s.Attr {
+		if !prefixed() {
+			return s.Of(s.Shrink(1), s.MinWidth(0))
+		}
+		return keeps(heading(), titleKeepsW, 1000)
+	}))
 	if !inThread {
 		return
 	}
@@ -413,16 +457,13 @@ func (a *App) headerItems(m *ui.Menu, e *Env) {
 	}
 }
 
-// canCreatePR reports a clean, pushed branch without a pull request, on a
-// host that takes them: else the commit area is the way.
+// canCreatePR reports that a pull request can be made and the commit area has
+// no button to do it from.
 func (a *App) canCreatePR(e *Env) bool {
 	gp := a.getGitPanel(e)
 	e.lock()
-	th, _ := e.summary(a.threadID)
-	ready := e.conn.Kind == session.Ready
-	e.unlock()
-	return ready && !gp.running && gp.isRepo && !gp.hasChanges && gp.hasUpstream && gp.aheadCount == 0 &&
-		gp.prURL == "" && th.BranchPullRequest == nil && gp.sourceProvider != ""
+	defer e.unlock()
+	return !a.commitStateNow(e, gp).button && a.canGit(e, gp, gitCreatePR)
 }
 
 // ringSignals are the ring popup and its expanded team plan.
@@ -431,7 +472,8 @@ type ringSignals struct{ open, planOpen *ui.Signal[bool] }
 // barMenus are the header's drawn menus.
 type barMenus struct{ more, run *ui.Signal[bool] }
 
-// closeBarPopups closes the header's own popups, as for another thread.
+// closeBarPopups closes the popups of the header and the panel, as for another
+// thread.
 func (a *App) closeBarPopups() {
 	a.ring.open.Set(false)
 	a.menus.more.Set(false)
@@ -440,6 +482,23 @@ func (a *App) closeBarPopups() {
 		gp.branches.open.Set(false)
 		gp.textGenModelOpen.Set(false)
 		gp.commitMenu.Set(false)
+		gp.bases.open.Set(false)
+	}
+	for _, pp := range a.prPanels {
+		pp.actionMenuOpen = false
+		for _, open := range []*ui.Signal[bool]{pp.authorPickerOpen, pp.mergeMenuOpen, pp.labels.open, pp.reviewers.open} {
+			open.Set(false)
+		}
+	}
+	for _, ip := range a.issuePanels {
+		for _, open := range []*ui.Signal[bool]{ip.statePickerOpen, ip.labelPickerOpen, ip.assigneePickerOpen, ip.scopePickOpen} {
+			open.Set(false)
+		}
+	}
+	for _, it := range a.issueTrackerUI {
+		for _, open := range it.pickerOpen {
+			open.Set(false)
+		}
 	}
 }
 
@@ -474,13 +533,14 @@ func (a *App) syncRunEnd() {
 		return
 	}
 	gp := a.getGitPanel(e)
-	gp.loading = false // a status asked before the run ended is out of date
+	// What was asked before the run ended is out of date.
+	gp.loading = false
+	gp.dropDiffLoads()
 	if !a.rightPanelOpen[now.key] || gp.view != panelChanges {
 		gp.changesStale = true
 		a.loadGitStatus(e, cwd)
 		return
 	}
-	gp.diffLoading = false
 	a.refreshChanges(e, cwd)
 	if gp.source != "working" {
 		a.loadGitStatus(e, cwd)

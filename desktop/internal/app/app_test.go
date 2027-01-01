@@ -65,6 +65,10 @@ func (b *fakeBackend) Call(_ context.Context, tag string, payload any) (json.Raw
 	p := asMap(payload)
 	b.sent = append(b.sent, sent{tag, p})
 	reply := b.reply[tag]
+	if tag == "git.runStackedAction" {
+		// A stream: Client.Call drops its events and gets the empty exit.
+		return json.RawMessage(`null`), nil
+	}
 	if reply == nil {
 		return json.RawMessage(`{}`), nil
 	}
@@ -74,6 +78,29 @@ func (b *fakeBackend) Call(_ context.Context, tag string, payload any) (json.Raw
 	}
 	raw, _ := json.Marshal(v)
 	return raw, nil
+}
+
+// streamEvents is a reply that is a stream's events as they are.
+type streamEvents []any
+
+// Stream takes any other reply for the result of a finished git action.
+func (b *fakeBackend) Stream(_ context.Context, tag string, payload any, on func(json.RawMessage)) error {
+	p := asMap(payload)
+	b.sent = append(b.sent, sent{tag, p})
+	var v any = map[string]any{}
+	var err error
+	if reply := b.reply[tag]; reply != nil {
+		v, err = reply(p)
+	}
+	events, ok := v.(streamEvents)
+	if !ok && err == nil {
+		events = streamEvents{map[string]any{"kind": "action_finished", "result": v}}
+	}
+	for _, event := range events {
+		raw, _ := json.Marshal(event)
+		on(raw)
+	}
+	return err
 }
 
 func (b *fakeBackend) Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error) {

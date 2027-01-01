@@ -94,8 +94,10 @@ func TestThreadHeaderNarrow(t *testing.T) {
 		h.a.sidebarWidth.Set(sidebarMinW)
 		h.resize(368+sidebarMinW+4+2, 760)
 		h.inOrder(h.width, barControls...)
-		h.shows("App /")
 		h.hides(longBranch)
+		if _, ok := h.prefix("App"); ok {
+			t.Error("the project is named without room for it")
+		}
 		if dot := h.bounds("Running"); dot.W != 8 {
 			t.Errorf("the status is %v wide, want its dot alone", dot.W)
 		}
@@ -120,7 +122,8 @@ func TestThreadHeaderNarrow(t *testing.T) {
 		}
 		h.inOrder(h.width, back, "Switch branch", "Pull requests", "Issues", "Context window: not reported yet", stop, "Run a script", "Show changes panel", "Thread actions")
 		h.withinWindow(h.width)
-		if title := h.bounds("Row"); title.W < 23 || h.tt.HasText("App /") {
+		_, named := h.prefix("App")
+		if title := h.bounds("Row"); title.W < 23 || named {
 			t.Errorf("the title has %v, too little for more than dots", title.W)
 		}
 		h.snapshot("topbar-narrow-child")
@@ -139,10 +142,16 @@ func TestThreadHeaderNamesTheProjectWithTheSidebarShut(t *testing.T) {
 	h := headerHarness(t, "Fix the bug", "improve/circuit-breaker")
 	h.thread("t1", threadSnap{extra: withUsage(map[string]any{"thread": map[string]any{"id": "t1", "title": "Fix the bug"}})})
 	h.look("topbar-wide")
-	h.hides("App /")
+	if _, ok := h.prefix("App"); ok {
+		t.Error("the bar names the project beside a sidebar that does")
+	}
 	h.a.sidebarWidth.Set(projectNeededW)
 	h.settle()
-	h.inOrder(h.width, "App /", "Fix the bug", "Running")
+	h.inOrder(h.width, "Fix the bug", "Running")
+	project, ok := h.prefix("App")
+	if title, _ := h.tt.Find("Fix the bug"); !ok || project.X+project.W > title.X {
+		t.Errorf("the project at %v is not before the title at %v", project, title)
+	}
 	h.look("topbar-sidebar-shut")
 	if status, title := h.tt.Find("Running"); title {
 		name, _ := h.tt.Find("Fix the bug")
@@ -300,7 +309,7 @@ func TestSyncText(t *testing.T) {
 }
 
 func TestMoreMenu(t *testing.T) {
-	status := `{"isRepo":true,"refName":"fix","hasUpstream":true,"sourceControlProvider":{"kind":"github"},"workingTree":{"files":[]}%s}`
+	status := `{"isRepo":true,"refName":"fix","hasUpstream":true,"aheadOfDefaultCount":1,"sourceControlProvider":{"kind":"github"},"workingTree":{"files":[]}%s}`
 	h := openThread(t, threadSnap{})
 	reply := func(extra string) {
 		h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
@@ -325,9 +334,6 @@ func TestMoreMenu(t *testing.T) {
 		t.Errorf("menu %q", got)
 	}
 	for _, extra := range []string{`,"aheadCount":1`, `,"hasWorkingTreeChanges":true`, `,"pr":{"number":3,"url":"https://x"}`, `,"hasUpstream":false`, `,"sourceControlProvider":null`} {
-		if extra == `,"sourceControlProvider":null` {
-			h.a.getGitPanel(h.a.env(envID)).sourceProvider = ""
-		}
 		reply(extra)
 		if slices.Contains(items(), "Create PR") {
 			t.Errorf("Create PR with %s", extra)
@@ -404,4 +410,10 @@ func TestRingPopupShowsTheModelsLimits(t *testing.T) {
 	h.click("Context window: 23% used")
 	h.shows("Context window", "23% used", "Session", "Usage limits")
 	h.hides("Weekly · Opus") // Haiku does not spend it
+}
+
+// prefix is where the bar names the project, if it does.
+func (h *harness) prefix(project string) (ui.Rect, bool) {
+	info, ok := h.tt.AccessNamed(project + " /")
+	return info.Bounds, ok
 }

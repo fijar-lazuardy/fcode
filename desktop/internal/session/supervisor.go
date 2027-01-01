@@ -144,6 +144,26 @@ func (s *Supervisor) Call(ctx context.Context, tag string, payload any) (json.Ra
 	return conn.Call(ctx, tag, payload)
 }
 
+// Stream sends a request whose response is a stream, as Call cannot: it hands
+// each value to onValue and returns once the stream ends. Like Call, it is
+// never replayed.
+func (s *Supervisor) Stream(ctx context.Context, tag string, payload any, onValue func(json.RawMessage)) error {
+	s.mu.Lock()
+	conn := s.conn
+	s.mu.Unlock()
+	if conn == nil {
+		return ErrNotConnected
+	}
+	stream, err := conn.Stream(ctx, tag, payload)
+	if err != nil {
+		return err
+	}
+	for v := range stream.C {
+		onValue(v)
+	}
+	return stream.Err()
+}
+
 // Dispatch sends an orchestration command, adding a fresh commandId unless the
 // caller set one (message.dispatch reuses it as the messageId).
 func (s *Supervisor) Dispatch(ctx context.Context, command map[string]any) (json.RawMessage, error) {

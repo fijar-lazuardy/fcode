@@ -142,18 +142,16 @@ func (a *App) switchBranch(e *Env, gp *gitPanel, cwd, name string, create bool) 
 		// Else the thread's row and other clients keep naming the old one.
 		a.threadCommand(e, "thread.metadata.update", threadID, map[string]any{"branch": now}, "", nil)
 		if a.rightPanelOpen[e.ID()+"/"+threadID+"/git"] && a.threadID == threadID {
-			a.refreshChanges(e, cwd)
+			a.refreshChangesInto(e, gp, cwd)
 			if gp.source != "working" {
-				a.loadGitStatus(e, cwd)
+				a.loadGitStatusInto(e, gp, cwd)
 			}
 			if gp.view == panelFiles {
-				a.refreshFiles(e, cwd)
+				a.refreshFilesInto(e, gp, cwd)
 			}
 			return
 		}
-		if a.threadID == threadID {
-			a.loadGitStatus(e, cwd)
-		}
+		a.loadGitStatusInto(e, gp, cwd)
 	})
 }
 

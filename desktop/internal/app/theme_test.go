@@ -233,6 +233,7 @@ func TestColorPaletteSnapshots(t *testing.T) {
 // A button is grey in the hover color under the pointer, and darker while what
 // it opens shows.
 func TestOpenButtonIsDarkerThanHovered(t *testing.T) {
+	textScale.Set(1) // whatever the test before left
 	open := ui.NewSignal(false)
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(lokalTheme(ui.LightTheme(), colorPalettes[0]))

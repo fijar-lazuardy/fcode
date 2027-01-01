@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -15,10 +16,11 @@ import (
 
 // gitPanel holds the git operations state for a thread's workspace.
 type gitPanel struct {
-	folder  string // what it is about, see syncWorkFolder
-	loading bool
-	running bool
-	err     string // why the last status read failed
+	threadID string // whose panel it is, for loads that outlive the page
+	folder   string // what it is about, see syncWorkFolder
+	loading  bool
+	running  bool
+	err      string // why the last status read failed
 
 	// the commit area
 	runningAction string // what running is about
@@ -28,6 +30,9 @@ type gitPanel struct {
 	resultURL     string // the pull request it made
 	resultSig     string // the status as of the result, see statusSig
 	statusSeq     int    // the latest status read; replies to earlier ones are dropped
+	dropGone      bool   // the next status closes a selected file it no longer lists
+	diffSeq       int    // the latest working tree diff load, as statusSeq
+	turnDiffSeq   int    // the latest thread diff load, as statusSeq
 
 	// vcs status fields
 	isRepo         bool
@@ -234,6 +239,7 @@ func (a *App) getGitPanel(e *Env) *gitPanel {
 	gp := a.gitPanels[key]
 	if gp == nil {
 		gp = &gitPanel{
+			threadID:      a.threadID,
 			source:        "working",
 			treeChildren:  map[string][]fileEntry{},
 			viewIdx:       ui.NewSignal(0),
@@ -307,7 +313,10 @@ func (a *App) setTextGenModel(e *Env, sel state.ModelSelection) {
 }
 
 func (a *App) loadGitStatus(e *Env, cwd string) {
-	gp := a.getGitPanel(e)
+	a.loadGitStatusInto(e, a.getGitPanel(e), cwd)
+}
+
+func (a *App) loadGitStatusInto(e *Env, gp *gitPanel, cwd string) {
 	if gp.loading || cwd == "" {
 		return
 	}
@@ -349,12 +358,19 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 		if res.AheadOfDefaultCount != nil {
 			gp.aheadOfDefault = *res.AheadOfDefaultCount
 		}
-		gp.prURL, gp.prState = "", ""
+		gp.prURL, gp.prState, gp.sourceProvider = "", "", ""
 		if res.Pr != nil {
 			gp.prURL, gp.prState = res.Pr.URL, res.Pr.State
 		}
 		if res.SourceControlProvider != nil {
 			gp.sourceProvider = res.SourceControlProvider.Kind
+		}
+		if gp.dropGone {
+			gp.dropGone = false
+			listed := slices.ContainsFunc(gp.files, func(f changedFile) bool { return f.Path == gp.selectedFile })
+			if gp.source == "working" && gp.selectedFile != "" && !listed {
+				a.selectDiff(gp, "")
+			}
 		}
 		switch sig := gp.statusSig(); {
 		case gp.result == "":
@@ -366,14 +382,28 @@ func (a *App) loadGitStatus(e *Env, cwd string) {
 	})
 }
 
+// dropDiffLoads has the diff loads still running count for nothing, as their
+// answers may be older than what changed since.
+func (gp *gitPanel) dropDiffLoads() {
+	gp.diffSeq++
+	gp.turnDiffSeq++
+	gp.branchDiffSeq++
+	gp.diffLoading, gp.turnDiffLoading, gp.branchDiffLoading = false, false, false
+}
+
 func (a *App) loadDiffPreview(e *Env, cwd string) {
-	gp := a.getGitPanel(e)
+	a.loadDiffPreviewInto(e, a.getGitPanel(e), cwd)
+}
+
+func (a *App) loadDiffPreviewInto(e *Env, gp *gitPanel, cwd string) {
 	if gp.diffLoading {
 		return
 	}
 	gp.diffLoading = true
 	gp.changesStale = false
 	gp.diffErr = ""
+	gp.diffSeq++
+	seq := gp.diffSeq
 	later(a, func(ctx context.Context) (diffPreviewResult, error) {
 		var res diffPreviewResult
 		raw, err := e.backend.Call(ctx, "review.getDiffPreview", map[string]any{
@@ -385,6 +415,9 @@ func (a *App) loadDiffPreview(e *Env, cwd string) {
 		}
 		return res, err
 	}, func(res diffPreviewResult, err error) {
+		if seq != gp.diffSeq {
+			return
+		}
 		gp.diffLoading = false
 		if err != nil {
 			gp.diffErr = friendly(err)
@@ -403,11 +436,17 @@ func (a *App) loadDiffPreview(e *Env, cwd string) {
 }
 
 func (a *App) loadThreadDiff(e *Env, threadID string) {
-	gp := a.getGitPanel(e)
+	a.loadThreadDiffInto(e, a.getGitPanel(e), threadID)
+}
+
+func (a *App) loadThreadDiffInto(e *Env, gp *gitPanel, threadID string) {
 	if gp.turnDiffLoading {
 		return
 	}
+	gp.changesStale = false
+	e.lock()
 	toTurnCount := a.threadTurnCount(e, threadID)
+	e.unlock()
 	if toTurnCount == 0 {
 		gp.turnDiffText = ""
 		gp.threadDiffFiles = nil
@@ -416,6 +455,8 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 	}
 	gp.turnDiffLoading = true
 	gp.turnDiffErr = ""
+	gp.turnDiffSeq++
+	seq := gp.turnDiffSeq
 	later(a, func(ctx context.Context) (threadDiffResult, error) {
 		var res threadDiffResult
 		raw, err := e.backend.Call(ctx, "orchestration.getFullThreadDiff", map[string]any{
@@ -427,6 +468,9 @@ func (a *App) loadThreadDiff(e *Env, threadID string) {
 		}
 		return res, err
 	}, func(res threadDiffResult, err error) {
+		if seq != gp.turnDiffSeq {
+			return
+		}
 		gp.turnDiffLoading = false
 		if err != nil {
 			gp.turnDiffErr = friendly(err)
@@ -492,7 +536,7 @@ func (a *App) loadBranchDiffInto(e *Env, gp *gitPanel, cwd string) {
 	}
 	gp.branchDiffSeq++
 	seq := gp.branchDiffSeq
-	gp.branchDiffLoading = true
+	gp.branchDiffLoading, gp.changesStale = true, false
 	gp.branchDiffErr, gp.baseGone = "", false
 	baseRef := gp.baseRef
 	later(a, func(ctx context.Context) (diffPreviewResult, error) {
@@ -743,13 +787,11 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 				ui.For(choices, func(m textGenChoice) string { return m.instanceID + "/" + m.slug }, func(m textGenChoice) {
 					sel := state.ModelSelection{InstanceID: m.instanceID, Model: m.slug}
 					ui.ButtonBase().Label(m.name).
-						Style(s.Padding(6, 8), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+						Style(s.Height(scaled(32)), s.Padding(0, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.NoShrink(true), s.Hover(s.Background(s.Palette.SurfaceHover))).
 						Children(func() {
 							providerIcon(m.driver, m.provider, 14)
-							ui.Column().Style(s.Grow(1)).Children(func() {
-								ui.Text(m.name).Style(fontSize(12), s.SingleLine(true))
-								ui.Text(m.provider).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-							})
+							ui.Text(m.name).Style(fontSize(13), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+							ui.Text(m.provider).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 							ui.Show(live(a, func() bool {
 								cur := gp.textGenModel
 								return cur != nil && cur.InstanceID == m.instanceID && cur.Model == m.slug
@@ -770,7 +812,10 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 
 // loadTreeFolder loads the children of a directory in the tree, if not already loaded.
 func (a *App) loadTreeFolder(e *Env, cwd, dir string) {
-	gp := a.getGitPanel(e)
+	a.loadTreeFolderInto(e, a.getGitPanel(e), cwd, dir)
+}
+
+func (a *App) loadTreeFolderInto(e *Env, gp *gitPanel, cwd, dir string) {
 	if gp.treeLoading[dir] || gp.treeChildren[dir] != nil {
 		return
 	}
@@ -822,7 +867,10 @@ func serverEditor(e *Env) string {
 // openOnServer opens a workspace file in an editor on the server's machine,
 // which over a remote connection is not the screen in front of the user.
 func (a *App) openOnServer(e *Env, cwd, rel string) {
+	e.lock()
 	editor := serverEditor(e)
+	e.unlock()
+	gp := a.getGitPanel(e)
 	if editor == "" {
 		return
 	}
@@ -839,7 +887,6 @@ func (a *App) openOnServer(e *Env, cwd, rel string) {
 		})
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
-			gp := a.getGitPanel(e)
 			gp.treeErr[""] = "Could not open: " + friendly(err)
 		}
 	})

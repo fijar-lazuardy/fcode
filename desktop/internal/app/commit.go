@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -76,6 +78,33 @@ func (a *App) canGit(e *Env, gp *gitPanel, action string) bool {
 	return false
 }
 
+// gitActionTimeout covers hooks, the message being written and a slow push.
+const gitActionTimeout = 10 * time.Minute
+
+// gitOutcome is what the stream of a git action told before it ended.
+type gitOutcome struct {
+	res        gitRunResult
+	finished   bool
+	pastCommit bool // a later step began, so any commit was made
+}
+
+func (o *gitOutcome) add(raw json.RawMessage) {
+	var ev struct {
+		Kind   string        `json:"kind"`
+		Phase  *string       `json:"phase"`
+		Result *gitRunResult `json:"result"`
+	}
+	if json.Unmarshal(raw, &ev) != nil {
+		return
+	}
+	switch {
+	case ev.Kind == "phase_started" && ev.Phase != nil:
+		o.pastCommit = o.pastCommit || *ev.Phase == "push" || *ev.Phase == "pr"
+	case ev.Kind == "action_finished" && ev.Result != nil:
+		o.res, o.finished = *ev.Result, true
+	}
+}
+
 func (a *App) runGitAction(e *Env, cwd, action string) {
 	gp := a.getGitPanel(e)
 	if gp.running {
@@ -97,39 +126,50 @@ func (a *App) runGitAction(e *Env, cwd, action string) {
 		input["threadId"] = a.threadID
 	}
 
-	later(a, func(ctx context.Context) (gitRunResult, error) {
-		var res gitRunResult
-		raw, err := e.backend.Call(ctx, "git.runStackedAction", input)
-		if err == nil {
-			err = json.Unmarshal(raw, &res)
+	laterWithin(a, gitActionTimeout, func(ctx context.Context) (gitOutcome, error) {
+		var out gitOutcome
+		err := e.backend.Stream(ctx, "git.runStackedAction", input, out.add)
+		if err == nil && !out.finished {
+			err = errors.New("The server ended the action without a result.")
 		}
-		return res, err
-	}, func(res gitRunResult, err error) {
+		return out, err
+	}, func(out gitOutcome, err error) {
 		gp.running = false
+		res := out.res
 		// Without the commit area in sight a toast says how it went.
 		report := func(text string) {
-			if !a.rightPanelOpen[key] || a.gitPanelKey(e) != key || gp.view != panelChanges || gp.source != "working" {
+			if !a.rightPanelOpen[key] || a.page != pageThread || a.gitPanels[key] != gp || a.envID != e.ID() ||
+				a.threadID != gp.threadID || gp.view != panelChanges || gp.source != "working" {
 				a.toast = text
 			}
+		}
+		committed := out.pastCommit
+		if out.finished {
+			committed = res.Commit.Status == "created"
+		}
+		if committed && strings.Contains(action, "commit") {
+			gp.commitMsg.Set("")
 		}
 		if err != nil {
 			gp.actionErr = friendly(err)
 			report(gp.actionErr)
-			return
+		} else {
+			gp.result = res.Toast.Title
+			if res.Toast.Description != "" {
+				gp.result += " — " + res.Toast.Description
+			}
+			if res.Pr.URL != nil && (res.Pr.Status == "created" || res.Pr.Status == "opened_existing") {
+				gp.resultURL = *res.Pr.URL
+			}
+			report(gp.result)
 		}
-		gp.result = res.Toast.Title
-		if res.Toast.Description != "" {
-			gp.result += " — " + res.Toast.Description
+		// A failed action may have done its first steps.
+		gp.dropGone = true
+		a.refreshChangesInto(e, gp, cwd)
+		if gp.source != "working" {
+			gp.diffLoaded = false
+			a.loadGitStatusInto(e, gp, cwd)
 		}
-		if res.Pr.URL != nil && (res.Pr.Status == "created" || res.Pr.Status == "opened_existing") {
-			gp.resultURL = *res.Pr.URL
-		}
-		report(gp.result)
-		if strings.Contains(action, "commit") && res.Commit.Status == "created" {
-			gp.commitMsg.Set("")
-		}
-		gp.loading = false
-		a.loadGitStatus(e, cwd)
 	})
 }
 
@@ -181,7 +221,7 @@ func (a *App) commitArea(e *Env, gp *gitPanel, cwd string) {
 	now := live(a, func() commitState { return a.commitStateNow(e, gp) })
 	ui.Show(func() bool { return now().shown }, func() {
 		ui.Column().Style(s.Gap(8), s.Padding(12, 16), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Show(func() bool { return now().err != "" || now().result != "" }, func() { commitReport(now) })
+			ui.Show(func() bool { st := now(); return st.err != "" || st.result != "" || st.dirty && st.modelErr != "" }, func() { commitReport(now) })
 			ui.Show(func() bool { return now().dirty && now().button }, func() {
 				ui.TextAreaBase(gp.commitMsg).
 					Placeholder("Message (empty = written for you)").
@@ -197,9 +237,6 @@ func (a *App) commitArea(e *Env, gp *gitPanel, cwd string) {
 					a.commitButton(e, gp, cwd, now)
 				})
 			})
-			ui.Show(func() bool { return now().dirty && now().modelErr != "" }, func() {
-				ui.Text(func() string { return now().modelErr }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
-			})
 		})
 	})
 }
@@ -210,6 +247,9 @@ func commitReport(now func() commitState) {
 		ui.Column().Style(s.Gap(4), s.Align(s.Start)).Children(func() {
 			ui.Show(func() bool { return now().err != "" }, func() {
 				ui.Text(func() string { return now().err }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			})
+			ui.Show(func() bool { return now().dirty && now().modelErr != "" }, func() {
+				ui.Text(func() string { return now().modelErr }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return now().result != "" }, func() {
 				ui.Text(func() string { return now().result }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted))

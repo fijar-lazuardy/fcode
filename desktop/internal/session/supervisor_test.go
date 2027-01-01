@@ -495,3 +495,65 @@ func TestBackoffResetsOnlyAfterStableConnection(t *testing.T) {
 		t.Fatalf("drop after a stable connection backoff %v, want reset to 2s", d)
 	}
 }
+
+// Call drops a stream's values and never acks them, so a streamed method needs
+// Stream.
+func TestStreamDeliversEveryValue(t *testing.T) {
+	f, cred := startServer(t)
+	h := supervise(t, cred)
+	p := f.accept()
+	p.serveConfig()
+	h.waitFor(Ready)
+	s := h.sup
+	var got []string
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Stream(context.Background(), "git.runStackedAction", nil, func(v json.RawMessage) { got = append(got, string(v)) })
+	}()
+	req := p.request("git.runStackedAction")
+	p.chunk(req.ID, `{"n":1}`)
+	p.chunk(req.ID, `{"n":2}`)
+	p.send(fmt.Sprintf(`{"_tag":"Exit","requestId":%s,"exit":{"_tag":"Success","value":null}}`, req.ID))
+	select {
+	case err := <-done:
+		if err != nil || strings.Join(got, "") != `{"n":1}{"n":2}` {
+			t.Fatalf("got %q, %v", got, err)
+		}
+	case <-time.After(guard):
+		t.Fatal("the stream did not end")
+	}
+}
+
+// A streamed action must end in every case, or its button stays busy.
+func TestStreamEndsWithItsFailure(t *testing.T) {
+	for name, end := range map[string]func(p *peer, id json.RawMessage, cancel func()){
+		"failed": func(p *peer, id json.RawMessage, _ func()) {
+			p.send(fmt.Sprintf(`{"_tag":"Exit","requestId":%s,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"message":"rejected"}}]}}`, id))
+		},
+		"cancelled": func(_ *peer, _ json.RawMessage, cancel func()) { cancel() },
+		"dropped":   func(p *peer, _ json.RawMessage, _ func()) { _ = p.conn.CloseNow() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, cred := startServer(t)
+			h := supervise(t, cred)
+			p := f.accept()
+			p.serveConfig()
+			h.waitFor(Ready)
+			s := h.sup
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- s.Stream(ctx, "git.runStackedAction", nil, func(json.RawMessage) {}) }()
+			req := p.request("git.runStackedAction")
+			end(p, req.ID, cancel)
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("the stream ended as if it had worked")
+				}
+			case <-time.After(guard):
+				t.Fatal("the stream did not end")
+			}
+		})
+	}
+}

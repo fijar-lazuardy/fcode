@@ -431,7 +431,10 @@ func (gp *gitPanel) changesEmptyMessage() string {
 
 // refreshFiles reloads the open folders in the tree view.
 func (a *App) refreshFiles(e *Env, cwd string) {
-	gp := a.getGitPanel(e)
+	a.refreshFilesInto(e, a.getGitPanel(e), cwd)
+}
+
+func (a *App) refreshFilesInto(e *Env, gp *gitPanel, cwd string) {
 	// Reload the root and any open folders.
 	dirs := []string{""}
 	for _, dir := range gp.treeOpen.PeekKeys() {
@@ -442,27 +445,33 @@ func (a *App) refreshFiles(e *Env, cwd string) {
 	for _, dir := range dirs {
 		delete(gp.treeChildren, dir)
 		delete(gp.treeErr, dir)
-		a.loadTreeFolder(e, cwd, dir)
+		a.loadTreeFolderInto(e, gp, cwd, dir)
 	}
 }
 
 // refreshChanges reloads the selected source.
 func (a *App) refreshChanges(e *Env, cwd string) {
-	gp := a.getGitPanel(e)
+	a.refreshChangesInto(e, a.getGitPanel(e), cwd)
+}
+
+// refreshChangesInto replaces the loads still running.
+func (a *App) refreshChangesInto(e *Env, gp *gitPanel, cwd string) {
+	gp.dropDiffLoads()
+	gp.loading = false
 	switch gp.source {
 	case "thread":
 		gp.turnDiffText = ""
 		a.parseThreadDiffFiles(gp)
-		a.loadThreadDiff(e, a.threadID)
+		a.loadThreadDiffInto(e, gp, gp.threadID)
 		return
 	case "branch":
 		gp.clearBranchDiff()
 		gp.bases.forget()
-		a.loadBranchDiff(e, cwd)
+		a.loadBranchDiffInto(e, gp, cwd)
 		return
 	}
-	a.loadGitStatus(e, cwd)
-	a.loadDiffPreview(e, cwd)
+	a.loadGitStatusInto(e, gp, cwd)
+	a.loadDiffPreviewInto(e, gp, cwd)
 }
 
 // changesFiles lists the changed files of the selected source, with the
@@ -955,7 +964,7 @@ func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 // backButton is a left-pointing chevron button (iconChevron points down).
 func backButton(label string) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).
-		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfacePressed))).
+		Style(s.Width(scaled(28)), s.Height(scaled(28)), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
 			ui.Icon(iconChevron).Style(fontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
 		})
