@@ -69,6 +69,7 @@ var designExceptions = []designException{
 	{"statusword", "childthreads.go", "findAppOwnedSubagent", "server strings"},
 	{"statusword", "childthreads.go", "stateOfChild", "server strings"},
 	{"statusword", "commandpalette.go", "paletteCommands", "entry id"},
+	{"statusword", "commandpalette.go", "paletteIcon", "entry id"},
 	{"statusword", "comments.go", "jumpToComment", "diff source id"},
 	{"statusword", "commit.go", "runGitAction", "diff source id"},
 	{"statusword", "diffview.go", "fileChangeTurnItem", "server strings"},

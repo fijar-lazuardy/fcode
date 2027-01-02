@@ -399,11 +399,13 @@ func lightboxDialog(open *ui.Signal[bool], backdrop s.Color, label func() string
 func topDialog(open *ui.Signal[bool], label string, width float32, body func(panel ui.Element)) {
 	ui.DialogBase(open, func(back, panel ui.Element) {
 		window := ui.Current().Size()
+		panelW := func() float32 { return min(width*textScale.Get(), max(window.Get().Width-24, 0)) }
 		top := func() float32 { return min(max(window.Get().Height*0.14, 16), 112) }
+		left := func() float32 { return max((window.Get().Width-panelW())/2, 0) }
 		back.Style(s.Background(dimmer), s.Align(s.Center), s.Justify(s.Start))
-		panel.Label(label).Style(popupLook, s.Position(s.Absolute), s.Top(top),
+		panel.Label(label).Style(popupLook, s.Position(s.Absolute), s.Top(top), s.Left(left),
 			s.Overflow(s.Clip), s.Padding(8), s.Gap(8), caret, s.MinWidth(0),
-			s.Width(func() s.Length { return s.Length(min(width*textScale.Get(), max(window.Get().Width-24, 0))) }),
+			s.Width(func() s.Length { return s.Length(panelW()) }),
 			s.MaxHeight(func() float32 { return max(window.Get().Height-top()-16, 120) }))
 		body(panel)
 	})

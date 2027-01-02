@@ -18,10 +18,10 @@ const (
 // commandBox holds the command box's state. Open and Query stay exported with
 // the same names as MyGo's command.State so callers and tests keep working.
 type commandBox struct {
-	Open                        *ui.Signal[bool]
-	Query                       *ui.Signal[string]
+	Open                          *ui.Signal[bool]
+	Query                         *ui.Signal[string]
 	Label, Placeholder, EmptyText string
-	at                          *ui.Signal[int]
+	at                            *ui.Signal[int]
 }
 
 // commandRow is one rendered row inside the command box's ui.List.
@@ -402,9 +402,9 @@ func drawCommandRow(e paletteEntry) {
 	if icon == nil {
 		icon = iconChevron
 	}
-	fg, iconFg := style.Palette.Text, style.Palette.TextMuted
+	fg, iconFg := inkText, inkMuted
 	if e.Disabled {
-		fg, iconFg = pal.textFaint(), pal.textFaint()
+		fg, iconFg = pal.textFaint, pal.textFaint
 	}
 	right := e.right
 	if right == "" && e.Shortcut.Key == ui.KeyUnknown {

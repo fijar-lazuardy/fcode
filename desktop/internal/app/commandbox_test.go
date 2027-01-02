@@ -275,10 +275,10 @@ func TestCommandBoxKeysAndScrolling(t *testing.T) {
 	if !tt.HasText("Item 0") {
 		t.Fatal("Home did not scroll Item 0 into view")
 	}
-	// PageDown advances 8 selectable rows (Item 0 -> Item K, skipping disabled Item 1 and Recent heading).
+	// PageDown advances 8 selectable rows (Item 0 -> Item J, skipping disabled Item 1 and Recent heading).
 	tt.Key(0, ui.KeyPageDown)
 	tt.Frame()
-	expect("page down", "Item K")
+	expect("page down", "Item J")
 	// PageUp moves back 8 selectable rows to Item 0.
 	tt.Key(0, ui.KeyPageUp)
 	tt.Frame()
@@ -374,7 +374,10 @@ func TestStep8Snapshots(t *testing.T) {
 		{ID: "t5", ProjectID: "p2", Title: "New landing page", ProviderInstanceID: "claude", UpdatedAt: older},
 		{ID: "t6", ProjectID: "p1", Title: "Release notes", UpdatedAt: recent},
 	}, 2)
-	h.b.reply["orchestration.searchThreads"] = func(map[string]any) (any, error) {
+	h.b.reply["orchestration.searchThreads"] = func(args map[string]any) (any, error) {
+		if args["query"] != "walrus" {
+			return map[string]any{"matches": []map[string]any{}}, nil
+		}
 		return map[string]any{"matches": []map[string]any{
 			{"threadId": "t5", "source": "user", "snippet": "then the walrus came", "quality": 1, "messageCreatedAt": older},
 			{"threadId": "t6", "source": "assistant", "snippet": "a walrus part", "quality": 0.8, "messageCreatedAt": recent},

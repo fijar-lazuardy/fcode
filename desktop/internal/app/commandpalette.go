@@ -35,7 +35,7 @@ func newCommandPalette() *commandBox {
 		Label:       "Command palette",
 		Placeholder: "Search threads, projects and commands",
 		EmptyText:   "Nothing matches.",
-		at:          ui.NewSignal(-1),
+		at:          ui.NewSignal(-1).OwnedWrite(),
 	}
 }
 
@@ -334,8 +334,8 @@ func (a *App) paletteCommands() []paletteEntry {
 		fmt.Sprintf("cmd|%d", CmdFindFile):           true,
 		fmt.Sprintf("cmd|%d", CmdSearchFiles):        true,
 		fmt.Sprintf("cmd|%d", CmdToggleChangesPanel): true,
-		"details":                                    true,
-		fmt.Sprintf("cmd|%d", CmdCopyReference):      true,
+		"details":                               true,
+		fmt.Sprintf("cmd|%d", CmdCopyReference): true,
 	}
 
 	a.palettePicks(add)
