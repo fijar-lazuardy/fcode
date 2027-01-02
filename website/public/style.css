@@ -12,25 +12,25 @@
 }
 :root {
   color-scheme: light dark;
-  --bg: #fafafa;
+  /* The Default palette of desktop/DESIGN.md. */
+  --bg: #fcfcfc;
   --ink: #18181b;
-  --mute: #5c5c66;
-  --line: #dedee2;
+  --mute: #62626b;
+  --faint: #71717a;
+  --line: #e4e4e7;
   --panel: #fff;
-  --raise: #ececef;
+  --popup: #fff;
+  --raise: #f4f4f5;
+  --accent: #1d4ed8;
+  --on-accent: #fff;
+  --success: #059669;
   --band: #111;
   --band-ink: #f5f5f5;
   --band-mute: #a3a3a3;
-  --band-line: #3a3a3a;
-  --frame: #111;
-  --focus: #1d4fd7;
-  --claude: #c4603f;
-  --codex: #2b8571;
-  --antigravity: #7462c4;
-  --add: #dff3e8;
-  --add-ink: #0a6846;
-  --del: #fbe4e2;
-  --del-ink: #a92c25;
+  --band-line: #383838;
+  --claude: #a84c30;
+  --codex: #23735f;
+  --antigravity: #6a58bc;
   --mono: GMono, ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -38,20 +38,17 @@
     --bg: #000;
     --ink: #f5f5f5;
     --mute: #a3a3a3;
-    --line: #262626;
-    --panel: #111;
+    --faint: #808080;
+    --line: #292929;
+    --panel: #141414;
+    --popup: #111;
     --raise: #1f1f1f;
+    --accent: #2f66f0;
+    --success: #34d399;
     --band: #141414;
-    --band-line: #404040;
-    --frame: #2b2b2b;
-    --focus: #5b8cff;
     --claude: #e08763;
     --codex: #52b69d;
     --antigravity: #a493ea;
-    --add: #10291f;
-    --add-ink: #6fd3a6;
-    --del: #321a19;
-    --del-ink: #f29a93;
   }
 }
 * {
@@ -81,7 +78,7 @@ a {
   text-decoration-thickness: 1px;
 }
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -168,7 +165,7 @@ em {
 .nav nav a {
   text-decoration: none;
   padding: 0.6rem 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: 8px;
 }
 .nav nav a:hover {
   background: var(--raise);
@@ -193,12 +190,12 @@ em {
   margin-top: 1.5rem;
 }
 .btn {
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--on-accent);
   text-decoration: none;
   font-weight: 500;
   padding: 0.75rem 1.25rem;
-  border-radius: 0.6rem;
+  border-radius: 8px;
   transition: opacity 0.15s;
 }
 .btn:hover {
@@ -237,8 +234,8 @@ em {
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--frame);
-  border-radius: clamp(0.6rem, 1.1vw, 0.9rem);
+  border: 1px solid var(--line);
+  border-radius: 12px;
   box-shadow: 0 2rem 4rem -2.5rem rgb(0 0 0/0.45);
 }
 
@@ -302,7 +299,7 @@ select {
   color: var(--c);
   background: color-mix(in srgb, var(--c) 11%, var(--bg));
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 8px;
   padding: 0.65rem 2rem 0.65rem 0.8rem;
   width: 9rem;
   cursor: pointer;
@@ -327,7 +324,7 @@ select {
 }
 option {
   color: var(--ink);
-  background: var(--panel);
+  background: var(--popup);
 }
 
 .remote {
@@ -349,7 +346,7 @@ option {
 }
 .server {
   border: 1px solid var(--band-mute);
-  border-radius: 0.9rem;
+  border-radius: 12px;
   padding: 1.5rem;
 }
 .server strong {
@@ -402,7 +399,7 @@ option {
   align-items: center;
   height: 4rem;
   border: 1px solid var(--band-line);
-  border-radius: 0.7rem;
+  border-radius: 12px;
   padding: 0 1.15rem;
   color: var(--band-mute);
 }
@@ -425,7 +422,7 @@ option {
 .pr {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
+  border-radius: 12px;
   padding: 1.4rem;
   min-width: 0;
 }
@@ -436,12 +433,19 @@ option {
   color: var(--mute);
   font-size: 0.9375rem;
 }
-.open {
-  background: var(--add);
-  color: var(--add-ink);
-  font-weight: 500;
-  padding: 0.1rem 0.55rem;
-  border-radius: 0.4rem;
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mute);
+}
+.status::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
 }
 .pr h3 {
   font-size: 1.375rem;
@@ -473,17 +477,16 @@ option {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: var(--add-ink);
   font-size: 0.9375rem;
   border-top: 1px solid var(--line);
   padding-top: 1.1rem;
 }
 .merge {
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 500;
   padding: 0.45rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: 8px;
 }
 
 .native {
@@ -506,6 +509,52 @@ option {
   letter-spacing: -0.06em;
   line-height: 0.8;
   margin: 0 0 0.12em -0.04em;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.mem {
+  grid-column: 1 / -1;
+  max-width: 48rem;
+}
+.mem li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.mem li + li {
+  margin-top: 1rem;
+}
+.mem span {
+  flex-basis: 100%;
+}
+.mem b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Both bars share one zero-based scale, with room kept for the value. */
+.mem i {
+  width: calc(100% - 5.5rem);
+  height: 1rem;
+  border-radius: 4px;
+  background: var(--faint);
+  forced-color-adjust: none;
+}
+.mem .lokal i {
+  width: calc((100% - 5.5rem) * 105 / 491);
+  background: var(--accent);
+}
+.mem figcaption {
+  margin-top: 1.25rem;
+  color: var(--mute);
+  font-size: 0.9375rem;
+  text-wrap: pretty;
 }
 
 .bring {
@@ -553,7 +602,7 @@ option {
   margin-top: 1rem;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0.7rem;
+  border-radius: 12px;
 }
 .cmd pre {
   padding: 3.1rem 1.1rem 1.1rem;
@@ -570,7 +619,7 @@ option {
   color: var(--mute);
   background: none;
   border: 0;
-  border-radius: 0.4rem;
+  border-radius: 8px;
   padding: 0.5rem 0.7rem;
   cursor: pointer;
 }
