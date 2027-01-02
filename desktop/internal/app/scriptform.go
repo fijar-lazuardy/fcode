@@ -864,22 +864,10 @@ func (a *App) serverScriptsSection(e *Env) {
 		return ss.busy || e.config.Policy.Locks(projectScriptsKey) || e.conn.Kind != session.Ready
 	})
 
-	sectionLabel("Default project scripts").Style(s.Margin(12, 0, 0, 0))
-	ui.Text(live(a, func() string {
-		if e.config.Policy.Locks(projectScriptsKey) {
-			return e.config.Policy.Organization + " manages the scripts on this server, so they can't be changed here."
-		}
-		return "Shared by projects that don't have their own scripts. Changing a project's scripts gives that project its own copy."
-	})).Style(muted)
-	failure := live(a, func() string { return ss.err })
-	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
-	})
-	a.scriptListCard(h, off)
-	ui.Show(func() bool { return !h.locked() }, func() {
-		editing := live(a, func() bool { return ss.form != nil })
-		buttonRow(func() {
-			normalButton("Add default script").Disabled(func() bool { return off() || editing() }).
+	sectionHeading("Default project scripts", func() {
+		ui.Show(func() bool { return !h.locked() }, func() {
+			editing := live(a, func() bool { return ss.form != nil })
+			normalButton("Add default script", withIcon(iconPlus)).Disabled(func() bool { return off() || editing() }).
 				OnClick(a.do(func() {
 					e.lock()
 					form := newScriptFormFor(&e.config, state.Script{})
@@ -888,4 +876,15 @@ func (a *App) serverScriptsSection(e *Env) {
 				}))
 		})
 	})
+	ui.Text(live(a, func() string {
+		if e.config.Policy.Locks(projectScriptsKey) {
+			return e.config.Policy.Organization + " manages the scripts on this server, so they can't be changed here."
+		}
+		return "Shared by projects that don't have their own scripts. Changing a project's scripts gives that project its own copy."
+	})).Style(textSmall, muted, s.Margin(0, 0, 8, 0))
+	failure := live(a, func() string { return ss.err })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
+	})
+	a.scriptListCard(h, off)
 }

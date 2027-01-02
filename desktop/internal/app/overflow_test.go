@@ -114,7 +114,7 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"credential":{"label":"API token"},"scopes":[]}]}`), nil
 			}
 			h.shell([]state.Project{{ID: "p1", Title: longName}}, nil, 1)
-			h.openSettingsPage("Source control & issues")
+			h.openSettingsPage("Source control and issues")
 			return h
 		}, [][]string{{longName, "Not bound"}}},
 		{"devices", func(t *testing.T) *harness {

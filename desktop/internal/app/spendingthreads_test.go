@@ -282,7 +282,7 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 	h.shell(spendProjects, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Plan the harvest"}}, 1)
 	h.click("Plan the harvest")
 	h.click("Settings")
-	h.a.showSettingsPage("Keybindings")
+	h.a.showSettingsPage("Keyboard shortcuts")
 	h.settle()
 	h.snapshot("usage-settings-entry")
 	h.click("Usage")
@@ -290,7 +290,7 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 		t.Fatalf("page %d", h.a.page)
 	}
 	h.click("Close usage")
-	if h.a.page != pageSettings || h.a.settings.page != "Keybindings" {
+	if h.a.page != pageSettings || h.a.settings.page != "Keyboard shortcuts" {
 		t.Fatalf("page %d, settings %q", h.a.page, h.a.settings.page)
 	}
 	h.click("Back")

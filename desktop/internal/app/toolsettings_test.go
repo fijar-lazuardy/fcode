@@ -48,7 +48,7 @@ func TestMCPServersAreListedSwitchedAndRemoved(t *testing.T) {
 
 	h.click("Remove docs…")
 	h.shows("Its saved secrets are deleted too.")
-	h.click("Keep it")
+	h.click("Cancel")
 	h.wantPatches(want...)
 	h.click("Remove docs…")
 	h.click("Remove docs for good")

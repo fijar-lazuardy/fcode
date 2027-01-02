@@ -5,6 +5,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -570,10 +571,11 @@ func drawSwitch(s, track ui.Element, on *ui.Signal[bool]) {
 	ui.Effect(func() { on.Get(); s.Repaint(); track.Repaint() })
 }
 
-// settingRow is a setting: its name and a line about it on the left, and its
-// control on the right, which goes below where there is no room.
+// settingRow is a setting inside a settingsCard: its name and a line about it
+// on the left, and its control on the right, which goes below where there is
+// no room.
 func settingRow(title string, detail func() string, control func()) {
-	ui.Row().Style(style.Wrap(true), style.Padding(12, 16), style.GapX(16), style.GapY(8), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Wrap(true), style.Padding(12, 0), style.GapX(16), style.GapY(8), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Basis(110), style.MinWidth(0), style.Gap(4)).Children(func() {
 			ui.Text(title).Style(textBody, style.MinWidth(0))
 			if detail != nil {
@@ -582,4 +584,232 @@ func settingRow(title string, detail func() string, control func()) {
 		})
 		control()
 	})
+}
+
+// slider is a stepped slider with a 140 x 4 track, 16 round handle, and the
+// chosen value in words at the right.
+func slider(value *ui.Signal[float64], lo, hi, step float64, label string, word func() string, onChange func()) ui.Element {
+	var el ui.Element
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
+		el = ui.SliderBase(value, lo, hi, ui.SliderOptions{Step: step}).
+			Label(label).Value(word).
+			Style(style.Width(scaled(140)), high(20), style.MinWidth(scaled(80)), style.Shrink(1), style.Cursor(style.CursorPointer))
+		el.Draw(func(p *ui.Painter, r ui.Rect) {
+			t := p.Theme()
+			scale := textScale.Peek()
+			knob := 16 * scale
+			trackH := 4 * scale
+			frac := float32(0)
+			if hi > lo {
+				frac = float32(max(0, min(1, (value.Peek()-lo)/(hi-lo))))
+			}
+			cy := r.Y + r.H/2
+			trackY := cy - trackH/2
+			cx := r.X + knob/2 + (r.W-knob)*frac
+			p.Fill(ui.Rect{X: r.X, Y: trackY, W: r.W, H: trackH}, t.Resolve(t.SurfacePressed), trackH/2)
+			if cx > r.X {
+				p.Fill(ui.Rect{X: r.X, Y: trackY, W: cx - r.X, H: trackH}, t.Resolve(t.Accent), trackH/2)
+			}
+			kr := ui.Rect{X: cx - knob/2, Y: cy - knob/2, W: knob, H: knob}
+			if t.Dark {
+				p.Fill(kr, t.Resolve(t.Text), knob/2)
+			} else {
+				p.Fill(kr, t.Resolve(t.Surface), knob/2)
+				p.Border(kr, t.Resolve(pal.fieldBorder()), 1, knob/2)
+			}
+		})
+		ui.Effect(func() {
+			value.Get()
+			textScale.Get()
+			el.Repaint()
+		})
+		if onChange != nil {
+			el.OnChange(onChange)
+		}
+		ui.Text(word).Style(textControl, style.TextColor(style.Palette.Text), style.NoWrap(true), style.MinWidth(scaled(56)))
+	})
+	return el
+}
+
+// choiceTile is a 40-high selectable tile: Surface at rest, SurfaceHover under
+// the pointer, and SurfacePressed with a right-aligned check mark when chosen.
+func choiceTile[V ui.StringValue](label V, chosen func() bool, body func()) ui.Element {
+	return ui.ButtonBase().Label(label).AccessSelected(chosen).
+		Style(high(40), style.Padding(0, 12), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start),
+			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.MinWidth(0),
+			style.Dynamic(func() style.Attr {
+				if chosen() {
+					return style.Background(style.Palette.SurfacePressed)
+				}
+				return style.Of(style.Background(style.Palette.Surface), style.Hover(style.Background(style.Palette.SurfaceHover)))
+			})).
+		Children(func() {
+			body()
+			ui.Spacer()
+			checkMark(chosen)
+		})
+}
+
+// shortcutKey is a 28-high monospace shortcut pill that records a new key
+// combination when clicked. Backspace removes the shortcut; Escape cancels.
+func shortcutKey(value *ui.Signal[ui.KeyShortcut], label string, validate func(ui.KeyShortcut) error, onChange func()) {
+	recording := ui.NewSignal(false)
+	refused := ui.NewSignal("")
+	held := ui.NewSignal(ui.Modifiers(0))
+	stop := func() {
+		recording.Set(false)
+		refused.Set("")
+		held.Set(0)
+	}
+	shown := func() string {
+		if recording.Get() {
+			if msg := refused.Get(); msg != "" {
+				return msg
+			}
+			if m := held.Get(); m != 0 {
+				var parts []string
+				if m&ui.Ctrl != 0 {
+					parts = append(parts, "Ctrl")
+				}
+				if m&ui.Super != 0 {
+					parts = append(parts, "Super")
+				}
+				if m&ui.Alt != 0 {
+					parts = append(parts, "Alt")
+				}
+				if m&ui.Shift != 0 {
+					parts = append(parts, "Shift")
+				}
+				return strings.Join(parts, "+") + "+"
+			}
+			return "Press the new keys"
+		}
+		if k := value.Get(); !k.IsZero() {
+			return keysText(k)
+		}
+		return "None"
+	}
+	btn := ui.ButtonBase().Label(label).Value(func() string {
+		if recording.Get() {
+			return shown()
+		}
+		return value.Get().String()
+	}).
+		Style(high(28), style.Padding(0, 8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
+			style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.BorderWidth(1),
+			style.Dynamic(func() style.Attr {
+				switch {
+				case recording.Get() && refused.Get() != "":
+					return style.Of(style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Danger))
+				case recording.Get():
+					return style.Of(style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Accent))
+				case value.Get().IsZero():
+					return style.Of(style.Background(style.Transparent), style.BorderColor(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)))
+				default:
+					return style.Of(style.Background(style.Palette.SurfaceHover), style.BorderColor(style.Transparent), style.Hover(style.Background(style.Palette.SurfacePressed)))
+				}
+			})).
+		Children(func() {
+			ui.Text(shown).Style(style.Font(monoFont), textSmall, style.SingleLine(true), style.TextColor(func() style.Color {
+				switch {
+				case recording.Get() && refused.Get() != "":
+					return style.Palette.Danger
+				case recording.Get():
+					return style.Palette.Text
+				case value.Get().IsZero():
+					return pal.textFaint()
+				default:
+					return style.Palette.Text
+				}
+			}))
+		})
+	ui.Show(func() bool { return recording.Get() && !value.Get().IsZero() }, func() {
+		iconButton(iconX, "Clear").OnClick(func() {
+			stop()
+			value.Set(ui.KeyShortcut{})
+			if onChange != nil {
+				onChange()
+			}
+		})
+	})
+	btn.OnClick(func() {
+		if recording.Peek() {
+			stop()
+			return
+		}
+		refused.Set("")
+		held.Set(0)
+		recording.Set(true)
+		btn.Focus()
+	})
+	btn.OnFocus(func(in bool) {
+		if !in {
+			stop()
+		}
+	})
+	btn.OnKey(func(k ui.KeyEvent) bool {
+		if !recording.Peek() {
+			if (k.Key == ui.KeyEnter || k.Key == ui.KeySpace) && k.Mods == 0 {
+				refused.Set("")
+				held.Set(0)
+				recording.Set(true)
+				return true
+			}
+			return false
+		}
+		if k.Mods == 0 && k.Key == ui.KeyEscape {
+			stop()
+			return true
+		}
+		if k.Mods == 0 && (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) {
+			stop()
+			value.Set(ui.KeyShortcut{})
+			if onChange != nil {
+				onChange()
+			}
+			return true
+		}
+		if k.Key == 0 {
+			held.Set(k.Mods)
+			return true
+		}
+		combo := ui.KeyShortcut{Mods: k.Mods, Key: k.Key}
+		if validate != nil {
+			if err := validate(combo); err != nil {
+				refused.Set(err.Error())
+				return true
+			}
+		}
+		stop()
+		value.Set(combo)
+		if onChange != nil {
+			onChange()
+		}
+		return true
+	})
+}
+
+// quietActionButton is a compact quiet button with optional icon and trailing
+// indicator, used for role Instructions buttons and similar secondary actions.
+func quietActionButton[V ui.StringValue](label V) ui.Element {
+	return ui.ButtonBase().Label(label).
+		Style(high(28), style.Padding(0, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.MaxWidth(style.Percent(100)),
+			style.TextColor(style.Palette.TextMuted), openLook())
+}
+
+// rankButton is a draggable circular rank badge used for ordering team backup models.
+func rankButton[V ui.StringValue](label V, look style.Attr, off func() bool) ui.Element {
+	return ui.ButtonBase().Label(label).AccessDisabled(off).Style(look)
+}
+
+// togglePill is a bordered 28/32-high toggle button with custom inner content.
+func togglePill[V ui.StringValue](on *ui.Signal[bool], label V, look style.Attr) ui.Element {
+	return ui.ToggleBase(on).Label(label).Style(look)
+}
+
+// addDashedButton is a row-aligned button with a leading dashed circle/icon.
+func addDashedButton[V ui.StringValue](label V) ui.Element {
+	return ui.ButtonBase().Label(label).
+		Style(high(28), style.Padding(0, 12), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
+			style.BorderWidth(1), borderedLook())
 }

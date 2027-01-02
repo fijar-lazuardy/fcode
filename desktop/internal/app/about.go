@@ -89,17 +89,35 @@ func buildName(version string) string {
 func (a *App) aboutSettings() {
 	muted := style.Of(style.TextColor(style.Palette.TextMuted), textSmall)
 	build := buildName(a.opts.Version)
-	card().Children(func() {
-		row := func(first bool, label string, value func() string) {
-			r := ui.Row().Style(style.Gap(12), style.Padding(12, 16), style.Align(style.Center))
-			if !first {
-				r.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
+	sectionHeading("Versions", func() {
+		normalButton("Copy", withIcon(iconCopy)).OnClick(a.do(func() {
+			var lines []string
+			lines = append(lines, "This app: "+build)
+			lines = append(lines, "System: "+runtime.GOOS+"/"+runtime.GOARCH)
+			for _, e := range a.envs {
+				e.lock()
+				v := firstNonEmpty(e.config.ServerVersion, "Not connected")
+				label := e.Label()
+				e.unlock()
+				lines = append(lines, "Server "+label+": "+v)
 			}
-			r.Children(func() {
-				ui.Text(label)
-				ui.Spacer()
-				ui.Text(value).Selectable().Style(muted, style.TextAlign(style.End))
-			})
+			a.copyText(strings.Join(lines, "\n"))
+		}))
+	})
+	settingsCard(func() {
+		row := func(first bool, label string, value func() string) {
+			content := func() {
+				ui.Row().Style(style.Gap(12), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+					ui.Text(label).Style(textBody)
+					ui.Spacer()
+					ui.Text(value).Selectable().Style(style.Font(monoFont), textSmall, style.TextColor(style.Palette.TextMuted), style.TextAlign(style.End))
+				})
+			}
+			if first {
+				content()
+			} else {
+				divided(content)
+			}
 		}
 		row(true, "This app", func() string { return build })
 		row(false, "System", func() string { return runtime.GOOS + "/" + runtime.GOARCH })
@@ -114,31 +132,30 @@ func (a *App) aboutSettings() {
 			row(false, "Server: "+s.label, func() string { return firstNonEmpty(s.version, "Not connected") })
 		})
 	})
-	ui.Text("Lokal is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.").
-		Style(muted, style.Padding(8, 4, 0, 4))
-	sectionLabel("Open-source licenses").Style(style.Padding(16, 0, 0, 4))
-	ui.Text("Lokal's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
-	card().Children(func() {
+	sectionHeading("Open-source licenses", nil)
+	ui.Text("Lokal's desktop client is built with these.").Style(muted, style.Margin(0, 0, 8, 0))
+	settingsCard(func() {
 		for i, l := range licenses() {
 			open := ui.NewSignal(false)
-			item := ui.Column()
-			if i > 0 {
-				item.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
-			}
-			item.Children(func() {
+			item := func() {
 				listRow(l.name).Expanded(open.Get).
-					Style(style.Padding(8, 16)).
+					Style(style.Padding(8, 0)).
 					Children(func() {
-						ui.Text(l.name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+						ui.Text(l.name).Style(textBody, style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 						ui.Spacer()
 						ui.Text(l.kind()).Style(muted, style.NoWrap(true))
 						ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
 					}).
 					OnClick(func() { open.Set(!open.Peek()) })
 				ui.Show(open.Get, func() {
-					ui.Text(l.text).Selectable().Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 16, 16))
+					ui.Text(l.text).Selectable().Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(0, 0, 12, 0))
 				})
-			})
+			}
+			if i > 0 {
+				divided(item)
+			} else {
+				item()
+			}
 		}
 	})
 }

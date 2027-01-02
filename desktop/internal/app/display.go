@@ -133,7 +133,8 @@ func (a *App) paletteZoom(cmd func(c Command, title, keywords string) *command.I
 
 // displaySettings are the rows of Appearance below the theme.
 func (a *App) displaySettings() {
-	card().Children(func() {
+	sectionHeading("Size and text", nil)
+	settingsCard(func() {
 		settingRow("Zoom", live(a, func() string {
 			want := a.prefs.zoom()
 			if shown := zoomFor(ui.Current(), want); shown < want {
@@ -145,7 +146,7 @@ func (a *App) displaySettings() {
 		divided(a.threadSizeSetting)
 		divided(func() {
 			clock := ui.NewSignal(slices.Index(clocks, a.prefs.Clock))
-			settingRow("Time format", func() string { return "How times show. Fields you type a time in follow the system." }, func() {
+			settingRow("Time format", func() string { return "Fields you type a time in follow the system." }, func() {
 				joined("Time format", clock, "System", "12-hour", "24-hour").OnChange(a.do(func() {
 					a.prefs.Clock = clocks[clock.Peek()]
 					a.savePrefs("The time format")
@@ -189,20 +190,24 @@ func stepNames(steps []sizeStep) []string {
 }
 
 func (a *App) fontSizeSetting() {
-	names := stepNames(textSizes)
-	now := live(a, a.textStep.Peek)
+	val := ui.NewSignal(float64(ui.Untrack(a.textStep.Get)))
+	ui.Watch(live(a, a.textStep.Peek), func(now, _ int) { val.Set(float64(now)) })
+	word := func() string { return textSizes[int(val.Get()+0.5)].name }
 	settingRow("Font size", func() string { return "Text only, on top of your desktop's text size." }, func() {
-		dropdown("Font size", func() []string { return names }, now, func(i int) {
-			a.do(func() { a.setTextSize(i) })()
-		})
+		slider(val, 0, float64(len(textSizes)-1), 1, "Font size", word, a.do(func() {
+			a.setTextSize(int(val.Peek() + 0.5))
+		}))
 	})
 }
 
 func (a *App) threadSizeSetting() {
-	picked := ui.NewSignal(ui.Untrack(threadSize.Get))
-	ui.Watch(live(a, threadSize.Get), func(now, _ int) { picked.Set(now) }) // from the command palette
+	val := ui.NewSignal(float64(ui.Untrack(threadSize.Get)))
+	ui.Watch(live(a, threadSize.Get), func(now, _ int) { val.Set(float64(now)) })
+	word := func() string { return threadSizes[int(val.Get()+0.5)].name }
 	settingRow("Thread size", func() string { return "How large the threads in the sidebar are." }, func() {
-		joined("Thread size", picked, stepNames(threadSizes)...).OnChange(a.do(func() { a.setThreadSize(picked.Peek()) }))
+		slider(val, 0, float64(len(threadSizes)-1), 1, "Thread size", word, a.do(func() {
+			a.setThreadSize(int(val.Peek() + 0.5))
+		}))
 	})
 }
 

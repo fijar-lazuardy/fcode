@@ -98,21 +98,16 @@ func (a *App) settingNotes(r setting) {
 
 func (a *App) settingRow(r setting, control func()) {
 	text := func() {
-		title := ui.Text(r.title)
-		size := textSmall
+		title := ui.Text(r.title).Style(textBody)
 		if r.roomy {
 			title.Style(s.FontWeight(400))
-			size = textControl
 		}
 		if r.detail != nil {
-			ui.Text(r.detail).Style(size, s.TextColor(s.Palette.TextMuted))
+			ui.Text(r.detail).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		}
 		a.settingNotes(r)
 	}
-	pad := s.Padding(12, 16)
-	if r.roomy {
-		pad = s.Padding(16)
-	}
+	pad := s.Padding(12, 0)
 	if r.bare {
 		ui.Column().Style(s.Gap(8)).Children(func() {
 			control()
@@ -127,7 +122,7 @@ func (a *App) settingRow(r setting, control func()) {
 		})
 		return
 	}
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), pad, s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), pad, s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(4)).Children(text)
 		control()
 	})
@@ -298,20 +293,21 @@ func (a *App) settingText(r setting, placeholder string, lines int, value func(c
 }
 
 // eachServer shows a part of the page for every paired server, once it is
-// connected.
+// connected. The caller emits serverHeading(e, actions) so server actions sit
+// on the heading line.
 func (a *App) eachServer(view func(e *Env)) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	a.eachEnv(func(e *Env) {
-		ui.Column().Style(s.Gap(12), s.Padding(8, 0, 16, 0)).Children(func() {
-			ui.Text(e.Label()).Style(textBody, semibold)
-			ui.Show(live(a, func() bool { return e.conn.Kind == session.Ready && e.config.SettingsSeq > 0 }), func() { view(e) }, func() {
+		ui.Show(live(a, func() bool { return e.conn.Kind == session.Ready && e.config.SettingsSeq > 0 }), func() { view(e) }, func() {
+			serverHeading(e, nil)
+			settingsCard(func() {
 				ui.Text(live(a, func() string {
 					return connectionStatus(e.conn) + " · These settings are on the server. They show once it is connected."
-				})).Style(muted)
+				})).Style(textControl, muted, s.Padding(12, 0))
 			})
 		})
 	})
-	ui.Text("Projects with their own settings for these keep using those.").Style(textSmall, muted)
+	footNote("Projects with their own settings for these keep using those.")
 }
 
 func setKey(key string) func(value any) map[string]any {
@@ -325,12 +321,11 @@ func setOn(key string) func(on bool) map[string]any {
 func plain(t string) func() string { return func() string { return t } }
 
 func (a *App) threadSettings() {
-	ui.Text("How threads behave on each server, for all your devices.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachServer(func(e *Env) {
 		a.snoozePresets(e)
 
-		sectionLabel("Settle automatically").Style(s.Margin(12, 0, 0, 0))
-		card().Children(func() {
+		sectionHeading("Settle automatically", nil)
+		settingsCard(func() {
 			days := setting{e: e, key: "sidebarAutoSettleAfterDays", title: "When inactive for", detail: plain("Pinned and snoozed threads stay as they are.")}
 			a.settingDays(days, []float64{1, 2, 3, 7, 14, 30, 60, 90}, func(c *state.Config) *float64 { return c.ThreadSettings.SettleAfterDays }, setKey(days.key))
 			ui.Show(live(a, func() bool { return e.config.ThreadSettings.SettleAfterDays != nil }), func() {
@@ -345,8 +340,8 @@ func (a *App) threadSettings() {
 			})
 		})
 
-		sectionLabel("Thread titles").Style(s.Margin(12, 0, 0, 0))
-		card().Children(func() {
+		sectionHeading("Thread titles", nil)
+		settingsCard(func() {
 			a.titleModel(e)
 			divided(func() {
 				how := setting{e: e, key: "threadTitleInstructions", title: "Title instructions", detail: plain("What to keep to when naming a thread.")}
@@ -374,11 +369,10 @@ func (a *App) titleModel(e *Env) {
 }
 
 func (a *App) worktreeSettings() {
-	ui.Text("The worktrees each server makes for threads.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachServer(func(e *Env) {
 		a.worktreesFolder(e)
-		sectionLabel("New branches")
-		card().Children(func() {
+		sectionHeading("New branches", nil)
+		settingsCard(func() {
 			naming := live(a, func() string { return e.config.ThreadSettings.BranchNaming })
 			mode := setting{e: e, key: "branchNamingMode", title: "Names", detail: plain("Made from your first message.")}
 			a.settingChoice(mode, []settingOption{
@@ -399,17 +393,17 @@ func (a *App) worktreeSettings() {
 			})
 		})
 
-		sectionLabel("Delete worktrees automatically").Style(s.Margin(12, 0, 0, 0))
+		sectionHeading("Delete worktrees automatically", nil)
 		ui.Text("Deletes the worktree's folder. Commits and branches stay, and a thread you go on with gets its worktree back. The server checks once an hour, and right after a change here.").
-			Style(s.TextColor(s.Palette.TextMuted))
-		card().Children(func() { a.cleanupRules(e) })
+			Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 8, 0))
+		settingsCard(func() { a.cleanupRules(e) })
 	})
 }
 
 func (a *App) worktreesFolder(e *Env) {
-	sectionLabel("Folder")
+	serverHeading(e, nil)
 	ui.Show(live(a, func() bool { return e.config.WorktreesSetting }), func() {
-		card().Children(func() {
+		settingsCard(func() {
 			r := setting{e: e, key: "worktreesDirectory", title: "Make worktrees in", detail: plain("A folder on that server. Empty for its own. Worktrees made before stay where they are."),
 				check: func(text string) string {
 					e.lock()
@@ -423,7 +417,11 @@ func (a *App) worktreesFolder(e *Env) {
 			a.settingText(r, "The server's own", 1, func(c *state.Config) string { return c.WorktreesDirectory })
 		})
 	}, func() {
-		ui.Text(needsUpdate).Style(s.TextColor(s.Palette.TextMuted))
+		settingsCard(func() {
+			settingRow("Folder", func() string { return needsUpdate }, func() {
+				normalButton("Choose folder").Disabled(true)
+			})
+		})
 	})
 }
 

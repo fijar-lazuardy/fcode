@@ -372,7 +372,11 @@ func (a *App) paletteCommands() []paletteEntry {
 	cmd(CmdSettings, "Settings", "preferences")
 	for _, g := range settingsGroups {
 		for _, p := range g.pages {
-			add("settings|"+p.title, "Settings: "+p.title, "", "preferences", func() {
+			keywords := "preferences"
+			if p.keywords != "" {
+				keywords += " " + p.keywords
+			}
+			add("settings|"+p.title, "Settings: "+p.title, "", keywords, func() {
 				a.openSettings()
 				a.showSettingsPage(p.title)
 			})

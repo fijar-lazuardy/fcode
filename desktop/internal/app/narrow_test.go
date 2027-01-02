@@ -129,13 +129,13 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.openSettingsPage("New threads")
 			h.click("Default permissions: Edit files")
 		}},
-		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
+		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keyboard shortcuts") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"account":"someone@example.com","credential":{"label":"API token"},"scopes":[]},
 					{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":false,"credential":{"label":"API key","helpUrl":"https://x"},"scopes":[]}]}`), nil
 			}
-			h.openSettingsPage("Source control & issues")
+			h.openSettingsPage("Source control and issues")
 		}},
 		{"settings-servers", func(h *harness) { h.openSettingsPage("Servers") }},
 		{"settings-devices", func(h *harness) {

@@ -14,14 +14,74 @@ import (
 )
 
 const (
-	dialogWidth  = 440
-	messageWidth = 360
-	messageTime  = 5 * time.Second
+	dialogWidth   = 440
+	messageWidth  = 360
+	settingsWidth = 640
+	usageWidth    = 720
+	messageTime   = 5 * time.Second
 	// The kinds of a short message, which pick its icon. One without a kind
 	// only informs.
 	messageDone   = "success"
 	messageFailed = "error"
 )
+
+// pageColumn is the scrolling, centered column shared by Settings, Usage and
+// other non-thread pages.
+func (a *App) pageColumn(width float32, children func()) {
+	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		ui.Row().Style(s.Justify(s.Center), s.Dynamic(func() s.Attr {
+			if a.mainWidth() < 480 {
+				return s.Padding(24, 12, 24, 12)
+			}
+			return s.Padding(40, 24, 24, 24)
+		})).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(width)).Children(children)
+		})
+	})
+}
+
+// pageHeader is part 1 of a page: the 20/600 title, one 14 muted line under it,
+// and optional right-aligned controls that wrap cleanly below when narrow.
+func pageHeader(title, line string, controls func()) {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(180), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(title).Style(textPage, s.MinWidth(0))
+			if line != "" {
+				ui.Text(line).Style(textBody, s.TextColor(s.Palette.TextMuted))
+			}
+		})
+		if controls != nil {
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0), s.MaxWidth(s.Percent(100))).Children(controls)
+		}
+	})
+}
+
+// sectionHeading is part 2 of a Settings page: 13/600 text-muted, 24 after the
+// previous card and 8 above its own, with optional 28-high actions at the right.
+func sectionHeading(title string, actions func()) {
+	ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(8), s.Margin(24, 0, 8, 0), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(textControl, semibold, s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(100), s.MinWidth(0))
+		if actions != nil {
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0), s.MaxWidth(s.Percent(100))).Children(actions)
+		}
+	})
+}
+
+// serverHeading is a sectionHeading whose title is a paired server's name.
+func serverHeading(e *Env, actions func()) {
+	sectionHeading(e.Label(), actions)
+}
+
+// settingsCard is part 3 of a Settings page: surface fill, border, corner 12,
+// padding 4 top/bottom and 16 left/right so row dividers are inset 16.
+func settingsCard(children func()) ui.Element {
+	return card().Style(s.Padding(4, 16)).Children(children)
+}
+
+// footNote is part 5 of a Settings page: 12 text-faint, 8 under its card.
+func footNote(text string) {
+	ui.Text(text).Style(textSmall, s.TextColor(pal.textFaint), s.Margin(8, 0, 0, 0))
+}
 
 // dialog is a panel over the dimmed window: a title, a body that scrolls where
 // the window is too low for it, and buttons at the bottom right.

@@ -189,26 +189,28 @@ func (a *App) saveMCPForm(e *Env, f *mcpForm) {
 func (a *App) toolsPage(view func(e *Env)) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	a.eachEnv(func(e *Env) {
-		ui.Column().Style(s.Gap(12), s.Padding(8, 0, 16, 0)).Children(func() {
-			ui.Text(e.Label()).Style(textBody, semibold)
-			ready := live(a, func() bool { return e.conn.Kind == session.Ready && e.config.SettingsSeq > 0 })
-			ui.Show(ready, func() {
-				ui.Show(live(a, func() bool { return e.config.AgentTools }), func() { view(e) }, func() {
-					ui.Text(needsUpdate).Style(muted)
+		ready := live(a, func() bool { return e.conn.Kind == session.Ready && e.config.SettingsSeq > 0 })
+		ui.Show(ready, func() {
+			ui.Show(live(a, func() bool { return e.config.AgentTools }), func() { view(e) }, func() {
+				serverHeading(e, nil)
+				settingsCard(func() {
+					ui.Text(needsUpdate).Style(textControl, muted, s.Padding(12, 0))
 				})
-			}, func() {
+			})
+		}, func() {
+			serverHeading(e, nil)
+			settingsCard(func() {
 				ui.Text(live(a, func() string {
 					return connectionStatus(e.conn) + " · These settings are on the server. They show once it is connected."
-				})).Style(muted)
+				})).Style(textControl, muted, s.Padding(12, 0))
 			})
 		})
 	})
 }
 
 func (a *App) mcpSettings() {
-	ui.Text("Extra tools for agents, from MCP servers you name. New sessions get the ones switched on. Pi and Muse do not use them.").
-		Style(s.TextColor(s.Palette.TextMuted))
 	a.toolsPage(a.mcpServers)
+	a.mcpFormDialog()
 }
 
 func (a *App) mcpServers(e *Env) {
@@ -216,69 +218,82 @@ func (a *App) mcpServers(e *Env) {
 	off := a.settingOff(r)
 	locked := live(a, func() bool { return r.locked() })
 	names := live(a, func() []string { return slices.Sorted(maps.Keys(e.config.MCPServers)) })
-	// The form of a new server, or of one removed elsewhere while it was edited.
-	apart := live(a, func() *mcpForm {
-		f := a.settings.mcp
-		if f == nil || f.env != e.ID() {
-			return nil
-		}
-		if _, there := e.config.MCPServers[f.editing]; there {
-			return nil
-		}
-		return f
-	})
-	adding := func() bool { return apart() != nil }
 
+	serverHeading(e, func() {
+		ui.Show(func() bool { return !locked() }, func() {
+			normalButton("Add server", withIcon(iconPlus)).Label("Add server to " + e.Label()).Disabled(off).OnClick(a.do(func() {
+				a.settings.mcp, a.settings.confirmRemove = newMCPForm(e.ID(), "", state.MCPServer{}), ""
+			}))
+		})
+	})
 	a.settingNotes(r)
 	ui.Show(func() bool { return len(names()) > 0 }, func() {
-		card().Children(func() {
+		settingsCard(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				first := func() bool { all := names(); return len(all) > 0 && all[0] == name }
-				ui.Column().Style(s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
-					if first() {
-						return s.Attr{}
-					}
-					return s.BorderWidth(1, 0, 0, 0)
-				})).Children(func() {
-					editing := live(a, func() *mcpForm {
-						if f := a.settings.mcp; f != nil && f.env == e.ID() && f.editing == name {
-							return f
-						}
-						return nil
-					})
-					ui.DynamicOn(editing, func(f *mcpForm) {
-						if f == nil {
-							a.mcpRow(e, name, off, locked)
-							return
-						}
-						a.mcpFormView(e, f, off)
-					})
+				dividedUnlessFirst(first, func() {
+					a.mcpRow(e, name, off, locked)
 				})
 			})
 		})
 	}, func() {
-		ui.Show(func() bool { return !adding() }, func() {
-			ui.Text("None yet.").Style(s.TextColor(s.Palette.TextMuted))
+		settingsCard(func() {
+			ui.Text("None yet.").Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
 		})
 	})
-	ui.DynamicOn(apart, func(f *mcpForm) {
-		if f != nil {
-			card().Children(func() { a.mcpFormView(e, f, off) })
+}
+
+func (a *App) mcpFormDialog() {
+	open := ui.NewSignal(false)
+	active := live(a, func() *mcpForm { return a.settings.mcp })
+	ui.Watch(func() bool { return active() != nil }, func(now, _ bool) { open.Set(now) })
+	ui.Watch(open.Get, func(now, was bool) {
+		if was && !now && a.settings.mcp != nil {
+			a.settings.mcp = nil
 		}
 	})
-	ui.Show(func() bool { return !adding() && !locked() }, func() {
-		ui.Row().Children(func() {
-			normalButton("Add server").Label("Add server to " + e.Label()).Disabled(off).OnClick(a.do(func() {
-				a.settings.mcp, a.settings.confirmRemove = newMCPForm(e.ID(), "", state.MCPServer{}), ""
-			}))
+	title := live(a, func() string {
+		f := a.settings.mcp
+		if f == nil {
+			return "MCP server"
+		}
+		if f.editing != "" {
+			return "Edit " + f.editing
+		}
+		if e := a.env(f.env); e != nil {
+			return "Add an MCP server to " + e.Label()
+		}
+		return "Add an MCP server"
+	})
+	dialog(open, title, func() {
+		ui.DynamicOn(active, func(f *mcpForm) {
+			if f == nil {
+				return
+			}
+			e := a.env(f.env)
+			if e == nil {
+				return
+			}
+			off := a.settingOff(setting{e: e, key: mcpKey, title: "MCP servers"})
+			a.mcpFormFields(e, f, off)
 		})
+	}, func() {
+		f := a.settings.mcp
+		if f == nil {
+			return
+		}
+		e := a.env(f.env)
+		if e == nil {
+			return
+		}
+		off := a.settingOff(setting{e: e, key: mcpKey, title: "MCP servers"})
+		quietButton("Cancel").OnClick(a.do(func() { a.settings.mcp = nil }))
+		mainButton("Save server").Disabled(off).OnClick(a.do(func() { a.saveMCPForm(e, f) }))
 	})
 }
 
 func (a *App) mcpRow(e *Env, name string, off, locked func() bool) {
 	get := func() state.MCPServer { return e.config.MCPServers[name] }
-	confirm := e.ID() + "/mcp/" + name
-	confirming := live(a, func() bool { return a.settings.confirmRemove == confirm })
 	summary := live(a, func() string {
 		t := get().Transport
 		if t.Type == state.MCPHTTP {
@@ -286,20 +301,30 @@ func (a *App) mcpRow(e *Env, name string, off, locked func() bool) {
 		}
 		return "Command · " + t.Target()
 	})
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(name).Style(s.SingleLine(true))
+			ui.Text(name).Style(textBody, s.SingleLine(true))
 			ui.Text(summary).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			normalButton("Edit").Label("Edit " + name).Disabled(off).OnClick(a.do(func() {
+			iconButton(iconPencil, "Edit "+name).Disabled(off).OnClick(a.do(func() {
 				e.lock()
 				server := e.config.MCPServers[name]
 				e.unlock()
 				a.settings.mcp, a.settings.confirmRemove = newMCPForm(e.ID(), name, server), ""
 			}))
 			ui.Show(func() bool { return !locked() }, func() {
-				iconButton(iconX, "Remove "+name+"…").OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
+				iconButton(iconX, "Remove "+name+"…").Disabled(off).OnClick(a.do(func() {
+					a.askDelete("Remove "+name+"?", "Remove "+name+"? Its saved secrets are deleted too.", "Remove "+name+" for good", off, func() {
+						a.saveSetting(setting{e: e, key: mcpKey, title: name}, state.MCPPatch(name, nil), nil)
+					}).closeWhen(func() bool {
+						if a.unpaired(e) {
+							return true
+						}
+						_, ok := e.config.MCPServers[name]
+						return !ok
+					})
+				}))
 			})
 			on := ui.NewSignal(false)
 			enabled := live(a, func() bool { return get().Enabled })
@@ -318,60 +343,58 @@ func (a *App) mcpRow(e *Env, name string, off, locked func() bool) {
 			}))
 		})
 	})
-	ui.Show(confirming, func() {
-		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 12, 16)).Children(func() {
-			ui.Text("Remove " + name + "? Its saved secrets are deleted too.")
-			buttonRow(func() {
-				quietButton("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
-				finalDeleteButton("Remove").Label("Remove " + name + " for good").Disabled(off).OnClick(a.do(func() {
-					a.settings.confirmRemove = ""
-					a.saveSetting(setting{e: e, key: mcpKey, title: name}, state.MCPPatch(name, nil), nil)
-				}))
-			})
-		})
-	})
 }
 
-func (a *App) mcpFormView(e *Env, f *mcpForm, off func() bool) {
+func (a *App) mcpFormFields(e *Env, f *mcpForm, off func() bool) {
 	save := a.do(func() { a.saveMCPForm(e, f) })
 	failed := live(a, func() string { return f.err })
 	busy := func() bool { return off() }
 	label := func(text string) {
-		ui.Text(text).Style(textSmall, s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(textBody, semibold)
 	}
-	ui.Column().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
+	ui.Column().Style(s.Gap(12)).Children(func() {
 		if f.editing == "" {
-			label("Name")
-			textField(f.name).Placeholder("github").OnSubmit(save).Label("Server name").Disabled(busy)
+			ui.Column().Style(s.Gap(4)).Children(func() {
+				label("Name")
+				textField(f.name).Placeholder("github").OnSubmit(save).Label("Server name").Disabled(busy)
+			})
 		} else {
-			ui.Text(f.editing).Style(s.FontWeight(600), s.SingleLine(true))
 			gone := live(a, func() bool { _, there := e.config.MCPServers[f.editing]; return !there })
 			ui.Show(gone, func() {
 				ui.Text("This server was removed while you edited it. Saving adds it again.").Style(textSmall, s.TextColor(s.Palette.Warning))
 			})
 		}
-		ui.Row().Children(func() { joined("Reached by", f.kind, "Command", "URL") })
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			label("Runs as")
+			ui.Row().Children(func() { joined("Reached by", f.kind, "Command", "URL") })
+		})
 		ui.DynamicOn(f.kind.Get, func(kind int) {
 			if kind == 1 {
-				label("URL")
-				textField(f.url).Placeholder("https://example.com/mcp").OnSubmit(save).Label("Server URL").Disabled(busy)
-				label("Headers")
-				a.mcpVariables(f, &f.headers, "Header", "Authorization", busy, save)
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					label("URL")
+					textField(f.url).Placeholder("https://example.com/mcp").OnSubmit(save).Label("Server URL").Disabled(busy)
+				})
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					label("Headers")
+					a.mcpVariables(f, &f.headers, "Header", "Authorization", busy, save)
+				})
 				return
 			}
-			label("Command")
-			textField(f.command).Placeholder("npx").OnSubmit(save).Label("Command to run").Disabled(busy)
-			label("Arguments, one in each field")
-			a.mcpArgs(f, busy, save)
-			label("Environment variables")
-			a.mcpVariables(f, &f.variables, "Variable", "API_TOKEN", busy, save)
+			ui.Column().Style(s.Gap(4)).Children(func() {
+				label("Command")
+				textField(f.command).Placeholder("npx").OnSubmit(save).Label("Command to run").Disabled(busy)
+			})
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				label("Arguments, one in each field")
+				a.mcpArgs(f, busy, save)
+			})
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				label("Environment variables")
+				a.mcpVariables(f, &f.variables, "Variable", "API_TOKEN", busy, save)
+			})
 		})
 		ui.Show(func() bool { return failed() != "" }, func() {
 			ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
-		})
-		buttonRow(func() {
-			quietButton("Cancel").OnClick(a.do(func() { a.settings.mcp = nil }))
-			mainButton("Save server").Disabled(busy).OnClick(save)
 		})
 	})
 }
@@ -465,8 +488,6 @@ func listedSkills(c *state.Config) []listedSkill {
 }
 
 func (a *App) skillSettings() {
-	ui.Text("A skill switched off is kept from new sessions of Claude, Codex and OpenCode. Other providers keep all of theirs.").
-		Style(s.TextColor(s.Palette.TextMuted))
 	a.toolsPage(a.skillList)
 }
 
@@ -485,12 +506,15 @@ func (a *App) skillList(e *Env) {
 		}
 		return names
 	}
+	serverHeading(e, nil)
 	a.settingNotes(r)
 	ui.Show(func() bool { return len(all()) >= skillsSearchFrom }, func() {
-		searchField(query).Placeholder("Find a skill").Label("Find a skill on " + e.Label())
+		ui.Column().Style(s.Margin(0, 0, 8, 0)).Children(func() {
+			searchField(query).Placeholder("Find a skill").Label("Find a skill on " + e.Label())
+		})
 	})
 	ui.Show(func() bool { return len(shown()) > 0 }, func() {
-		card().Children(func() {
+		settingsCard(func() {
 			ui.For(shown, func(name string) string { return name }, func(name string) {
 				get := func() listedSkill {
 					if i := slices.IndexFunc(all(), func(l listedSkill) bool { return l.name == name }); i >= 0 {
@@ -508,42 +532,41 @@ func (a *App) skillList(e *Env) {
 					}
 					return strings.Join(sk.providers, ", ")
 				}
-				ui.Row().Style(s.Gap(12), s.Padding(8, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
-					if names := shown(); len(names) > 0 && names[0] == name {
-						return s.Attr{}
-					}
-					return s.BorderWidth(1, 0, 0, 0)
-				})).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
-						ui.Text(name).Style(s.SingleLine(true))
-						ui.Show(func() bool { return get().about != "" }, func() {
-							ui.Text(func() string { return get().about }).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				dividedUnlessFirst(func() bool { names := shown(); return len(names) > 0 && names[0] == name }, func() {
+					ui.Row().Style(s.Gap(12), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+							ui.Text(name).Style(textBody, s.SingleLine(true))
+							ui.Show(func() bool { return get().about != "" }, func() {
+								ui.Text(func() string { return get().about }).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+							})
+							ui.Text(who).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 						})
-						ui.Text(who).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-					})
-					on := ui.NewSignal(true)
-					visible := live(a, func() bool { return !e.config.SkillDisabled(name) })
-					ui.Watch(visible, func(now, _ bool) { on.Set(now) })
-					toggle(on).Label("Use skill " + name).Disabled(func() bool { return off() || !get().hides }).OnChange(a.do(func() {
-						e.lock()
-						patch := e.config.DisabledSkillsPatch(name, !on.Peek())
-						e.unlock()
-						a.saveSetting(setting{e: e, key: skillsKey, title: name}, patch, func(error) {
+						on := ui.NewSignal(true)
+						visible := live(a, func() bool { return !e.config.SkillDisabled(name) })
+						ui.Watch(visible, func(now, _ bool) { on.Set(now) })
+						toggle(on).Label("Use skill " + name).Disabled(func() bool { return off() || !get().hides }).OnChange(a.do(func() {
 							e.lock()
-							defer e.unlock()
-							on.Set(!e.config.SkillDisabled(name))
-						})
-					}))
+							patch := e.config.DisabledSkillsPatch(name, !on.Peek())
+							e.unlock()
+							a.saveSetting(setting{e: e, key: skillsKey, title: name}, patch, func(error) {
+								e.lock()
+								defer e.unlock()
+								on.Set(!e.config.SkillDisabled(name))
+							})
+						}))
+					})
 				})
 			})
 		})
 	}, func() {
-		ui.Text(func() string {
-			if len(all()) == 0 {
-				return "Its providers report no skills."
-			}
-			return "No skill has that name."
-		}).Style(s.TextColor(s.Palette.TextMuted))
+		settingsCard(func() {
+			ui.Text(func() string {
+				if len(all()) == 0 {
+					return "Its providers report no skills."
+				}
+				return "No skill has that name."
+			}).Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
+		})
 	})
 }
 

@@ -119,7 +119,7 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	if creds, _ := h.store.Load(); len(creds) != 1 {
 		t.Fatal("removed before confirming")
 	}
-	h.click("Keep it")
+	h.click("Cancel")
 	h.click("Remove…")
 	h.click("Remove box")
 	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {

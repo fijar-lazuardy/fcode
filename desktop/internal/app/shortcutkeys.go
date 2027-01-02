@@ -305,90 +305,93 @@ func (a *App) runScriptByKey(id string) {
 	}
 }
 
-const resetShortcuts = "shortcuts" // settingsForm.confirmRemove while asking
+const shortcutsPage = "Keyboard shortcuts"
 
-func (a *App) keybindingSettings() {
-	confirming := live(a, func() bool { return a.settings.confirmRemove == resetShortcuts })
+func (a *App) shortcutHeaderControls() {
 	changed := live(a, func() bool {
 		return slices.ContainsFunc(shortcutCommands, func(c shortcutCommand) bool { return a.keys[c.cmd] != c.keys })
 	})
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text("Click a shortcut, then press the new keys. Backspace removes it and Escape keeps it as it was. Changes apply to this computer only.").
-			Style(s.Grow(1), s.Basis(160), s.TextColor(s.Palette.TextMuted))
-		normalButton("Reset all…").Disabled(func() bool { return !changed() || confirming() }).OnClick(a.do(func() { a.settings.confirmRemove = resetShortcuts }))
-	})
-	ui.Show(confirming, func() {
-		card().Style(s.Gap(12), s.Padding(16, 16)).Children(func() {
-			ui.Text("Go back to the default shortcuts for every command?")
-			buttonRow(func() {
-				quietButton("Keep mine").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
-				normalButton("Reset shortcuts").OnClick(a.do(func() { a.settings.confirmRemove = ""; a.saveShortcuts(nil) }))
-			})
+	normalButton("Reset all…").Disabled(func() bool { return !changed() }).OnClick(a.do(func() {
+		a.askDelete("Reset shortcuts?", "Go back to the default shortcuts for every command?", "Reset shortcuts", nil, func() {
+			a.saveShortcuts(nil)
 		})
-	})
-	card().Children(func() {
-		for i, c := range shortcutCommands {
-			shortcutRow(i, func() { a.shortcutField(c) })
+	}))
+}
+
+func (a *App) keybindingSettings() {
+	byCmd := func(cmds ...Command) []shortcutCommand {
+		var out []shortcutCommand
+		for _, want := range cmds {
+			for _, c := range shortcutCommands {
+				if c.cmd == want {
+					out = append(out, c)
+					break
+				}
+			}
 		}
-	})
-	sectionLabel("Fixed").Style(s.Margin(12, 0, 0, 0))
-	card().Children(func() {
+		return out
+	}
+	sections := []struct {
+		title string
+		items []shortcutCommand
+	}{
+		{"Getting around", byCmd(CmdPalette, CmdNewThread, CmdSettings, CmdNextThread, CmdPrevThread, CmdNextWaiting, CmdBack, CmdForward)},
+		{"In a thread", byCmd(CmdFocusComposer, CmdStash, CmdStop, CmdFind, CmdFindFile, CmdSearchFiles, CmdToggleChangesPanel, CmdRenameThread, CmdPinThread, CmdArchiveThread, CmdSelectThreads, CmdCopyReference)},
+		{"Zoom", byCmd(CmdZoomIn, CmdZoomOut, CmdZoomReset)},
+	}
+	for _, sec := range sections {
+		sectionHeading(sec.title, nil)
+		settingsCard(func() {
+			for i, c := range sec.items {
+				shortcutRow(i, func() { a.shortcutField(c) })
+			}
+		})
+	}
+	sectionHeading("Fixed", nil)
+	settingsCard(func() {
 		for i, r := range [][2]string{
 			{"In a thread: send, and start a new thread", keysText(ui.KeyShortcut{Mods: ui.Cmd | ui.Alt, Key: ui.KeyEnter})},
 			{"In a new thread: start it in the background", keysText(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyEnter})},
 			{"In the list of models: pick one", shortcutPrefix() + "1 – 9"},
 		} {
 			shortcutRow(i, func() {
-				ui.Text(r[0]).Style(s.Grow(1), s.Basis(110))
-				keycap(r[1])
+				ui.Text(r[0]).Style(textBody, s.Grow(1), s.Basis(110), s.TextColor(s.Palette.TextMuted))
+				ui.Text(r[1]).Style(s.Font(monoFont), textSmall, s.TextColor(pal.textFaint), s.NoWrap(true))
 			})
 		}
 	})
-	ui.Text("A project's script also runs with the shortcut another client gave it, unless that is one of the above.").
-		Style(textSmall, s.TextColor(s.Palette.TextMuted))
+	footNote("A project's script also runs with the shortcut another client gave it, unless that is one of the above.")
 }
 
 func shortcutRow(i int, children func()) {
-	row := ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(8), s.Padding(8, 16), s.Align(s.Center))
-	if i > 0 {
-		row.Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
+	row := func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(8), s.Padding(8, 0), s.Align(s.Center), tall(40)).Children(children)
 	}
-	row.Children(children)
+	if i > 0 {
+		divided(row)
+	} else {
+		row()
+	}
 }
 
 func (a *App) shortcutField(c shortcutCommand) {
 	now := live(a, func() ui.KeyShortcut { return a.keys[c.cmd] })
-	ui.Row().Style(s.Grow(1), s.Basis(110), tall(28), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(c.title).Style(s.Grow(1), s.Basis(0))
+	ui.Row().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), tall(28), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(c.title).Style(textBody, s.Grow(1), s.Basis(0), s.MinWidth(0))
 		ui.Show(func() bool { return now() != c.keys }, func() {
-			iconButton(iconRefresh, "Reset: "+c.title).OnClick(a.do(func() { a.resetShortcut(c) }))
+			quietButton("Reset").Label("Reset: " + c.title).OnClick(a.do(func() { a.resetShortcut(c) }))
 		})
 	})
 	value := ui.NewSignal(a.keys[c.cmd])
 	ui.Watch(now, func(k, _ ui.KeyShortcut) { value.Set(k) })
-	ui.Row().Style(s.Position(s.Relative)).Children(func() {
-		field := ui.ShortcutRecorder(value).Label(c.title).Placeholder("None").Validate(func(k ui.KeyShortcut) error {
-			why := whyNot(k)
-			if owner := a.keyOwner(k, c.cmd); owner != "" {
-				why = "Used by “" + owner + "”"
-			}
-			if why != "" {
-				return errors.New(why)
-			}
-			return nil
-		})
-		field.Style(s.Font(monoFont), s.Dynamic(func() s.Attr {
-			room := a.mainWidth() - 60 // beside the page's and the row's padding
-			if field.Recording() {
-				return s.Width(max(140, min(320, room))) // for why keys are refused
-			}
-			return s.Width(max(140, min(200, room)))
-		})).OnChange(a.do(func() { a.setShortcut(c, value.Peek()) }))
-		// The field shows nothing for keys MyGo has no name for.
-		ui.Show(func() bool { return !field.Recording() && unnamedKeys[value.Get().Key] != "" }, func() {
-			ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(26), s.Right(26), s.Align(s.Center), s.Justify(s.Center)).
-				OnClick(field.Record).
-				Children(func() { ui.Text(func() string { return keysText(value.Get()) }).Style(s.Font(monoFont)) })
-		})
-	})
+	shortcutKey(value, c.title, func(k ui.KeyShortcut) error {
+		why := whyNot(k)
+		if owner := a.keyOwner(k, c.cmd); owner != "" {
+			why = "Used by “" + owner + "”"
+		}
+		if why != "" {
+			return errors.New(why)
+		}
+		return nil
+	}, a.do(func() { a.setShortcut(c, value.Peek()) }))
 }

@@ -361,6 +361,14 @@ func walkScreens(w *walk) {
 			h.openSidebar()
 			h.click(page.title)
 			w.controls(h, "settings "+page.title)
+			if page.title == shortcutsPage {
+				was := h.stale
+				h.stale = true
+				h.click("Command palette")
+				w.controls(h, "settings "+page.title)
+				h.keys(0, ui.KeyEscape)
+				h.stale = was
+			}
 		}
 	}
 }

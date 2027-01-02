@@ -95,7 +95,13 @@ func TestFontSizeScalesTheWholeViewAndIsKept(t *testing.T) {
 	before := measure()
 	h.openSettings()
 	label := h.textHeight("Time format")
-	h.choose("Font size: Default", "Largest")
+	h.resize(1100, 1200)
+	fontSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Font size")
+	if !ok {
+		t.Fatalf("no Font size slider in %q", h.tt.Texts())
+	}
+	h.tt.ClickAt(ui.Point{X: fontSlider.Bounds.X + fontSlider.Bounds.W/2, Y: fontSlider.Bounds.Y + fontSlider.Bounds.H/2})
+	h.keys(0, ui.KeyEnd)
 	if h.a.prefs.TextSize != "largest" || !h.tt.HasText("Largest") {
 		t.Fatalf("size %q: %q", h.a.prefs.TextSize, h.tt.Texts())
 	}
@@ -143,12 +149,23 @@ func TestTextSizeFromTheCommandPalette(t *testing.T) {
 func TestThreadSizeScalesTheRowsAlone(t *testing.T) {
 	h := sizedThread(t)
 	def, header := h.rowHeight("t1"), h.textHeight("Usage")
+	focusSlider := func(name string) {
+		t.Helper()
+		h.resize(1100, 1200)
+		s, ok := h.tt.AccessByRole(ui.RoleSlider, name)
+		if !ok {
+			t.Fatalf("no %s slider in %q", name, h.tt.Texts())
+		}
+		h.tt.ClickAt(ui.Point{X: s.Bounds.X + s.Bounds.W/2, Y: s.Bounds.Y + s.Bounds.H/2})
+	}
 	h.openSettings()
-	h.click("Compact")
+	focusSlider("Thread size")
+	h.keys(0, ui.KeyHome)
 	h.click("Back")
 	compact := h.rowHeight("t1")
 	h.openSettings()
-	h.click("Large")
+	focusSlider("Thread size")
+	h.keys(0, ui.KeyEnd)
 	h.click("Back")
 	large := h.rowHeight("t1")
 	if !(compact < def && def < large) {
@@ -294,18 +311,10 @@ func TestSizeControlsFitTheSmallestWindow(t *testing.T) {
 			t.Errorf("%q is at %v in a window %d wide", name, b, minLayoutW)
 		}
 	}
-	font := "Font size: " + textSizes[len(textSizes)-1].name
-	a, ok := h.tt.AccessNamed(font)
-	fits(font, a, ok)
-	// Four choices, or one dropdown where they do not fit.
-	if a, ok = h.tt.AccessNamed("Thread size: Default"); ok {
-		fits("Thread size: Default", a, ok)
-	} else {
-		for _, step := range threadSizes {
-			a, ok = h.tt.AccessByRole(ui.RoleRadio, step.name)
-			fits(step.name, a, ok)
-		}
-	}
+	fontSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Font size")
+	fits("Font size", fontSlider, ok)
+	threadSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Thread size")
+	fits("Thread size", threadSlider, ok)
 	h.snapshot("sizes-settings-smallest-window")
 }
 

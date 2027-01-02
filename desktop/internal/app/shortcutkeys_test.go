@@ -14,7 +14,7 @@ import (
 func keysHarness(t *testing.T) *harness {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
-	h.openSettingsPage("Keybindings")
+	h.openSettingsPage("Keyboard shortcuts")
 	h.resize(1100, 1400) // clicks reach only what is in view
 	return h
 }

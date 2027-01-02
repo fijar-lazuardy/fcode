@@ -96,21 +96,23 @@ func (e *Env) unwatchTasks() {
 }
 
 func (a *App) scheduledTaskSettings() {
-	ui.Text("Prompts each server runs by itself. To add or change one, ask an agent in a thread, such as “every weekday at 9, summarize new issues”.").
-		Style(style.TextColor(style.Palette.TextMuted))
 	a.eachEnv(a.envTasks)
 }
 
 func (a *App) envTasks(e *Env) {
-	card().Children(func() {
-		ui.Text(e.Label()).Style(semibold, style.Padding(16, 16))
+	serverHeading(e, nil)
+	settingsCard(func() {
 		muted := func(text func() string) {
-			ui.Text(text).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 16, 16))
+			ui.Text(text).Style(style.TextColor(style.Palette.TextMuted), style.Padding(12, 0))
 		}
 		ui.Show(live(a, func() bool { return e.tasks.loaded }), func() {
 			ids := live(a, e.tasks.order)
 			ui.Show(func() bool { return len(ids()) == 0 }, func() { muted(func() string { return "No scheduled tasks." }) })
-			ui.For(ids, func(id string) string { return id }, func(id string) { a.taskRow(e, id) })
+			ui.For(ids, func(id string) string { return id }, func(id string) {
+				dividedUnlessFirst(func() bool { all := ids(); return len(all) > 0 && all[0] == id }, func() {
+					a.taskRow(e, id)
+				})
+			})
 		}, func() {
 			muted(live(a, func() string {
 				if e.conn.Kind == session.Ready {
@@ -136,27 +138,24 @@ func (a *App) taskRow(e *Env, id string) {
 	off := live(a, func() bool { return a.settings.taskBusy[key] || e.conn.Kind != session.Ready })
 	title := text(func(t state.ScheduledTask) string { return t.Title })
 
-	ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
-		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(4)).Children(func() {
-				ui.Text(title)
-				ui.Text(text(func(t state.ScheduledTask) string { return firstLine(t.Prompt) })).
-					Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-				small(text(func(t state.ScheduledTask) string {
-					return t.Schedule.Label(e.tasks.timeZone, time.Now()) + " · " + e.projectTitle(t.ProjectID)
-				}), style.Palette.TextMuted)
-				small(text(taskRuns), style.Palette.TextMuted)
-				small(text(func(t state.ScheduledTask) string {
-					if t.LastRunStatus != "failed" {
-						return ""
-					}
-					return firstNonEmpty(t.LastRunError, "The last run failed.")
-				}), style.Palette.Danger)
-				small(text(func(t state.ScheduledTask) string { return t.BlockedByPolicy }), style.Palette.Warning)
-			})
-			a.taskSwitch(e, id, off, title)
+	ui.Row().Style(style.Wrap(true), style.GapX(16), style.GapY(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(180), style.MinWidth(0), style.Gap(4)).Children(func() {
+			ui.Text(title).Style(textBody, semibold)
+			ui.Text(text(func(t state.ScheduledTask) string { return firstLine(t.Prompt) })).
+				Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+			small(text(func(t state.ScheduledTask) string {
+				return t.Schedule.Label(e.tasks.timeZone, time.Now()) + " · " + e.projectTitle(t.ProjectID)
+			}), style.Palette.TextMuted)
+			small(text(taskRuns), style.Palette.TextMuted)
+			small(text(func(t state.ScheduledTask) string {
+				if t.LastRunStatus != "failed" {
+					return ""
+				}
+				return firstNonEmpty(t.LastRunError, "The last run failed.")
+			}), style.Palette.Danger)
+			small(text(func(t state.ScheduledTask) string { return t.BlockedByPolicy }), style.Palette.Warning)
 		})
-		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.Shrink(0)).Children(func() {
 			// Webhook tasks run only when their URL is requested.
 			ui.Show(live(a, func() bool { return task().Schedule.Type != "webhook" }), func() {
 				running := live(a, func() bool { return task().LastRunStatus == "running" })
@@ -193,6 +192,7 @@ func (a *App) taskRow(e *Env, id string) {
 					a.taskCommand(e, id, "scheduledTasks.delete", nil, "deleted", nil)
 				}).closeWhen(func() bool { return a.unpaired(e) || e.tasks.loaded && e.tasks.task(id).ID == "" })
 			}))
+			a.taskSwitch(e, id, off, title)
 		})
 	})
 }

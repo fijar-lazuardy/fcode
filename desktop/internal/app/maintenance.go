@@ -182,24 +182,23 @@ func (a *App) loadErrors(e *Env, u *upkeepPage, done func()) {
 }
 
 func (a *App) maintenanceSettings() {
-	ui.Text("What each server stores and runs, and what went wrong on it lately.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachEnv(func(e *Env) {
-		ui.Column().Style(s.Gap(12), s.Padding(8, 0, 16, 0)).Children(func() {
-			// A new page of data gets a new view, so what is below can hold on to it.
-			ui.DynamicOn(live(a, func() *upkeepPage {
-				if e.conn.Kind != session.Ready {
-					return nil
-				}
-				return e.upkeep.page
-			}), func(u *upkeepPage) {
-				if u == nil {
-					ui.Text(e.Label()).Style(textBody, semibold)
+		// A new page of data gets a new view, so what is below can hold on to it.
+		ui.DynamicOn(live(a, func() *upkeepPage {
+			if e.conn.Kind != session.Ready {
+				return nil
+			}
+			return e.upkeep.page
+		}), func(u *upkeepPage) {
+			if u == nil {
+				serverHeading(e, nil)
+				settingsCard(func() {
 					ui.Text(live(a, func() string { return connectionStatus(e.conn) + " · This shows once the server is connected." })).
-						Style(s.TextColor(s.Palette.TextMuted))
-					return
-				}
-				a.upkeepView(e, u)
-			})
+						Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
+				})
+				return
+			}
+			a.upkeepView(e, u)
 		})
 	})
 }
@@ -213,29 +212,27 @@ func note(text func() string, color s.Color) {
 
 // upkeepRow is a row of a card: text on the left, a control on the right.
 func upkeepRow(text, control func()) {
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(4)).Children(text)
 		if control != nil {
-			control()
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(control)
 		}
 	})
 }
 
 func (a *App) upkeepView(e *Env, u *upkeepPage) {
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(e.Label()).Style(textBody, semibold)
-			note(live(a, func() string { return hostLine(e.config.ServerVersion, u.host) }), s.Palette.TextMuted)
-		})
-		normalButton("Copy report").Label("Copy report: " + e.Label()).Tooltip("Without commands, folders or anything that looks like a secret").
+	serverHeading(e, func() {
+		normalButton("Copy report", withIcon(iconCopy)).Label("Copy report: " + e.Label()).Tooltip("Without commands, folders or anything that looks like a secret").
 			Disabled(live(a, func() bool { return u.copying || u.readingErrors })).
 			OnClick(a.do(func() { a.copyReport(e, u) }))
 	})
-
-	sectionLabel("Storage").Style(s.Margin(8, 0, 0, 0))
-	card().Children(func() {
+	ui.Show(live(a, func() bool { return hostLine(e.config.ServerVersion, u.host) != "" }), func() {
+		ui.Text(live(a, func() string { return hostLine(e.config.ServerVersion, u.host) })).
+			Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 8, 0))
+	})
+	settingsCard(func() {
 		upkeepRow(func() {
-			ui.Text("Threads and history")
+			ui.Text("Threads and history").Style(textBody)
 			note(live(a, func() string {
 				if u.database != nil && u.database.ReclaimableBytes >= 100<<20 {
 					return byteSize(int64(u.database.ReclaimableBytes)) + " of this is empty and gets used again. Attachments and worktrees come on top."
@@ -248,13 +245,13 @@ func (a *App) upkeepView(e *Env, u *upkeepPage) {
 					return "Not measured yet"
 				}
 				return byteSize(int64(u.database.DatabaseBytes))
-			})).Style(s.TextColor(s.Palette.TextMuted))
+			})).Style(textControl, s.TextColor(s.Palette.TextMuted))
 		})
 		divided(func() { a.cleanupView(e, u) })
 	})
 
-	sectionLabel("Provider CLIs").Style(s.Margin(8, 0, 0, 0))
-	card().Children(func() {
+	sectionHeading("Provider programs", nil)
+	settingsCard(func() {
 		ids := live(a, func() []string {
 			var out []string
 			for _, p := range e.config.Providers {
@@ -264,17 +261,43 @@ func (a *App) upkeepView(e *Env, u *upkeepPage) {
 			}
 			return out
 		})
-		ui.Show(func() bool { return len(ids()) == 0 }, func() { upkeepRow(func() { ui.Text("None are installed.") }, nil) })
+		ui.Show(func() bool { return len(ids()) == 0 }, func() { upkeepRow(func() { ui.Text("None are installed.").Style(textBody) }, nil) })
 		ui.For(ids, func(id string) string { return id }, func(id string) {
 			dividedUnlessFirst(func() bool { all := ids(); return len(all) > 0 && all[0] == id }, func() { a.providerVersion(e, u, id) })
 		})
 	})
 
-	sectionLabel("Running now").Style(s.Margin(8, 0, 0, 0))
-	card().Children(func() { a.processesView(e, u) })
+	sectionHeading("Running now", func() {
+		quietButton("Refresh", withIcon(iconRefresh)).Label("Refresh: " + e.Label()).Disabled(live(a, func() bool { return u.loading })).OnClick(a.do(func() {
+			u.stopFailed = ""
+			a.loadProcesses(e, u, nil)
+		}))
+	})
+	ui.Text(live(a, func() string {
+		list := u.processes.Processes
+		switch {
+		case !u.loaded:
+			return "Loading…"
+		case len(list) == 0 && u.processes.Problem != "":
+			return "This server cannot show what it runs"
+		case len(list) == 0:
+			return "No agents, scripts or other programs"
+		}
+		cpu, memory := 0.0, int64(0)
+		for _, p := range list {
+			cpu += p.CPUPercent
+			memory += p.Memory
+		}
+		return fmt.Sprintf("%d program%s · %.0f%% CPU · %s", len(list), plural(len(list)), cpu, byteSize(memory))
+	})).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 8, 0))
+	note(live(a, func() string { return u.processes.Problem }), s.Palette.TextMuted)
+	note(live(a, func() string { return u.stopFailed }), s.Palette.Danger)
+	ui.Show(live(a, func() bool { return len(u.processes.Processes) > 0 }), func() {
+		settingsCard(func() { a.processesView(e, u) })
+	})
 
-	sectionLabel("Recent errors").Style(s.Margin(8, 0, 0, 0))
-	card().Children(func() { a.errorsView(e, u) })
+	sectionHeading("Recent errors", nil)
+	settingsCard(func() { a.errorsView(e, u) })
 }
 
 // dividedUnlessFirst is divided for the rows of a list.
@@ -542,7 +565,10 @@ func (a *App) providerVersion(e *Env, u *upkeepPage, id string) {
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
 			ui.Text("To update, run this on the server:").Style(textSmall, s.TextColor(s.Palette.TextMuted))
-			ui.Text(command).Selectable().Style(textSmall, s.Font(monoFont))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+				ui.Text(command).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.Basis(0), s.MinWidth(0))
+				iconButton(iconCopy, "Copy update command").OnClick(func() { a.copyText(ui.Untrack(command)) })
+			})
 		})
 		progress := func(problem bool) func() string {
 			return text(func(p state.Provider) string {
@@ -595,32 +621,6 @@ func (a *App) updateProvider(e *Env, id string) {
 }
 
 func (a *App) processesView(e *Env, u *upkeepPage) {
-	upkeepRow(func() {
-		ui.Text(live(a, func() string {
-			list := u.processes.Processes
-			switch {
-			case !u.loaded:
-				return "Loading…"
-			case len(list) == 0 && u.processes.Problem != "":
-				return "This server cannot show what it runs"
-			case len(list) == 0:
-				return "No agents, scripts or other programs"
-			}
-			cpu, memory := 0.0, int64(0)
-			for _, p := range list {
-				cpu += p.CPUPercent
-				memory += p.Memory
-			}
-			return fmt.Sprintf("%d program%s · %.0f%% CPU · %s", len(list), plural(len(list)), cpu, byteSize(memory))
-		}))
-		note(live(a, func() string { return u.processes.Problem }), s.Palette.TextMuted)
-		note(live(a, func() string { return u.stopFailed }), s.Palette.Danger)
-	}, func() {
-		normalButton("Refresh").Label("Refresh: " + e.Label()).Disabled(live(a, func() bool { return u.loading })).OnClick(a.do(func() {
-			u.stopFailed = ""
-			a.loadProcesses(e, u, nil)
-		}))
-	})
 	shown := live(a, func() []string {
 		var keys []string
 		for i, p := range u.processes.Processes {
@@ -630,10 +630,12 @@ func (a *App) processesView(e *Env, u *upkeepPage) {
 		}
 		return keys
 	})
-	ui.For(shown, func(key string) string { return key }, func(key string) { divided(func() { a.processRow(e, u, key) }) })
+	ui.For(shown, func(key string) string { return key }, func(key string) {
+		dividedUnlessFirst(func() bool { all := shown(); return len(all) > 0 && all[0] == key }, func() { a.processRow(e, u, key) })
+	})
 	ui.Show(live(a, func() bool { return len(u.processes.Processes) > shownProcesses }), func() {
 		divided(func() {
-			ui.Row().Style(s.Padding(8, 16)).Children(func() {
+			ui.Row().Style(s.Padding(8, 0)).Children(func() {
 				normalButton(live(a, func() string {
 					if u.showProcesses {
 						return "Show fewer"
@@ -670,7 +672,7 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			return line
 		}), s.Palette.TextMuted)
 	}, func() {
-		normalButton(func() string {
+		deleteButton(func() string {
 			if asked() {
 				return "Force stop…"
 			}
@@ -679,7 +681,7 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
 	})
 	ui.Show(confirming, func() {
-		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 16, 16)).Children(func() {
+		ui.Column().Style(s.Gap(8), s.Padding(0, 0, 12, 0)).Children(func() {
 			ui.Text(func() string {
 				if asked() {
 					return "Force " + name() + " to stop? It ends at once and cannot save anything."

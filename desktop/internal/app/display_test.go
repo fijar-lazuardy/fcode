@@ -97,7 +97,8 @@ func TestZoomFromPaletteAndSettingsAgree(t *testing.T) {
 	h.keys(0, ui.KeyEnter)
 	h.wantZoom(110)
 	h.openSettings()
-	h.stale = true // an open menu
+	h.resize(1100, 1000) // for the setting to be in view
+	h.stale = true       // an open menu
 	h.click("Zoom")
 	h.click("150%")
 	h.stale = false
@@ -171,7 +172,7 @@ func TestWordWrapCoversCodeAndDiffs(t *testing.T) {
 		t.Error("diffs or files do not wrap by default")
 	}
 	h.openSettings()
-	h.resize(1100, 1000) // for the setting to be in view
+	h.resize(1100, 1200) // for the setting to be in view
 	h.click("Word wrap")
 	h.click("Back")
 	h.thread("t1", threadSnap{items: []any{reply("m1", 1, "```go\n"+longLine+"\n```", false)}})

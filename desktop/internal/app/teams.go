@@ -49,10 +49,12 @@ type teamForm struct {
 }
 
 func (a *App) teamSettings() {
-	ui.Text("A team is a lead, which you talk to, and the models it hands work to.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachServer(func(e *Env) {
 		ui.Show(live(a, func() bool { return e.config.HasAgentTeams() }), func() { a.envTeams(e) }, func() {
-			ui.Text("This server doesn't know teams yet. Update it to use them.").Style(s.TextColor(s.Palette.TextMuted))
+			serverHeading(e, nil)
+			settingsCard(func() {
+				ui.Text("This server doesn't know teams yet. Update it to use them.").Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
+			})
 		})
 	})
 }
@@ -67,28 +69,23 @@ func (a *App) envTeams(e *Env) {
 		}
 		return out
 	})
-	card().Style(s.Overflow(s.Clip)).Children(func() {
+	none := live(a, func() bool { _, ok := e.config.NewThreadModel(state.Project{}); return !ok })
+	serverHeading(e, func() {
+		ui.Show(live(a, func() bool { return !r.locked() }), func() {
+			normalButton("Add team", withIcon(iconPlus)).Disabled(func() bool { return off() || none() }).OnClick(a.do(func() { a.addTeam(e, "") }))
+		})
+	})
+	settingsCard(func() {
 		ui.Show(func() bool { return len(ids()) == 0 }, func() {
-			ui.Text("No teams. Threads use one model for everything.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(12, 16))
+			ui.Text("No teams. Threads use one model for everything.").Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
 		})
 		ui.For(ids, func(id string) string { return id }, func(id string) {
-			ui.Column().Style(s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
-				if all := ids(); len(all) > 0 && all[0] == id {
-					return s.Attr{}
-				}
-				return s.BorderWidth(1, 0, 0, 0)
-			})).Children(func() { a.teamItem(e, id) })
+			dividedUnlessFirst(func() bool { all := ids(); return len(all) > 0 && all[0] == id }, func() { a.teamItem(e, id) })
 		})
 	})
 	a.settingNotes(r)
-	ui.Show(live(a, func() bool { return !r.locked() }), func() {
-		none := live(a, func() bool { _, ok := e.config.NewThreadModel(state.Project{}); return !ok })
-		buttonRow(func() {
-			normalButton("Add team").Disabled(func() bool { return off() || none() }).OnClick(a.do(func() { a.addTeam(e, "") }))
-			ui.Show(none, func() {
-				ui.Text("Sign in to a provider first.").Style(textSmall, s.TextColor(s.Palette.TextMuted))
-			})
-		})
+	ui.Show(live(a, func() bool { return !r.locked() && none() }), func() {
+		footNote("Sign in to a provider first.")
 	})
 }
 
@@ -124,22 +121,20 @@ func (a *App) teamItem(e *Env, id string) {
 	name := live(a, func() string { return team().Name })
 	open := live(a, func() bool { return a.settings.team.open == key })
 	summary := live(a, func() string { return teamSummary(&e.config, team()) })
-	listRow(func() string { return name() + ", " + summary() }).
-		Style(s.Padding(16)).
+	listRow(func() string { return name() + ", " + summary() }).Expanded(open).
+		Style(s.Padding(12, 0)).
 		Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Icon(iconChevron).Style(iconSize(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
+				s.Rotate(func() float32 { return arrowAngle(open()) }))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(name).Style(semibold, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Show(live(a, func() bool { return e.config.DefaultTeam == id }), func() { ui.Badge("Default") })
+					ui.Text(name).Style(textBody, semibold, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					ui.Show(live(a, func() bool { return e.config.DefaultTeam == id }), func() {
+						ui.Text("Default").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+					})
 				})
-				ui.Text(summary).Style(textControl, s.TextColor(s.Palette.TextMuted))
+				ui.Text(summary).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Icon(func() *ui.SVG {
-				if open() {
-					return iconChevronUp
-				}
-				return iconChevron
-			}).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() {
 			if a.settings.team.open == key {
@@ -241,7 +236,7 @@ func (a *App) teamEditor(e *Env, id string) {
 	ui.Show(live(a, func() bool { return e.config.AgentTeamFallbacks }), func() {
 		divided(func() {
 			ui.Text("Lokal starts with 1 and moves to the next model when one fails or reaches its limit.").
-				Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 16))
+				Style(textSmall, s.TextColor(pal.textFaint), s.Padding(12, 0))
 		})
 	})
 	for _, role := range state.TeamRoles {
@@ -335,7 +330,7 @@ func (a *App) teamActions(e *Env, id string) {
 			}
 		})
 	}
-	ui.Column().Style(s.Padding(16)).Children(func() {
+	ui.Column().Style(s.Padding(12, 0)).Children(func() {
 		buttonRow(func() {
 			normalButton("Duplicate").Disabled(blocked).OnClick(a.do(func() { a.addTeam(e, id) }))
 			deleteButton("Delete…").Disabled(blocked).OnClick(a.do(func() {

@@ -20,24 +20,24 @@ const (
 	defaultModeKey  = "defaultRuntimeMode"
 )
 
+// settingsDropdownWidth aligns dropdown edges inside a Settings card.
+const settingsDropdownWidth = 220
+
 func (a *App) newThreadSettings() {
-	ui.Text("What new threads start with on each server. You can still choose something else for a single thread.").
-		Style(style.TextColor(style.Palette.TextMuted))
 	a.eachEnv(a.envThreadDefaults)
-	ui.Text("Projects with their own default permissions keep using those.").
-		Style(textSmall, style.TextColor(style.Palette.TextMuted))
+	footNote("Projects with their own default permissions keep using those.")
 }
 
 func (a *App) envThreadDefaults(e *Env) {
-	card().Style(style.Gap(16), style.Padding(16, 16)).Children(func() {
-		ui.Text(e.Label()).Style(semibold)
+	serverHeading(e, nil)
+	settingsCard(func() {
 		ui.Show(live(a, func() bool { return e.conn.Kind == session.Ready }), func() {
 			a.defaultModel(e)
-			a.defaultPermissions(e)
+			divided(func() { a.defaultPermissions(e) })
 		}, func() {
 			ui.Text(live(a, func() string {
 				return connectionStatus(e.conn) + " · These settings are on the server. They show once it is connected."
-			})).Style(style.TextColor(style.Palette.TextMuted))
+			})).Style(textControl, style.TextColor(style.Palette.TextMuted), style.Padding(12, 0))
 		})
 	})
 }
@@ -144,33 +144,29 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 			}
 		})
 	}
-	width := fitWindow(320)
-	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(popupLook, style.Width(width))
-		ui.Column().Style(style.Gap(8), style.Padding(8)).Children(func() {
-			findField(query).Placeholder("Search models…").Label("Search models").AutoFocus()
-			ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
-				ui.Column().Style(style.Gap(listGap)).Children(func() {
-					ui.Show(func() bool { return query.Get() == "" }, func() {
-						if setting.automatic == "" {
-							return
-						}
-						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(iconSize(16), style.TextColor(style.Palette.TextMuted)) },
-							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
-					}, func() {
-						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
-							ui.Text("No models match.").Style(style.TextColor(style.Palette.TextMuted), style.Padding(8))
-						})
+	framedPopover(anchor, open, 320, style.Of(style.Padding(8), style.Gap(8)), ui.Placement{Align: style.End, Offset: 6}, func() {
+		findField(query).Placeholder("Search models…").Label("Search models").AutoFocus()
+		ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
+			ui.Column().Style(style.Gap(listGap)).Children(func() {
+				ui.Show(func() bool { return query.Get() == "" }, func() {
+					if setting.automatic == "" {
+						return
+					}
+					defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(iconSize(16), style.TextColor(style.Palette.TextMuted)) },
+						func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
+				}, func() {
+					ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
+						ui.Text("No models match.").Style(style.TextColor(style.Palette.TextMuted), style.Padding(8))
 					})
-					ui.For(models, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
-						id := [2]string{m.provider.instance, m.slug}
-						defaultModelRow(id[0]+"/"+id[1], m.name, m.provider.name, func() { providerIcon(m.provider.driver, m.provider.name, 16) }, func() bool { return current() == id }).
-							OnClick(pick(id, state.ModelSelection{InstanceID: id[0], Model: id[1]}))
-					})
+				})
+				ui.For(models, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
+					id := [2]string{m.provider.instance, m.slug}
+					defaultModelRow(id[0]+"/"+id[1], m.name, m.provider.name, func() { providerIcon(m.provider.driver, m.provider.name, 16) }, func() bool { return current() == id }).
+						OnClick(pick(id, state.ModelSelection{InstanceID: id[0], Model: id[1]}))
 				})
 			})
 		})
-	}, ui.Placement{Align: style.End, Offset: 6})
+	})
 }
 
 func defaultModelRow(key, name, provider string, icon func(), chosen func() bool) ui.Element {
@@ -195,27 +191,23 @@ func (a *App) defaultPermissions(e *Env) {
 			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(iconSize(16), fg)
 			ui.Text(func() string { return permission(mode()).label }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		})
-		width := fitWindow(320)
-		ui.PopoverBase(b, open, func(panel ui.Element) {
-			panel.Style(popupLook, style.Width(width))
-			ui.Column().Style(style.Gap(listGap), style.Padding(4)).Children(func() {
-				for _, m := range state.RuntimeModes {
-					a.permissionRow(e, m, never, func() bool { return mode() == m }).OnClick(a.do(func() {
-						open.Set(false)
-						if mode() != m {
-							a.setThreadDefault(e, defaultModeKey, m, "permissions")
-						}
-					}))
-				}
-			})
-		}, ui.Placement{Align: style.End, Offset: 6})
+		popover(b, open, 320, ui.Placement{Align: style.End, Offset: 6}, func() {
+			for _, m := range state.RuntimeModes {
+				a.permissionRow(e, m, never, func() bool { return mode() == m }).OnClick(a.do(func() {
+					open.Set(false)
+					if mode() != m {
+						a.setThreadDefault(e, defaultModeKey, m, "permissions")
+					}
+				}))
+			}
+		})
 	})
 }
 
 func defaultRow(title string, detail func() string, detailColor func() style.Color, control func()) {
-	ui.Row().Style(style.Wrap(true), style.Gap(12), style.GapY(8), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Wrap(true), style.Padding(12, 0), style.GapX(16), style.GapY(8), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Basis(160), style.MinWidth(0), style.Gap(4)).Children(func() {
-			ui.Text(title)
+			ui.Text(title).Style(textBody)
 			ui.Text(detail).Style(textSmall, style.TextColor(detailColor))
 		})
 		control()
@@ -228,9 +220,10 @@ func defaultRow(title string, detail func() string, detailColor func() style.Col
 func (a *App) defaultButton(e *Env, key string, open *ui.Signal[bool], off func() bool, label func() string, value func()) ui.Element {
 	saving := live(a, func() bool { return e.saving[key] })
 	return chooserButton(label, open.Get).Disabled(func() bool { return saving() || off() }).
-		Style(style.MaxWidth(280)).
+		Style(style.Width(scaled(settingsDropdownWidth)), style.MaxWidth(style.Percent(100)), style.Shrink(1)).
 		Children(func() {
 			value()
+			ui.Spacer()
 			ui.Show(saving, func() {
 				ring(func() style.Color { return style.Palette.TextMuted })
 			}, func() {
