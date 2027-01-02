@@ -157,6 +157,7 @@ func (a *App) paletteMessages() []paletteEntry {
 		if m.Source == "user" {
 			detail = "You: " + detail
 		}
+		snippet := detail
 		if len(a.envs) > 1 {
 			detail = m.env.Label() + " · " + detail
 		}
@@ -185,7 +186,7 @@ func (a *App) paletteMessages() []paletteEntry {
 				ID: itemID("message", m.env.ID(), th.ID), Title: threadTitle(th), Detail: detail, Keywords: keywords,
 			},
 			icon:    iconMessage,
-			snippet: detail,
+			snippet: snippet,
 			right:   right,
 			isMsg:   true,
 			run:     func() { a.openMessage(m, terms) },

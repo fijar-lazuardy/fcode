@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func messageReply(id string, at int, messageID, text string) map[string]any {
@@ -144,5 +148,33 @@ func TestMessageSearchNeedsTwoCharacters(t *testing.T) {
 	h.openPalette("w")
 	if h.b.last("orchestration.searchThreads") != nil {
 		t.Fatal("searched for one character")
+	}
+}
+
+func TestMultiServerMessageSearchShowsServerOnce(t *testing.T) {
+	h := messageHarness(t, map[string]any{"threadId": "t2", "messageId": "m1", "source": "assistant", "snippet": "found the walrus", "quality": 1})
+	box := h.b
+	h.b = &fakeBackend{reply: map[string]func(map[string]any) (any, error){
+		"orchestration.searchThreads": func(map[string]any) (any, error) { return map[string]any{"matches": []any{}}, nil },
+	}}
+	h.a.addEnv(auth.Credential{EnvironmentID: "env-2", Label: "laptop", HTTPBase: "http://laptop:3773"})
+	h.b.opts.OnState(session.State{Kind: session.Ready})
+	h.shell([]state.Project{{ID: "p1", Title: "Site"}}, nil, 1)
+	h.b = box
+
+	h.openPalette("walrus")
+	entries := live(h.a, h.a.paletteMessages)()
+	if len(entries) != 1 {
+		t.Fatalf("got %d entries, want 1", len(entries))
+	}
+	e := entries[0]
+	if strings.Contains(e.snippet, "box") {
+		t.Fatalf("snippet duplicated server label: %q", e.snippet)
+	}
+	if !strings.Contains(e.right, "box") {
+		t.Fatalf("right label missing server name: %q", e.right)
+	}
+	if got := strings.Count(e.snippet+"|"+e.right, "box"); got != 1 {
+		t.Fatalf("expected server label once across snippet+right, got %d (%q / %q)", got, e.snippet, e.right)
 	}
 }

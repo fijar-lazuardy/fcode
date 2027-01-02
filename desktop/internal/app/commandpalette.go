@@ -270,7 +270,7 @@ func paletteIcon(id string) *ui.SVG {
 	case id == fmt.Sprintf("cmd|%d", CmdBack):
 		return iconArrowLeft
 	case id == fmt.Sprintf("cmd|%d", CmdForward):
-		return iconArrowDown
+		return iconArrowRight
 	case id == fmt.Sprintf("cmd|%d", CmdNextWaiting):
 		return iconBell
 	case id == fmt.Sprintf("cmd|%d", CmdRenameThread):

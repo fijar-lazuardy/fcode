@@ -112,9 +112,11 @@ func parseQuestions(it state.TurnItem) []question {
 
 func (a *App) questionCard(requestID string, q question, draft *questionAnswer) {
 	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(q.Header).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
-		})
+		if strings.TrimSpace(q.Header) != "" {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(q.Header).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+			})
+		}
 		ui.Text(q.Question).Style(breakLong(func() string { return q.Question }), semibold)
 		for _, o := range q.Options {
 			v := o.resolvedValue()

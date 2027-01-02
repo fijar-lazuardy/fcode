@@ -35,7 +35,7 @@ func TestOlderModelsAreFolded(t *testing.T) {
 	h.shows("GPT-4", "Show less")
 	h.hides("GPT-Hidden")
 	h.snapshot("model-older")
-	// The shortcuts count what is on screen: Favourites (GPT-5) is Ctrl+1,
+	// The shortcuts count what is on screen: Favorites (GPT-5) is Ctrl+1,
 	// then GPT-6 Mini, GPT-6, GPT-4.
 	h.key(ui.Cmd, ui.Key4)
 	if sel := h.b.lastOfType("thread.model-selection.set")["modelSelection"].(map[string]any); sel["model"] != "old" {

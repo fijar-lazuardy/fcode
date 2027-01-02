@@ -325,7 +325,7 @@ func TestCommandBoxEmptySectionsAndOrder(t *testing.T) {
 			continue
 		}
 		if inCore {
-			core = append(core, r.entry.Title)
+			core = append(core, r.title)
 		}
 	}
 	wantHeadings := []string{"Commands", "Recent threads", "More"}
@@ -402,4 +402,103 @@ func TestStep8Snapshots(t *testing.T) {
 	h.resize(480, 760)
 	h.settle()
 	h.look("step8-command-box-480")
+}
+
+func TestCommandRowComparableAndHoverKeepsSelection(t *testing.T) {
+	var a, b commandRow
+	if a != b {
+		t.Fatal("zero commandRow values must be equal")
+	}
+	entries := []paletteEntry{
+		{Item: command.Item{ID: "i0", Title: "First row", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyN}}, group: "commands", icon: iconNewThread},
+		{Item: command.Item{ID: "i1", Title: "Second row"}, group: "commands", icon: iconSearch},
+		{Item: command.Item{ID: "i2", Title: "Third row"}, group: "commands", icon: iconInfo},
+	}
+	s := newCommandPalette()
+	tt := ui.NewTester(func() {
+		commandDialog(s, func() []paletteEntry { return entries }, func(string) {})
+	}, 900, 460)
+	s.Open.Set(true)
+	tt.Frame()
+	tt.Frame()
+	if want := ui.ShortcutText(ui.Cmd, ui.KeyN); !tt.HasText(want) {
+		t.Fatalf("command shortcut %q not rendered", want)
+	}
+
+	selected := func() string {
+		for _, info := range tt.AccessAll() {
+			if info.Role == ui.RoleListItem && info.Selected {
+				return info.Name
+			}
+		}
+		return ""
+	}
+	if got := selected(); got != "First row" {
+		t.Fatalf("initial selected = %q, want First row", got)
+	}
+	box, ok := tt.Find("Third row")
+	if !ok {
+		t.Fatal("Third row not found")
+	}
+	tt.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+	tt.Frame()
+	if got := selected(); got != "First row" {
+		t.Fatalf("hover hijacked selection: got %q, want First row", got)
+	}
+}
+
+func TestCommandBoxCountLabelAnd480LargeText(t *testing.T) {
+	rows := []commandRow{
+		{id: "cmd|1", title: "Find"},
+		{id: "thread|env-1|t2", title: "Landing page"},
+		{id: "thread|env-1|t1", title: "Landing open"},
+		{id: "message|env-1|t1", title: "Landing open", isMsg: true},
+		{id: "message|env-1|t3", title: "Newer work", isMsg: true},
+		{id: "messages-waiting", title: "Searching…", disabled: true, isMsg: true},
+	}
+	if got := countMatchedThreads(rows); got != 3 {
+		t.Fatalf("countMatchedThreads = %d, want 3 distinct threads", got)
+	}
+	titleOnly := []commandRow{{id: "thread|env-1|t2", title: "Landing page"}}
+	if got := countMatchedThreads(titleOnly); got != 0 {
+		t.Fatalf("title-only countMatchedThreads = %d, want 0", got)
+	}
+
+	h := richThread(t)
+	h.a.setTextSize(len(textSizes) - 1)
+	h.resize(480, 760)
+	h.tt.Key(ui.Cmd, ui.KeyK)
+	h.settle()
+	h.withinWindow(480)
+	dialog, ok := h.tt.Find("Command palette")
+	if !ok {
+		for _, info := range h.tt.AccessAll() {
+			if info.Role == ui.RoleDialog && info.Name == "Command palette" {
+				dialog = info.Bounds
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok || dialog.W <= 0 || dialog.H <= 0 {
+		t.Fatalf("command palette dialog missing: ok=%v bounds=%+v", ok, dialog)
+	}
+	if dialog.X < -0.5 || dialog.X+dialog.W > 480.5 || dialog.Y < -0.5 || dialog.Y+dialog.H > 760.5 {
+		t.Fatalf("command palette overflows 480x760 at 1.35x: %+v", dialog)
+	}
+	for _, label := range []string{"Enter to open", "Esc to close"} {
+		r, found := h.tt.Find(label)
+		if !found {
+			t.Fatalf("missing footer hint %q", label)
+		}
+		if r.X < dialog.X-0.5 || r.X+r.W > dialog.X+dialog.W+0.5 || r.Y+r.H > dialog.Y+dialog.H+0.5 {
+			t.Errorf("hint %q (%+v) clipped outside dialog (%+v)", label, r, dialog)
+		}
+	}
+	enterRect, _ := h.tt.Find("Enter to open")
+	escRect, _ := h.tt.Find("Esc to close")
+	if enterRect.X+enterRect.W > escRect.X+0.5 && enterRect.Y+enterRect.H > escRect.Y+0.5 {
+		t.Errorf("footer hints overlap at 480 1.35x: enter=%+v esc=%+v", enterRect, escRect)
+	}
+	h.look("step8-command-box-480-1.35x")
 }

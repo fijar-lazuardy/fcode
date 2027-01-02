@@ -19,6 +19,8 @@ type sidebarPrefs struct {
 	Order     []string `json:"order,omitempty"`     // of byHand, by sideProject.key
 	// ClosedGroups are the thread groups folded away, by threadGroupKey.
 	ClosedGroups []string `json:"closedGroups,omitempty"`
+	// Headings stores user overrides for Working/Settled fold state, by group key.
+	Headings map[string]bool `json:"headings,omitempty"`
 }
 
 const (

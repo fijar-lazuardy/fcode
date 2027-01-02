@@ -72,8 +72,10 @@ func (a *App) filteredRows() []sideRow {
 }
 
 func (a *App) filterButton() {
-	button := toggleIconButton(iconFilter, "Filter threads", live(a, func() bool { return a.filter != nil }))
-	menuButton(button, style.Start, nil, func(m *menu) {
+	open := ui.NewSignal(false)
+	active := live(a, func() bool { return a.filter != nil })
+	button := toggleIconButton(iconFilter, "Filter threads", func() bool { return open.Get() || active() })
+	menuButton(button, style.Start, open, func(m *menu) {
 		m.item(nil, "All threads").chosen(a.filter == nil).onClick(a.do(func() { a.setFilter(nil) }))
 		m.separator()
 		for _, f := range threadFilters {

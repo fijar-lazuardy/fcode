@@ -140,7 +140,9 @@ func (a *App) pickBar() {
 		ui.Row().Style(style.Gap(4), style.Padding(8, 8, 8, 24), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Text(live(a, func() string { return fmt.Sprintf("%d selected", len(a.picks.ids)) })).
 				Style(semibold, style.SingleLine(true), style.Grow(1))
-			menuButton(normalButton("Actions"), style.End, nil, a.pickMenu)
+			actionsOpen := ui.NewSignal(false)
+			actions := normalButton("Actions").Style(lit(actionsOpen.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover))
+			menuButton(actions, style.End, actionsOpen, a.pickMenu)
 			iconButton(iconX, "Clear selection").OnClick(a.do(a.clearPicks))
 		})
 	})

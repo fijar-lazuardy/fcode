@@ -68,6 +68,16 @@ func TestFoldedWorkFollowsTheRunningTurn(t *testing.T) {
 	}
 }
 
+func TestFoldedWorkDetectsEarlierParallelRunningStep(t *testing.T) {
+	h := foldingThread(t,
+		ranCommand("w1", 1, "go test ./...", "running", 0),
+		ranCommand("w2", 2, "go vet ./...", "completed", 0),
+	)
+	if !h.tt.HasText("Working") || !h.tt.HasText("2 steps · Ran: go test ./...") {
+		t.Fatalf("expected Working with earlier running step, got %q", h.tt.Texts())
+	}
+}
+
 // What an agent shows or asks is for the user, not a step to fold away.
 func TestFoldingKeepsWhatIsForTheUser(t *testing.T) {
 	h := foldingThread(t,

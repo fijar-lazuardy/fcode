@@ -16,10 +16,9 @@ import (
 )
 
 type pickerState struct {
-	open     *ui.Signal[bool]
-	provider string // instance id shown in the list, or favoritesTab
-	query    *ui.Signal[string]
-	older    bool // the provider's older models are shown too
+	open  *ui.Signal[bool]
+	query *ui.Signal[string]
+	older bool // the provider's older models are shown too
 }
 
 // favoritesTab stands for the starred models in place of a provider. It is not
@@ -160,14 +159,9 @@ func (a *App) pageModel(e *Env) (state.ModelSelection, state.Provider, state.Mod
 	return sel, p, m
 }
 
-// openPicker opens the model picker at the starred models, or at the provider
-// in use while there are none.
+// openPicker opens the model picker showing favorites first, then providers.
 func (a *App) openPicker(e *Env) {
 	e.lock()
-	a.picker.provider = a.composerInstance(e)
-	if len(favoriteModels(usableProviders(&e.config, a.pageProjectKey(e)), e.config.Favorites)) > 0 {
-		a.picker.provider = favoritesTab
-	}
 	_, _, m := a.pageModel(e)
 	a.picker.older = m.IsLegacy // or the model in use would be out of sight
 	e.unlock()
@@ -240,8 +234,13 @@ type pickerSection struct {
 
 func (a *App) modelPopover(e *Env, anchor ui.Element) {
 	framedPopover(anchor, a.picker.open, 340, s.Padding(4), ui.Placement{Align: s.End, Offset: 6}, func() {
-		// list builds the Favourites + per-provider sections, or filtered matches.
-		list := func() ([]pickerSection, []pickerModel, int) {
+		type pickerList struct {
+			sections []pickerSection
+			models   []pickerModel
+			older    int
+		}
+		// data builds the Favorites + per-provider sections, or filtered matches.
+		data := ui.NewMemoFunc(live(a, func() pickerList {
 			usable := usableProviders(&e.config, a.pageProjectKey(e))
 			query := strings.TrimSpace(a.picker.query.Get())
 			var sections []pickerSection
@@ -261,10 +260,10 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 				for _, p := range usable {
 					add(p.InstanceID, p.Name(), pickerModels([]state.Provider{p}, p.InstanceID, query))
 				}
-				return sections, flat, 0
+				return pickerList{sections, flat, 0}
 			}
 			favs := favoriteModels(usable, e.config.Favorites)
-			add(favoritesTab, "Favourites", favs)
+			add(favoritesTab, "Favorites", favs)
 			for _, p := range usable {
 				all, n := olderLast(pickerModels([]state.Provider{p}, p.InstanceID, ""), e.config.Favorites)
 				older += n
@@ -276,15 +275,14 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 				})
 				add(p.InstanceID, p.Name(), all)
 			}
-			return sections, flat, older
-		}
-		sections := ui.NewMemoFunc(live(a, func() []pickerSection { sc, _, _ := list(); return sc }), func(x, y []pickerSection) bool {
-			return slices.EqualFunc(x, y, func(a, b pickerSection) bool {
-				return a.key == b.key && a.label == b.label && slices.Equal(a.models, b.models)
-			})
+			return pickerList{sections, flat, older}
+		}), func(x, y pickerList) bool {
+			return x.older == y.older && slices.Equal(x.models, y.models) &&
+				slices.EqualFunc(x.sections, y.sections, func(a, b pickerSection) bool {
+					return a.key == b.key && a.label == b.label && slices.Equal(a.models, b.models)
+				})
 		})
-		models := ui.NewMemoFunc(live(a, func() []pickerModel { _, m, _ := list(); return m }), slices.Equal)
-		older := live(a, func() int { _, _, n := list(); return n })
+		sections := func() []pickerSection { return data.Get().sections }
 		current := live(a, func() [2]string {
 			sel, _ := a.currentModel(e, a.loaded(e))
 			return [2]string{sel.InstanceID, sel.Model}
@@ -296,7 +294,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 		}
 		for i := range 9 {
 			ui.Shortcut(ui.Cmd, ui.Key1+ui.Key(i), a.do(func() {
-				if list := models.Peek(); i < len(list) {
+				if list := data.Peek().models; i < len(list) {
 					pick(list[i])
 				}
 			}))
@@ -308,7 +306,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 			})
 			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
 				ui.Column().Style(s.Gap(listGap), s.Padding(4, 0)).Children(func() {
-					ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
+					ui.Show(func() bool { return len(data.Get().models) == 0 }, func() {
 						ui.Text("No models match.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8))
 					})
 					ui.For(sections, func(sc pickerSection) string { return sc.key }, func(sc pickerSection) {
@@ -324,7 +322,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 							})
 						})
 					})
-					ui.Show(func() bool { return older() > 0 }, func() {
+					ui.Show(func() bool { return data.Get().older > 0 }, func() {
 						label := live(a, func() string {
 							if a.picker.older {
 								return "Show less"

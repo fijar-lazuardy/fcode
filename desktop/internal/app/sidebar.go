@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,6 +201,7 @@ type sidebarCache struct {
 	collapsed   []string
 	order       []string
 	closed      []string // thread groups
+	headings    map[string]bool
 	groupRev    uint64
 	nextWake    time.Time
 	rows        []sideRow
@@ -231,7 +233,7 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 		c.sort != a.prefs.Sidebar.Sort || c.groupRev != a.groupCollapseRev {
 		return false
 	}
-	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) || !slices.Equal(c.closed, a.prefs.Sidebar.ClosedGroups) {
+	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) || !slices.Equal(c.closed, a.prefs.Sidebar.ClosedGroups) || !maps.Equal(c.headings, a.prefs.Sidebar.Headings) {
 		return false
 	}
 	for i, e := range a.envs {
@@ -335,7 +337,7 @@ func (a *App) buildSidebar(now time.Time) {
 			}
 			groups[ckey] = groupStats{count: len(threads), unread: unseen.unread, urgent: unseen}
 			rows = append(rows, sideRow{kind: groupRow, key: "grp|" + ckey, env: e, id: p.ID, group: ckey, label: label, defaultCollapsed: defaultCollapsed})
-			if a.groupIsCollapsed(ckey, defaultCollapsed) {
+			if a.headingIsCollapsed(ckey, defaultCollapsed) {
 				addStaying(threads)
 			} else {
 				show()
@@ -414,6 +416,7 @@ func (a *App) buildSidebar(now time.Time) {
 		collapsed:   slices.Clone(a.prefs.Sidebar.Collapsed),
 		order:       slices.Clone(a.prefs.Sidebar.Order),
 		closed:      slices.Clone(a.prefs.Sidebar.ClosedGroups),
+		headings:    maps.Clone(a.prefs.Sidebar.Headings),
 		groupRev:    a.groupCollapseRev,
 		nextWake:    nextWake,
 		rows:        rows,
@@ -471,16 +474,16 @@ func headingRow[V ui.StringValue](label V) ui.Element {
 // threadGroup is the heading of a collapsible group, with its count.
 func (a *App) threadGroup(r sideRow) {
 	count := live(a, func() string { return strconv.Itoa(a.sidebarData().groups[r.group].count) })
-	headingRow(r.label).Expanded(live(a, func() bool { return !a.groupIsCollapsed(r.group, r.defaultCollapsed) })).
+	headingRow(r.label).Expanded(live(a, func() bool { return !a.headingIsCollapsed(r.group, r.defaultCollapsed) })).
 		Children(func() {
 			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted),
-				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
+				style.Rotate(live(a, func() float32 { return chevronRotation(a.headingIsCollapsed(r.group, r.defaultCollapsed)) })))
 			ui.Text(r.label).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 			ui.Text(count).Style(textSmall, style.TextColor(pal.textFaint))
 			ui.Spacer()
 			unseen := live(a, func() threadStatus {
 				th := a.sidebarData().groups[r.group].urgent
-				if !th.unread || !a.groupIsCollapsed(r.group, r.defaultCollapsed) {
+				if !th.unread || !a.headingIsCollapsed(r.group, r.defaultCollapsed) {
 					return threadStatus{}
 				}
 				return statusOf(th.ThreadSummary, th.unread, time.Now())
@@ -491,7 +494,28 @@ func (a *App) threadGroup(r sideRow) {
 				}
 			})
 		}).
-		OnClick(a.do(func() { a.toggleGroup(r.group, r.defaultCollapsed) }))
+		OnClick(a.do(func() { a.toggleHeading(r.group, r.defaultCollapsed) }))
+}
+
+func (a *App) headingIsCollapsed(key string, def bool) bool {
+	if v, ok := a.prefs.Sidebar.Headings[key]; ok {
+		return v
+	}
+	return def
+}
+
+func (a *App) toggleHeading(key string, def bool) {
+	next := !a.headingIsCollapsed(key, def)
+	if next == def {
+		delete(a.prefs.Sidebar.Headings, key)
+	} else {
+		if a.prefs.Sidebar.Headings == nil {
+			a.prefs.Sidebar.Headings = map[string]bool{}
+		}
+		a.prefs.Sidebar.Headings[key] = next
+	}
+	a.groupCollapseRev++
+	a.saveSidebar()
 }
 
 func (a *App) groupIsCollapsed(key string, def bool) bool {

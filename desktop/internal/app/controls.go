@@ -303,11 +303,12 @@ func findFieldWithCount(query *ui.Signal[string], count func() string) *ui.TextI
 	var field *ui.TextInputElement
 	focused := ui.NewSignal(false)
 	ui.Row().Style(fieldLook(), tall(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(120),
-		style.BorderColor(func() style.Color {
+		style.Dynamic(func() style.Attr {
+			border := pal.fieldBorder()
 			if focused.Get() {
-				return style.Palette.Accent
+				border = style.Palette.Accent
 			}
-			return pal.fieldBorder()
+			return style.Of(style.BorderColor(border), style.Hover(style.BorderColor(border)))
 		})).Children(func() {
 		ui.Icon(iconSearch).Style(iconSize(16), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		field = ui.TextInputBase(query)

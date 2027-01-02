@@ -171,6 +171,9 @@ type messageBox struct {
 // showMessage is the one way to show a short message. One with the ID of a
 // message that shows or waits takes its place.
 func (a *App) showMessage(t ui.Toast) {
+	if t.Timeout == 0 {
+		t.Timeout = messageTime
+	}
 	q := &a.shorts
 	if t.ID == "" {
 		q.made++

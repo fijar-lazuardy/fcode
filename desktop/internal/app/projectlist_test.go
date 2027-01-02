@@ -79,6 +79,43 @@ func TestCollapsedProjectStaysSoAfterARelaunch(t *testing.T) {
 	}
 }
 
+func TestWorkingAndSettledFoldStatePersists(t *testing.T) {
+	h := newHarness(t, true, nil)
+	run := "r1"
+	settled := hoursAgo(3)
+	projects := []state.Project{project}
+	threads := []state.ThreadSummary{
+		{ID: "w1", ProjectID: "p1", Title: "Active task", ActiveRunID: &run, UpdatedAt: hoursAgo(0)},
+		{ID: "s1", ProjectID: "p1", Title: "Done task", SettledAt: &settled, UpdatedAt: hoursAgo(2)},
+	}
+	h.shell(projects, threads, 1)
+	// Defaults: Working open, Settled closed.
+	if !h.tt.HasText("Active task") || h.tt.HasText("Done task") {
+		t.Fatalf("unexpected defaults: %q", h.tt.Texts())
+	}
+	h.click("Working")
+	h.click("Settled")
+	if h.tt.HasText("Active task") || !h.tt.HasText("Done task") {
+		t.Fatalf("toggle failed: %q", h.tt.Texts())
+	}
+	h.a.Stop()
+	h.b.subs = nil
+	h.start(nil)
+	h.shell(projects, threads, 1)
+	if h.tt.HasText("Active task") || !h.tt.HasText("Done task") {
+		t.Fatalf("fold state did not persist: %q", h.tt.Texts())
+	}
+	// Toggle back to defaults.
+	h.click("Working")
+	h.click("Settled")
+	if !h.tt.HasText("Active task") || h.tt.HasText("Done task") {
+		t.Fatalf("restore failed: %q", h.tt.Texts())
+	}
+	if len(h.a.prefs.Sidebar.Headings) != 0 {
+		t.Fatalf("expected defaults to clear overrides, got %v", h.a.prefs.Sidebar.Headings)
+	}
+}
+
 func TestCollapsedProjectSaysWhatItHides(t *testing.T) {
 	h := newHarness(t, true, nil)
 	projects, threads := manyProjects(h)

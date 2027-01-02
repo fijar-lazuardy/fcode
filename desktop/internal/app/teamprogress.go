@@ -357,15 +357,16 @@ func (a *App) teamStep(e *Env, r stepRow) {
 	if !r.CanSkip {
 		item, skip = "Undo skip", false
 	}
-	step := chipButton(label, never).Disabled(r.busy).
-		Style(chip, s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.5))).
+	open := ui.NewSignal(false)
+	step := chipButton(label, open.Get).Disabled(r.busy).
+		Style(chip, s.Disabled(s.Opacity(0.5))).
 		Children(func() {
 			content()
 			ui.Show(func() bool { return !narrow() }, func() {
 				ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
 		})
-	menuButton(step, s.Start, nil, func(m *menu) {
+	menuButton(step, s.Start, open, func(m *menu) {
 		m.item(iconSkip, item).onClick(a.do(func() { a.skipTeamStep(e, r.Step, skip) }))
 	})
 }

@@ -24,15 +24,24 @@ type commandBox struct {
 	at                            *ui.Signal[int]
 }
 
-// commandRow is one rendered row inside the command box's ui.List.
+// commandRow is one rendered row inside the command box's ui.List. It holds
+// only comparable fields so ui.List avoids rebuilding unchanged rows.
 type commandRow struct {
-	key     string
-	heading bool
-	label   string
-	entry   paletteEntry
+	key      string
+	heading  bool
+	label    string
+	id       string
+	title    string
+	detail   string
+	shortcut string
+	disabled bool
+	icon     *ui.SVG
+	snippet  string
+	right    string
+	isMsg    bool
 }
 
-func isSelectableRow(r commandRow) bool { return !r.heading && !r.entry.Disabled }
+func isSelectableRow(r commandRow) bool { return !r.heading && !r.disabled }
 
 func firstSelectable(rows []commandRow) int {
 	for i, r := range rows {
@@ -97,6 +106,25 @@ func pageSelectable(rows []commandRow, cur, count, delta int) int {
 	return at
 }
 
+func rowFromEntry(e paletteEntry) commandRow {
+	shortcut := ""
+	if e.Shortcut.Key != ui.KeyUnknown {
+		shortcut = ui.ShortcutText(e.Shortcut.Mods, e.Shortcut.Key)
+	}
+	return commandRow{
+		key:      e.ID,
+		id:       e.ID,
+		title:    e.Title,
+		detail:   e.Detail,
+		shortcut: shortcut,
+		disabled: e.Disabled,
+		icon:     e.icon,
+		snippet:  e.snippet,
+		right:    e.right,
+		isMsg:    e.isMsg,
+	}
+}
+
 // buildCommandRows groups entries under section headings while query is empty,
 // or ranks them into a single list without headings using commandrank.go.
 func buildCommandRows(entries []paletteEntry, query string) []commandRow {
@@ -119,7 +147,7 @@ func buildCommandRows(entries []paletteEntry, query string) []commandRow {
 			}
 			rows = append(rows, commandRow{key: "heading|" + heading, heading: true, label: heading})
 			for _, e := range group {
-				rows = append(rows, commandRow{key: e.ID, entry: e})
+				rows = append(rows, rowFromEntry(e))
 			}
 		}
 		addSection("Commands", commands)
@@ -134,8 +162,7 @@ func buildCommandRows(entries []paletteEntry, query string) []commandRow {
 	order := rankCommandItems(items, query)
 	rows := make([]commandRow, len(order))
 	for i, idx := range order {
-		e := entries[idx]
-		rows[i] = commandRow{key: e.ID, entry: e}
+		rows[i] = rowFromEntry(entries[idx])
 	}
 	return rows
 }
@@ -152,7 +179,7 @@ func commandListHeight(rows []commandRow, scale float32) float32 {
 		switch {
 		case r.heading:
 			total += 24 * scale
-		case r.entry.isMsg:
+		case r.isMsg:
 			total += 48 * scale
 		default:
 			total += 32 * scale
@@ -192,7 +219,7 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 	sync := func(scroll bool) {
 		id := ""
 		if selected >= 0 && selected < len(rows) && isSelectableRow(rows[selected]) {
-			id = rows[selected].entry.ID
+			id = rows[selected].id
 		}
 		s.at.Set(selected)
 		chosen.Set(id)
@@ -207,7 +234,7 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 	}
 
 	pick := func(id string) {
-		i := slices.IndexFunc(rows, func(r commandRow) bool { return isSelectableRow(r) && r.entry.ID == id })
+		i := slices.IndexFunc(rows, func(r commandRow) bool { return isSelectableRow(r) && r.id == id })
 		if i < 0 {
 			return
 		}
@@ -292,37 +319,27 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 				})
 			return
 		}
-		e := r.entry
 		el := row.Element()
-		el.Label(e.Title).Disabled(e.Disabled).FocusRing(false)
-		if e.Detail != "" {
-			el.Description(e.Detail)
+		el.Label(r.title).Disabled(r.disabled).FocusRing(false)
+		if r.detail != "" {
+			el.Description(r.detail)
 		}
-		el.OnClick(func() { pick(e.ID) })
-		if !e.Disabled {
-			el.OnHover(func(over bool) {
-				if over {
-					if i := slices.IndexFunc(rows, func(x commandRow) bool { return x.key == r.key }); i >= 0 {
-						moveTo(i, false)
-					}
-				}
-			})
-		}
+		el.OnClick(func() { pick(r.id) })
 		ui.Effect(func() {
 			if row.Selected() {
 				in.ActiveDescendant(el)
 			}
 		})
-		if e.isMsg {
-			drawMessageMatchRow(e)
+		if r.isMsg {
+			drawMessageMatchRow(r)
 		} else {
-			drawCommandRow(e)
+			drawCommandRow(r)
 		}
 	}).Select(chosen).RowLabel(func(r commandRow) string {
 		if r.heading {
 			return r.label
 		}
-		return r.entry.Title
+		return r.title
 	}).RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Radius(8),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 		style.Checked(style.Background(style.Palette.SurfacePressed))))
@@ -364,22 +381,16 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 			queryChanged := q != lastQuery
 			prevID := ""
 			if !first && !queryChanged && selected >= 0 && selected < len(rows) && isSelectableRow(rows[selected]) {
-				prevID = rows[selected].entry.ID
+				prevID = rows[selected].id
 			}
 			rows = next
-			msgs := 0
-			for _, r := range rows {
-				if r.entry.isMsg {
-					msgs++
-				}
-			}
-			msgCount.Set(msgs)
+			msgCount.Set(countMatchedThreads(rows))
 			shown.Set(rows)
 			lastQuery = q
 			selected = -1
 			needScroll = false
 			if prevID != "" {
-				if idx := slices.IndexFunc(rows, func(r commandRow) bool { return isSelectableRow(r) && r.entry.ID == prevID }); idx >= 0 {
+				if idx := slices.IndexFunc(rows, func(r commandRow) bool { return isSelectableRow(r) && r.id == prevID }); idx >= 0 {
 					selected = idx
 				}
 			}
@@ -397,46 +408,69 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 	})
 }
 
-func drawCommandRow(e paletteEntry) {
-	icon := e.icon
+func countMatchedThreads(rows []commandRow) int {
+	hasMsg := false
+	threads := map[string]struct{}{}
+	for _, r := range rows {
+		if !isSelectableRow(r) {
+			continue
+		}
+		switch {
+		case r.isMsg:
+			if rest, ok := strings.CutPrefix(r.id, "message|"); ok {
+				hasMsg = true
+				threads[rest] = struct{}{}
+			}
+		case strings.HasPrefix(r.id, "thread|"):
+			threads[strings.TrimPrefix(r.id, "thread|")] = struct{}{}
+		}
+	}
+	if !hasMsg {
+		return 0
+	}
+	return len(threads)
+}
+
+func drawCommandRow(r commandRow) {
+	icon := r.icon
 	if icon == nil {
 		icon = iconChevron
 	}
 	fg, iconFg := inkText, inkMuted
-	if e.Disabled {
+	if r.disabled {
 		fg, iconFg = pal.textFaint, pal.textFaint
 	}
-	right := e.right
-	if right == "" && e.Shortcut.Key == ui.KeyUnknown {
-		right = e.Detail
+	right := r.right
+	if right == "" && r.shortcut == "" {
+		right = r.detail
 	}
 	ui.Row().Style(tall(32), style.Grow(1), style.MinWidth(0), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Icon(icon).Style(iconSize(16), style.TextColor(iconFg), style.NoShrink(true))
-		ui.Text(e.Title).Style(textControl, style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(fg))
+		ui.Text(r.title).Style(textControl, style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(fg))
 		switch {
-		case e.Shortcut.Key != ui.KeyUnknown:
-			ui.Text(ui.ShortcutText(e.Shortcut.Mods, e.Shortcut.Key)).Style(style.Font(monoFont), textSmall, style.NoWrap(true), style.NoShrink(true), style.TextColor(pal.textFaint))
+		case r.shortcut != "":
+			ui.Text(r.shortcut).Style(style.Font(monoFont), textSmall, style.NoWrap(true), style.NoShrink(true), style.TextColor(pal.textFaint))
 		case right != "":
 			ui.Text(right).Style(textSmall, style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(pal.textFaint))
 		}
 	})
 }
 
-func drawMessageMatchRow(e paletteEntry) {
-	icon := e.icon
+func drawMessageMatchRow(r commandRow) {
+	icon := r.icon
 	if icon == nil {
 		icon = iconMessage
 	}
 	ui.Row().Style(tall(48), style.Grow(1), style.MinWidth(0), style.Padding(4, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Icon(icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-			ui.Text(e.Title).Style(textControl, style.SingleLine(true), style.TextColor(style.Palette.Text))
-			if e.snippet != "" {
-				ui.Text(e.snippet).Style(textSmall, style.SingleLine(true), style.TextColor(style.Palette.TextMuted))
+			ui.Text(r.title).Style(textControl, style.SingleLine(true), style.TextColor(style.Palette.Text))
+			if r.snippet != "" {
+				ui.Text(r.snippet).Style(textSmall, style.SingleLine(true), style.TextColor(style.Palette.TextMuted))
 			}
 		})
-		if e.right != "" {
-			ui.Text(e.right).Style(textSmall, style.NoWrap(true), style.NoShrink(true), style.TextColor(pal.textFaint))
+		if r.right != "" {
+			ui.Text(r.right).Style(textSmall, style.NoWrap(true), style.NoShrink(true), style.TextColor(pal.textFaint))
 		}
 	})
 }

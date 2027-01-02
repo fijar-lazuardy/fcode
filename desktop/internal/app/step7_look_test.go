@@ -220,6 +220,9 @@ func TestStep7LookSnapshots(t *testing.T) {
 
 		start := time.Now().Add(-130 * time.Second).UTC().Format(time.RFC3339)
 		end := time.Now().UTC().Format(time.RFC3339)
+		h.shell([]state.Project{project}, []state.ThreadSummary{{
+			ID: "t1", ProjectID: "p1", Title: "UI look rewrite",
+		}}, 3)
 		h.a.prefs.FoldWork = true
 		h.thread("t1", threadSnap{
 			items: []any{

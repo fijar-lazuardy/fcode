@@ -276,8 +276,15 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	})
 
 	size := ui.Current().Size()
+	canvas := ui.NewSignal(ui.Size{})
+	area := func() ui.Size {
+		if stg := canvas.Get(); stg.Width > 0 && stg.Height > 0 {
+			return stg
+		}
+		return size.Get()
+	}
 	fit := func() float32 {
-		st, win := shown.Get(), size.Get()
+		st, win := shown.Get(), area()
 		w, _ := fitWithin(st.w, st.h, win.Width-32, win.Height-32)
 		if st.w <= 0 {
 			return 1
@@ -287,7 +294,7 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	at := ui.NewSignal(view{}) // the zero view follows the window's size
 	now := func() view {
 		if v := at.Get(); v.zoom > 0 {
-			st, win := shown.Get(), size.Get()
+			st, win := shown.Get(), area()
 			return v.within(st.w, st.h, win.Width, win.Height)
 		}
 		return view{zoom: fit()}
@@ -300,11 +307,47 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	bind(0, ui.KeyMinus, out)
 	bind(0, ui.Key0, whole)
 
+	panel.Style(s.Direction(s.Vertical), s.Width(func() float32 { return size.Get().Width }), s.Height(func() float32 { return size.Get().Height }), s.Overflow(s.Clip))
+	narrow := func() bool { return size.Get().Width < 560 }
+	pct := func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }
+	ui.Row().Style(popupLook, s.Overflow(s.Clip), s.NoShrink(true), s.Margin(12, 12, 0, 12),
+		s.Gap(8), s.Padding(8, 8, 8, 16), s.Align(s.Center)).Children(func() {
+		ui.Text(r.title()).Style(textBody, semibold, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("−", "Zoom out").OnClick(out)
+		})
+		zoomOpen := ui.NewSignal(false)
+		zoomBtn := chooserButton(func() string { return "Zoom: " + pct() }, zoomOpen.Get).
+			Tooltip("Zoom options").
+			Children(func() {
+				ui.Text(pct).Style(textControl, s.NoWrap(true))
+				dropdownArrow()
+			})
+		menuButton(zoomBtn, s.End, zoomOpen, func(m *menu) {
+			m.item(nil, "Zoom in").onClick(in)
+			m.item(nil, "Zoom out").onClick(out)
+			m.item(nil, "Fit to window").onClick(whole)
+			m.item(nil, "Actual size (100%)").onClick(func() { zoom(1/ui.Untrack(now).zoom, 0, 0) })
+		})
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("+", "Zoom in").OnClick(in)
+		})
+		ui.Show(narrow, func() {
+			iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		}, func() {
+			quietButton("Copy").Label("Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			quietButton("Save…").Label("Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		})
+		iconButton(iconX, "Close").OnClick(closeIt)
+	})
+
 	var from view
 	var press ui.Point
 	dragging := false
-	panel.Style(s.Width(func() float32 { return size.Get().Width }), s.Height(func() float32 { return size.Get().Height }), s.Overflow(s.Clip))
-	stage := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip))
+	stage := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip))
+	stgSize := stage.Size()
+	ui.Watch(stgSize.Get, func(next, _ ui.Size) { canvas.Set(next) })
 	middle := func(x, y float32) (float32, float32) { b := stage.Bounds(); return x - b.W/2, y - b.H/2 }
 	stage.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Button != 0 {
@@ -341,7 +384,7 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 		ui.Show(func() bool { return shown.Get().src != nil }, func() {
 			box := func(of func(v view, st imageState, w, h float32) float32) func() float32 {
 				return func() float32 {
-					win := size.Get()
+					win := area()
 					return of(now(), shown.Get(), win.Width, win.Height)
 				}
 			}
@@ -358,38 +401,6 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(onViewer)) })
 			})
 		})
-	})
-	narrow := func() bool { return size.Get().Width < 560 }
-	pct := func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }
-	ui.Row().Style(popupLook, s.Overflow(s.Clip), s.Position(s.Absolute), s.Top(12), s.Left(12), s.Right(12),
-		s.Gap(8), s.Padding(8, 8, 8, 16), s.Align(s.Center)).Children(func() {
-		ui.Text(r.title()).Style(textBody, semibold, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-		ui.Show(func() bool { return !narrow() }, func() {
-			textIconButton("−", "Zoom out").OnClick(out)
-		})
-		zoomBtn := chooserButton(func() string { return "Zoom: " + pct() }, never).
-			Tooltip("Zoom options").
-			Children(func() {
-				ui.Text(pct).Style(textControl, s.NoWrap(true))
-				dropdownArrow()
-			})
-		menuButton(zoomBtn, s.End, nil, func(m *menu) {
-			m.item(nil, "Zoom in").onClick(in)
-			m.item(nil, "Zoom out").onClick(out)
-			m.item(nil, "Fit to window").onClick(whole)
-			m.item(nil, "Actual size (100%)").onClick(func() { zoom(1/ui.Untrack(now).zoom, 0, 0) })
-		})
-		ui.Show(func() bool { return !narrow() }, func() {
-			textIconButton("+", "Zoom in").OnClick(in)
-		})
-		ui.Show(narrow, func() {
-			iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
-			iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
-		}, func() {
-			quietButton("Copy").Label("Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
-			quietButton("Save…").Label("Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
-		})
-		iconButton(iconX, "Close").OnClick(closeIt)
 	})
 }
 

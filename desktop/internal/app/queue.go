@@ -285,8 +285,9 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 				ui.Text(tag).Style(small, s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		more := iconButton(iconMore, func() string { return fmt.Sprintf("Actions for queued message %d", at()+1) })
-		menuButton(more, s.End, nil, buildMenu)
+		moreOpen := ui.NewSignal(false)
+		more := toggleIconButton(iconMore, func() string { return fmt.Sprintf("Actions for queued message %d", at()+1) }, moreOpen.Get)
+		menuButton(more, s.End, moreOpen, buildMenu)
 		iconButton(iconX, func() string { return fmt.Sprintf("Remove message %d", at()+1) }).
 			Disabled(func() bool { return !enabled() }).
 			OnClick(a.do(func() {

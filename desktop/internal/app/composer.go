@@ -74,8 +74,9 @@ func (a *App) composer(e *Env) {
 		ui.Show(func() bool { return note() != "" }, func() {
 			ui.Text(note).Style(textSmall, style.TextColor(style.Palette.Warning))
 		})
+		focused := ui.NewSignal(false)
 		box := card().Style(style.Position(style.Relative), style.Gap(12), style.Padding(12, 16), style.Radius(12), style.BorderColor(func() style.Color {
-			if a.filesOver.Get() || a.boxFocused.Get() {
+			if a.filesOver.Get() || focused.Get() {
 				return style.Palette.Accent
 			}
 			return pal.fieldBorder()
@@ -129,7 +130,7 @@ func (a *App) composer(e *Env) {
 						return took
 					}).
 					Label("Message").AutoFocus().Ref(&a.refs.composer)
-				area.OnFocus(func(focused bool) { a.boxFocused.Set(focused) })
+				area.OnFocus(func(on bool) { focused.Set(on) })
 				return area
 			})
 			a.refs.message = area

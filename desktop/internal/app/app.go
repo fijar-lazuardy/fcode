@@ -143,7 +143,6 @@ type App struct {
 	modeChanges       map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
 	permissions       *ui.Signal[bool]                         // the permissions menu is open
 	plusOpen          *ui.Signal[bool]                         // the message box plus menu is open
-	boxFocused        *ui.Signal[bool]                         // the message box text area has focus
 	teams             map[string]string                        // team picked for a new thread, per draft key; "" is none
 	teamMenu          *ui.Signal[bool]
 	planOpen          map[string]bool             // long plans shown whole, by env/item id
@@ -262,7 +261,6 @@ func New(opts Options) *App {
 		drafts:          map[string]*ui.Signal[string]{},
 		permissions:     ui.NewSignal(false),
 		plusOpen:        ui.NewSignal(false),
-		boxFocused:      ui.NewSignal(false),
 		teams:           map[string]string{},
 		teamMenu:        ui.NewSignal(false),
 		commands:        newCommandPalette(),
@@ -568,7 +566,6 @@ func (a *App) choose(id string) {
 	a.selected, a.newSince = id, time.Time{}
 	a.details.open.Set(false)
 	a.closeBarPopups()
-	a.stashOpen.Set(false)
 	a.details.link.Set("")
 	a.envID = parts[1]
 	switch parts[0] {
@@ -673,6 +670,14 @@ func (a *App) toggleChangesPanelShortcut() {
 	a.toggleChangesPanel(e, a.threadCwd(e, a.threadID))
 }
 
+func (a *App) closeComposerPopovers() {
+	a.plusOpen.Set(false)
+	a.picker.open.Set(false)
+	a.permissions.Set(false)
+	a.teamMenu.Set(false)
+	a.stashOpen.Set(false)
+}
+
 // leavePage ends the live streams only the current page needed.
 func (a *App) leavePage() {
 	switch a.page {
@@ -690,6 +695,7 @@ func (a *App) leavePage() {
 	for id := range a.requestInputs {
 		a.forgetRequestInputs(id)
 	}
+	a.closeComposerPopovers()
 	a.closeQuestions()
 	a.closeCommentBox()
 	a.closeSidebar()

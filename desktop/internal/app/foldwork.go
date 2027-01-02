@@ -89,8 +89,10 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 	}), func(x, y []state.TurnItem) bool { return slices.EqualFunc(x, y, sameItem) })
 
 	type outcome struct {
-		item   state.TurnItem
-		failed bool
+		item    state.TurnItem
+		failed  bool
+		running bool
+		label   string
 	}
 	type foldHead struct {
 		title   string // "Worked for 2m 10s", "Working", or ""
@@ -102,28 +104,32 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 	known := map[string]outcome{} // so an update decodes one item, not all
 	head := ui.NewMemo(func() foldHead {
 		all, failed := items.Get(), 0
+		var active *outcome
 		for _, it := range all {
 			o, ok := known[it.ID]
 			if !ok || !sameItem(o.item, it) {
-				o = outcome{it, newWorkRow(it).failed}
+				row := newWorkRow(it)
+				o = outcome{it, row.failed, row.running, row.label}
 				known[it.ID] = o
 			}
 			if o.failed {
 				failed++
+			}
+			if o.running {
+				c := o
+				active = &c
 			}
 		}
 		h := foldHead{steps: fmt.Sprintf("%d steps", len(all))}
 		if failed > 0 {
 			h.failed = fmt.Sprintf("%d %s", failed, wordFailed)
 		}
-		if len(all) > 0 {
-			if now := newWorkRow(all[len(all)-1]); now.running {
-				h.running = true
-				h.title = "Working"
-				h.current = now.label
-			} else if d := workedDuration(all); d > 0 {
-				h.title = "Worked for " + shortDuration(d)
-			}
+		if active != nil {
+			h.running = true
+			h.title = "Working"
+			h.current = active.label
+		} else if d := workedDuration(all); d > 0 {
+			h.title = "Worked for " + shortDuration(d)
 		}
 		return h
 	})

@@ -254,14 +254,11 @@ func (a *App) dismissOverlays() {
 	a.viewing.Set(imageRef{})
 	a.closeQuestions()
 	a.snoozing.open.Set(false)
-	a.picker.open.Set(false)
-	a.permissions.Set(false)
-	a.teamMenu.Set(false)
+	a.closeComposerPopovers()
 	a.mention.open.Set(false)
 	a.dismissMention()
 	a.details.open.Set(false)
 	a.closeBarPopups()
-	a.stashOpen.Set(false)
 	a.rename.id = ""
 	for _, open := range a.verdictsOpen {
 		if open != nil {

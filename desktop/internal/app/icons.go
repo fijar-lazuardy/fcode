@@ -87,6 +87,7 @@ var (
 	iconShieldCheck    = mustIcon("shield-check")
 	iconShieldOff      = mustIcon("shield-off")
 	iconArrowLeft      = mustIcon("arrow-left")
+	iconArrowRight     = mustIcon("arrow-right")
 	iconPalette        = mustIcon("palette")
 	iconKeyboard       = mustIcon("keyboard")
 	iconServer         = mustIcon("server")
