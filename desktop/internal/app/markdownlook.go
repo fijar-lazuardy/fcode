@@ -203,7 +203,7 @@ func (a *App) codeFrame(draft *ui.Signal[string], makeArea func() *ui.TextAreaEl
 		for _, b := range blocks.Get() {
 			y, end := max(top(b.first), 0), min(top(b.last+1), r.H)
 			if end > y {
-				p.Fill(ui.Rect{X: r.X - 6, Y: r.Y + y, W: r.W + 6, H: end - y}, codeTint, 8)
+				p.Fill(ui.Rect{X: r.X - 6, Y: r.Y + y, W: r.W + 6, H: end - y}, codeTint, 4)
 			}
 		}
 	})
@@ -305,7 +305,7 @@ func codeCardBlock(b *markdown.CodeBlockView) {
 	}
 	ui.Column().Role(ui.RoleGroup).Label(label).
 		Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-			style.Radius(12), style.Overflow(style.Clip)).
+			style.Radius(4), style.Overflow(style.Clip)).
 		Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Padding(8, 8, 0, 16), style.Gap(8)).Children(func() {
 				ui.Text(b.Language).Style(textSmall, style.TextColor(style.Palette.TextMuted)).Unselectable()

@@ -45,7 +45,7 @@ func (a *App) mermaidPreviewBody(gp *gitPanel, path string, p *filePreview) {
 	ui.ScrollView().TrackScroll(gp.previewScroll).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Padding(12, 16), s.Gap(12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			picture := pictureButton("Open "+name).Tooltip("Open larger to zoom and pan").
-				Style(s.Width(s.Fill), s.MaxWidth(w), s.Shrink(1), s.MinWidth(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Padding(12)).
+				Style(s.Width(s.Fill), s.MaxWidth(w), s.Shrink(1), s.MinWidth(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(4), s.Padding(12)).
 				Children(func() {
 					ui.Image(d.svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/max(h, 1)))
 				}).

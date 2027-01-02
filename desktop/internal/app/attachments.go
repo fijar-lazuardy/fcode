@@ -414,7 +414,7 @@ func (a *App) attachmentChip(key string, c chip) {
 		}
 		return nil
 	})
-	ui.Row().Style(high(28), style.Gap(4), style.Align(style.Center), style.Padding(0, 4, 0, 8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Row().Style(high(28), style.Gap(4), style.Align(style.Center), style.Padding(0, 4, 0, 8), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Show(func() bool { return thumb() != nil }, func() {
 			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(scaled(20)), high(20), style.Radius(4), style.Overflow(style.Clip))
 		}, func() {
@@ -454,7 +454,7 @@ func (a *App) sentFile(e *Env, at chatAttachment) {
 func (a *App) dropMark() {
 	ui.Show(a.filesOver.Get, func() {
 		ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
-			style.Radius(12), style.Background(style.Palette.Surface), style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			style.Radius(4), style.Background(style.Palette.Surface), style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ui.Icon(iconPaperclip).Style(iconSize(16), style.TextColor(style.Palette.Accent))
 			ui.Text("Drop to attach to your message").Style(style.FontWeight(600))
 		})

@@ -240,7 +240,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		}))
 	}
 	small := s.Of(textSmall, s.NoWrap(true))
-	row := ui.Row().Style(tall(32), s.Gap(8), s.Padding(0, 4, 0, 12), s.Radius(8), s.Align(s.Center))
+	row := ui.Row().Style(tall(32), s.Gap(8), s.Padding(0, 4, 0, 12), s.Radius(4), s.Align(s.Center))
 	contextMenu(row, buildMenu)
 	row.Children(func() {
 		ui.Icon(iconClock).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

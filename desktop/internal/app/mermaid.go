@@ -112,7 +112,7 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 		f := &a.find
 		return f.open && f.term != "" && strings.Contains(strings.ToLower(b.Code()), f.term)
 	})
-	ui.Column().Style(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label("Mermaid diagram").Children(func() {
+	ui.Column().Style(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(4), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label("Mermaid diagram").Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(4, 8, 0, 12)).Children(func() {
 			ui.Text("mermaid").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Unselectable()
 			ui.Spacer()

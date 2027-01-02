@@ -921,7 +921,7 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 		}
 		return out
 	}
-	ui.Column().Style(style.Margin(0, 0, 0, 24), style.Padding(8, 12), style.Gap(8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Margin(0, 0, 0, 24), style.Padding(8, 12), style.Gap(8), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.For(places, func(i int) int { return i }, func(i int) {
 			var last workSection // shown until a block that lost its section goes
 			ui.Column().Style(style.Gap(listGap)).Children(func() {

@@ -341,7 +341,7 @@ func New(opts Options) *App {
 		md.Extensions = parser.Default | parser.ExtDollarMath
 		// A code block is a card like the others in the chat.
 		md.Theme = &markdown.Theme{CodeFont: monoFont, CodeBlockBackground: style.Palette.Surface,
-			CodeBlockBorder: style.Palette.Border, CodeBlockRadius: 12, CodeBlockPadding: 1.15}
+			CodeBlockBorder: style.Palette.Border, CodeBlockRadius: 4, CodeBlockPadding: 1.15}
 		md.CodeBlock = codeCardBlock
 		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}

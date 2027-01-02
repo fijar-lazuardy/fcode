@@ -376,7 +376,7 @@ func sentComments(comments func() []state.ReviewComment) {
 			return state.ReviewComment{}
 		}
 		isPR := func() bool { return c().PullRequest() }
-		ui.Column().Style(s.Gap(4), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Column().Style(s.Gap(4), s.Padding(8, 12), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconMessageCircle).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string {
@@ -509,7 +509,7 @@ func (a *App) commentBoxView(c diffComment) {
 		a.closeCommentBox()
 		a.refs.composer.Focus()
 	})
-	ui.Column().Style(s.Gap(8), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(8, 12), s.Radius(4), s.Background(s.Palette.SurfaceHover)).Children(func() {
 		area := areaField(c.text)
 		area.Style(breakLong(c.text.Get))
 		area.Placeholder("What should change here?").Lines(2, 8).

@@ -296,11 +296,11 @@ func (a *App) commitButton(e *Env, gp *gitPanel, cwd string, now func() commitSt
 			return label()
 		}
 		part(splitPart(label).Tooltip(tip)).Disabled(func() bool { return !now().mainOK }).
-			Style(s.Padding(0, 8), s.Radius(8, 0, 0, 8)).
+			Style(s.Padding(0, 8), s.Radius(4, 0, 0, 4)).
 			Children(func() { ui.Text(label).Style(textControl, s.FontWeight(600), s.NoWrap(true), ink) }).
 			OnClick(a.do(func() { a.runGitAction(e, cwd, now().main) }))
 		more := part(splitPart("More commit actions").Tooltip("More commit actions")).Disabled(func() bool { return now().running != "" }).
-			Style(s.Width(scaled(28)), s.Radius(0, 8, 8, 0), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.AccentText.Alpha(0.3))).
+			Style(s.Width(scaled(28)), s.Radius(0, 4, 4, 0), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.AccentText.Alpha(0.3))).
 			Children(func() { ui.Icon(iconChevron).Style(iconSize(12), ink) })
 		menuButton(more, s.End, gp.commitMenu, func(m *menu) {
 			e.lock()

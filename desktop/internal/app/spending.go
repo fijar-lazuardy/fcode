@@ -693,7 +693,7 @@ func (v spendView) chart() {
 
 // pointCard is what the chart says about the hour or day under the pointer.
 func (v spendView) pointCard(p state.SpendPoint) {
-	card().Style(s.Margin(0, 8), s.Padding(8, 12), s.Gap(4), s.Radius(8)).Children(func() {
+	card().Style(s.Margin(0, 8), s.Padding(8, 12), s.Gap(4), s.Radius(4)).Children(func() {
 		row := func(name, value string, dot func()) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				dot()

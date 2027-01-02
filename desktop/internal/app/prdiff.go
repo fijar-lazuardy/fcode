@@ -509,7 +509,7 @@ func (a *App) prFileDiff(e *Env, pp *prPanel, projectID string, d func() *prDeta
 			comment(r)
 		}
 	}
-	editor.DiffView(st).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Width(style.Fill), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip))
+	editor.DiffView(st).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Width(style.Fill), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip))
 	followCodeFont(&st.Font, st.Refresh)
 	followCodeColors(&st.Theme, st.Refresh)
 	if t := pp.thread(pp.diff.thread); t != nil {
@@ -538,7 +538,7 @@ func (a *App) commentOnLine(pp *prPanel, f *prFile, line patchLine, side string)
 // prLineDraft is the box a comment on a line is written in. In the review it
 // names its line; in the diff it is under it.
 func (a *App) prLineDraft(pp *prPanel, l *lineDraft, named bool) {
-	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			text := "Goes with your review"
 			if named {

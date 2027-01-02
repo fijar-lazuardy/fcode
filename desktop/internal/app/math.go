@@ -307,7 +307,7 @@ func (a *App) mathBlock(tex string) {
 	ui.Row().Style(s.Align(s.Start), s.Gap(8)).Role(ui.RoleGroup).Label("Math").Children(func() {
 		shown := func(d *mathDrawn) {
 			if d == nil {
-				ui.Column().Style(s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Overflow(s.ScrollX)).Children(func() {
+				ui.Column().Style(s.Padding(8, 12), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.Overflow(s.ScrollX)).Children(func() {
 					ui.Text(tex).Style(s.Font(monoFont), textControl, s.NoWrap(true))
 				})
 				return

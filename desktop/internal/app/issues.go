@@ -888,7 +888,7 @@ func (a *App) issueDetailBody(e *Env, ip *issuePanel, projectID string, detail f
 		ui.Show(func() bool { return strings.TrimSpace(body()) != "" }, func() {
 			ui.Column().Style(style.Gap(4)).Children(func() {
 				sectionLabel("Description")
-				ui.Column().Style(style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+				ui.Column().Style(style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
 					a.markdownView(body, &a.md, nil)
 				})
 			})
@@ -1067,7 +1067,7 @@ func (ip *issuePanel) scopeByKey(key string) (issueScopeRef, bool) {
 }
 
 func (a *App) issueCommentRow(cm issueComment) {
-	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		if author := cm.Author.label(); author != "" {
 			ui.Text(author).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.Text))
 		}

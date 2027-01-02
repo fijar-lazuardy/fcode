@@ -691,7 +691,7 @@ func (a *App) diffBlock(diff string) {
 				ui.Textf("%4d", l.n).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint), s.MinWidth(36))
 				ui.Text(l.text).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.TextColor(fg))
 			})
-	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
+	}).Style(s.MaxHeight(400), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
 }
 
 // prefillComposer sets the composer draft to reference a file path.

@@ -488,7 +488,7 @@ var pal = struct {
 	textFaint:   palColor(func(s colorScheme) style.Color { return s.textFaint }),
 }
 
-const themeRadius = 8
+const themeRadius = 4
 
 // lokalTheme turns the system's light or dark theme into the chosen palette's
 // look, keeping the desktop's text scale.
@@ -528,7 +528,7 @@ func lokalTheme(base *ui.Theme, p colorPalette) *ui.Theme {
 // only values that stay, so an effect sets it anew as the palette or the text
 // size changes.
 func tooltipLook() style.Attr {
-	return style.Of(style.FontSize(12*textScale.Get()), style.LineHeight(16.0/12), style.Radius(8), style.Background(pal.popup()),
+	return style.Of(style.FontSize(12*textScale.Get()), style.LineHeight(16.0/12), style.Radius(4), style.Background(pal.popup()),
 		style.TextColor(style.Palette.Text), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(popupShadow))
 }
 
@@ -570,12 +570,12 @@ func lit[A, H style.Color | func() style.Color](on func() bool, active A, hover 
 
 // card is a surface box: cards in the chat, settings groups and the message box.
 func card() ui.Element {
-	return ui.Column().Style(style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+	return ui.Column().Style(style.Radius(4), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
 // popupCard is a card inside a popover or dialog.
 func popupCard() ui.Element {
-	return ui.Column().Style(style.Radius(12), style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(popupShadow))
+	return ui.Column().Style(style.Radius(4), style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(popupShadow))
 }
 
 // sectionLabel heads a group of settings, below a page title.

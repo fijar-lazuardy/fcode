@@ -344,7 +344,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		rest := func() string { _, rest := state.Citations(sentText(parts.Get().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
-			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(12), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(4), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) {
 						if at.isImage() {

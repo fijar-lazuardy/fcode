@@ -478,7 +478,7 @@ func (a *App) usageCard(read func() usageReading) {
 		}
 		return s.BorderColor(s.Palette.Border)
 	})
-	ui.Column().Style(s.Gap(12), s.Padding(16), s.Radius(12), s.BorderWidth(1), border).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(16), s.Radius(4), s.BorderWidth(1), border).Children(func() {
 		// What resets the limit goes below where a narrow window has no room.
 		ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().percent) }).Style(textBig, s.FontWeight(600))

@@ -71,7 +71,7 @@ func (a *App) setTeam(e *Env, id string) {
 
 // teamChip shows the active team as a removable chip above the text input.
 func (a *App) teamChip(e *Env, name func() string) {
-	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.MaxWidth(220), s.Background(s.Palette.SurfaceHover)).Children(func() {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(4), s.Align(s.Center), s.MaxWidth(220), s.Background(s.Palette.SurfaceHover)).Children(func() {
 		ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 		ui.Text(name).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		iconButton(iconX, func() string { return "Remove team " + name() }).Disabled(live(a, func() bool { return !a.modesOffered(e) })).

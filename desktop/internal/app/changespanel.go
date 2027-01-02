@@ -763,7 +763,7 @@ const treeIndent = 14
 // the read-only viewer; clicking a folder toggles it (loading on first open).
 func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
 	row := r.Element().Focusable().
-		Style(s.Direction(s.Horizontal), s.Gap(8), s.Height(scaled(32)), s.PaddingRight(8), s.Radius(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
+		Style(s.Direction(s.Horizontal), s.Gap(8), s.Height(scaled(32)), s.PaddingRight(8), s.Radius(4), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	arrow := ui.Row().Style(s.Width(scaled(16)), s.Height(scaled(16)))
 	if entry.IsDir() {
 		dir := entry.Path

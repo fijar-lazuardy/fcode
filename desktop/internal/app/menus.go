@@ -12,7 +12,7 @@ import (
 
 // popupLook is the frame of every popup. It scrolls where the window has no
 // room for all of it.
-var popupLook = style.Of(style.Radius(12), style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+var popupLook = style.Of(style.Radius(4), style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	style.Shadow(popupShadow), style.Overflow(style.Scroll))
 
 // menu is a menu being built. It is MyGo's ui.Menu with rows of our own, as
@@ -148,7 +148,7 @@ func drawMenuRow(row ui.Element, it *menuEntry, icons bool) {
 		ink, iconInk = style.Palette.Danger, style.Palette.Danger
 	}
 	row.Label(it.label).Disabled(it.off).FocusRing(false).
-		Style(tall(32), style.NoShrink(true), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Radius(8),
+		Style(tall(32), style.NoShrink(true), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Radius(4),
 			style.Focused(style.Background(style.Palette.SurfaceHover)), style.Pressed(style.Background(style.Palette.SurfacePressed)))
 	if it.on != nil {
 		row.Role(ui.RoleMenuItemRadio).Checked(*it.on)
@@ -195,7 +195,7 @@ func listRow[V ui.StringValue](label V, selected ...func() bool) ui.Element {
 		on = selected[0]
 	}
 	return ui.ButtonBase().Label(label).
-		Style(tall(32), style.Padding(4, 8), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start),
+		Style(tall(32), style.Padding(4, 8), style.Gap(8), style.Radius(4), style.Align(style.Center), style.Justify(style.Start),
 			lit(on, style.Palette.SurfacePressed, style.Palette.SurfaceHover))
 }
 
@@ -229,7 +229,7 @@ func checkMark(on func() bool) {
 // chipButton is a quiet button of 28 that opens a popover, grey while open.
 func chipButton[V ui.StringValue](label V, open func() bool) ui.Element {
 	return ui.ButtonBase().Label(label).
-		Style(high(28), style.Padding(0, 8), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0),
+		Style(high(28), style.Padding(0, 8), style.Gap(8), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0),
 			lit(open, style.Palette.SurfacePressed, style.Palette.SurfaceHover))
 }
 
