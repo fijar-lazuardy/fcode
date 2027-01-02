@@ -72,14 +72,14 @@
           <source
             media="(max-width:47rem)"
             srcset="img/app-threads.webp"
-            width="626"
-            height="930"
+            width="720"
+            height="1230"
           />
           <img
             src="img/app.webp"
             width="2400"
             height="1500"
-            alt="The Lokal desktop app: threads grouped by project on the left, a conversation with four delegated tasks in the middle, and the changed lines of a Go file on the right."
+            alt="The Lokal desktop app: threads with their statuses grouped by project on the left, a conversation with an agent team’s four child tasks in the middle, and the changed lines of a Go file on the right."
           />
         </picture>
       </div>
@@ -184,7 +184,7 @@
           role="img"
           aria-label="Illustration of a pull request in Lokal: checks passed and ready to merge"
         >
-          <div class="pr-top"><span class="open">Open</span><span>#128</span></div>
+          <div class="pr-top"><span class="status">Open</span><span>#128</span></div>
           <h3>Add CSV export to orders</h3>
           <p class="branch"><code>feat/csv-export</code> into <code>main</code></p>
           <ul class="files">
@@ -192,7 +192,9 @@
             <li><code>orders/export_test.go</code><em>+8 −0</em></li>
             <li><code>web/orders.html</code><em>+4 −2</em></li>
           </ul>
-          <div class="pr-foot"><span>All checks passed</span><span class="merge">Merge</span></div>
+          <div class="pr-foot">
+            <span class="status">All checks passed</span><span class="merge">Merge</span>
+          </div>
         </div>
         <div class="copy">
           <h2>From first prompt to merged, without leaving.</h2>
@@ -204,15 +206,27 @@
       </section>
 
       <section class="native wrap">
-        <p class="fig"><span>6×</span> less memory</p>
+        <p class="fig">
+          <b class="sr">About 5 times</b><span aria-hidden="true">~5×</span> less memory
+        </p>
         <div class="copy">
           <h2>More room for your agents.</h2>
           <p>
             Many desktop apps ship with a whole browser inside. It’s a practical way to build, but
-            it takes memory. Lokal is built with MyGo and draws its own window, so it can run in
-            about a sixth of the memory a browser-based app can take.
+            it takes memory. Lokal is built with MyGo and draws its own window. Left idle on the
+            same thread, it used about a fifth of the memory of the original Electron app.
           </p>
         </div>
+        <figure class="mem">
+          <ul>
+            <li class="lokal"><span>Lokal</span> <i aria-hidden="true"></i><b>105 MB</b></li>
+            <li><span>The original Electron app</span> <i aria-hidden="true"></i><b>491 MB</b></li>
+          </ul>
+          <figcaption>
+            Median of 5 runs on Linux, with both apps idle on the same thread. Desktop app only, not
+            the server (PSS plus swap). Graphics memory is not included.
+          </figcaption>
+        </figure>
       </section>
 
       <section class="bring wrap">

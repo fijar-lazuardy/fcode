@@ -64,7 +64,7 @@ export default defineConfig({
       expressiveCode: {
         themes: ["github-dark-default", "github-light-default"],
         styleOverrides: {
-          borderRadius: "0.7rem",
+          borderRadius: "12px",
           borderColor: "var(--sl-color-hairline)",
           codeFontFamily: "var(--sl-font-mono)",
           codeBackground: "var(--sl-color-black)",
