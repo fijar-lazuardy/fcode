@@ -314,7 +314,13 @@ func (h *harness) compareFresh() (got, want []string) {
 	h.t.Helper()
 	refs := h.a.refs
 	fresh := ui.NewTester(h.a.View, h.width, h.height)
-	fresh.Frame()
+	// Drawn again, and read, as what measures itself (joined) settles: the
+	// tester draws another frame only after a change, and swaps as it is read.
+	for range 3 {
+		h.a.changed()
+		fresh.Frame()
+		fresh.AccessAll()
+	}
 	want = describe(fresh)
 	fresh.Close()
 	h.a.refs = refs
@@ -333,6 +339,90 @@ func (h *harness) drawnMenu() []string {
 		}
 	}
 	return out
+}
+
+// menuEntry is an item of the menu that shows, whether the window draws it or
+// the system does.
+func (h *harness) menuEntry(label string, last bool) (found ui.AccessInfo, ok bool) {
+	for _, a := range h.tt.AccessAll() {
+		switch a.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			if a.Name == label {
+				found, ok = a, true
+				if !last {
+					return found, ok
+				}
+			}
+		}
+	}
+	return found, ok
+}
+
+// menuItems are the items of the menu that shows, nil while none does.
+func (h *harness) menuItems() []string {
+	if items := h.tt.Menu(); items != nil {
+		return items
+	}
+	return h.drawnMenu()
+}
+
+// chooseItem picks the item at path in the menu that shows, through its submenus.
+func (h *harness) chooseItem(path ...string) error {
+	h.t.Helper()
+	if h.tt.SystemMenu() != nil {
+		err := h.tt.ChooseMenuItem(path...)
+		h.settle()
+		return err
+	}
+	for i, label := range path {
+		item, ok := h.menuEntry(label, i > 0)
+		if !ok {
+			return fmt.Errorf("no menu item %q in %q", label, h.drawnMenu())
+		}
+		if item.Disabled {
+			return fmt.Errorf("menu item %q is disabled", label)
+		}
+		h.tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
+		h.settle()
+	}
+	return nil
+}
+
+// closeMenu leaves the menu that shows without a choice.
+func (h *harness) closeMenu() {
+	h.t.Helper()
+	if h.tt.SystemMenu() != nil {
+		h.tt.CloseMenu()
+	}
+	for range 3 {
+		if h.drawnMenu() != nil {
+			h.tt.Key(0, ui.KeyEscape)
+		}
+	}
+	h.settle()
+}
+
+// menu right-clicks row and picks the item at path.
+func (h *harness) menu(row string, path ...string) {
+	h.t.Helper()
+	h.rightClick(row)
+	if err := h.chooseItem(path...); err != nil {
+		h.t.Fatalf("menu %v on %q: %v", path, row, err)
+	}
+}
+
+func (h *harness) rightClick(on string) {
+	h.t.Helper()
+	if err := h.tt.RightClick(on); err != nil {
+		h.t.Fatalf("right-click %q: %v; texts %q", on, err, h.tt.Texts())
+	}
+	h.settle()
+}
+
+// openMenu presses the button that opens a menu.
+func (h *harness) openMenu(button string) {
+	h.t.Helper()
+	h.click(button)
 }
 
 // describe lists what the window shows and the state of its controls.

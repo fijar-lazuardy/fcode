@@ -95,9 +95,9 @@ func (a *App) planToggle(e *Env) {
 			Tooltip(either("Plan mode is on. Turn it off to build. Applies from the next turn.",
 				"Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn.")).
 			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Style(s.Padding(4, 8), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
-				ui.Icon(iconListTodo).Style(fontSize(15), fg)
+				ui.Icon(iconListTodo).Style(iconSize(16), fg)
 				ui.Text("Plan").Style(fg, s.NoWrap(true), s.Dynamic(func() s.Attr {
 					if on() {
 						return s.FontWeight(600)
@@ -180,25 +180,23 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 		}
 		return out
 	}))
-	card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
+	chatCard().Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(iconListTodo).Style(fontSize(15), s.TextColor(s.Palette.Accent))
+			ui.Icon(iconListTodo).Style(iconSize(16), s.TextColor(s.Palette.Accent))
 			ui.Text(func() string { return parts.Get()[0] }).Style(s.SingleLine(true), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			ui.DynamicOn(func() string { return shown.Get().state }, func(state string) {
 				switch state {
 				case "":
 				case "Implemented":
 					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Icon(iconCheck).Style(fontSize(12), s.TextColor(s.Palette.Success))
-						ui.Text(state).Style(fontSize(12), s.TextColor(s.Palette.Success), s.NoWrap(true))
+						ui.Icon(iconCheck).Style(iconSize(12), s.TextColor(s.Palette.Success))
+						ui.Text(state).Style(textSmall, s.TextColor(s.Palette.Success), s.NoWrap(true))
 					})
 				default:
-					ui.Text(state).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+					ui.Text(state).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				}
 			})
-			ui.ButtonBase().Label("Copy plan").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Copy").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-				OnClick(func() { copyText(strings.TrimRight(item.Peek().Markdown, " \t\r\n") + "\n") })
+			quietButton("Copy").Label("Copy plan").OnClick(func() { a.copyText(strings.TrimRight(item.Peek().Markdown, " \t\r\n") + "\n") })
 		})
 		ui.Show(func() bool { p := shown.Get(); return p.long && !p.open }, func() {
 			// A few very long lines pass the line count, so cap the height too.
@@ -211,9 +209,9 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 			})
 		})
 		ui.Show(func() bool { p := shown.Get(); return p.long || p.canImplement }, func() {
-			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return shown.Get().long }, func() {
-					ui.Button(func() string {
+					quietButton(func() string {
 						if shown.Get().open {
 							return "Show less"
 						}
@@ -225,7 +223,7 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 				})
 				ui.Show(func() bool { return shown.Get().canImplement }, func() {
 					ui.Row().Style(s.Grow(1), s.Basis(110), s.Justify(s.End)).Children(func() {
-						ui.PrimaryButton("Implement").Tooltip("Leave plan mode and build this plan").
+						mainButton("Implement").Tooltip("Leave plan mode and build this plan").
 							Disabled(func() bool { return !shown.Get().enabled }).
 							OnClick(a.do(func() {
 								e.lock()

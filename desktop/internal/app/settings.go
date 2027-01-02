@@ -73,11 +73,7 @@ func loadPrefs(path string) prefs {
 	}
 	p.TextSize = textSizes[sizeIndex(textSizes, p.TextSize)].id
 	p.ThreadSize = threadSizes[sizeIndex(threadSizes, p.ThreadSize)].id
-	if p.SidebarWidth <= 0 {
-		p.SidebarWidth = 0
-	} else {
-		p.SidebarWidth = min(max(p.SidebarWidth, sidebarMinW), sidebarMaxW)
-	}
+	p.SidebarWidth = max(p.SidebarWidth, 0)
 	if p.Version == 0 {
 		p.Version = prefsVersion
 	}
@@ -135,6 +131,8 @@ func (a *App) openSettings() {
 
 func (a *App) showSettingsPage(title string) {
 	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+	a.closeSidebar()
+	a.closeQuestions()
 	a.settings.team = teamForm{}
 	clear(a.settings.failed)
 	for _, e := range a.envs {
@@ -242,18 +240,18 @@ var settingsGroups = []settingsGroup{
 func (a *App) settingsNav() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
-				ghostRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
+			ui.Column().Style(style.Gap(listGap), style.Padding(8, 8)).Children(func() {
+				sidebarRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
 				for i, g := range settingsGroups {
 					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
 					if g.heading != "" {
-						gap.Children(func() { sectionLabel(g.heading).Style(fontSize(12), style.Padding(0, 10, 4, 10)) })
+						gap.Children(func() { sectionLabel(g.heading).Style(textSmall, style.Padding(0, 8, 4, 8)) })
 					}
 					if i == len(settingsGroups)-1 {
-						ghostRow(iconGauge, "Usage", never).OnClick(a.do(a.openUsage))
+						sidebarRow(iconGauge, "Usage", never).OnClick(a.do(a.openUsage))
 					}
 					for _, p := range g.pages {
-						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
+						sidebarRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
 					}
 				}
 			})
@@ -270,7 +268,7 @@ func (a *App) settingsView() {
 					continue
 				}
 				a.settingsColumn(func() {
-					ui.Text(p.title).Style(fontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
+					ui.Text(p.title).Style(textPage, style.Margin(0, 0, 8, 0))
 					ui.Show(func() bool { return failure() != "" }, func() {
 						ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
 					})
@@ -286,11 +284,11 @@ func (a *App) settingsColumn(children func()) {
 	ui.ScrollView().Style(style.Grow(1)).Children(func() {
 		ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
 			if a.mainWidth() < 480 {
-				return style.Padding(32, 12)
+				return style.Padding(40, 12, 24, 12)
 			}
-			return style.Padding(32, 24)
+			return style.Padding(40, 24, 24, 24)
 		})).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(children)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(12)).Children(children)
 		})
 	})
 }
@@ -303,15 +301,15 @@ func (a *App) appearanceSettings() {
 		}
 	})
 	card().Children(func() {
-		prefRow("Theme", func() string { return "Follow the system, or always use one." }, func() {
-			segmented(theme, "System", "Light", "Dark").Label("Theme").
+		settingRow("Theme", func() string { return "Follow the system, or always use one." }, func() {
+			joined("Theme", theme, "System", "Light", "Dark").
 				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
 		})
 		divided(func() {
-			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Column().Style(style.Gap(12), style.Padding(12, 16)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
 					ui.Text("Color palette")
-					ui.Text("Colors and contrast for this window.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Text("Colors and contrast for this window.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					for _, p := range colorPalettes {
@@ -322,10 +320,10 @@ func (a *App) appearanceSettings() {
 			})
 		})
 		divided(func() {
-			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Column().Style(style.Gap(12), style.Padding(12, 16)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
 					ui.Text("Code colors")
-					ui.Text("Syntax colors in replies, drafts, files and diffs.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Text("Syntax colors in replies, drafts, files and diffs.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					for _, p := range colorPalettes {
@@ -344,7 +342,7 @@ func (a *App) appearanceSettings() {
 func (a *App) paletteOption(p colorPalette, label string, chosen func() bool, swatch, choose func()) {
 	selected := live(a, chosen)
 	ui.ButtonBase().Label(label).AccessSelected(selected).
-		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.BorderWidth(1),
+		Style(style.Padding(4, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.BorderWidth(1),
 			style.Dynamic(func() style.Attr {
 				if selected() {
 					return style.Of(style.Background(style.Palette.Accent.Alpha(0.12)), style.BorderColor(style.Palette.Accent))
@@ -353,14 +351,14 @@ func (a *App) paletteOption(p colorPalette, label string, chosen func() bool, sw
 			})).
 		Children(func() {
 			swatch()
-			ui.Text(p.label).Style(fontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
+			ui.Text(p.label).Style(textControl, style.SingleLine(true), style.Dynamic(func() style.Attr {
 				if selected() {
 					return style.FontWeight(600)
 				}
 				return style.Attr{}
 			}))
 			ui.Show(selected, func() {
-				ui.Icon(iconCheck).Style(fontSize(13), style.TextColor(style.Palette.Accent))
+				ui.Icon(iconCheck).Style(iconSize(16), style.TextColor(style.Palette.Accent))
 			})
 		}).
 		OnClick(a.do(choose))
@@ -415,7 +413,7 @@ func codeSwatch(p colorPalette) {
 func (a *App) serverSettings() {
 	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Text("The machines that run your agents.").Style(style.Grow(1), style.Basis(120), style.TextColor(style.Palette.TextMuted))
-		ui.Button("Pair a server").OnClick(a.do(func() { a.openPair("") }))
+		normalButton("Pair a server").OnClick(a.do(func() { a.openPair("") }))
 	})
 	a.eachEnv(a.envSettings)
 }
@@ -427,31 +425,31 @@ func (a *App) eachEnv(view func(e *Env)) {
 
 // keycap shows a key combination as T3's <kbd>.
 func keycap(keys string) {
-	ui.Text(keys).Style(style.Font("monospace"), fontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5),
+	ui.Text(keys).Style(style.Font(monoFont), textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(4, 8), style.Radius(4),
 		style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
 func (a *App) envSettings(e *Env) {
 	address := strings.TrimSuffix(e.cred.HTTPBase, "/")
 	confirming := live(a, func() bool { return a.settings.confirmRemove == e.ID() })
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
+	card().Style(style.Gap(12), style.Padding(16, 16)).Children(func() {
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
-				ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(4)).Children(func() {
+				ui.Text(e.Label()).Style(semibold)
 				ui.Text(live(a, func() string { return address + " · " + connectionStatus(e.conn) })).
-					Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+					Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			})
 			ui.Show(func() bool { return !confirming() }, func() {
-				ui.Button("Pair again").OnClick(a.do(func() { a.openPair(address) }))
-				ui.Button("Remove").OnClick(a.do(func() { a.settings.confirmRemove = e.ID() }))
+				normalButton("Pair again").OnClick(a.do(func() { a.openPair(address) }))
+				deleteButton("Remove…").OnClick(a.do(func() { a.settings.confirmRemove = e.ID() }))
 			})
 		})
 		ui.Show(confirming, func() {
 			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
 				"The server keeps listing this device until another client revokes it.")
-			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				dangerButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
-				ui.Button("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+			buttonRow(func() {
+				quietButton("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+				finalDeleteButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
 			})
 		})
 	})
@@ -463,8 +461,8 @@ func (a *App) deviceSettings() {
 }
 
 func (a *App) envDevices(e *Env) {
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
-		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+	card().Style(style.Gap(12), style.Padding(16, 16)).Children(func() {
+		ui.Text(e.Label()).Style(semibold)
 		ui.Show(live(a, func() bool { return e.access.loaded }), func() {
 			ui.For(live(a, e.access.order), func(id string) string { return id }, func(id string) { a.deviceRow(e, id) })
 		}, func() {
@@ -479,16 +477,23 @@ func (a *App) envDevices(e *Env) {
 func (a *App) deviceRow(e *Env, id string) {
 	busy := live(a, func() bool { return a.settings.revoking[id] })
 	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
 			ui.Text(live(a, func() string { return e.access.device(id).name() })).Style(style.SingleLine(true))
 			ui.Text(live(a, func() string { return e.access.device(id).details() })).
-				Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
 		ui.Show(live(a, func() bool { return e.access.device(id).Current }), func() {
 			ui.Badge("This device")
 		}, func() {
-			ui.Button("Revoke").Disabled(live(a, func() bool { return a.settings.revoking[id] || e.conn.Kind != session.Ready })).
-				OnClick(a.do(func() { a.revoke(e, id) }))
+			off := live(a, func() bool { return a.settings.revoking[id] || e.conn.Kind != session.Ready })
+			deleteButton("Revoke…").Disabled(off).OnClick(a.do(func() {
+				e.lock()
+				name := e.access.device(id).name()
+				e.unlock()
+				a.askDelete("Revoke device?", "Revoke “"+name+"”? It is signed out of "+e.Label()+" and can no longer control it.", "Revoke", off, func() { a.revoke(e, id) }).closeWhen(func() bool {
+					return a.unpaired(e) || e.access.loaded && e.access.device(id).SessionID == ""
+				})
+			}))
 			ui.Show(busy, func() { ui.Spinner() })
 		})
 	})

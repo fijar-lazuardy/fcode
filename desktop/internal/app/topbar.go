@@ -3,8 +3,8 @@ package app
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
-	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,13 +14,20 @@ import (
 
 const (
 	topBarH = 48
-	// projectNeededW is the sidebar width under which its rows no longer say
-	// which project a thread is in, so the bar does.
-	projectNeededW = 80
-	// What the project and a long title keep beside each other.
-	projectKeepsW = 54
-	titleKeepsW   = 60
+	// ringDotAt is how used a limit is when the ring says so with a dot.
+	ringDotAt = 90
 )
+
+// tightSize keeps an icon button of a narrow bar at 28 while the text grows,
+// so that all of them fit the smallest window.
+func tightSize(narrow func() bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if !narrow() {
+			return s.Attr{}
+		}
+		return s.Of(s.Width(28), s.Height(28))
+	})
+}
 
 // topBar is the header of the thread and new thread pages.
 func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOpen func() bool) {
@@ -32,189 +39,143 @@ func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOp
 			return wide
 		}
 	}
-	ui.Row().Style(s.Gap(pick(16, 12)), s.PaddingLeft(pick(16, 12)), s.PaddingRight(8), s.MinHeight(topBarH), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-		cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Overflow(s.Clip))
-		size := cell.Size()
-		cell.Children(func() {
-			a.barTitle(e, inThread, narrow, func() float32 { return size.Get().Width })
-		})
+	// Beside the widest sidebar, a child thread's buttons need the smaller gap.
+	gap := func() float32 {
+		if a.mainWidth() < 400 {
+			return 8
+		}
+		return pick(16, 12)()
+	}
+	ui.Row().Style(s.Gap(gap), s.PaddingLeft(gap), s.PaddingRight(8), tall(topBarH), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Show(live(a, a.folded), func() { a.sidebarButton().Style(tightSize(narrow)) })
+		child := live(a, func() bool { th, ok := e.summary(a.threadID); return inThread && ok && !th.IsListed() })
+		cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.Align(s.Center), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+			// The way back to the parent is never cut away.
+			if child() {
+				return s.MinWidth(28)
+			}
+			return s.MinWidth(0)
+		}))
+		cell.Children(func() { a.barTitle(e, inThread, narrow) })
+		if inThread {
+			a.folderWarning(e, narrow)
+		}
 		ui.DynamicOn(at, func(w workplace) {
 			if w.cwd == "" || !inThread {
 				return
 			}
-			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+			// The branch gives way; the buttons beside it keep their size.
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				a.branchButton(e, w.cwd, narrow)
-				a.prBadge(e, w.projectID)
-				a.issueBadge(e, w.projectID)
+				a.prBadge(e, w.projectID, narrow)
+				a.issueBadge(e, w.projectID, narrow)
 			})
 		})
 		if !inThread {
 			return
 		}
 		summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
-		ui.Show(func() bool { return summary().ID != "" }, func() { a.ringButton(e) })
+		ui.Show(func() bool { return summary().ID != "" }, func() { a.ringButton(e, narrow) })
 		threadID := a.threadID
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			a.childHeaderStop(e, narrow)
 			ui.Show(func() bool { return at().cwd != "" }, func() {
-				a.scriptMenu(e)
+				a.scriptMenu(e, narrow)
 				ui.DynamicOn(panelOpen, func(open bool) {
 					label := "Show changes panel"
 					if open {
 						label = "Hide changes panel"
 					}
-					toggleIconButton(iconPanelRight, label, func() bool { return open }).
+					toggleIconButton(iconPanelRight, label, func() bool { return open }).Style(tightSize(narrow)).
 						OnClick(a.do(func() { a.toggleChangesPanel(e, a.threadCwd(e, a.threadID)) }))
 				})
 			})
-			ui.Show(func() bool { return summary().ID != "" }, func() { a.moreButton(e, threadID) })
+			ui.Show(func() bool { return summary().ID != "" }, func() { a.moreButton(e, threadID, narrow) })
+		})
+	})
+}
+
+// outsideFolder names the folder of a thread that works outside its project's,
+// as parent/folder, and is "" inside it. Called with e locked.
+func (a *App) outsideFolder(e *Env) string {
+	cwd, root := e.workFolder(a.threadID)
+	if cwd == "" || root == "" {
+		return ""
+	}
+	slashed := func(s string) string { return strings.TrimRight(strings.ReplaceAll(s, "\\", "/"), "/") }
+	dir, root := slashed(cwd), slashed(root)
+	if dir == root || strings.HasPrefix(dir, root+"/") {
+		return ""
+	}
+	parts := strings.Split(dir, "/")
+	return strings.Join(parts[max(len(parts)-2, 0):], "/")
+}
+
+// folderWarning says that the thread works elsewhere than its project.
+func (a *App) folderWarning(e *Env, narrow func() bool) {
+	folder := live(a, func() string { return a.outsideFolder(e) })
+	says := func() string { return "Working in " + folder() }
+	ui.Show(func() bool { return folder() != "" }, func() {
+		ui.Row().Role(ui.RoleStatus).Label(says).Tooltip(says).Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
+			ui.Icon(iconTriangleAlert).Style(iconSize(16), s.TextColor(s.Palette.Warning), s.NoShrink(true))
+			ui.Show(func() bool { return !narrow() }, func() {
+				ui.Text(says).Style(textSmall, s.TextColor(s.Palette.Warning), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			})
 		})
 	})
 }
 
 // panelTabButton opens the panel on a tab, filled while the tab shows.
-func (a *App) panelTabButton(e *Env, icon *ui.SVG, label string, view panelView) {
+func (a *App) panelTabButton(e *Env, icon *ui.SVG, label string, view panelView, narrow func() bool) {
 	shown := live(a, func() bool { return a.rightPanelOpen[a.gitPanelKey(e)] && a.getGitPanel(e).view == view })
-	toggleIconButton(icon, label, shown).OnClick(a.do(func() { a.togglePanelTab(e, view) }))
+	toggleIconButton(icon, label, shown).Style(tightSize(narrow)).OnClick(a.do(func() { a.togglePanelTab(e, view) }))
 }
 
-// barTitle is the parent of a child thread, the project, the title and the
-// status, which keeps beside the title rather than the far end. width is the
-// room they share.
-func (a *App) barTitle(e *Env, inThread bool, narrow func() bool, width func() float32) {
+// barTitle is the parent of a child thread, the title and the status, which
+// keeps beside the title rather than the far end. The title's tooltip says the
+// project too.
+func (a *App) barTitle(e *Env, inThread bool, narrow func() bool) {
 	a.parentLink(e, narrow)
 	heading := live(a, func() string { return a.threadHeading(e) })
 	project := live(a, func() string {
-		if p := a.pageProject(e); inThread && p != nil && a.sidebarRoom() <= projectNeededW {
+		if p := a.pageProject(e); inThread && p != nil {
 			return p.Title
 		}
 		return ""
 	})
-	child := live(a, func() bool { th, ok := e.summary(a.threadID); return inThread && ok && !th.IsListed() })
-	word := live(a, func() string { th, _ := e.summary(a.threadID); return statusOf(th).word })
-	// The prefix goes, gap and all, where it and the title could not both be
-	// read. A narrow child thread has its back link there, and room for no more.
-	prefixed := func() bool {
-		if project() == "" || narrow() && child() {
-			return false
-		}
-		need := float32(projectKeepsW + 6 + titleKeepsW)
-		switch {
-		case word() == "":
-		case narrow():
-			need += 6 + 8
-		default:
-			need += 12 + 8 + 6 + 6.5*float32(len(word()))
-		}
-		if child() {
-			need += 36 // the back link
-		}
-		w := width()
-		return w == 0 || w >= need*textScale.Get()
-	}
-	// keeps is how a text gives way: a short one not at all, a long one down to
-	// least.
-	keeps := func(text string, least, shrink float32) s.Attr {
-		if utf8.RuneCountInString(text) <= int(least/8) {
-			return s.Shrink(0)
-		}
-		return s.Of(s.Shrink(shrink), s.MinWidth(least*textScale.Get()))
-	}
-	if inThread {
-		ui.Show(prefixed, func() {
-			ui.Row().Label(func() string { return project() + " /" }).Style(s.Gap(4), s.Align(s.Center), s.MarginRight(6), s.Dynamic(func() s.Attr { return keeps(project(), projectKeepsW, 1) })).Children(func() {
-				muted := s.Of(fontSize(14), s.LineHeight(20.0/14), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-				ui.Text(project).Style(muted, s.MinWidth(0), s.Shrink(1))
-				ui.Text("/").Style(muted, s.NoShrink(true))
-			})
-		})
-	}
 	// The title is cut first.
-	ui.Text(heading).Style(fontSize(14), s.LineHeight(20.0/14), s.FontWeight(600), s.SingleLine(true), s.Dynamic(func() s.Attr {
-		if !prefixed() {
-			return s.Of(s.Shrink(1), s.MinWidth(0))
-		}
-		return keeps(heading(), titleKeepsW, 1000)
-	}))
+	title := ui.Text(heading).Style(textBody, s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 	if !inThread {
 		return
 	}
-	ui.DynamicOn(live(a, func() threadState {
+	title.Tooltip(func() string {
+		if project() == "" {
+			return ""
+		}
+		return project() + " / " + heading()
+	})
+	ui.DynamicOn(live(a, func() threadStatus {
 		th, _ := e.summary(a.threadID)
-		return statusOf(th)
-	}), func(st threadState) {
+		return statusOf(th, false, time.Now())
+	}), func(st threadStatus) {
 		if st.word == "" {
 			return
 		}
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
 			if narrow() {
-				return s.MarginLeft(6)
+				return s.MarginLeft(8)
 			}
 			return s.MarginLeft(12)
 		})).Children(func() {
-			dot := ui.Box().Style(s.Width(scaled(8)), s.Height(scaled(8)), s.Radius(999), s.Background(st.color), s.NoShrink(true))
-			ui.Show(narrow, func() {}, func() {
-				ui.Text(st.word).Style(fontSize(12), s.LineHeight(16.0/12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-			})
-			// Without the word, the dot has to say it.
-			ui.Watch(narrow, func(on, _ bool) { labelDot(dot, on, st.word) })
-			labelDot(dot, ui.Untrack(narrow), st.word)
+			statusMark(st, narrow, textSmall, 1)
 		})
 	})
 }
 
-func labelDot(dot ui.Element, on bool, word string) {
-	if !on {
-		word = ""
-	}
-	dot.Label(word).Tooltip(word)
-}
-
-// threadState is what the bar says of a thread's latest run; no word while idle.
-type threadState struct {
-	word  string
-	color s.Color
-}
-
-func statusOf(th state.ThreadSummary) threadState {
-	if th.NeedsUser() {
-		return threadState{"Waiting for you", s.Palette.Warning}
-	}
-	switch th.Status {
-	case "preparing", "queued", "starting", "running", "waiting":
-		return threadState{"Running", s.Palette.Accent}
-	case "completed":
-		return threadState{"Completed", s.Palette.Success}
-	case "failed":
-		return threadState{"Failed", s.Palette.Danger}
-	case "interrupted":
-		return threadState{"Interrupted", s.Palette.TextMuted}
-	case "cancelled":
-		return threadState{"Cancelled", s.Palette.TextMuted}
-	case "rolled_back":
-		return threadState{"Rolled back", s.Palette.TextMuted}
-	}
-	return threadState{}
-}
-
 // attentionDot marks the corner of the button it is a child of.
 func attentionDot() {
-	ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
+	ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(4), s.Background(s.Palette.Warning))
 }
-
-// meterColor is the color of the ring and of the meters: they fill as used.
-func meterColor(percent int) s.Color {
-	switch {
-	case percent >= 95:
-		return s.Palette.Danger
-	case percent >= 80:
-		return s.Palette.Warning
-	}
-	return s.Palette.Accent
-}
-
-// limitNearly is the percentage of a usage limit that marks the ring.
-const limitNearly = 90
 
 // contextUsage is the open thread's, zero while not reported.
 func (a *App) contextUsage(e *Env) func() state.TokenUsage {
@@ -249,12 +210,12 @@ func contextSays(u state.TokenUsage) string {
 
 type ringState struct {
 	percent int // -1 while unknown
-	nearly  bool
+	limit   int // the most used of the model's limits
 	says    string
 }
 
 // ringButton shows how full the context is and opens the ring popup.
-func (a *App) ringButton(e *Env) {
+func (a *App) ringButton(e *Env, narrow func() bool) {
 	usage, limits := a.contextUsage(e), a.modelLimits(e)
 	now := func() ringState {
 		u := usage()
@@ -263,17 +224,16 @@ func (a *App) ringButton(e *Env) {
 			st.percent = u.Percent()
 		}
 		for _, w := range limits() {
-			st.nearly = st.nearly || w.Used() >= limitNearly
+			st.limit = max(st.limit, w.Used())
 		}
-		if st.nearly {
+		if st.limit >= ringDotAt {
 			st.says += ", a usage limit is nearly reached"
 		}
 		return st
 	}
 	open := a.ring.open
-	b := ui.ButtonBase().Label(func() string { return now().says }).Tooltip(func() string { return now().says }).
-		Style(s.Width(scaled(28)), s.Height(scaled(28)), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
-			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+	b := plainIconButton(func() string { return now().says }).
+		Style(lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover), tightSize(narrow)).
 		Children(func() {
 			ui.DynamicOn(now, func(st ringState) {
 				ui.Box().Style(s.Width(scaled(16)), s.Height(scaled(16))).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -297,8 +257,8 @@ func drawRing(p *ui.Painter, r ui.Rect, st ringState) {
 	if st.percent > 0 {
 		p.StrokePath(arc(cx, cy, radius, min(float32(st.percent)/100, 1)), line, meterColor(st.percent))
 	}
-	if st.nearly {
-		p.FillPath(new(ui.Path).Circle(r.X+r.W-k, r.Y+k, 3*k), s.Palette.Warning)
+	if st.limit >= ringDotAt {
+		p.FillPath(new(ui.Path).Circle(r.X+r.W-k, r.Y+k, 3*k), meterColor(st.limit))
 	}
 }
 
@@ -326,24 +286,16 @@ func arc(cx, cy, r, part float32) *ui.Path {
 
 // usageMeter is a labelled bar that fills as it is used.
 func usageMeter(label, value func() string, percent func() int, tip func() string) {
-	ui.Column().Style(s.Gap(6)).Label(tip).Tooltip(tip).Children(func() {
+	ui.Column().Style(s.Gap(8)).Label(tip).Tooltip(tip).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(label).Style(fontSize(13), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+			ui.Text(label).Style(textControl, s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 			ui.Spacer()
-			ui.Text(value).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text(value).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		})
 		ui.Show(func() bool { return percent() >= 0 }, func() {
-			ui.Row().Style(s.Height(6), s.Radius(3), s.Overflow(s.Clip), s.Background(s.Palette.Text.Alpha(0.12))).Children(func() {
-				ui.Box().Style(s.Height(6), s.Radius(3), s.Background(func() s.Color { return meterColor(percent()) }),
-					s.Width(func() s.Length { return s.Percent(float32(percent())) }))
-			})
+			meter(percent)
 		})
 	})
-}
-
-// popupPanel is the look of the bar's popups, which keep inside the window.
-func popupPanel(panel ui.Element, width float32) {
-	panel.Style(s.Width(fitWindow(width)), caret)
 }
 
 // ringPopup says what is used: the context, the model's limits, the team plan.
@@ -354,9 +306,8 @@ func (a *App) ringPopup(e *Env, anchor ui.Element) {
 	hasUsage := func() bool { return usage().UpdatedAt != "" }
 	hasLimits := func() bool { return len(limits()) > 0 }
 	hasPlan := func() bool { return plan().revision != "" }
-	ui.PopoverBase(anchor, a.ring.open, func(panel ui.Element) {
-		popupPanel(panel, 320)
-		card().Style(s.Overflow(s.Clip)).Children(func() {
+	framedPopover(anchor, a.ring.open, 320, s.Attr{}, ui.Placement{Align: s.End, Offset: 6}, func() {
+		ui.Column().Children(func() {
 			ui.ScrollView().Style(s.MaxHeight(func() float32 { return window.Get().Height - 72 })).Children(func() {
 				ui.Column().Children(func() {
 					section := func(shown, above func() bool, body func()) {
@@ -387,20 +338,20 @@ func (a *App) ringPopup(e *Env, anchor ui.Element) {
 					section(hasLimits, hasUsage, func() { a.limitsSection(limits) })
 					section(hasPlan, func() bool { return hasUsage() || hasLimits() }, func() { a.teamPlanSection(e, plan) })
 					ui.Show(func() bool { return !hasUsage() && !hasLimits() && !hasPlan() }, func() {
-						ui.Text("No context or limits reported yet.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(16))
+						ui.Text("No context or limits reported yet.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(16))
 					})
 				})
 			})
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+	})
 }
 
 func (a *App) limitsSection(limits func() []state.UsageWindow) {
 	ui.Row().Style(s.Align(s.Center)).Children(func() {
 		detailHeading("Usage limits")
 		ui.Spacer()
-		ui.ButtonBase().Label("Open usage").Style(s.Padding(0, 4), s.Margin(0, -4), s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() { ui.Text("All usage").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
+		linkButton("Open usage").
+			Children(func() { ui.Text("All usage").Style(textSmall, s.TextColor(s.Palette.TextMuted)) }).
 			OnClick(a.do(func() { a.ring.open.Set(false); a.openUsage() }))
 	})
 	ui.For(func() []string {
@@ -433,27 +384,26 @@ func (a *App) limitsSection(limits func() []state.UsageWindow) {
 }
 
 // moreButton opens the thread's menu, drawn in the window like the other ones.
-func (a *App) moreButton(e *Env, threadID string) {
+func (a *App) moreButton(e *Env, threadID string, narrow func() bool) {
 	open := a.menus.more
-	toggleIconButton(iconMore, "Thread actions", open.Get).
-		PopoverMenuButton(func(m *ui.Menu) {
-			menuLook(m)
-			a.threadMenuWith(m, e, threadID, func(m *ui.Menu) { a.headerItems(m, e) })
-		}, menuAt(s.End, open))
+	more := toggleIconButton(iconMore, "Thread actions", open.Get).Style(tightSize(narrow))
+	menuButton(more, s.End, open, func(m *menu) {
+		a.threadMenuWith(m, e, threadID, func(m *menu) { a.headerItems(m, e) })
+	})
 }
 
 // headerItems are what the header's menu has over the sidebar row's.
-func (a *App) headerItems(m *ui.Menu, e *Env) {
+func (a *App) headerItems(m *menu, e *Env) {
 	cwd := a.threadCwd(e, a.threadID)
 	if cwd != "" {
-		m.Item("Copy folder path").OnClick(func() { copyText(cwd) })
+		m.item(iconFolder, "Copy folder path").onClick(func() { a.copyText(cwd) })
 	}
-	m.Item("Thread details").OnClick(a.do(func() {
+	m.item(iconInfo, "Thread details").onClick(a.do(func() {
 		a.details.err = ""
 		a.details.open.Set(true)
 	}))
 	if cwd != "" && a.canCreatePR(e) {
-		m.Item("Create PR").OnClick(a.do(func() { a.runGitAction(e, cwd, "create_pr") }))
+		m.item(iconGitPullRequest, "Create PR").onClick(a.do(func() { a.runGitAction(e, cwd, "create_pr") }))
 	}
 }
 

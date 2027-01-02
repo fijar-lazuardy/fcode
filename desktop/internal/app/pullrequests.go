@@ -528,17 +528,17 @@ func (a *App) runPRAction(e *Env, projectID, action, mergeMethod string) {
 }
 
 // prBadge is the header's pull-requests button, which opens the panel's tab.
-func (a *App) prBadge(e *Env, projectID string) {
+func (a *App) prBadge(e *Env, projectID string, narrow func() bool) {
 	if projectID == "" {
 		return
 	}
-	a.panelTabButton(e, iconGitPullRequest, "Pull requests", panelPRs)
+	a.panelTabButton(e, iconGitPullRequest, "Pull requests", panelPRs, narrow)
 }
 
 // prTab is the panel's pull requests: the list, or the one opened from it.
 func (a *App) prTab(e *Env, projectID string) {
 	if projectID == "" {
-		emptyState("No project", "Pull requests are listed by project.")
+		emptyPage(iconGitPullRequest, "No project", "Pull requests are listed by project.", nil)
 		return
 	}
 	pp := a.getPRPanel(e, projectID)
@@ -563,7 +563,7 @@ var prStateNames = []string{"Open", "All", "Closed", "Merged"}
 
 func (a *App) prListView(e *Env, pp *prPanel, projectID string) {
 	filterRow(func() {
-		filterDropdown("State", func() []string { return prStateNames }, pp.stateIdx.Get, func(i int) {
+		dropdown("State", func() []string { return prStateNames }, pp.stateIdx.Get, func(i int) {
 			a.do(func() {
 				if pp.stateIdx.Peek() != i {
 					pp.stateIdx.Set(i)
@@ -576,7 +576,7 @@ func (a *App) prListView(e *Env, pp *prPanel, projectID string) {
 
 	failure := live(a, func() string { return pp.err })
 	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger), style.Padding(8, 16))
+		ui.Text(failure).Style(textSmall, style.TextColor(style.Palette.Danger), style.Padding(8, 16))
 	}, func() {
 		type note struct{ title, help string }
 		ui.DynamicOn(live(a, func() note {
@@ -584,13 +584,13 @@ func (a *App) prListView(e *Env, pp *prPanel, projectID string) {
 			return note{title, help}
 		}), func(n note) {
 			if n.title != "" {
-				emptyState(n.title, n.help)
+				emptyPage(iconGitPullRequest, n.title, n.help, nil)
 				return
 			}
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.PaddingX(8), style.PaddingBottom(8)).Children(func() {
 				ui.List(live(a, func() []prListEntry { return pp.entries }), func(entry prListEntry) string { return entry.key() },
 					func(entry prListEntry, _ ui.ListRow) { a.prEntryRow(e, projectID, entry) }).
-					Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Gap(2)).TrackScroll(pp.scroll)
+					Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Gap(listGap)).TrackScroll(pp.scroll)
 			})
 		})
 	})
@@ -622,12 +622,11 @@ func (a *App) prAuthorFilter(e *Env, pp *prPanel, projectID string) {
 		}
 		return pp.authorLabel
 	})
-	anchor := ui.ButtonBase().Label(label).Tooltip("Author").Expanded(pp.authorPickerOpen.Get).
-		Style(style.Height(scaled(28)), style.PaddingX(8), style.Gap(6), style.Radius(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0),
-			lit(pp.authorPickerOpen.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+	anchor := chipButton(label, pp.authorPickerOpen.Get).Tooltip("Author").Expanded(pp.authorPickerOpen.Get).
+		Style(style.Shrink(1)).
 		Children(func() {
-			ui.Text(label).Style(fontSize(13), style.LineHeight(18.0/13), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
-			ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+			ui.Text(label).Style(textControl, style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		}).
 		OnClick(a.do(func() {
 			pp.authorPickerOpen.Set(!pp.authorPickerOpen.Peek())
@@ -641,11 +640,10 @@ func (a *App) prAuthorFilter(e *Env, pp *prPanel, projectID string) {
 
 func (a *App) prAuthorPicker(e *Env, pp *prPanel, projectID string, anchor ui.Element) {
 	row := func(key, login, lbl string) {
-		menuRow(key, lbl).Children(func() {
-			ui.Text(lbl).Style(fontSize(13), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-			ui.Show(live(a, func() bool { return pp.authorLogin == login }), func() {
-				ui.Icon(iconCheck).Style(fontSize(16))
-			})
+		on := live(a, func() bool { return pp.authorLogin == login })
+		listRow(lbl, on).Key(key).Children(func() {
+			ui.Text(lbl).Style(textControl, style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			checkMark(on)
 		}).OnClick(a.do(func() {
 			pp.authorPickerOpen.Set(false)
 			if pp.authorLogin == login {
@@ -666,23 +664,20 @@ func (a *App) prAuthorPicker(e *Env, pp *prPanel, projectID string, anchor ui.El
 		}
 		return out
 	})
-	ui.PopoverBase(anchor, pp.authorPickerOpen, func(panel ui.Element) {
-		panel.Style(style.Width(fitWindow(220)), caret)
-		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
-			ui.SearchField(pp.authorQuery).Placeholder("Find an author").Label("Find an author").AutoFocus().Style(fontSize(13))
-			row("pr-author-any", "", "Anyone")
-			row("pr-author-me", "@me", "Mine")
-			ui.Show(live(a, func() bool { return pp.authorsLoading }), func() {
-				ui.Text("Loading…").Style(fontSize(12), style.Padding(8), style.TextColor(style.Palette.TextMuted))
-			})
-			ui.Show(live(a, func() bool { return len(shown()) > 0 }), func() {
-				ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-					ui.For(shown, func(ac prActor) string { return ac.Login },
-						func(ac prActor) { row("pr-author-"+ac.Login, ac.Login, ac.label()) })
-				})
+	popover(anchor, pp.authorPickerOpen, 220, ui.Placement{Offset: 6}, func() {
+		searchField(pp.authorQuery).Placeholder("Find an author").Label("Find an author").AutoFocus()
+		row("pr-author-any", "", "Anyone")
+		row("pr-author-me", "@me", "Mine")
+		ui.Show(live(a, func() bool { return pp.authorsLoading }), func() {
+			ui.Text("Loading…").Style(textSmall, style.Padding(8), style.TextColor(style.Palette.TextMuted))
+		})
+		ui.Show(live(a, func() bool { return len(shown()) > 0 }), func() {
+			ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+				ui.For(shown, func(ac prActor) string { return ac.Login },
+					func(ac prActor) { row("pr-author-"+ac.Login, ac.Login, ac.label()) })
 			})
 		})
-	}, ui.Placement{Offset: 6})
+	})
 }
 
 // prEntryRow is a pull request on two lines: the title, then its number,
@@ -745,13 +740,13 @@ func (a *App) prEntryRow(e *Env, projectID string, entry prListEntry) {
 
 // panelRow is a two-line row of the panel's lists.
 func panelRow(label, tip string, icon func(), title string, detail []ui.Span) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(tip).
-		Style(style.Width(style.Fill), style.Padding(8), style.Radius(8), style.Gap(8), style.Align(style.Start), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+	return listRow(label).Tooltip(tip).
+		Style(style.Width(style.Fill), style.Padding(4, 8), tall(48), style.Align(style.Start)).
 		Children(func() {
-			ui.Row().Style(style.Height(scaled(18)), style.Align(style.Center), style.NoShrink(true)).Children(icon)
-			ui.Column().Style(style.Gap(2), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
-				ui.Text(title).Style(fontSize(13), style.LineHeight(18.0/13), style.SingleLine(true))
-				ui.Spans(detail).Style(fontSize(12), style.LineHeight(16.0/12), style.SingleLine(true))
+			ui.Row().Style(style.Height(scaled(16)), style.Align(style.Center), style.NoShrink(true)).Children(icon)
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Text(title).Style(textControl, style.SingleLine(true))
+				ui.Spans(detail).Style(textSmall, style.SingleLine(true))
 			})
 		})
 }
@@ -768,7 +763,7 @@ func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEn
 	filterRow(func() {
 		backButton("Back to list").OnClick(a.do(pp.back))
 		ui.Show(live(a, func() bool { return pp.detail != nil && pp.detail.Capabilities.Diff }), func() {
-			filterDropdown("Show", func() []string { return prViews }, pp.tab.Get, func(i int) {
+			dropdown("Show", func() []string { return prViews }, pp.tab.Get, func(i int) {
 				a.do(func() {
 					pp.tab.Set(i)
 					a.showPRTab(e, projectID)
@@ -783,19 +778,19 @@ func (a *App) prDetailView(e *Env, pp *prPanel, projectID string, entry prListEn
 
 	unsent := live(a, func() string { return pp.writeErr })
 	ui.Show(func() bool { return unsent() != "" }, func() {
-		ui.Text(unsent).Style(fontSize(12), style.TextColor(style.Palette.Danger), style.Padding(4, 16))
+		ui.Text(unsent).Style(textSmall, style.TextColor(style.Palette.Danger), style.Padding(4, 16))
 	})
 
 	failure := live(a, func() string { return pp.detailErr })
 	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger), style.Padding(8, 16))
+		ui.Text(failure).Style(textSmall, style.TextColor(style.Palette.Danger), style.Padding(8, 16))
 	}, func() {
 		ui.Show(live(a, func() bool { return pp.detail != nil }), func() {
 			a.prDetailTabs(e, pp, projectID)
 		}, func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Start), style.Padding(12, 16)).Children(func() {
 				prStateIcon(entry.State, entry.IsDraft)
-				ui.Textf("#%d  %s", entry.Number, entry.Title).Style(fontSize(13), style.FontWeight(600), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				ui.Textf("#%d  %s", entry.Number, entry.Title).Style(textControl, style.FontWeight(600), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 			})
 		})
 	})
@@ -816,7 +811,7 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDe
 	status := func() prStatus { return prStatus{d().State, d().IsDraft} }
 	// optional shows text while there is any.
 	optional := func(text func() string, attrs ...style.Attr) {
-		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(append(attrs, fontSize(12))...) })
+		ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(append(attrs, textSmall)...) })
 	}
 	count := func(sign string, n func() int) func() string {
 		return func() string {
@@ -829,14 +824,14 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDe
 
 	ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Gap(12), style.Padding(8, 16, 16, 16)).Children(func() {
-			ui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
 				ui.DynamicOn(status, func(st prStatus) { prStateIcon(st.state, st.draft).Style(style.AlignSelf(style.Start)) })
 				ui.Text(func() string { return fmt.Sprintf("#%d  %s", d().Number, d().Title) }).
-					Style(fontSize(14), style.FontWeight(600), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					Style(textBody, style.FontWeight(600), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 			})
 
 			// Metadata line
-			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				ui.DynamicOn(status, func(st prStatus) { prStateBadge(st.state, st.draft) })
 				optional(func() string {
 					if author := d().Author.label(); author != "" {
@@ -845,15 +840,15 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDe
 					return ""
 				}, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 				ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-					ui.Icon(iconGitBranch).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					ui.Icon(iconGitBranch).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 					ui.Text(func() string { return d().HeadBranch + " → " + d().BaseBranch }).
-						Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(260), style.Shrink(1), style.MinWidth(0))
+						Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(260), style.Shrink(1), style.MinWidth(0))
 				})
 			})
 
-			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				ui.Text(func() string { n := d().ChangedFiles; return fmt.Sprintf("%d file%s changed", n, plural(n)) }).
-					Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+					Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				optional(count("+", func() int { return d().Additions }), style.TextColor(style.Palette.Success))
 				optional(count("-", func() int { return d().Deletions }), style.TextColor(style.Palette.Danger))
 				optional(func() string { return mergeabilityLabel(d().Mergeability) },
@@ -905,7 +900,7 @@ func (a *App) prActionControls(e *Env, pp *prPanel, projectID string, d func() *
 					a.prMergeControl(e, pp, projectID, d)
 					return
 				}
-				ui.Button(actionLabel(act)).Disabled(live(a, func() bool { return pp.writing })).
+				normalButton(actionLabel(act)).Disabled(live(a, func() bool { return pp.writing })).
 					OnClick(a.do(func() { a.runPRAction(e, projectID, act, "") }))
 			})
 		})
@@ -919,23 +914,20 @@ func (a *App) prMergeControl(e *Env, pp *prPanel, projectID string, d func() *pr
 	ui.DynamicOn(func() string { return strings.Join(d().mergeMethods(), " ") }, func(joined string) {
 		methods := strings.Fields(joined)
 		if len(methods) == 1 {
-			ui.PrimaryButton("Merge").Disabled(writing).
+			mainButton("Merge").Disabled(writing).
 				OnClick(a.do(func() { a.runPRAction(e, projectID, "merge", methods[0]) }))
 			return
 		}
-		anchor := ui.PrimaryButton("Merge…").Disabled(writing).
+		anchor := mainButton("Merge…").Disabled(writing).
 			OnClick(func() { pp.mergeMenuOpen.Set(!pp.mergeMenuOpen.Peek()) })
-		ui.PopoverBase(anchor, pp.mergeMenuOpen, func(panel ui.Element) {
-			panel.Style(style.Width(fitWindow(240)))
-			card().Style(style.Gap(2), style.Padding(6)).Children(func() {
-				for _, method := range methods {
-					textMenuRow("mm-"+method, mergeMethodLabel(method)).OnClick(a.do(func() {
-						pp.mergeMenuOpen.Set(false)
-						a.runPRAction(e, projectID, "merge", method)
-					}))
-				}
-			})
-		}, ui.Placement{Offset: 4})
+		popover(anchor, pp.mergeMenuOpen, 240, ui.Placement{Offset: 4}, func() {
+			for _, method := range methods {
+				textRow(mergeMethodLabel(method)).Key("mm-" + method).OnClick(a.do(func() {
+					pp.mergeMenuOpen.Set(false)
+					a.runPRAction(e, projectID, "merge", method)
+				}))
+			}
+		})
 	})
 }
 
@@ -946,12 +938,12 @@ func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *
 	writing := live(a, func() bool { return pp.writing })
 	open := live(a, func() bool { return pp.reviewOpen })
 	ui.Show(func() bool { return len(verdicts()) > 0 }, func() {
-		ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				sectionLabel("Review")
 				ui.Spacer()
 				ui.Show(open, func() {}, func() {
-					ui.Button("Add a review").Disabled(writing).OnClick(a.do(func() {
+					normalButton("Add a review").Disabled(writing).OnClick(a.do(func() {
 						pp.reviewOpen = true
 						if pp.reviewVerdictIdx >= len(verdicts()) {
 							pp.reviewVerdictIdx = 0
@@ -961,15 +953,15 @@ func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *
 			})
 			ui.Show(open, func() {
 				a.prLineDrafts(pp, d)
-				ui.TextAreaBase(pp.reviewBody).
+				areaField(pp.reviewBody).
 					Placeholder("Leave a review comment (optional)…").Lines(2, 8).Disabled(writing)
 				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					ui.Spacer()
-					ui.Button("Cancel").Disabled(writing).OnClick(a.do(func() { pp.reviewOpen = false }))
-					ui.For(verdicts, func(v string) string { return v }, func(verdict string) {
-						button := ui.Button[string]
+					quietButton("Cancel").Disabled(writing).OnClick(a.do(func() { pp.reviewOpen = false }))
+					ui.For(func() []string { return approveLast(verdicts()) }, func(v string) string { return v }, func(verdict string) {
+						button := normalButton[string]
 						if verdict == "approve" {
-							button = ui.PrimaryButton[string]
+							button = mainButton[string]
 						}
 						button(verdictLabel(verdict)).Disabled(func() bool {
 							return writing() || !d().reviewSays(verdict, pp.reviewBody.Get(), pp.draft.count())
@@ -985,13 +977,13 @@ func (a *App) prReviewComposer(e *Env, pp *prPanel, projectID string, d func() *
 func (a *App) prCommentBox(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	writing := live(a, func() bool { return pp.writing })
 	ui.Show(func() bool { return d().canComment() }, func() {
-		ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			sectionLabel("Add a comment")
-			ui.TextAreaBase(pp.commentDraft).
+			areaField(pp.commentDraft).
 				Placeholder("Write a comment…").Lines(2, 8).Disabled(writing)
 			ui.Row().Children(func() {
 				ui.Spacer()
-				ui.PrimaryButton("Comment").
+				normalButton("Comment").
 					Disabled(func() bool { return writing() || strings.TrimSpace(pp.commentDraft.Get()) == "" }).
 					OnClick(a.do(func() { a.addPRComment(e, projectID, strings.TrimSpace(pp.commentDraft.Peek())) }))
 			})
@@ -1019,7 +1011,7 @@ func (a *App) prConversation(pp *prPanel) {
 		return lines
 	})
 	ui.Show(func() bool { return len(comments()) > 0 }, func() {
-		ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.DynamicOn(func() int { return len(comments()) }, func(n int) { sectionLabel(fmt.Sprintf("Conversation (%d)", n)) })
 			ui.For(comments, func(cm commentLine) string { return cm.id }, a.prCommentRow)
 		})
@@ -1030,16 +1022,16 @@ func (a *App) prConversation(pp *prPanel) {
 }
 
 func (a *App) prCommentRow(cm commentLine) {
-	ui.Column().Style(style.Gap(3), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			if cm.author != "" {
-				ui.Text(cm.author).Style(fontSize(12), style.FontWeight(600), style.TextColor(style.Palette.Text))
+				ui.Text(cm.author).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.Text))
 			}
 			if cm.kind != "" {
-				ui.Text(cm.kind).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+				ui.Text(cm.kind).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 			}
 			if cm.path != "" {
-				ui.Text(cm.path).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(240))
+				ui.Text(cm.path).Style(style.Font(monoFont), textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(240))
 			}
 		})
 		if strings.TrimSpace(cm.body) != "" {
@@ -1198,15 +1190,15 @@ func (a *App) prCheckRow(e *Env, pp *prPanel, projectID string, ck checkLine) {
 	failed := ck.status == "failure"
 	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.PaddingY(4)).Children(func() {
 		icon, color := checkStatusIcon(ck.status)
-		ui.Icon(icon).Style(fontSize(16), style.TextColor(color))
+		ui.Icon(icon).Style(iconSize(16), style.TextColor(color))
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
-			ui.Text(ck.name).Style(fontSize(13), style.SingleLine(true))
+			ui.Text(ck.name).Style(textControl, style.SingleLine(true))
 			if failed && !blank(ck.description) {
-				ui.Text(ck.description).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text(ck.description).Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			}
 		})
 		if ck.required {
-			ui.Text("required").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text("required").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 		}
 		if failed {
 			a.prFixMenu(e, pp, projectID, "Fix…", "Fix "+ck.name, func() []string { return []string{ck.prompt()} })
@@ -1230,7 +1222,7 @@ func prStateIcon(state string, isDraft bool) ui.Element {
 	if isDraft {
 		color = style.Palette.TextMuted
 	}
-	return ui.Icon(iconGitPullRequest).Style(fontSize(16), style.TextColor(color), style.NoShrink(true))
+	return ui.Icon(iconGitPullRequest).Style(iconSize(16), style.TextColor(color), style.NoShrink(true))
 }
 
 func prStateBadge(state string, isDraft bool) {
@@ -1245,8 +1237,8 @@ func prStateBadge(state string, isDraft bool) {
 		label = "Draft"
 		color = style.Palette.TextMuted
 	}
-	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
-		ui.Text(label).Style(fontSize(12), style.FontWeight(600), style.TextColor(color))
+	ui.Row().Style(style.Padding(4, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
+		ui.Text(label).Style(textSmall, style.FontWeight(600), style.TextColor(color))
 	})
 }
 
@@ -1257,8 +1249,8 @@ func prLabelChip(l prLabel) {
 			color = parsed
 		}
 	}
-	ui.Row().Style(style.Padding(1, 7), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
-		ui.Text(l.Name).Style(fontSize(12), style.TextColor(color), style.NoWrap(true))
+	ui.Row().Style(style.Padding(4, 8), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
+		ui.Text(l.Name).Style(textSmall, style.TextColor(color), style.NoWrap(true))
 	})
 }
 
@@ -1323,4 +1315,19 @@ func parseHexColor(s string) (style.Color, bool) {
 		return style.Color{}, false
 	}
 	return style.RGBA(uint8(r), uint8(g), uint8(b), 1), true
+}
+
+// approveLast is the verdicts with approving, the main button, at the end.
+func approveLast(verdicts []string) []string {
+	out := slices.Clone(verdicts)
+	slices.SortStableFunc(out, func(a, b string) int {
+		rank := func(v string) int {
+			if v == "approve" {
+				return 1
+			}
+			return 0
+		}
+		return rank(a) - rank(b)
+	})
+	return out
 }

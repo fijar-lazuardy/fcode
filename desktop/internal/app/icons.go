@@ -53,6 +53,7 @@ var (
 	iconFolderAdd      = mustIcon("folder-plus")
 	iconSettings       = mustIcon("settings")
 	iconMessage        = mustIcon("message-square")
+	iconPanelLeft      = mustIcon("panel-left")
 	iconPanelRight     = mustIcon("panel-right")
 	iconChevron        = mustIcon("chevron-down")
 	iconChevronUp      = mustIcon("chevron-up")
@@ -90,6 +91,7 @@ var (
 	iconServer         = mustIcon("server")
 	iconBell           = mustIcon("bell")
 	iconCircleAlert    = mustIcon("circle-alert")
+	iconCircleCheck    = mustIcon("circle-check")
 	iconTriangleAlert  = mustIcon("triangle-alert")
 	iconStar           = mustIcon("star")
 	iconStarFilled     = mustIcon("star-filled")
@@ -146,11 +148,11 @@ var (
 func providerIcon(driver, name string, size float32) ui.Element {
 	switch driver {
 	case "claudeAgent":
-		return ui.Icon(iconClaude).Style(fontSize(size), s.TextColor(claudeOrange))
+		return ui.Icon(iconClaude).Style(iconSize(size), s.TextColor(claudeOrange))
 	case "codex":
-		return ui.Icon(iconOpenAI).Style(fontSize(size))
+		return ui.Icon(iconOpenAI).Style(iconSize(size))
 	case "grok":
-		return ui.Icon(iconGrok).Style(fontSize(size))
+		return ui.Icon(iconGrok).Style(iconSize(size))
 	case "antigravity":
 		return ui.Image(antigravityLogo).Style(s.Width(scaled(size)), s.Height(scaled(size)))
 	}
@@ -166,5 +168,5 @@ func providerIcon(driver, name string, size float32) ui.Element {
 	if initials == "" {
 		initials = "?"
 	}
-	return ui.Text(initials).Style(fontSize(size*0.6), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+	return ui.Text(initials).Style(s.FontSize(scaled(size*0.6)), semibold, s.TextColor(s.Palette.TextMuted))
 }

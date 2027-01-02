@@ -83,18 +83,18 @@ func TestCollapsedProjectSaysWhatItHides(t *testing.T) {
 	h := newHarness(t, true, nil)
 	projects, threads := manyProjects(h)
 	h.click("App")
-	if !h.tt.HasText("running") {
+	if !h.tt.HasText("Running") {
 		t.Fatalf("a hidden run is not told: %q", h.tt.Texts())
 	}
 	threads[3].PendingRuntimeRequest = &state.PendingRequest{ID: "q", Kind: "user_input"}
 	h.shell(projects, threads, 2)
-	if !h.tt.HasText("needs you") || h.tt.HasText("running") {
+	if !h.tt.HasText("Needs you") || h.tt.HasText("Running") {
 		t.Fatalf("a hidden question is not told: %q", h.tt.Texts())
 	}
 	h.snapshot("projects-collapsed")
 	threads[0].ActiveRunID, threads[3].PendingRuntimeRequest = nil, nil
 	h.shell(projects, threads, 3)
-	if h.tt.HasText("needs you") || h.tt.HasText("running") {
+	if h.tt.HasText("Needs you") || h.tt.HasText("Running") {
 		t.Fatalf("the hint stays: %q", h.tt.Texts())
 	}
 }
@@ -154,18 +154,18 @@ func TestProjectsSortByNameActivityOrHand(t *testing.T) {
 	h := newHarness(t, true, nil)
 	projects, threads := manyProjects(h)
 	h.wantProjects("App", "Beta", "Core")
-	h.menu("App", "Sort Projects By", "Latest Activity")
+	h.menu("App", "Sort projects by", "Latest activity")
 	h.wantProjects("Beta", "App", "Core") // an agent at work in App does not count
-	h.menu("Core", "Move Up")             // goes on from the order shown
+	h.menu("Core", "Move up")             // goes on from the order shown
 	h.wantProjects("Beta", "Core", "App")
-	h.menu("Beta", "Move Down")
+	h.menu("Beta", "Move down")
 	h.wantProjects("Core", "Beta", "App")
-	if !h.menuRefuses("App", "Move Down") || !h.menuRefuses("Core", "Move Up") {
+	if !h.menuRefuses("App", "Move down") || !h.menuRefuses("Core", "Move up") {
 		t.Error("the ends can move on")
 	}
-	h.menu("App", "Sort Projects By", "Name")
+	h.menu("App", "Sort projects by", "Name")
 	h.wantProjects("App", "Beta", "Core")
-	h.menu("App", "Sort Projects By", "Manual Order")
+	h.menu("App", "Sort projects by", "Manual order")
 	h.wantProjects("Core", "Beta", "App")
 
 	h.a.Stop()
@@ -185,7 +185,7 @@ func TestMovingAProjectKeepsThePlacesOfAServerThatIsAway(t *testing.T) {
 	away.shell.Projects = nil
 	h.settle()
 	h.shell([]state.Project{project, {ID: "p2", Title: "Beta"}}, nil, 2)
-	h.menu("Beta · box", "Move Up")
+	h.menu("Beta · box", "Move up")
 	away.shell.Projects = kept
 	h.settle()
 	h.wantProjects("Site", "Beta", "App")
@@ -355,13 +355,14 @@ func TestNewThreadGoesToTheFirstProjectShown(t *testing.T) {
 // The dot of a collapsed project leads on to the group that hides the thread.
 func TestCollapsedGroupSaysItHidesNews(t *testing.T) {
 	h := newHarness(t, true, nil)
-	th := state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Done", UpdatedAt: hoursAgo(1), SettledAt: ptr(hoursAgo(1)), LatestRunCompletedAt: ptr(hoursAgo(1)), LastVisitedAt: ptr(hoursAgo(2))}
+	th := state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Finished work", UpdatedAt: hoursAgo(1), SettledAt: ptr(hoursAgo(1)), LatestRunCompletedAt: ptr(hoursAgo(1)), LastVisitedAt: ptr(hoursAgo(2))}
 	h.shell([]state.Project{project}, []state.ThreadSummary{th}, 1)
-	if !h.tt.HasText("Unread") {
+	if !h.tt.HasText("Done") {
 		t.Fatalf("no dot while hidden: %q", h.tt.Texts())
 	}
 	h.click("Settled")
-	if n := strings.Count(strings.Join(h.tt.Texts(), "\n"), "Unread"); n != 1 { // on the thread itself now
-		t.Fatalf("%d dots while shown", n)
+	// The thread shows, and a settled one says no status.
+	if !h.tt.HasText("Finished work") || h.tt.HasText("Done") {
+		t.Fatalf("shown: %q", h.tt.Texts())
 	}
 }

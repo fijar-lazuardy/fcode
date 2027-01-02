@@ -34,9 +34,15 @@ func repoThread(t *testing.T) *harness {
 	return h
 }
 
-// The window may be as narrow as 480, with the sidebar beside the page.
+// The window may be as narrow as 480, with the sidebar folded away.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	sidebar := func(label string) func(*harness) {
+		return func(h *harness) {
+			h.openSidebar()
+			h.click(label)
+		}
+	}
 	preview := func(name string, data []byte) func(*harness) {
 		return func(h *harness) {
 			serveFiles(h, map[string][]byte{name: data})
@@ -88,8 +94,17 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
 			h.settle()
 		}},
-		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
-		{"palette", press("Search")},
+		{"new-thread", func(h *harness) {
+			h.openSidebar()
+			h.click("New thread")
+			// Narrow, the two choices are a dropdown.
+			if _, ok := h.tt.Find("Run in: Project folder"); ok {
+				h.choose("Run in: Project folder", "New worktree")
+			} else {
+				h.click("New worktree")
+			}
+		}},
+		{"palette", sidebar("Search")},
 		{"find", func(h *harness) {
 			h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "opus"}, items: []any{
 				map[string]any{"id": "u1", "type": "user_message", "text": "Why does the settlement fail?"},
@@ -100,8 +115,8 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 		{"find-nothing", func(h *harness) { h.find("nowhere") }},
-		{"usage", press("Usage")},
-		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
+		{"usage", sidebar("Usage")},
+		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove…") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
 		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
 		{"settings-new-threads", func(h *harness) {

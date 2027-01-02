@@ -58,7 +58,8 @@ const panelNarrowW = 320
 
 // panelTabRow is the tabs, and the one refresh of whichever is open.
 func (a *App) panelTabRow(e *Env, gp *gitPanel, w workplace) {
-	row := ui.Row().Style(s.Height(scaled(40)), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	const rowH, line = 40, 1 // the tabs stand on the line under the row
+	row := ui.Row().Style(high(rowH), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, line, 0), s.BorderColor(s.Palette.Border))
 	size := row.Size()
 	narrow := func() bool { width := size.Get().Width; return width > 0 && width < panelNarrowW }
 	row.Children(func() {
@@ -68,13 +69,13 @@ func (a *App) panelTabRow(e *Env, gp *gitPanel, w workplace) {
 		tabs.List.Label("Panel views").Children(func() {
 			for i, name := range panelTabNames {
 				on := func() bool { return gp.viewIdx.Get() == i }
-				tabs.Tab().Label(name).Style(s.Height(scaled(39)), s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr {
+				tabs.Tab().Label(name).Style(high(rowH-line), s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr {
 					if narrow() {
-						return s.PaddingX(6)
+						return s.PaddingX(4)
 					}
 					return s.PaddingX(8)
 				})).Children(func() {
-					ui.Text(name).Style(s.NoWrap(true), fontSize(13), s.LineHeight(18.0/13), s.Dynamic(func() s.Attr {
+					ui.Text(name).Style(s.NoWrap(true), textControl, s.Dynamic(func() s.Attr {
 						if on() {
 							return s.Of(s.FontWeight(600), s.TextColor(s.Palette.Text))
 						}
@@ -170,12 +171,10 @@ func (a *App) panelRefresh(e *Env, gp *gitPanel, w workplace) {
 	loading := live(a, func() bool { return a.panelLoading(e, gp, w.projectID) })
 	// Output streams, so there is nothing to ask for.
 	off := live(a, func() bool { return gp.view == panelOutput })
-	ui.ButtonBase().Label("Refresh").Tooltip("Refresh").Disabled(off).
-		Style(s.Width(scaled(28)), s.Height(scaled(28)), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
-			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.4))).
+	plainIconButton("Refresh").Disabled(off).
 		Children(func() {
 			ui.DynamicOn(loading, func(on bool) {
-				icon := ui.Icon(iconRefresh).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
+				icon := ui.Icon(iconRefresh).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 				if on {
 					turn := ui.Loop(time.Second, ui.Linear)
 					icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: turn.Get() * 360} }))
@@ -264,24 +263,9 @@ func (a *App) togglePanelTab(e *Env, view panelView) {
 	a.loadPanelView(e, cwd)
 }
 
-// emptyState is what a tab shows without content: a line, and one of help.
-func emptyState(title, help string) {
-	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Padding(24)).Children(func() {
-		ui.Text(title).Style(fontSize(13), s.LineHeight(18.0/13), s.TextAlign(s.Center))
-		if help != "" {
-			ui.Text(help).Style(fontSize(12), s.LineHeight(16.0/12), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
-		}
-	})
-}
-
-// panelButton is a text button in a filter row.
-func panelButton(label string) ui.Element {
-	return ui.Button(label).Style(s.Height(scaled(28)), s.Padding(0, 8), s.Radius(8), fontSize(13), s.NoShrink(true))
-}
-
 // filterRow holds a tab's filters, below the tabs.
 func filterRow(children func()) {
-	ui.Row().Style(s.MinHeight(scaled(40)), s.PaddingX(8), s.PaddingY(6), s.Gap(4), s.Align(s.Center), s.Wrap(true), s.NoShrink(true)).Children(children)
+	ui.Row().Style(s.MinHeight(scaled(40)), s.PaddingX(8), s.PaddingY(4), s.Gap(4), s.Align(s.Center), s.Wrap(true), s.NoShrink(true)).Children(children)
 }
 
 // changesSources are the values of gitPanel.source by the selector's index.
@@ -292,7 +276,7 @@ var changesSourceNames = []string{"Working tree", "This thread", "Branch"}
 // changesView picks a source and shows its files, or the diff of one.
 func (a *App) changesView(e *Env, gp *gitPanel, cwd string) {
 	filterRow(func() {
-		filterDropdown("Changes of", func() []string { return changesSourceNames },
+		dropdown("Changes of", func() []string { return changesSourceNames },
 			live(a, func() int { return slices.Index(changesSources, gp.source) }),
 			func(i int) { a.do(func() { a.chooseSource(e, gp, cwd, i) })() })
 		ui.Spacer()
@@ -333,14 +317,14 @@ func (a *App) changesCounts(gp *gitPanel) {
 		return c
 	})
 	ui.Show(func() bool { return now().files > 0 }, func() {
-		ui.Row().Style(s.Gap(6), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Text(func() string { n := now().files; return fmt.Sprintf("%d file%s", n, plural(n)) }).
-				Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.Show(func() bool { return now().added > 0 }, func() {
-				ui.Text(func() string { return fmt.Sprintf("+%d", now().added) }).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Success))
+				ui.Text(func() string { return fmt.Sprintf("+%d", now().added) }).Style(textSmall, s.Font(monoFont), s.TextColor(s.Palette.Success))
 			})
 			ui.Show(func() bool { return now().removed > 0 }, func() {
-				ui.Text(func() string { return fmt.Sprintf("-%d", now().removed) }).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Danger))
+				ui.Text(func() string { return fmt.Sprintf("-%d", now().removed) }).Style(textSmall, s.Font(monoFont), s.TextColor(s.Palette.Danger))
 			})
 		})
 	})
@@ -367,7 +351,7 @@ func (a *App) changesBody(e *Env, gp *gitPanel, cwd string) {
 					return
 				}
 				title, help, _ := strings.Cut(msg, "\n")
-				emptyState(title, help)
+				emptyPage(iconFileDiff, title, help, nil)
 			})
 			return
 		}
@@ -379,15 +363,15 @@ func (a *App) changesBody(e *Env, gp *gitPanel, cwd string) {
 			return gp.err
 		})
 		ui.Show(func() bool { return stale() != "" }, func() {
-			ui.Text(stale).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(8, 16), s.NoShrink(true))
+			ui.Text(stale).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger), s.Padding(8, 16), s.NoShrink(true))
 		})
 		cutNotice(live(a, gp.cut), truncatedText)
 		ui.Row().Style(s.PaddingX(16), s.PaddingBottom(4), s.NoShrink(true)).Children(func() {
-			ui.SearchField(gp.fileFilter).Placeholder("Filter files").Label("Filter changed files").Style(s.Grow(1), s.Height(scaled(32)), s.Radius(8), fontSize(13))
+			searchField(gp.fileFilter).Placeholder("Filter files").Label("Filter changed files").Style(s.Grow(1))
 		})
 		shown := live(a, func() []changedFile { return gp.shownFiles(a.changesFiles(gp), gp.fileFilter.Get()) })
 		ui.Show(func() bool { return len(shown()) == 0 }, func() {
-			ui.Text("No files match.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 16))
+			ui.Text("No files match.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8, 16))
 		})
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(4, 8)).Children(func() {
 			ui.List(shown, func(f changedFile) string { return f.Path }, func(f changedFile, _ ui.ListRow) {
@@ -529,7 +513,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			back := a.do(func() { a.selectDiff(gp, "") })
 			ui.Row().Style(s.Gap(8), s.PaddingX(8), s.PaddingY(4), s.Align(s.Center)).OnClick(back).Children(func() {
 				backButton("Back to files").OnClick(back)
-				ui.Text(live(a, func() string { return gp.selectedFile })).Style(fontSize(12), s.Grow(1), s.SingleLine(true))
+				ui.Text(live(a, func() string { return gp.selectedFile })).Style(textSmall, s.Grow(1), s.SingleLine(true))
 			})
 			ui.Text(live(a, func() string {
 				if gp.source == "branch" && gp.branchDiffErr != "" {
@@ -539,16 +523,16 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 					return "This file is left out: the diff is too large to show in full."
 				}
 				return "File not found in this diff"
-			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
+			})).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
 			return
 		}
 		back := a.do(func() { a.selectDiff(gp, "") })
 		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
 			backButton("Back to files").OnClick(back)
-			ui.Text(changeLabel(fd.ChangeType())).Style(fontSize(12), s.FontWeight(600), s.TextColor(func() s.Color {
+			ui.Text(changeLabel(fd.ChangeType())).Style(textSmall, s.FontWeight(600), s.TextColor(func() s.Color {
 				return changeColor(ui.Current().Theme(), fd.ChangeType())
 			}))
-			ui.Text(fd.Path()).Selectable().Style(fontSize(12), s.Grow(1), s.SingleLine(true))
+			ui.Text(fd.Path()).Selectable().Style(s.Font(monoFont), textSmall, s.Grow(1), s.SingleLine(true))
 			iconButton(iconMessageCircle, "Comment on "+fd.Path()).OnClick(a.do(func() { a.prefillComposer(e, fd.Path()) }))
 		})
 		cutNotice(live(a, gp.cut), truncatedText)
@@ -571,7 +555,7 @@ func (gp *gitPanel) cut() bool {
 
 func cutNotice(shown func() bool, text string) {
 	ui.Show(shown, func() {
-		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.Padding(8, 16), s.NoShrink(true))
+		ui.Text(text).Style(textSmall, s.TextColor(s.Palette.Warning), s.Padding(8, 16), s.NoShrink(true))
 	})
 }
 
@@ -582,7 +566,7 @@ func cutNotice(shown func() bool, text string) {
 func (a *App) fileDiffView(e *Env, gp *gitPanel, fd *parsedFileDiff) {
 	st := a.diffViewerState(gp, fd)
 	if st == nil {
-		ui.Text("Could not render this diff").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Could not render this diff").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		return
 	}
 	a.selectLines(e, gp, fd, st)
@@ -700,12 +684,12 @@ func (a *App) treeBody(e *Env, gp *gitPanel, cwd string) {
 		case "loading": // the refresh turns meanwhile
 		case "error":
 			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.PaddingX(8))
+				ui.Text(live(a, func() string { return gp.treeErr[""] })).Style(textSmall, s.TextColor(s.Palette.Danger), s.PaddingX(8))
 			})
 		case "none":
-			emptyState("No files", "Refresh to read the folder again.")
+			emptyPage(iconFolder, "No files", "Refresh to read the folder again.", nil)
 		case "empty":
-			emptyState("Empty directory", "Files in the thread's folder show here.")
+			emptyPage(iconFolder, "Empty directory", "Files in the thread's folder show here.", nil)
 		default:
 			a.fileTree(e, gp, cwd)
 		}
@@ -758,11 +742,11 @@ func (a *App) fileTree(e *Env, gp *gitPanel, cwd string) {
 			r.Element().Style(s.PaddingLeft(8 + treeIndent*float32(r.Depth())))
 			switch {
 			case it.err != "":
-				ui.Text(it.err).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(it.err).Style(textSmall, s.TextColor(s.Palette.Danger))
 			case it.note == "loading":
-				ui.Text("Loading…").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Loading…").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			case it.note == "truncated":
-				ui.Text("list truncated").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("list truncated").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			default:
 				a.treeNode(e, gp, cwd, it.fileEntry, r)
 			}
@@ -779,14 +763,14 @@ const treeIndent = 14
 // the read-only viewer; clicking a folder toggles it (loading on first open).
 func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.TreeRow) {
 	row := r.Element().Focusable().
-		Style(s.Direction(s.Horizontal), s.Gap(6), s.Height(scaled(32)), s.PaddingRight(8), s.Radius(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	arrow := ui.Row().Style(s.Width(scaled(14)), s.Height(scaled(14)))
+		Style(s.Direction(s.Horizontal), s.Gap(8), s.Height(scaled(32)), s.PaddingRight(8), s.Radius(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	arrow := ui.Row().Style(s.Width(scaled(16)), s.Height(scaled(16)))
 	if entry.IsDir() {
 		dir := entry.Path
 		arrow.Children(func() {
-			ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
+			ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(r.Expanded()) }))
 		})
-		ui.Icon(iconFolder).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(iconFolder).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 		show := func(open bool) bool {
 			defer a.changed()
 			if open {
@@ -806,9 +790,9 @@ func (a *App) treeNode(e *Env, gp *gitPanel, cwd string, entry fileEntry, r ui.T
 		fileIcon(fIcon, fColor)
 		row.OnClick(a.do(func() { a.loadFileViewer(e, cwd, entry.Path) }))
 	}
-	label := ui.Text(entry.Name()).Style(fontSize(13), s.SingleLine(true))
+	label := ui.Text(entry.Name()).Style(textControl, s.SingleLine(true))
 	if entry.Ignored {
-		label.Style(s.TextColor(pal.subtle))
+		label.Style(s.TextColor(pal.textFaint))
 	}
 }
 
@@ -817,7 +801,7 @@ func fileIcon(icon *ui.SVG, color s.Color) ui.Element {
 	if !color.IsSet() {
 		color = s.Palette.TextMuted
 	}
-	return ui.Icon(icon).Style(fontSize(16), s.TextColor(color))
+	return ui.Icon(icon).Style(iconSize(16), s.TextColor(color))
 }
 
 // arrowAngle is the chevron rotation for a folder row: pointing right when
@@ -909,12 +893,12 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
 			}
 			backButton(back).OnClick(a.do(func() { a.closeFile(gp) }))
 			fileIcon(fileIconFor(path))
-			ui.Text(path).Selectable().Style(fontSize(13), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Text(path).Selectable().Style(s.Font(monoFont), textSmall, s.Grow(1), s.Shrink(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Show(live(a, func() bool { return src.attached.ID == "" && serverEditor(e) != "" }), func() {
 				iconButton(iconCode, "Open on server").OnClick(a.do(func() { a.openOnServer(e, src.cwd, path) }))
 			})
 			ui.Show(live(a, func() bool { return gp.fileView.Truncated }), func() {
-				ui.Text("truncated").Style(fontSize(12), s.TextColor(s.Palette.Warning))
+				ui.Text("truncated").Style(textSmall, s.TextColor(s.Palette.Warning))
 			})
 		})
 
@@ -924,10 +908,10 @@ func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
 			case "loading": // the refresh turns meanwhile
 			case "error":
 				centered(func() {
-					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(0, 16))
+					ui.Text(live(a, func() string { return gp.fileView.Err })).Style(textSmall, s.TextColor(s.Palette.Danger), s.Padding(0, 16))
 				})
 			case "empty":
-				centered(func() { ui.Text("empty").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) })
+				centered(func() { ui.Text("empty").Style(textSmall, s.TextColor(s.Palette.TextMuted)) })
 			case "text":
 				st := a.fileEditorState(gp)
 				editor.View(st).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill))
@@ -963,9 +947,8 @@ func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 
 // backButton is a left-pointing chevron button (iconChevron points down).
 func backButton(label string) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).
-		Style(s.Width(scaled(28)), s.Height(scaled(28)), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	return plainIconButton(label).
 		Children(func() {
-			ui.Icon(iconChevron).Style(fontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
+			ui.Icon(iconChevron).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
 		})
 }

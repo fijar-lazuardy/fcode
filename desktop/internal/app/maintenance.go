@@ -184,7 +184,7 @@ func (a *App) loadErrors(e *Env, u *upkeepPage, done func()) {
 func (a *App) maintenanceSettings() {
 	ui.Text("What each server stores and runs, and what went wrong on it lately.").Style(s.TextColor(s.Palette.TextMuted))
 	a.eachEnv(func(e *Env) {
-		ui.Column().Style(s.Gap(10), s.Padding(8, 0, 16, 0)).Children(func() {
+		ui.Column().Style(s.Gap(12), s.Padding(8, 0, 16, 0)).Children(func() {
 			// A new page of data gets a new view, so what is below can hold on to it.
 			ui.DynamicOn(live(a, func() *upkeepPage {
 				if e.conn.Kind != session.Ready {
@@ -193,7 +193,7 @@ func (a *App) maintenanceSettings() {
 				return e.upkeep.page
 			}), func(u *upkeepPage) {
 				if u == nil {
-					ui.Text(e.Label()).Style(fontSize(15), s.FontWeight(600))
+					ui.Text(e.Label()).Style(textBody, semibold)
 					ui.Text(live(a, func() string { return connectionStatus(e.conn) + " · This shows once the server is connected." })).
 						Style(s.TextColor(s.Palette.TextMuted))
 					return
@@ -207,14 +207,14 @@ func (a *App) maintenanceSettings() {
 // note is a small line below a row's title. It takes no room while empty.
 func note(text func() string, color s.Color) {
 	ui.Show(func() bool { return text() != "" }, func() {
-		ui.Text(text).Style(fontSize(12), s.TextColor(color))
+		ui.Text(text).Style(textSmall, s.TextColor(color))
 	})
 }
 
 // upkeepRow is a row of a card: text on the left, a control on the right.
 func upkeepRow(text, control func()) {
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(2)).Children(text)
+	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(4)).Children(text)
 		if control != nil {
 			control()
 		}
@@ -223,11 +223,11 @@ func upkeepRow(text, control func()) {
 
 func (a *App) upkeepView(e *Env, u *upkeepPage) {
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(e.Label()).Style(fontSize(15), s.FontWeight(600))
+		ui.Column().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(e.Label()).Style(textBody, semibold)
 			note(live(a, func() string { return hostLine(e.config.ServerVersion, u.host) }), s.Palette.TextMuted)
 		})
-		ui.Button("Copy report").Label("Copy report: " + e.Label()).Tooltip("Without commands, folders or anything that looks like a secret").
+		normalButton("Copy report").Label("Copy report: " + e.Label()).Tooltip("Without commands, folders or anything that looks like a secret").
 			Disabled(live(a, func() bool { return u.copying || u.readingErrors })).
 			OnClick(a.do(func() { a.copyReport(e, u) }))
 	})
@@ -328,25 +328,25 @@ func (a *App) cleanupView(e *Env, u *upkeepPage) {
 	}, func() {
 		ui.Show(on, func() {
 			ui.Show(live(a, func() bool { return u.report != nil && len(u.report.Entries) > 0 }), func() {
-				ui.Button(live(a, func() string {
+				deleteButton(live(a, func() string {
 					if u.showReport {
 						return "Hide details"
 					}
 					return "Details"
 				})).OnClick(a.do(func() { u.showReport = !u.showReport }))
 			})
-			ui.Button(live(a, func() string {
+			normalButton(live(a, func() string {
 				if e.upkeep.busy["cleanup"] {
 					return "Cleaning up…"
 				}
 				return "Clean up now…"
 			})).Disabled(func() bool { return busy() || confirming() }).OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
 		}, func() {
-			ui.Button("Open Worktrees").OnClick(a.do(func() { a.showSettingsPage(worktreesPage) }))
+			normalButton("Open Worktrees").OnClick(a.do(func() { a.showSettingsPage(worktreesPage) }))
 		})
 	})
 	ui.Show(confirming, func() {
-		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 14, 16)).Children(func() {
+		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 16, 16)).Children(func() {
 			ui.Text("Clean up " + e.Label() + " now? This deletes for good, where the rules allow it:")
 			ui.For(live(a, e.cleanupPlan), func(line string) string { return line }, func(line string) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
@@ -355,9 +355,9 @@ func (a *App) cleanupView(e *Env, u *upkeepPage) {
 				})
 			})
 			ui.Text("Commits and branches stay.")
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.PrimaryButton("Clean up").OnClick(a.do(func() { a.cleanUp(e) }))
-				ui.Button("Not now").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+			buttonRow(func() {
+				quietButton("Not now").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+				finalDeleteButton("Clean up").OnClick(a.do(func() { a.cleanUp(e) }))
 			})
 		})
 	})
@@ -370,12 +370,12 @@ func (a *App) cleanupView(e *Env, u *upkeepPage) {
 		if r == nil {
 			return
 		}
-		ui.Column().Style(s.Gap(10), s.Padding(0, 16, 14, 16)).Children(func() {
+		ui.Column().Style(s.Gap(12), s.Padding(0, 16, 16, 16)).Children(func() {
 			for _, entry := range r.Entries {
 				cleanupEntry(entry)
 			}
 			if r.OmittedCount > 0 {
-				ui.Text(fmt.Sprintf("And %d more.", r.OmittedCount)).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(fmt.Sprintf("And %d more.", r.OmittedCount)).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			}
 		})
 	})
@@ -414,11 +414,11 @@ func cleanupEntry(entry state.CleanupEntry) {
 	if entry.Bytes != nil {
 		outcome += " · " + byteSize(int64(*entry.Bytes))
 	}
-	ui.Column().Style(s.Gap(2)).Children(func() {
+	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Text(name).Style(s.SingleLine(true))
-		ui.Text(outcome+" · "+entry.Reason).Style(fontSize(12), s.TextColor(color))
+		ui.Text(outcome+" · "+entry.Reason).Style(textSmall, s.TextColor(color))
 		if entry.Path != "" && entry.Path != name {
-			ui.Text(entry.Path).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(entry.Path).Selectable().Style(s.Font(monoFont), textSmall, s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
@@ -503,7 +503,7 @@ func (a *App) cleanUp(e *Env) {
 		case err != nil && u != nil:
 			u.cleanupFailed = "The cleanup did not finish: " + friendly(err)
 		case err != nil:
-			a.toast = "The cleanup of " + e.Label() + " did not finish: " + friendly(err)
+			a.fail("The cleanup of " + e.Label() + " did not finish: " + friendly(err))
 		case u != nil:
 			e.lock()
 			u.report = r
@@ -541,8 +541,8 @@ func (a *App) providerVersion(e *Env, u *upkeepPage, id string) {
 			return ""
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
-			ui.Text("To update, run this on the server:").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Text(command).Selectable().Style(fontSize(12), s.Font("monospace"))
+			ui.Text("To update, run this on the server:").Style(textSmall, s.TextColor(s.Palette.TextMuted))
+			ui.Text(command).Selectable().Style(textSmall, s.Font(monoFont))
 		})
 		progress := func(problem bool) func() string {
 			return text(func(p state.Provider) string {
@@ -561,7 +561,7 @@ func (a *App) providerVersion(e *Env, u *upkeepPage, id string) {
 				p := provider()
 				return p.Newer() != "" && !p.NewerUnfit() && p.VersionAdvisory.CanUpdate
 			}), func() {
-				ui.Button("Update").Label(text(func(p state.Provider) string { return "Update " + p.Name() })).
+				normalButton("Update").Label(text(func(p state.Provider) string { return "Update " + p.Name() })).
 					Tooltip("Waits for this provider's running work to finish first").
 					OnClick(a.do(func() { a.updateProvider(e, id) }))
 			})
@@ -589,7 +589,7 @@ func (a *App) updateProvider(e *Env, id string) {
 		if u := e.upkeep.page; u != nil {
 			u.updateFailed[id] = friendly(err)
 		} else {
-			a.toast = p.Name() + " on " + e.Label() + ": " + friendly(err)
+			a.fail(p.Name() + " on " + e.Label() + ": " + friendly(err))
 		}
 	})
 }
@@ -616,7 +616,7 @@ func (a *App) processesView(e *Env, u *upkeepPage) {
 		note(live(a, func() string { return u.processes.Problem }), s.Palette.TextMuted)
 		note(live(a, func() string { return u.stopFailed }), s.Palette.Danger)
 	}, func() {
-		ui.Button("Refresh").Label("Refresh: " + e.Label()).Disabled(live(a, func() bool { return u.loading })).OnClick(a.do(func() {
+		normalButton("Refresh").Label("Refresh: " + e.Label()).Disabled(live(a, func() bool { return u.loading })).OnClick(a.do(func() {
 			u.stopFailed = ""
 			a.loadProcesses(e, u, nil)
 		}))
@@ -634,7 +634,7 @@ func (a *App) processesView(e *Env, u *upkeepPage) {
 	ui.Show(live(a, func() bool { return len(u.processes.Processes) > shownProcesses }), func() {
 		divided(func() {
 			ui.Row().Style(s.Padding(8, 16)).Children(func() {
-				ui.Button(live(a, func() string {
+				normalButton(live(a, func() string {
 					if u.showProcesses {
 						return "Show fewer"
 					}
@@ -670,7 +670,7 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			return line
 		}), s.Palette.TextMuted)
 	}, func() {
-		ui.Button(func() string {
+		normalButton(func() string {
 			if asked() {
 				return "Force stop…"
 			}
@@ -679,7 +679,7 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			OnClick(a.do(func() { a.settings.confirmRemove = confirm }))
 	})
 	ui.Show(confirming, func() {
-		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 14, 16)).Children(func() {
+		ui.Column().Style(s.Gap(8), s.Padding(0, 16, 16, 16)).Children(func() {
 			ui.Text(func() string {
 				if asked() {
 					return "Force " + name() + " to stop? It ends at once and cannot save anything."
@@ -689,15 +689,15 @@ func (a *App) processRow(e *Env, u *upkeepPage, key string) {
 			ui.Text(live(a, func() string {
 				p := process()
 				return fmt.Sprintf("Process %d: %s", p.PID, cut(p.Command, 300))
-			})).Selectable().Style(s.Font("monospace"), fontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.PrimaryButton(func() string {
+			})).Selectable().Style(s.Font(monoFont), textSmall, s.TextColor(s.Palette.TextMuted))
+			buttonRow(func() {
+				quietButton("Leave it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+				normalButton(func() string {
 					if asked() {
 						return "Force it to stop"
 					}
 					return "Stop it"
 				}).OnClick(a.do(func() { a.stopProcess(e, u, process()) }))
-				ui.Button("Leave it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
 			})
 		})
 	})
@@ -767,7 +767,7 @@ func (a *App) errorsView(e *Env, u *upkeepPage) {
 			return u.errorsProblem
 		}), s.Palette.TextMuted)
 	}, func() {
-		ui.Button(live(a, func() string {
+		normalButton(live(a, func() string {
 			if u.failuresRead {
 				return "Read again"
 			}
@@ -776,9 +776,9 @@ func (a *App) errorsView(e *Env, u *upkeepPage) {
 	})
 	ui.For(live(a, func() []state.ServerFailure { return u.failures }), func(f state.ServerFailure) string { return f.Text }, func(f state.ServerFailure) {
 		divided(func() {
-			ui.Column().Style(s.Gap(2), s.Padding(10, 16)).Children(func() {
+			ui.Column().Style(s.Gap(4), s.Padding(8, 16)).Children(func() {
 				ui.Text(cut(f.Text, 400)).Selectable()
-				ui.Text(live(a, func() string { return failureTimes(f) })).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(live(a, func() string { return failureTimes(f) })).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})

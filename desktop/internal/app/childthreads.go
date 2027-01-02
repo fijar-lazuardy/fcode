@@ -26,19 +26,21 @@ const (
 	childFailed
 	childDone
 	childStopped
+	childRolledBack
 	childIdle
 )
 
 var childStates = []struct {
 	word  string
-	color s.Color
+	color func() s.Color
 }{
-	childNeedsYou: {"needs you", s.Palette.Warning},
-	childWorking:  {"working", s.Palette.Accent},
-	childFailed:   {"failed", s.Palette.Danger},
-	childDone:     {"done", s.Palette.TextMuted},
-	childStopped:  {"stopped", s.Palette.TextMuted},
-	childIdle:     {"idle", s.Palette.TextMuted},
+	childNeedsYou:   {wordNeedsYou, func() s.Color { return s.Palette.Warning }},
+	childWorking:    {wordRunning, func() s.Color { return s.Palette.Accent }},
+	childFailed:     {wordFailed, func() s.Color { return s.Palette.Danger }},
+	childDone:       {wordDone, func() s.Color { return s.Palette.Success }},
+	childStopped:    {wordStopped, pal.textFaint},
+	childRolledBack: {wordRolledBack, pal.textFaint},
+	childIdle:       {"", pal.textFaint},
 }
 
 // childStop describes how to stop a child thread from its row or header.
@@ -327,8 +329,10 @@ func stateOfChild(t state.ThreadSummary, reported string) childState {
 		return childDone
 	case "failed":
 		return childFailed
-	case "interrupted", "cancelled", "rolled_back":
+	case "interrupted", "cancelled":
 		return childStopped
+	case "rolled_back":
+		return childRolledBack
 	}
 	return childIdle
 }
@@ -365,7 +369,7 @@ func childSummary(rows []childRow) string {
 				n++
 			}
 		}
-		if n > 0 {
+		if n > 0 && look.word != "" {
 			parts = append(parts, fmt.Sprintf("%d %s", n, look.word))
 		}
 	}
@@ -393,17 +397,17 @@ func (a *App) childList(e *Env) {
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
 			if active() || open() {
-				return s.Of(s.Background(pal.card()), s.BorderColor(s.Palette.Border))
+				return s.Of(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border))
 			}
 			return s.BorderColor(s.Transparent)
 		})).Children(func() {
 			summary := func() string { return childSummary(rows.Get()) }
-			ui.ButtonBase().Label(summary).Expanded(open).
-				Style(s.Padding(7, 12), s.Radius(11), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			listRow(summary).Expanded(open).
+				Style(s.Padding(8, 12)).
 				Children(func() {
-					childDot(func() s.Color { return childStates[lead()].color })
-					ui.Text(summary).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted),
+					childDot(func() s.Color { return childStates[lead()].color() })
+					ui.Text(summary).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted),
 						s.Rotate(func() float32 { return chevronRotation(!open()) }))
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
@@ -451,7 +455,7 @@ func (a *App) childListHeight(e *Env) float32 {
 }
 
 func childDot[C s.Color | func() s.Color](color C) {
-	ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(color))
+	ui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.NoShrink(true), s.Background(color))
 }
 
 // narrowRows says that a team task's row has no room for its role beside the
@@ -484,27 +488,27 @@ func (a *App) childRow(e *Env, r childRow) {
 	}
 	if judged {
 		word = "" // the verdict beside the row says it
-	} else {
+	} else if word != "" {
 		label += ", " + word
 	}
 	below := live(a, func() bool { return meta != "" && a.narrowRows(e) })
 	wide := func() bool { return !below() }
 	status := func() {
 		if word != "" {
-			ui.Text(word).Style(fontSize(12), s.NoWrap(true), s.NoShrink(true), s.TextColor(look.color))
+			ui.Text(word).Style(textSmall, s.NoWrap(true), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 		}
 	}
 	muted := func() {
-		ui.Text(meta).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		ui.Text(meta).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 	}
 	ui.Column().Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			ui.ButtonBase().Label(label).
-				Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			listRow(label).
+				Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8)).
 				Children(func() {
 					childDot(look.color)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ui.Text(r.title).Style(fontSize(13), s.SingleLine(true), s.MinWidth(0))
+						ui.Text(r.title).Style(textControl, s.SingleLine(true), s.MinWidth(0))
 						ui.Show(below, func() {
 							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 								muted()
@@ -530,7 +534,7 @@ func (a *App) childRow(e *Env, r childRow) {
 		// A narrow list keeps the title's room for the title.
 		if judged {
 			ui.Show(below, func() {
-				ui.Row().Style(s.Padding(0, 8, 4, 23)).Children(func() { a.verdictButton(e, r, verdict) })
+				ui.Row().Style(s.Padding(0, 8, 4, 24)).Children(func() { a.verdictButton(e, r, verdict) })
 			})
 		}
 	})
@@ -538,10 +542,7 @@ func (a *App) childRow(e *Env, r childRow) {
 
 func (a *App) childStopButton(e *Env, title string, stop childStop) {
 	busy := live(a, func() bool { return a.stopping[stop.key()] })
-	ui.ButtonBase().Label("Stop "+title).Disabled(busy).
-		Style(s.Radius(6), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Disabled(s.Opacity(0.5)), s.Padding(3, 8), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text("Stop").Style(fontSize(12), s.NoWrap(true), s.TextColor(s.Palette.TextMuted)) }).
-		OnClick(a.do(func() { a.stopChild(e, stop) }))
+	quietButton("Stop").Label("Stop " + title).Disabled(busy).OnClick(a.do(func() { a.stopChild(e, stop) }))
 }
 
 // childHeaderStop shows Stop in an unlisted child thread's header when stoppable.
@@ -573,8 +574,12 @@ func (a *App) childHeaderStop(e *Env, narrow func() bool) {
 			if !slim {
 				text = func() string { return "Stop" }
 			}
-			barButton(iconStop, "Stop "+tg.title, text, never).Disabled(busy).
-				Style(s.Disabled(s.Opacity(0.5))).
+			stop := barButton(iconStop, "Stop "+tg.title, text, never).Disabled(busy).
+				Style(s.Disabled(s.Opacity(0.5)))
+			if slim {
+				stop.Style(tightSize(narrow))
+			}
+			stop.
 				OnClick(a.do(func() { a.stopChild(e, tg.stop) }))
 		})
 	})
@@ -592,9 +597,7 @@ func (a *App) subagentItem(e *Env, item *ui.Memo[state.TurnItem]) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { a.workItem(e, "subagent", item) })
 		ui.Show(func() bool { return child() != "" }, func() {
-			ui.ButtonBase().Label("Open subagent").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Open").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), child())) }))
+			quietButton("Open").Label("Open subagent").OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), child())) }))
 		})
 	})
 }
@@ -616,22 +619,20 @@ func (a *App) parentLink(e *Env, narrow func() bool) {
 		if p.id == "" {
 			return
 		}
-		ui.ButtonBase().Label("Back to "+p.title).Tooltip("Back to "+p.title).
-			Style(s.Height(scaled(28)), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(scaled(28)), s.Shrink(1), s.Hover(s.Background(s.Palette.SurfaceHover)),
-				s.Dynamic(func() s.Attr {
-					// Narrow, every point is the title's.
-					if narrow() {
-						return s.Of(s.Padding(0), s.Margin(0, 0, 0, -6))
-					}
-					return s.Of(s.Padding(0, 6), s.Margin(0, 8, 0, -6))
-				})).
-			Children(func() {
-				ui.Icon(iconArrowLeft).Style(fontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-				ui.Show(narrow, func() {}, func() {
-					ui.Text(p.title).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(180), s.MinWidth(0), s.Shrink(1))
-				})
-			}).
-			OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), p.id)) }))
+		// Narrow, every point is the title's.
+		ui.DynamicOn(narrow, func(slim bool) {
+			label := "Back to " + p.title
+			var text func() string
+			if !slim {
+				text = func() string { return p.title }
+			}
+			back := barButton(iconArrowLeft, label, text, never).Style(tightSize(narrow))
+			if !slim {
+				back.Style(s.Shrink(1), s.MinWidth(scaled(28)), s.MaxWidth(scaled(200)), s.Margin(0, 8, 0, 0))
+			}
+			back.
+				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), p.id)) }))
+		})
 	})
 }
 
@@ -648,7 +649,7 @@ func (a *App) readOnly(e *Env) bool {
 func (a *App) readOnlyNote() {
 	ui.Column().Style(s.Gap(8), s.Padding(4, 0, 16, 0)).Children(func() {
 		a.sendError()
-		card().Style(s.Padding(12, 14)).Children(func() {
+		card().Style(s.Padding(12, 16)).Children(func() {
 			ui.Text(readOnlyText).Style(s.TextColor(s.Palette.TextMuted))
 		})
 	})

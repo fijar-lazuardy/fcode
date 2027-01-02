@@ -70,14 +70,10 @@ func wantPicks(t *testing.T, h *harness, want ...string) {
 
 func pickAction(h *harness, path ...string) {
 	h.t.Helper()
-	if err := h.tt.Click("Actions"); err != nil {
-		h.t.Fatalf("open Actions menu: %v", err)
+	h.openMenu("Actions")
+	if err := h.chooseItem(path...); err != nil {
+		h.t.Fatalf("choose %v: %v", path, err)
 	}
-	h.settle()
-	if err := h.tt.ChooseMenuItem(path...); err != nil {
-		h.t.Fatalf("choose %v: %v; menu %q", path, err, h.tt.Menu())
-	}
-	h.settle()
 }
 
 func TestMultiSelectToggleRangeClearAndPrune(t *testing.T) {
@@ -142,7 +138,7 @@ func TestBulkActionsSpanMultipleServers(t *testing.T) {
 	clickWith(h, ui.Cmd, "Alpha")
 	clickWith(h, ui.Cmd, "Beta")
 	clickWith(h, ui.Cmd, "Gamma")
-	pickAction(h, "Mark 2 Threads as Read")
+	pickAction(h, "Mark 2 threads as read")
 	visit := h.b.lastOfType("thread.visit")
 	if visit == nil || visit["opened"] != false || visit["visitedAt"] != "2026-12-03T10:00:00.000Z" {
 		t.Fatalf("unexpected visit command: %v", visit)
@@ -154,7 +150,7 @@ func TestBulkActionsSpanMultipleServers(t *testing.T) {
 	// Bulk Pin across two servers keeps top-to-bottom order via decreasing orderKey.
 	clickWith(h, ui.Cmd, "Alpha")
 	clickWith(h, ui.Cmd, "Gamma")
-	pickAction(h, "Pin 2 Threads")
+	pickAction(h, "Pin 2 threads")
 	boxPin := h.b.lastOfType("thread.pin")
 	lapPin := laptop.lastOfType("thread.pin")
 	if boxPin == nil || lapPin == nil {
@@ -169,7 +165,7 @@ func TestBulkActionsSpanMultipleServers(t *testing.T) {
 	// Bulk Delete asks for confirmation with both titles.
 	clickWith(h, ui.Cmd, "Beta")
 	clickWith(h, ui.Cmd, "Delta")
-	pickAction(h, "Delete 2 Threads…")
+	pickAction(h, "Delete 2 threads…")
 	h.shows("Delete 2 threads?", "Delete “Beta” and “Delta”? This can't be undone.")
 	h.click("Delete")
 	if h.b.lastOfType("thread.delete")["threadId"] != "t2" || laptop.lastOfType("thread.delete")["threadId"] != "s2" {
@@ -200,7 +196,7 @@ func TestLotFailureTextGroupsReasonsAndKeepsFailedRowsSelected(t *testing.T) {
 	}
 	clickWith(h, ui.Cmd, "Alpha")
 	clickWith(h, ui.Cmd, "Gamma")
-	pickAction(h, "Archive 2 Threads")
+	pickAction(h, "Archive 2 threads")
 	h.shows("Not archived: “Gamma”. Busy.")
 	h.shows("Archived “Alpha”")
 	wantPicks(t, h, "thread|env-2|s1")
@@ -213,7 +209,7 @@ func TestBulkUndoToastReversesAllServersAndDropsOnLaterAction(t *testing.T) {
 
 	clickWith(h, ui.Cmd, "Alpha")
 	clickWith(h, ui.Cmd, "Gamma")
-	pickAction(h, "Archive 2 Threads")
+	pickAction(h, "Archive 2 threads")
 	h.shows("Archived 2 threads")
 	h.shows("Undo")
 
@@ -231,7 +227,7 @@ func TestBulkUndoToastReversesAllServersAndDropsOnLaterAction(t *testing.T) {
 	// A later action on one thread from the lot dismisses the lot undo toast.
 	clickWith(h, ui.Cmd, "Alpha")
 	clickWith(h, ui.Cmd, "Gamma")
-	pickAction(h, "Archive 2 Threads")
+	pickAction(h, "Archive 2 threads")
 	h.shows("Archived 2 threads")
 	h.menu("Alpha", "Pin")
 	h.hides("Undo")
@@ -239,7 +235,7 @@ func TestBulkUndoToastReversesAllServersAndDropsOnLaterAction(t *testing.T) {
 	// A failed bulk undo reports the failure in the sidebar.
 	clickWith(h, ui.Cmd, "Beta")
 	clickWith(h, ui.Cmd, "Delta")
-	pickAction(h, "Settle 2 Threads")
+	pickAction(h, "Settle 2 threads")
 	h.shows("Settled 2 threads")
 	laptop.reply["dispatch"] = func(map[string]any) (any, error) {
 		return nil, &rpc.FailError{Tag: "OrchestrationError", Message: "Server read-only."}

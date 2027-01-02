@@ -105,7 +105,7 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 		}
 		h := workHead{label: fmt.Sprintf("%d steps", len(all))}
 		if failed > 0 {
-			h.status = fmt.Sprintf("%d failed", failed)
+			h.status = fmt.Sprintf("%d %s", failed, wordFailed)
 		}
 		if len(all) > 0 {
 			if now := newWorkRow(all[len(all)-1]); now.running {
@@ -117,11 +117,11 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 	})
 	key := a.workKey(id)
 	opened := live(a, func() bool { return a.openWork[key] != nil })
-	ui.ButtonBase().Label(func() string { return head.Get().label }).Expanded(opened).
-		Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+	listRow(func() string { return head.Get().label }).Expanded(opened).
+		Style(style.Padding(4, 4)).
 		Children(func() {
 			ui.DynamicOn(head.Get, func(h workHead) { workLine("", h, style.MaxLines(1)) })
-			ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(style.Palette.TextMuted),
+			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted),
 				style.Rotate(func() float32 { return chevronRotation(!opened()) }))
 		}).
 		OnClick(a.do(func() {

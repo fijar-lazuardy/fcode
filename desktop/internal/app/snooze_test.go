@@ -26,7 +26,7 @@ func TestSnoozeUntilAPickedTime(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Later"}}, 1)
 	h.stale = true // a new view does not have the Undo toast
-	h.menu("Later", "Snooze", "Pick a Time…")
+	h.menu("Later", "Snooze", "Pick a time…")
 	h.snapshot("snooze")
 
 	now := time.Now()

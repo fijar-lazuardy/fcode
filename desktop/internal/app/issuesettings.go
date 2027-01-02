@@ -220,10 +220,10 @@ func (a *App) issueTrackerEnv(e *Env) {
 		ready
 	)
 	s := a.getITSettings(e)
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
-		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+	card().Style(style.Gap(12), style.Padding(16, 16)).Children(func() {
+		ui.Text(e.Label()).Style(semibold)
 		ui.Show(live(a, func() bool { return s.err != "" }), func() {
-			ui.Text(live(a, func() string { return s.err })).Style(fontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(live(a, func() string { return s.err })).Style(textSmall, style.TextColor(style.Palette.Danger))
 		})
 		ui.DynamicOn(live(a, func() int {
 			switch {
@@ -241,7 +241,7 @@ func (a *App) issueTrackerEnv(e *Env) {
 					ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
 				})
 			case none:
-				ui.Text("This server offers no standalone issue trackers.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text("This server offers no standalone issue trackers.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			case ready:
 				ui.For(live(a, func() []issueConn { return s.trackers }), func(tr issueConn) string { return tr.Tracker },
 					func(tr issueConn) { a.issueTrackerCard(e, s, tr) })
@@ -252,24 +252,29 @@ func (a *App) issueTrackerEnv(e *Env) {
 
 func (a *App) issueTrackerCard(e *Env, s *itSettings, tr issueConn) {
 	busy := live(a, func() bool { return s.busy[tr.Tracker] })
-	ui.Column().Style(style.Gap(8), style.Padding(10, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(8, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Icon(iconCircleDot).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+			ui.Icon(iconCircleDot).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 			ui.Text(tr.DisplayName).Style(style.FontWeight(600), style.Grow(1))
 			ui.Show(busy, func() { ui.Spinner() })
 		})
 
 		if tr.Connected {
 			if tr.Account != nil && *tr.Account != "" {
-				ui.Text("Connected as "+*tr.Account).Style(fontSize(12), style.TextColor(style.Palette.Success))
+				ui.Text("Connected as "+*tr.Account).Style(textSmall, style.TextColor(style.Palette.Success))
 			} else {
 				detail := "The stored credential was refused."
 				if tr.Detail != nil && *tr.Detail != "" {
 					detail = *tr.Detail
 				}
-				ui.Text(detail).Style(fontSize(12), style.TextColor(style.Palette.Danger))
+				ui.Text(detail).Style(textSmall, style.TextColor(style.Palette.Danger))
 			}
-			ui.Button("Disconnect").Disabled(busy).OnClick(a.do(func() { a.disconnectTracker(e, tr.Tracker) }))
+			normalButton("Disconnect…").Disabled(busy).OnClick(a.do(func() {
+				a.askDelete("Disconnect "+tr.DisplayName+"?", "The "+tr.DisplayName+" credential saved on "+e.Label()+" is deleted, and projects linked to this account lose that link. This can't be undone.",
+					"Disconnect", busy, func() { a.disconnectTracker(e, tr.Tracker) }).closeWhen(func() bool {
+					return a.unpaired(e) || s.loaded && !slices.ContainsFunc(s.trackers, func(o issueConn) bool { return o.Tracker == tr.Tracker && o.Connected })
+				})
+			}))
 			a.issueTrackerBindings(e, s, tr)
 			return
 		}
@@ -281,13 +286,13 @@ func (a *App) issueTrackerCard(e *Env, s *itSettings, tr issueConn) {
 				a.connectTracker(e, tr.Tracker, draft)
 			}
 		})
-		ui.TextInput(token).Placeholder(tr.Credential.Label).Password(true).OnSubmit(connect).
+		textField(token).Placeholder(tr.Credential.Label).Password(true).OnSubmit(connect).
 			Label(tr.Credential.Label).Disabled(busy).Style(style.Grow(1))
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if tr.Credential.HelpURL != nil && *tr.Credential.HelpURL != "" {
-				ui.Button("Get a token").OnClick(func() { ui.Current().OpenURL(*tr.Credential.HelpURL) })
+				quietButton("Get a token").OnClick(func() { ui.Current().OpenURL(*tr.Credential.HelpURL) })
 			}
-			ui.PrimaryButton("Connect").
+			mainButton("Connect").
 				Disabled(func() bool { return busy() || strings.TrimSpace(token.Get()) == "" }).
 				OnClick(connect)
 		})
@@ -303,9 +308,9 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 		}
 		return out
 	})
-	ui.Text("Projects").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
+	ui.Text("Projects").Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(8, 0, 0, 0))
 	ui.Show(func() bool { return len(projects()) == 0 }, func() {
-		ui.Text("No projects on this server yet.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Text("No projects on this server yet.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 	})
 	ui.For(projects, func(p project) string { return p.id }, func(p project) {
 		// The scope of this tracker the project is bound to, if any.
@@ -318,7 +323,7 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 		open := s.picker(tr.Tracker, p.id)
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(p.title).Style(style.Grow(1), style.SingleLine(true))
-			anchor := ui.Button(func() string {
+			anchor := normalButton(func() string {
 				if sc := scope(); sc != "" {
 					return scopeLabel(tr, sc)
 				}
@@ -334,23 +339,16 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 }
 
 func (a *App) scopePicker(e *Env, tr issueConn, projectID string, anchor ui.Element, open *ui.Signal[bool]) {
-	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(style.Width(fitWindow(260)))
-		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
-			if len(tr.Scopes) == 0 {
-				ui.Text("No "+tr.ScopeNoun+"s are reachable.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6))
-				return
-			}
-			ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {
-				for _, scope := range tr.Scopes {
-					textMenuRow("sc-"+scope.Key, scope.Key+" · "+scope.Name).OnClick(a.do(func() {
-						open.Set(false)
-						a.bindProject(e, projectID, tr.Tracker, scope.Key)
-					}))
-				}
-			})
-		})
-	}, ui.Placement{Align: style.End, Offset: 4})
+	choicePanel(anchor, open, 260, ui.Placement{Align: style.End, Offset: 4}, "No "+tr.ScopeNoun+"s are reachable.", func() []choice {
+		var out []choice
+		for _, scope := range tr.Scopes {
+			out = append(out, choice{key: "sc-" + scope.Key, label: scope.Key + " · " + scope.Name, pick: a.do(func() {
+				open.Set(false)
+				a.bindProject(e, projectID, tr.Tracker, scope.Key)
+			})})
+		}
+		return out
+	})
 }
 
 func scopeLabel(tr issueConn, scope string) string {

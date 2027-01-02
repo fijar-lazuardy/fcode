@@ -55,11 +55,11 @@ func undoToastID(e *Env, threadID string) string { return "undo|" + e.ID() + "/"
 // thread closes it, so undoing that opens it again.
 func (a *App) offerUndo(e *Env, typ string, before state.ThreadSummary, wasOpen bool) {
 	done, steps, ok := threadUndo(typ, before)
-	if !ok || a.refs.window == nil {
+	if !ok {
 		return
 	}
-	a.refs.window.AddToast(ui.Toast{
-		ID: undoToastID(e, before.ID), Title: done + " “" + threadTitle(before) + "”", Timeout: undoTime,
+	a.showMessage(ui.Toast{
+		ID: undoToastID(e, before.ID), Title: done + " “" + threadTitle(before) + "”", Type: messageDone, Timeout: undoTime,
 		Action: "Undo", OnAction: a.do(func() {
 			a.sidebarErr = ""
 			if wasOpen {
@@ -101,13 +101,13 @@ func (a *App) openRestored() {
 
 // dropUndo takes back the offer once a later action moved the thread on.
 func (a *App) dropUndo(e *Env, typ, threadID string) {
-	if typ == "thread.metadata.update" || typ == "thread.mark-unread" || typ == "thread.visit" || a.refs.window == nil {
+	if typ == "thread.metadata.update" || typ == "thread.mark-unread" || typ == "thread.visit" {
 		return
 	}
 	id := undoToastID(e, threadID)
-	a.refs.window.CloseToast(id)
+	a.closeMessage(id)
 	if lot := a.lotUndos[id]; lot != "" {
-		a.refs.window.CloseToast(lot)
+		a.closeMessage(lot)
 	}
 }
 
@@ -139,7 +139,7 @@ func (a *App) runThreadSteps(e *Env, threadID string, steps []threadStep, done f
 // (packages/shared/src/threadLinks.ts).
 func threadReference(e *Env, th state.ThreadSummary) (label, link string) {
 	if pr, ok := th.LinkedPullRequest(); ok && pr.URL != "" {
-		return "Copy PR Link", pr.URL
+		return "Copy PR link", pr.URL
 	}
-	return "Copy Thread Link", "lokal://threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
+	return "Copy thread link", "lokal://threads/" + state.LinkSegment(e.ID()) + "/" + state.LinkSegment(th.ID)
 }

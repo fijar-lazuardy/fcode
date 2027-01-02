@@ -106,7 +106,7 @@ func (a *App) loadRefs(e *Env, root string) {
 // workspacePicker sits above the composer of the new-thread page.
 func (a *App) workspacePicker(e *Env) {
 	w := a.workspace(a.draftKey(e))
-	segmented(w.where, "Project folder", "New worktree").Label("Run in").OnChange(a.do(func() {
+	joined("Run in", w.where, "Project folder", "New worktree").OnChange(a.do(func() {
 		if w.worktree() {
 			e.lock()
 			root := a.projectRoot(e)
@@ -137,7 +137,7 @@ func (a *App) workspacePicker(e *Env) {
 			case "none":
 				ui.Text("Not a Git repository").Style(s.TextColor(s.Palette.TextMuted))
 			case "refs":
-				ui.Select(w.base, live(a, func() []string { return slices.Clone(w.refs) })).Label("Branch from").
+				selectBox(w.base, live(a, func() []string { return slices.Clone(w.refs) })).Label("Branch from").
 					OnChange(a.do(func() { a.refs.composer.Focus() }))
 			}
 		})

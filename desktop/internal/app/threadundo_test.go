@@ -76,7 +76,7 @@ func TestAFailedActionOffersNoUndoAndAFailedUndoSaysSo(t *testing.T) {
 
 func TestCopyLink(t *testing.T) {
 	h := undoHarness(t, state.ThreadSummary{})
-	h.menu("Fix the bug", "Copy Thread Link")
+	h.menu("Fix the bug", "Copy thread link")
 	if got := h.tt.Clipboard(); got != "lokal://threads/env-1/t1" {
 		t.Fatalf("copied %q", got)
 	}

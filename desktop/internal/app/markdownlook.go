@@ -52,11 +52,11 @@ func lineRanges(l textLine) []ui.TextRange {
 		r.End = r.Start + utf8.RuneCountInString(text[from:to])
 		out = append(out, r)
 	}
-	muted := ui.TextRange{Color: pal.subtle()}
+	muted := ui.TextRange{Color: pal.textFaint()}
 	it := parseItem(text)
 	switch mark := headingMark.FindString(text); {
 	case mark != "":
-		add(0, len(text), ui.TextRange{Weight: style.Bold})
+		add(0, len(text), ui.TextRange{Weight: 600})
 		add(0, len(mark), muted)
 	case it.quote != "":
 		add(0, len(text), ui.TextRange{Color: style.Palette.TextMuted})
@@ -74,7 +74,7 @@ func lineRanges(l textLine) []ui.TextRange {
 		}
 	}
 	for _, m := range boldSpan.FindAllIndex(prose, -1) {
-		add(m[0], m[1], ui.TextRange{Weight: style.Bold})
+		add(m[0], m[1], ui.TextRange{Weight: 600})
 		add(m[0], m[0]+2, muted)
 		add(m[1]-2, m[1], muted)
 	}
@@ -87,7 +87,7 @@ func lineRanges(l textLine) []ui.TextRange {
 
 func codeRanges(lines []textLine, b codeBlock, code *markdown.CodeColors) []ui.TextRange {
 	fence := func(i int) ui.TextRange {
-		return ui.TextRange{Start: lines[i].start, End: lines[i].end(), Color: pal.subtle()}
+		return ui.TextRange{Start: lines[i].start, End: lines[i].end(), Color: pal.textFaint()}
 	}
 	out := []ui.TextRange{fence(b.first)}
 	if b.closed {
@@ -202,7 +202,7 @@ func (a *App) codeFrame(draft *ui.Signal[string], makeArea func() *ui.TextAreaEl
 		for _, b := range blocks.Get() {
 			y, end := max(top(b.first), 0), min(top(b.last+1), r.H)
 			if end > y {
-				p.Fill(ui.Rect{X: r.X - 6, Y: r.Y + y, W: r.W + 6, H: end - y}, codeTint, 6)
+				p.Fill(ui.Rect{X: r.X - 6, Y: r.Y + y, W: r.W + 6, H: end - y}, codeTint, 8)
 			}
 		}
 	})
@@ -246,11 +246,11 @@ func (a *App) codeFrame(draft *ui.Signal[string], makeArea func() *ui.TextAreaEl
 // languageButton shows a code block's language and offers the others.
 func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage)) ui.Element {
 	open, query := ui.NewSignal(false), ui.NewSignal("")
-	b := ui.ButtonBase().Label(func() string { return "Code language: " + current().label }).
-		Style(style.Padding(2, 6), style.Radius(6), style.Gap(4), style.Align(style.Center), lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+	b := chipButton(func() string { return "Code language: " + current().label }, open.Get).
+		Style(style.Gap(4)).
 		Children(func() {
-			ui.Text(func() string { return current().label }).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
-			ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text(func() string { return current().label }).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MaxWidth(160))
+			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted))
 		}).
 		OnClick(func() {
 			query.Set("")
@@ -266,19 +266,16 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 	}
 	ui.PopoverBase(b, open, func(panel ui.Element) {
 		found := ui.NewMemoFunc(func() []codeLanguage { return matchingLanguages(query.Get()) }, slices.Equal)
-		panel.Style(panelLook, style.Width(fitWindow(224)))
-		ui.Column().Style(style.Gap(6), style.Padding(8)).Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(4, 8), style.BorderColor(style.Palette.Accent), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
-				ui.TextInputBase(query).Placeholder("Search languages").
-					OnSubmit(func() {
-						if list := found.Peek(); len(list) > 0 {
-							choose(list[0])
-						}
-					}).Label("Search languages").AutoFocus().Style(caret, style.Grow(1))
-			})
+		panel.Style(popupLook, style.Width(fitWindow(224)))
+		ui.Column().Style(style.Gap(8), style.Padding(8)).Children(func() {
+			findField(query).Placeholder("Search languages").
+				OnSubmit(func() {
+					if list := found.Peek(); len(list) > 0 {
+						choose(list[0])
+					}
+				}).Label("Search languages").AutoFocus()
 			ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Column().Style(style.Gap(listGap)).Children(func() {
 					ui.Show(func() bool { return len(found.Get()) == 0 }, func() {
 						ui.Text("No matching languages.").Style(style.TextColor(style.Palette.TextMuted), style.Padding(8))
 					})

@@ -131,11 +131,11 @@ func (a *App) queueView(e *Env) {
 		return e.conn.Kind == session.Ready && !a.queueBusy[key] && !a.changingMode(e, a.loaded(e))
 	})
 	ui.Show(func() bool { return held() || len(ids()) > 0 }, func() {
-		card().Style(s.Padding(4, 6, 4, 12), s.Margin(0, 0, 8, 0)).Children(func() {
+		card().Style(s.Padding(4, 8, 4, 12), s.Margin(0, 0, 8, 0)).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Padding(4, 0), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Grow(1), s.Align(s.Center)).Children(func() {
 					ui.Show(held, func() {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Warning))
+						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(s.Palette.Warning))
 					})
 					ui.Text(live(a, func() string {
 						n, paused := len(queue()), heldCount()
@@ -146,11 +146,11 @@ func (a *App) queueView(e *Env) {
 							return fmt.Sprintf("%d queued, %d paused", n, paused)
 						}
 						return "Queue paused"
-					})).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+					})).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				})
 				ui.Show(held, func() {
-					ui.Button("Resume").Tooltip("Let queued messages run again").Disabled(func() bool { return !enabled() }).
-						Style(fontSize(12), s.Padding(3, 10)).
+					normalButton("Resume").Tooltip("Let queued messages run again").Disabled(func() bool { return !enabled() }).
+						Style(textSmall, s.Padding(4, 8)).
 						OnClick(a.do(func() { a.queueCommand(e, "queue.resume", a.threadID, nil, "Not resumed: ", nil) }))
 				})
 			})
@@ -189,7 +189,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 		}
 		return q
 	}
-	small := s.Of(fontSize(12), s.NoWrap(true))
+	small := s.Of(textSmall, s.NoWrap(true))
 	ui.Row().Style(s.Wrap(true), s.GapX(8), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		guest := live(a, func() string {
 			if g := message().Message.Context.Guest; g != nil {
@@ -198,7 +198,7 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 			return ""
 		})
 		isGuest := live(a, func() bool { return message().Message.Context.Guest != nil })
-		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(5, 0), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Grow(1), s.Basis(140), s.MinWidth(0), s.Padding(4, 0), s.Align(s.Center)).Children(func() {
 			ui.Show(isGuest, func() { ui.Text(guest).Style(small, s.TextColor(s.Palette.TextMuted)) })
 			ui.Text(live(a, func() string {
 				comments, body := state.SentComments(sentText(message().Text()), message().Message.Context.Records)
@@ -214,9 +214,9 @@ func (a *App) queueRow(e *Env, key, id string, queue func() []state.QueuedMessag
 				Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			files := live(a, func() int { return len(message().Message.Attachments) })
 			ui.Show(func() bool { return files() > 0 }, func() {
-				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconPaperclip).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
-					ui.Text(func() string { return fmt.Sprint(files()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconPaperclip).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return fmt.Sprint(files()) }).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.DynamicOn(live(a, func() string {
@@ -343,8 +343,8 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 	})
 	over := func() string { return tooLong(full()) }
 	kept := live(a, func() []string { return commentIDs(edit.kept()) })
-	ui.Column().Style(s.Gap(6), s.Padding(8, 6, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.TextArea(edit.text).Lines(1, 6).
+	ui.Column().Style(s.Gap(8), s.Padding(8, 8, 8, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		areaField(edit.text).Lines(1, 6).
 			OnTextKey(func(k ui.TextKey) bool {
 				switch {
 				case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -365,18 +365,17 @@ func (a *App) queueEditRow(e *Env, key string, edit *queueEdit, enabled func() b
 			c := edit.comments[i]
 			place := commentPlace(c)
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconMessageCircle).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
-				ui.Text(place).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
-				ui.Text(firstLine(c.Text)).Style(fontSize(12), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+				ui.Icon(iconMessageCircle).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(place).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+				ui.Text(firstLine(c.Text)).Style(textSmall, s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 				iconButton(iconX, "Remove the comment on "+place).Disabled(saving).
 					OnClick(a.do(func() { edit.removed = append(edit.removed, id) }))
 			})
 		})
-		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(fontSize(12), s.TextColor(s.Palette.Danger)) })
-		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-			ui.Show(saving, func() { ui.Spinner() })
-			ui.Button("Cancel").Disabled(saving).OnClick(a.do(closeEdit))
-			ui.PrimaryButton("Save").
+		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(textSmall, s.TextColor(s.Palette.Danger)) })
+		buttonRow(func() {
+			quietButton("Cancel").Disabled(saving).OnClick(a.do(closeEdit))
+			mainButton("Save", busyWhile(saving)).
 				Disabled(func() bool { return !enabled() || saving() || full() == "" || over() != "" }).
 				OnClick(a.do(save))
 		})

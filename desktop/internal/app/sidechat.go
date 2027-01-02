@@ -155,7 +155,7 @@ func (a *App) inEmptySideChat(e *Env) bool {
 
 // sideChatIntro takes the place of an empty side chat's timeline.
 func (a *App) sideChatIntro(e *Env) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 20), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center), s.Padding(12, 16), s.Gap(8)).Children(func() {
 		ui.Text(live(a, func() string {
 			t, _ := e.summary(a.threadID)
 			if p, ok := e.summary(t.Lineage.ParentThreadID); ok {

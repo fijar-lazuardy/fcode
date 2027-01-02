@@ -47,22 +47,20 @@ func (a *App) snoozeUntil(choice state.SnoozeChoice) (until time.Time, ok bool) 
 }
 
 // snoozeMenu fills the Snooze submenu of a thread.
-func (a *App) snoozeMenu(m *ui.Menu, e *Env, threadID string) {
+func (a *App) snoozeMenu(m *menu, e *Env, threadID string) {
 	a.snoozeTimes(m, e, func(c state.SnoozeChoice) { a.snoozeAs(e, threadID, c) },
 		func() { a.openSnooze(itemID("thread", e.ID(), threadID)) })
 }
 
-func (a *App) snoozeTimes(m *ui.Menu, e *Env, choose func(state.SnoozeChoice), other func()) {
+func (a *App) snoozeTimes(m *menu, e *Env, choose func(state.SnoozeChoice), other func()) {
 	e.lock()
 	choices := e.config.SnoozeChoices(time.Now())
 	e.unlock()
 	for _, c := range choices {
-		m.Item(c.Label + ", " + c.When).OnClick(a.do(func() { choose(c) }))
+		m.item(nil, c.Label+", "+c.When).onClick(a.do(func() { choose(c) }))
 	}
-	if len(choices) > 0 {
-		m.Separator()
-	}
-	m.Item("Pick a Time…").OnClick(a.do(other))
+	m.separator()
+	m.item(nil, "Pick a time…").onClick(a.do(other))
 }
 
 func (a *App) openSnooze(ids ...string) {
@@ -93,21 +91,17 @@ func (a *App) submitSnooze() {
 
 func (a *App) snoozeDialog() {
 	f := &a.snoozing
-	ui.Dialog(f.open, func(panel ui.Element) {
-		panel.Style(s.BorderWidth(0))
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(fitWindow(380))).Children(func() {
-			ui.Text("Snooze until").Style(fontSize(15), s.FontWeight(600))
+	dialog(f.open, func() string { return "Snooze until" }, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			var date ui.Element
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.DateInput(f.date).Label("Date").Style(s.Grow(1))
-				ui.TimeInput(f.clock).Label("Time").Style(s.Grow(1))
+				date = dateField(f.date).Label("Date").Style(s.Grow(1))
+				timeField(f.clock).Label("Time").Style(s.Grow(1))
 			})
-			ui.Show(live(a, func() bool { return f.err != "" }), func() {
-				ui.Text(live(a, func() string { return f.err })).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
-			})
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button("Cancel").OnClick(func() { f.open.Set(false) })
-				ui.PrimaryButton("Snooze").OnClick(a.do(a.submitSnooze))
-			})
+			fieldProblem(date, live(a, func() string { return f.err }))
 		})
+	}, func() {
+		quietButton("Cancel").OnClick(func() { f.open.Set(false) })
+		mainButton("Snooze").OnClick(a.do(a.submitSnooze))
 	})
 }

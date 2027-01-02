@@ -232,9 +232,9 @@ func fenced(code, lang string) string {
 }
 
 func (a *App) notebookRow(r notebookRow) {
-	ui.Column().Style(s.Gap(4), s.Padding(6, 16), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(s.Gap(4), s.Padding(8, 16), s.Width(s.Fill)).Children(func() {
 		if r.label != "" {
-			ui.Text(r.label).Style(fontSize(12), s.Font("monospace"), s.TextColor(pal.subtle))
+			ui.Text(r.label).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint))
 		}
 		switch r.kind {
 		case "markdown":
@@ -244,13 +244,13 @@ func (a *App) notebookRow(r notebookRow) {
 		case "image":
 			a.notebookImage(r)
 		case "note":
-			ui.Text(r.text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(r.text).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		default:
 			color := s.Palette.Text
 			if r.kind == "error" {
 				color = s.Palette.Danger
 			}
-			ui.Text(r.text).Selectable().Style(fontSize(12), s.Font("monospace"), s.TextColor(color))
+			ui.Text(r.text).Selectable().Style(textSmall, s.Font(monoFont), s.TextColor(color))
 		}
 	})
 }
@@ -272,10 +272,10 @@ func (a *App) notebookImage(r notebookRow) {
 	ui.Column().Role(ui.RoleImage).Label("Output image").Style(s.Width(s.Fill), s.MaxWidth(r.w), s.AspectRatio(r.w/r.h)).Children(func() {
 		ui.Show(func() bool { return src.Get() != nil }, func() {
 			// Not its own height, which a narrow row has no room for
-			ui.Image(src).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).
-				ContextMenu(func(m *ui.Menu) {
-					a.pictureMenu(m, pictureFile{"output", func(context.Context) ([]byte, error) { return r.data, nil }})
-				})
+			picture := ui.Image(src).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
+			a.pictureContext(picture, func() pictureFile {
+				return pictureFile{"output", func(context.Context) ([]byte, error) { return r.data, nil }}
+			})
 		})
 	})
 }

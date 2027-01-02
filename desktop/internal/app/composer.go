@@ -71,14 +71,23 @@ func (a *App) composer(e *Env) {
 		}
 		note := live(a, func() string { return a.modeNote(e) })
 		ui.Show(func() bool { return note() != "" }, func() {
-			ui.Text(note).Style(fontSize(12), style.TextColor(style.Palette.Warning))
+			ui.Text(note).Style(textSmall, style.TextColor(style.Palette.Warning))
 		})
-		card().Style(style.Position(style.Relative), style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.Shadow(style.BoxShadow{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.08)}), style.BorderColor(func() style.Color {
+		box := card().Style(style.Position(style.Relative), style.Gap(12), style.Padding(12, 12, 8, 12), style.Radius(12), style.BorderColor(func() style.Color {
 			if a.filesOver.Get() {
 				return style.Palette.Accent
 			}
-			return pal.input()
-		})).Children(func() {
+			return pal.fieldBorder()
+		}))
+		size, shared := box.Size(), a.refs.box
+		ui.Watch(func() float32 { return size.Get().Height },
+			func(h, _ float32) { shared.Set(messageBox{size, h}) })
+		ui.OnCleanup(func() {
+			if shared.Peek().of == size {
+				shared.Set(messageBox{})
+			}
+		})
+		box.Children(func() {
 			a.draftQuotes(key)
 			a.draftComments(e, key)
 			a.attachmentChips(key)
@@ -121,7 +130,7 @@ func (a *App) composer(e *Env) {
 
 			preview := live(a, func() bool { return a.showPreview })
 			ui.Show(func() bool { return preview() && typed() }, func() { a.draftPreview(draft) })
-			ui.Row().Style(style.Wrap(true), style.GapX(6), style.GapY(4), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 				iconButton(iconPaperclip, "Attach files").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
 				a.stashButton(key)
 				toggleIconButton(iconEye, "Toggle Markdown preview", preview).
@@ -129,15 +138,15 @@ func (a *App) composer(e *Env) {
 				a.teamButton(e)
 				a.permissionButton(e)
 				a.planToggle(e)
-				ui.Row().Style(style.Gap(6), style.Grow(1), style.Justify(style.End), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Gap(4), style.Grow(1), style.Justify(style.End), style.Align(style.Center)).Children(func() {
 					a.modelButton(e)
 					ui.DynamicOn(activeRun, func(runID string) {
 						if runID == "" {
-							roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
-								OnClick(a.do(func() { submit(false) })).
-								ContextMenu(func(m *ui.Menu) {
-									m.Item(awayLabel(inThread)).Disabled(!canSend()).OnClick(a.do(func() { submit(true) }))
-								})
+							send := roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
+								OnClick(a.do(func() { submit(false) }))
+							contextMenu(send, func(m *menu) {
+								m.item(iconNewThread, awayLabel(inThread)).disabled(!canSend()).onClick(a.do(func() { submit(true) }))
+							})
 							return
 						}
 						stopping := live(a, func() bool { return a.stopping[runID] })
@@ -154,9 +163,9 @@ func (a *App) composer(e *Env) {
 // awayLabel names sending without following the thread.
 func awayLabel(inThread bool) string {
 	if inThread {
-		return "Send and Start New Thread"
+		return "Send and start new thread"
 	}
-	return "Start in Background"
+	return "Start in background"
 }
 
 func (a *App) sendError() {
@@ -182,7 +191,7 @@ func (a *App) putBack(key, text string) {
 // draftPreview renders the draft as Markdown below the input, so code fences
 // and other formatting show the way they will once sent.
 func (a *App) draftPreview(draft *ui.Signal[string]) {
-	ui.Column().Style(style.Gap(6), style.Padding(8, 2, 2, 2), style.Margin(2, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(8, 4, 4, 4), style.Margin(4, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		sectionLabel("Preview")
 		a.markdownView(draft.Get, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(draft.Get)) })
 	})

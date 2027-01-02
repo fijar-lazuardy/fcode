@@ -315,14 +315,14 @@ func (a *App) keybindingSettings() {
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text("Click a shortcut, then press the new keys. Backspace removes it and Escape keeps it as it was. Changes apply to this computer only.").
 			Style(s.Grow(1), s.Basis(160), s.TextColor(s.Palette.TextMuted))
-		ui.Button("Reset all").Disabled(func() bool { return !changed() || confirming() }).OnClick(a.do(func() { a.settings.confirmRemove = resetShortcuts }))
+		normalButton("Reset all…").Disabled(func() bool { return !changed() || confirming() }).OnClick(a.do(func() { a.settings.confirmRemove = resetShortcuts }))
 	})
 	ui.Show(confirming, func() {
-		card().Style(s.Gap(10), s.Padding(14, 16)).Children(func() {
+		card().Style(s.Gap(12), s.Padding(16, 16)).Children(func() {
 			ui.Text("Go back to the default shortcuts for every command?")
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.PrimaryButton("Reset shortcuts").OnClick(a.do(func() { a.settings.confirmRemove = ""; a.saveShortcuts(nil) }))
-				ui.Button("Keep mine").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+			buttonRow(func() {
+				quietButton("Keep mine").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
+				normalButton("Reset shortcuts").OnClick(a.do(func() { a.settings.confirmRemove = ""; a.saveShortcuts(nil) }))
 			})
 		})
 	})
@@ -345,11 +345,11 @@ func (a *App) keybindingSettings() {
 		}
 	})
 	ui.Text("A project's script also runs with the shortcut another client gave it, unless that is one of the above.").
-		Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+		Style(textSmall, s.TextColor(s.Palette.TextMuted))
 }
 
 func shortcutRow(i int, children func()) {
-	row := ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(6), s.Padding(8, 16), s.Align(s.Center))
+	row := ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(8), s.Padding(8, 16), s.Align(s.Center))
 	if i > 0 {
 		row.Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
 	}
@@ -358,7 +358,7 @@ func shortcutRow(i int, children func()) {
 
 func (a *App) shortcutField(c shortcutCommand) {
 	now := live(a, func() ui.KeyShortcut { return a.keys[c.cmd] })
-	ui.Row().Style(s.Grow(1), s.Basis(110), s.MinHeight(28), s.Gap(6), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Grow(1), s.Basis(110), tall(28), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text(c.title).Style(s.Grow(1), s.Basis(0))
 		ui.Show(func() bool { return now() != c.keys }, func() {
 			iconButton(iconRefresh, "Reset: "+c.title).OnClick(a.do(func() { a.resetShortcut(c) }))
@@ -377,7 +377,7 @@ func (a *App) shortcutField(c shortcutCommand) {
 			}
 			return nil
 		})
-		field.Style(s.Dynamic(func() s.Attr {
+		field.Style(s.Font(monoFont), s.Dynamic(func() s.Attr {
 			room := a.mainWidth() - 60 // beside the page's and the row's padding
 			if field.Recording() {
 				return s.Width(max(140, min(320, room))) // for why keys are refused
@@ -388,7 +388,7 @@ func (a *App) shortcutField(c shortcutCommand) {
 		ui.Show(func() bool { return !field.Recording() && unnamedKeys[value.Get().Key] != "" }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(26), s.Right(26), s.Align(s.Center), s.Justify(s.Center)).
 				OnClick(field.Record).
-				Children(func() { ui.Text(func() string { return keysText(value.Get()) }) })
+				Children(func() { ui.Text(func() string { return keysText(value.Get()) }).Style(s.Font(monoFont)) })
 		})
 	})
 }

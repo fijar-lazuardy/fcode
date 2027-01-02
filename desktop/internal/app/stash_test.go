@@ -60,7 +60,11 @@ func TestStashShortcutListsWhenNothingIsWritten(t *testing.T) {
 	}
 	h.key(ui.Cmd, ui.KeyS)
 	h.shows("one", "two")
-	h.click("Delete two")
+	h.click("Delete two…")
+	if len(h.a.stashed()) != 2 {
+		t.Fatal("deleted without asking")
+	}
+	h.click("Delete")
 	h.click("Bring back one")
 	if h.a.draftText(draftKeyT1) != "one" || len(h.a.stashed()) != 0 {
 		t.Fatalf("draft %q, stashed %q", h.a.draftText(draftKeyT1), h.a.stashed())

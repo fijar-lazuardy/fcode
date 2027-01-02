@@ -57,7 +57,7 @@ func (h *harness) count(typ string) int {
 func TestASideChatOpensFromARunningThreadAndLeadsBack(t *testing.T) {
 	h := openForSideChat(t, threadSnap{runs: running, items: replyItems("On it.")})
 	h.write("half a thought")
-	h.menu("Fix the bug", "Start Side Chat")
+	h.menu("Fix the bug", "Start side chat")
 	fork := h.b.lastOfType("thread.fork")
 	if fork["sourceThreadId"] != "t1" || fork["sideChat"] != true || fork["sourcePoint"].(map[string]any)["type"] != "latest_stable" ||
 		fork["createdBy"] != "user" || fork["creationSource"] != "web" || fork["commandId"] == "" {
@@ -139,7 +139,7 @@ func TestAFailedSideChatSaysSoAndLosesNothing(t *testing.T) {
 // Each look at an empty side chat would leave one more in the parent's list.
 func TestASideChatLeftEmptyIsDeletedButNotOneWithADraft(t *testing.T) {
 	h := openForSideChat(t, threadSnap{})
-	h.menu("Fix the bug", "Start Side Chat")
+	h.menu("Fix the bug", "Start side chat")
 	id := h.opened()
 	h.write("Why")
 	h.click("Back to Fix the bug")
@@ -163,7 +163,7 @@ func TestASideChatLeftEmptyIsDeletedButNotOneWithADraft(t *testing.T) {
 // Work the user went on to must not be taken off the screen.
 func TestASideChatDoesNotOpenOverAnotherPage(t *testing.T) {
 	h := openForSideChat(t, threadSnap{})
-	h.menu("Fix the bug", "Start Side Chat")
+	h.menu("Fix the bug", "Start side chat")
 	h.a.openSettings()
 	id := h.opened()
 	if h.a.page != pageSettings {
@@ -221,7 +221,7 @@ func TestAnEmptySideChatLeftByQuittingIsDeletedOnTheNextStart(t *testing.T) {
 	h.b.opts.OnConfig(sideChatConfig)
 	h.click("Fix the bug")
 	h.thread("t1", threadSnap{})
-	h.menu("Fix the bug", "Start Side Chat")
+	h.menu("Fix the bug", "Start side chat")
 	id := h.opened()
 	h.write("Why")
 	again(h, sideChat(id))

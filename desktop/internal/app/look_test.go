@@ -51,7 +51,7 @@ func TestLookSnapshots(t *testing.T) {
 	for _, window := range []struct {
 		name string
 		w, h float32
-	}{{"full", 1920, 1080}, {"default", 1100, 760}, {"narrow", 600, 760}} {
+	}{{"full", 1920, 1080}, {"default", 1240, 800}, {"narrow", 600, 760}} {
 		h.resize(window.w, window.h)
 		h.look("look-" + window.name)
 	}

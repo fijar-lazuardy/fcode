@@ -75,32 +75,24 @@ func TestSidebarRowsFitTheirWidth(t *testing.T) {
 			Branch: ptr("improvement/short-title-long-branch"), BranchPullRequest: pr(3929)},
 	}, 1)
 	h.snapshot("sidebar-long-rows")
-	// Each list is one line of a row, left to right.
+	// The title's line ends in the age, at the row's edge.
+	edge := h.a.sidebarWidth.Peek() - 16 // the list's and the row's padding
+	for _, age := range []string{"11d", "12d", "13d", "14d", "15d", "16d", "17d"} {
+		r, ok := h.tt.Find(age)
+		if !ok || r.W == 0 || r.X+r.W != edge {
+			t.Errorf("%q is at %+v, want it to end at %v", age, r, edge)
+		}
+	}
+	// Each list is the line below a title, left to right.
 	for _, line := range [][]string{
-		{"Pinned", "running"},
-		{"improvement/revive-disbursement-flow", "#3928", "11d"},
-		{"needs you"},
-		{"feature/kiosbank-disbursement", "#3884", "12d"},
-		{"feature/a-branch-without-a-pull-request", "13d"},
-		{"#3777", "14d"},
-		{"15d"},
-		{"main", "#12", "16d"},
-		{"improvement/short-title-long-branch", "#3929", "17d"},
+		{"Running", "improvement/revive-disbursement-flow", "#3928"},
+		{"Needs you", "feature/kiosbank-disbursement", "#3884"},
+		{"feature/a-branch-without-a-pull-request"},
+		{"#3777"},
+		{"main", "#12"},
+		{"improvement/short-title-long-branch", "#3929"},
 	} {
-		var end float32
-		for _, text := range line {
-			r, ok := h.tt.Find(text)
-			if !ok || r.W == 0 {
-				t.Errorf("%q is not shown: %+v", text, r)
-			}
-			if r.X < end {
-				t.Errorf("%q starts at %v, over what ends at %v", text, r.X, end)
-			}
-			end = r.X + r.W
-		}
-		if want := h.a.sidebarWidth.Peek() - 18; end != want { // the list's and the row's padding
-			t.Errorf("%q ends at %v, want the row's edge at %v", line[len(line)-1], end, want)
-		}
+		h.inOrder(edge, line...)
 	}
 }
 
@@ -109,12 +101,12 @@ func TestSnoozedMarkGoesWhenTheTimePasses(t *testing.T) {
 	h := newHarness(t, true, nil)
 	until := time.Now().Add(300 * time.Millisecond)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Later", SnoozedUntil: ptr(until.UTC().Format(time.RFC3339Nano))}}, 1)
-	if !h.tt.HasText("snoozed") {
+	if !h.tt.HasText("Snoozed") {
 		t.Fatalf("not marked: %q", h.tt.Texts())
 	}
 	time.Sleep(time.Until(until) + 10*time.Millisecond)
 	h.tt.Advance(31 * time.Second) // the view's own tick
-	if h.tt.HasText("snoozed") {
+	if h.tt.HasText("Snoozed") {
 		t.Fatal("still marked snoozed")
 	}
 }
@@ -169,16 +161,20 @@ func TestSidebarKeepsTheFocus(t *testing.T) {
 		t.Fatal("Escape did not end the rename")
 	}
 
+	// "Show archived" is in the filter menu, by keyboard too.
 	for range 40 {
-		if h.tt.Focused("Show archived") {
+		if h.tt.Focused("Filter threads") {
 			break
 		}
 		h.tt.Key(0, ui.KeyTab)
 	}
 	h.tt.Key(0, ui.KeySpace)
 	h.settle()
-	if !h.tt.Focused("Hide archived") {
-		t.Fatalf("the toggle lost the focus: %q", h.tt.Texts())
+	if err := h.chooseItem("Show archived"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.tt.HasText("Shelved") || !h.tt.Focused("Filter threads") {
+		t.Fatalf("archived %v, filter focused %v: %q", h.a.showArchived, h.tt.Focused("Filter threads"), h.tt.Texts())
 	}
 }
 

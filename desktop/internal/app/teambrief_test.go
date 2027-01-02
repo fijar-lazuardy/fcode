@@ -404,13 +404,13 @@ func TestThreadDetailsSayWhereThePlanStands(t *testing.T) {
 	rewound.runs[0].Status = "rolled_back"
 	rewoundAsk := planSnap(teamPlan(), "q1")
 	rewoundAsk.runs[0].Status = "rolled_back"
-	all := []string{"Waiting for you", "Approved", "You asked for changes", "Not approved"}
+	all := []string{"Needs you", "Approved", "You asked for changes", "Not approved"}
 	for _, tc := range []struct {
 		name string
 		snap threadSnap
 		want string
 	}{
-		{"asked", planSnap(teamPlan(), "q1"), "Waiting for you"},
+		{"asked", planSnap(teamPlan(), "q1"), "Needs you"},
 		{"approved", planSnap(decided("approved", "m"), ""), "Approved"},
 		{"sent back", planSnap(decided("changes_requested", "m"), ""), "You asked for changes"},
 		{"another team's approval", planSnap(decided("approved", "old"), ""), "Not approved"},

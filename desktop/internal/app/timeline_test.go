@@ -77,7 +77,8 @@ func TestStreamedTokenTouchesOnlyItsRow(t *testing.T) {
 		items = append(items, workItemJSON(fmt.Sprintf("r%d", i), "reasoning", "completed", i, map[string]any{"text": fmt.Sprintf("Thought %d\n\nand **more** of it", i)}))
 	}
 	h := workHarness(t, append(items, reply("m1", 50, "Hello", true))...)
-	h.stale = true // streamed text comes in over time
+	h.resize(1100, 900) // twelve rows of 32 and an open thought
+	h.stale = true      // streamed text comes in over time
 	h.click("Thinking: Thought 3")
 	h.tt.Advance(time.Second)
 	text := "Hello"

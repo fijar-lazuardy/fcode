@@ -1,0 +1,971 @@
+# Baseline feature list, recorded before the desktop redesign (step 1 of the plan).
+# Do not delete lines for lost features. When a feature is renamed on purpose,
+# add the old -> new mapping to featureRenames in features_test.go.
+#
+# Sections:
+#   command        every Command constant (shortcuts.go)
+#   palette        every command-palette entry id (or wildcard for instance ids)
+#   menu           every context/drawn menu item label
+#   menu-bar       every native menu bar item label (desktop/main.go)
+#   page           every Settings page title, plus Project settings
+#   row            every settings row / section heading title
+#   shortcut       every user-changeable shortcut (id and title)
+#   shortcut-fixed every fixed shortcut row on the Keybindings page
+
+# Commands
+command CmdNewThread
+command CmdFocusComposer
+command CmdStop
+command CmdNextThread
+command CmdPrevThread
+command CmdSettings
+command CmdRenameThread
+command CmdPinThread
+command CmdArchiveThread
+command CmdToggleChangesPanel
+command CmdPalette
+command CmdFind
+command CmdBack
+command CmdForward
+command CmdCopyReference
+command CmdStash
+command CmdSearchFiles
+command CmdZoomIn
+command CmdZoomOut
+command CmdZoomReset
+command CmdNextWaiting
+command CmdSelectThreads
+command CmdFindFile
+
+# Command palette entry ids
+palette cmd|0
+palette cmd|2
+palette cmd|5
+palette cmd|6
+palette cmd|7
+palette cmd|8
+palette cmd|9
+palette cmd|11
+palette cmd|12
+palette cmd|13
+palette cmd|14
+palette cmd|15
+palette cmd|16
+palette cmd|17
+palette cmd|18
+palette cmd|19
+palette cmd|20
+palette cmd|21
+palette cmd|22
+palette add-project
+palette usage
+palette settings|Appearance
+palette settings|Notifications
+palette settings|New threads
+palette settings|Threads
+palette settings|Providers
+palette settings|Teams
+palette settings|MCP servers
+palette settings|Skills
+palette settings|Keybindings
+palette settings|Scheduled tasks
+palette settings|Worktrees
+palette settings|Source control & issues
+palette settings|Servers
+palette settings|Paired devices
+palette settings|Maintenance
+palette settings|About
+palette theme|system
+palette theme|light
+palette theme|dark
+palette palette|default
+palette palette|high-contrast
+palette palette|dracula
+palette palette|nord
+palette palette|catppuccin
+palette palette|tokyo-night
+palette palette|gruvbox
+palette palette|rose-pine
+palette palette|solarized
+palette code|default
+palette code|high-contrast
+palette code|dracula
+palette code|nord
+palette code|catppuccin
+palette code|tokyo-night
+palette code|gruvbox
+palette code|rose-pine
+palette code|solarized
+palette text-larger
+palette text-smaller
+palette text-default
+palette sort|
+palette sort|activity
+palette sort|manual
+palette filter|Needs you
+palette filter|Running
+palette filter|Unread
+palette filter|Has a pull request
+palette filter
+palette archived
+palette details
+palette side-chat
+palette unsnooze
+palette snooze
+palette snooze|*
+palette script|*
+palette picks|thread.pin
+palette picks|thread.unpin
+palette picks|thread.visit
+palette picks|thread.mark-unread
+palette picks|thread.settle
+palette picks|thread.unsettle
+palette picks|thread.snooze
+palette picks|thread.unsnooze
+palette picks|thread.archive
+palette picks|thread.unarchive
+palette picks|thread.delete
+palette group|*
+palette new|*
+palette thread|*
+palette project|*
+palette page|*
+palette page-stop|*
+
+# Context and drawn menu items
+menu Rename
+menu Regenerate Title
+menu Group
+menu New Group…
+menu Remove from Group
+menu Pin
+menu Unpin
+menu Move Up
+menu Move Down
+menu Mark as Unread
+menu Reopen
+menu Settle
+menu Snooze
+menu Unsnooze
+menu Archive
+menu Unarchive
+menu Start Side Chat
+menu Copy PR Link
+menu Copy Thread Link
+menu Show changes panel
+menu Delete…
+menu Copy folder path
+menu Thread details
+menu Create PR
+menu New Thread
+menu Project Settings…
+menu Sort Projects By
+menu Name
+menu Latest Activity
+menu Manual Order
+menu All Threads
+menu Needs you
+menu Running
+menu Unread
+menu Has a pull request
+menu No Scripts in This Project
+menu Show Output
+menu Edit Scripts…
+menu Commit & push
+menu Commit
+menu Commit, push & create PR
+menu Push
+menu Send and Start New Thread
+menu Start in Background
+menu Copy Image
+menu Save Image…
+menu Remove…
+menu Skip this step
+menu Undo skip
+menu Rename Group…
+menu Color
+menu Ungroup All
+menu Actions
+menu Pick a Time…
+menu Pin %s
+menu Unpin %s
+menu Mark %s as Read
+menu Mark %s as Unread
+menu Settle %s
+menu Reopen %s
+menu Snooze %s
+menu Unsnooze %s
+menu Archive %s
+menu Unarchive %s
+menu Delete %s…
+
+# Native menu bar items
+menu-bar Settings…
+menu-bar New Thread
+menu-bar Command Palette…
+menu-bar Zoom In
+menu-bar Zoom Out
+menu-bar Actual Size
+menu-bar Focus Message Box
+menu-bar Stash Message
+menu-bar Find in Thread…
+menu-bar Find File…
+menu-bar Search in Files…
+menu-bar Stop Turn
+menu-bar Back
+menu-bar Forward
+menu-bar Next Thread
+menu-bar Previous Thread
+menu-bar Next Thread That Needs You
+menu-bar Select Threads
+menu-bar Rename Thread…
+menu-bar Copy Link
+menu-bar Pin or Unpin Thread
+menu-bar Archive or Unarchive Thread
+menu-bar Show changes panel
+
+# Settings pages
+page Appearance
+page Notifications
+page New threads
+page Threads
+page Providers
+page Teams
+page MCP servers
+page Skills
+page Keybindings
+page Scheduled tasks
+page Worktrees
+page Source control & issues
+page Servers
+page Paired devices
+page Maintenance
+page About
+page Project settings
+page Usage
+
+# Settings rows and section headings
+row Theme
+row Color palette
+row Code colors
+row Zoom
+row Font size
+row Thread size
+row Time format
+row Word wrap
+row Fold tool activity
+row Turn finished
+row Turn failed
+row Approval needed
+row Question asked
+row Model
+row Permissions
+row Snooze choices
+row Settle automatically
+row When inactive for
+row Except threads with a pull request
+row When their pull request is merged
+row Thread titles
+row Title instructions
+row Default project scripts
+row Add provider
+row Models
+row Teams
+row Use for new threads
+row Name
+row Lead
+row Research
+row Planning
+row Implementation
+row Review
+row Advisor
+row MCP servers
+row Skills
+row Issue trackers
+row Projects
+row Folder
+row New branches
+row Names
+row Prefix
+row Branch instructions
+row Delete worktrees automatically
+row Never delete one with
+row When the thread is deleted
+row When the pull request is merged
+row After the thread is settled
+row When it has no new commits
+row Make worktrees in
+row This app
+row System
+row Server: 
+row Open-source licenses
+row Threads and history
+row Cleanup
+row Provider CLIs
+row Running now
+row Recent errors
+row Scripts
+row Remove project
+row Paired devices
+row Usage
+
+# User-changeable shortcuts
+shortcut commandPalette Command palette
+shortcut newThread New thread
+shortcut settings Settings
+shortcut nextThread Next thread
+shortcut previousThread Previous thread
+shortcut nextNeedsYou Next thread that needs you
+shortcut back Go back
+shortcut forward Go forward
+shortcut focusMessage Go to the message box
+shortcut stash Stash the message, or bring one back
+shortcut stop Stop the running turn
+shortcut find Find in thread
+shortcut findFile Find file
+shortcut searchFiles Search in files
+shortcut changesPanel Show or hide changes
+shortcut zoomIn Zoom in
+shortcut zoomOut Zoom out
+shortcut zoomReset Actual size
+shortcut renameThread Rename thread
+shortcut pinThread Pin or unpin thread
+shortcut archiveThread Archive or unarchive thread
+shortcut selectThreads Select threads
+shortcut copyLink Copy link to thread
+
+# Fixed shortcut rows
+shortcut-fixed In a thread: send, and start a new thread
+shortcut-fixed In a new thread: start it in the background
+shortcut-fixed In the list of models: pick one
+
+# What the menus and main screens of the app offered before the redesign, as
+# features_walk_test.go found it there.
+button new thread: New worktree
+button new thread: Permissions: Full access
+button new thread: Project folder
+button new thread: Turn plan mode on
+button panel Changes: Change model
+button panel Changes: Changes
+button panel Changes: Changes of: Working tree
+button panel Changes: Commit & push
+button panel Changes: Commit message
+button panel Changes: Files
+button panel Changes: Filter changed files
+button panel Changes: Hide changes panel
+button panel Changes: More commit actions
+button panel Changes: Output
+button panel Changes: PRs
+button panel Changes: Refresh
+button panel Changes: internal/app/thread.go
+button panel Files: Find a file
+button panel Files: Search by: Names
+button panel Issues: Involvement: Everyone's
+button panel Issues: New issue
+button panel PRs: Anyone
+button panel PRs: Revive the disbursement flow for merchants with several settlement accounts and a very long tail of follow-up work
+button panel PRs: State: Open
+button running thread: Stop
+button selection bar: Actions
+button selection bar: Clear selection
+button selection bar: Epsilon
+button selection bar: Eta
+button selection bar: Hide archived
+button settings About: Go
+button settings About: HarfBuzz
+button settings About: Host Grotesk
+button settings About: Lokal
+button settings About: Lucide icons
+button settings About: MathJax
+button settings About: MyGo shader compiler
+button settings About: PDFium
+button settings About: Pele diagram renderer
+button settings About: golang.org/x/image
+button settings About: golang.org/x/sys
+button settings About: golang.org/x/text
+button settings Appearance: 12-hour
+button settings Appearance: 24-hour
+button settings Appearance: About
+button settings Appearance: Appearance
+button settings Appearance: Back
+button settings Appearance: Catppuccin
+button settings Appearance: Code colors: Catppuccin
+button settings Appearance: Code colors: Default
+button settings Appearance: Code colors: Dracula
+button settings Appearance: Code colors: Gruvbox
+button settings Appearance: Code colors: High Contrast
+button settings Appearance: Code colors: Nord
+button settings Appearance: Code colors: Rosé Pine
+button settings Appearance: Code colors: Solarized
+button settings Appearance: Code colors: Tokyo Night
+button settings Appearance: Dark
+button settings Appearance: Default
+button settings Appearance: Dracula
+button settings Appearance: Fold tool activity
+button settings Appearance: Font size
+button settings Appearance: Gruvbox
+button settings Appearance: High Contrast
+button settings Appearance: Keybindings
+button settings Appearance: Light
+button settings Appearance: MCP servers
+button settings Appearance: Maintenance
+button settings Appearance: New threads
+button settings Appearance: Nord
+button settings Appearance: Notifications
+button settings Appearance: Paired devices
+button settings Appearance: Providers
+button settings Appearance: Rosé Pine
+button settings Appearance: Scheduled tasks
+button settings Appearance: Servers
+button settings Appearance: Skills
+button settings Appearance: Solarized
+button settings Appearance: Source control & issues
+button settings Appearance: System
+button settings Appearance: Teams
+button settings Appearance: Thread size
+button settings Appearance: Threads
+button settings Appearance: Tokyo Night
+button settings Appearance: Word wrap
+button settings Appearance: Worktrees
+button settings Keybindings: Actual size
+button settings Keybindings: Archive or unarchive thread
+button settings Keybindings: Clear
+button settings Keybindings: Command palette
+button settings Keybindings: Copy link to thread
+button settings Keybindings: Find file
+button settings Keybindings: Find in thread
+button settings Keybindings: Go back
+button settings Keybindings: Go forward
+button settings Keybindings: Go to the message box
+button settings Keybindings: Next thread
+button settings Keybindings: Next thread that needs you
+button settings Keybindings: Pin or unpin thread
+button settings Keybindings: Previous thread
+button settings Keybindings: Rename thread
+button settings Keybindings: Reset all
+button settings Keybindings: Search in files
+button settings Keybindings: Select threads
+button settings Keybindings: Show or hide changes
+button settings Keybindings: Stash the message, or bring one back
+button settings Keybindings: Stop the running turn
+button settings Keybindings: Zoom in
+button settings Keybindings: Zoom out
+button settings Maintenance: Copy report: box
+button settings Maintenance: Open Worktrees
+button settings Maintenance: Refresh: box
+button settings Maintenance: Show errors
+button settings New threads: Default model: Automatic
+button settings New threads: Default permissions: Full access
+button settings Notifications: Notify: Approval needed
+button settings Notifications: Notify: Question asked
+button settings Notifications: Notify: Turn failed
+button settings Notifications: Notify: Turn finished
+button settings Providers: Add provider to box
+button settings Providers: Browse ACP registry on box
+button settings Providers: Check the providers of box again
+button settings Providers: Claude, Ready
+button settings Providers: Use Claude
+button settings Servers: Pair a server
+button settings Servers: Pair again
+button settings Servers: Remove
+button settings Threads: Add choice
+button settings Threads: Add default script
+button settings Threads: Back to defaults
+button settings Threads: Edit In 1 hour
+button settings Threads: Edit In 2 days
+button settings Threads: Edit Test
+button settings Threads: More for Test
+button settings Threads: Remove In 1 hour
+button settings Threads: Remove In 2 days
+button settings Threads: Title instructions
+button settings Threads: Title model: Automatic
+button settings Threads: When inactive for: Never
+button settings Threads: When their pull request is merged
+button settings Worktrees: After the thread is settled: Never
+button settings Worktrees: Names:
+button settings Worktrees: Never delete one with:
+button settings Worktrees: When it has no new commits
+button settings Worktrees: When the pull request is merged
+button settings Worktrees: When the thread is deleted
+button sidebar: Alpha
+button sidebar: Delta
+button sidebar: Group Billing
+button sidebar: Iota
+button sidebar: Kappa
+button sidebar: Settled
+button sidebar: Show archived
+button sidebar: Theta
+button sidebar: Website
+button sidebar: Working
+button sidebar: Zeta
+button thread: Add project
+button thread: App
+button thread: Attach files
+button thread: Context window: not reported yet
+button thread: Filter threads
+button thread: Fix the bug
+button thread: Issues
+button thread: Message
+button thread: Model
+button thread: New thread
+button thread: Pull requests
+button thread: Run a script
+button thread: Search
+button thread: Send
+button thread: Settings
+button thread: Show changes panel
+button thread: Switch branch
+button thread: Thread actions
+button thread: Toggle Markdown preview
+button thread: Usage
+button usage: Close usage
+button usage: Cost
+button usage: Limits
+button usage: Refresh usage
+button usage: Tokens
+menu-item archived thread: Copy Thread Link
+menu-item archived thread: Delete…
+menu-item archived thread: Group
+menu-item archived thread: Group › Billing
+menu-item archived thread: Group › New Group…
+menu-item archived thread: Mark as Unread
+menu-item archived thread: Pin
+menu-item archived thread: Regenerate Title
+menu-item archived thread: Rename
+menu-item archived thread: Settle
+menu-item archived thread: Show changes panel
+menu-item archived thread: Snooze
+menu-item archived thread: Snooze › In 1 hour
+menu-item archived thread: Snooze › In 2 days
+menu-item archived thread: Snooze › Pick a Time…
+menu-item archived thread: Unarchive
+menu-item commit: Commit
+menu-item commit: Commit & push
+menu-item commit: Commit, push & create PR
+menu-item commit: Create PR
+menu-item commit: Push
+menu-item diagram file: Copy Image
+menu-item diagram file: Save Image…
+menu-item diagram: Copy Image
+menu-item diagram: Save Image…
+menu-item file preview: Copy Image
+menu-item file preview: Save Image…
+menu-item filter: All Threads
+menu-item filter: Has a pull request
+menu-item filter: Needs you
+menu-item filter: Running
+menu-item filter: Unread
+menu-item group: Color
+menu-item group: Color › Amber
+menu-item group: Color › Blue
+menu-item group: Color › Cyan
+menu-item group: Color › Emerald
+menu-item group: Color › Fuchsia
+menu-item group: Color › Gray
+menu-item group: Color › Green
+menu-item group: Color › Indigo
+menu-item group: Color › Lime
+menu-item group: Color › Orange
+menu-item group: Color › Pink
+menu-item group: Color › Purple
+menu-item group: Color › Red
+menu-item group: Color › Rose
+menu-item group: Color › Sky
+menu-item group: Color › Teal
+menu-item group: Color › Violet
+menu-item group: Color › Yellow
+menu-item group: Rename Group…
+menu-item group: Ungroup All
+menu-item grouped thread: Archive
+menu-item grouped thread: Copy Thread Link
+menu-item grouped thread: Delete…
+menu-item grouped thread: Group
+menu-item grouped thread: Group › Billing
+menu-item grouped thread: Group › New Group…
+menu-item grouped thread: Group › Remove from Group
+menu-item grouped thread: Mark as Unread
+menu-item grouped thread: Pin
+menu-item grouped thread: Regenerate Title
+menu-item grouped thread: Rename
+menu-item grouped thread: Settle
+menu-item grouped thread: Show changes panel
+menu-item grouped thread: Snooze
+menu-item grouped thread: Snooze › In 1 hour
+menu-item grouped thread: Snooze › In 2 days
+menu-item grouped thread: Snooze › Pick a Time…
+menu-item grouped thread: Start Side Chat
+menu-item header of a pushed branch: Archive
+menu-item header of a pushed branch: Copy Thread Link
+menu-item header of a pushed branch: Copy folder path
+menu-item header of a pushed branch: Create PR
+menu-item header of a pushed branch: Delete…
+menu-item header of a pushed branch: Group
+menu-item header of a pushed branch: Group › New Group…
+menu-item header of a pushed branch: Mark as Unread
+menu-item header of a pushed branch: Pin
+menu-item header of a pushed branch: Regenerate Title
+menu-item header of a pushed branch: Rename
+menu-item header of a pushed branch: Settle
+menu-item header of a pushed branch: Show changes panel
+menu-item header of a pushed branch: Snooze
+menu-item header of a pushed branch: Snooze › In 1 hour
+menu-item header of a pushed branch: Snooze › In 2 days
+menu-item header of a pushed branch: Snooze › Pick a Time…
+menu-item header of a pushed branch: Start Side Chat
+menu-item header of a pushed branch: Thread details
+menu-item header: Archive
+menu-item header: Copy Thread Link
+menu-item header: Copy folder path
+menu-item header: Delete…
+menu-item header: Group
+menu-item header: Group › Billing
+menu-item header: Group › New Group…
+menu-item header: Mark as Unread
+menu-item header: Pin
+menu-item header: Regenerate Title
+menu-item header: Rename
+menu-item header: Settle
+menu-item header: Show changes panel
+menu-item header: Snooze
+menu-item header: Snooze › In 1 hour
+menu-item header: Snooze › In 2 days
+menu-item header: Snooze › Pick a Time…
+menu-item header: Start Side Chat
+menu-item header: Thread details
+menu-item image viewer: Copy Image
+menu-item image viewer: Save Image…
+menu-item image: Copy Image
+menu-item image: Save Image…
+menu-item notebook output: Copy Image
+menu-item notebook output: Save Image…
+menu-item pinned thread: Archive
+menu-item pinned thread: Copy Thread Link
+menu-item pinned thread: Delete…
+menu-item pinned thread: Group
+menu-item pinned thread: Group › Billing
+menu-item pinned thread: Group › New Group…
+menu-item pinned thread: Mark as Unread
+menu-item pinned thread: Move Down
+menu-item pinned thread: Move Up
+menu-item pinned thread: Regenerate Title
+menu-item pinned thread: Rename
+menu-item pinned thread: Settle
+menu-item pinned thread: Show changes panel
+menu-item pinned thread: Snooze
+menu-item pinned thread: Snooze › In 1 hour
+menu-item pinned thread: Snooze › In 2 days
+menu-item pinned thread: Snooze › Pick a Time…
+menu-item pinned thread: Start Side Chat
+menu-item pinned thread: Unpin
+menu-item project script: Move Down
+menu-item project script: Move Up
+menu-item project script: Remove…
+menu-item project: Move Down
+menu-item project: Move Up
+menu-item project: New Thread
+menu-item project: Project Settings…
+menu-item project: Sort Projects By
+menu-item project: Sort Projects By › Latest Activity
+menu-item project: Sort Projects By › Manual Order
+menu-item project: Sort Projects By › Name
+menu-item script of a project without any: Edit Scripts…
+menu-item script of a project without any: No Scripts in This Project
+menu-item script of a project without any: Show Output
+menu-item script: Edit Scripts…
+menu-item script: Run Dev
+menu-item script: Run Test
+menu-item script: Show Output
+menu-item selected row: Archive 5 Threads
+menu-item selected row: Delete 6 Threads…
+menu-item selected row: Group
+menu-item selected row: Group › Billing
+menu-item selected row: Group › New Group…
+menu-item selected row: Mark 1 Thread as Read
+menu-item selected row: Mark 1 Thread as Unread
+menu-item selected row: Pin 5 Threads
+menu-item selected row: Reopen 1 Thread
+menu-item selected row: Settle 5 Threads
+menu-item selected row: Snooze 5 Threads
+menu-item selected row: Snooze 5 Threads › In 1 hour
+menu-item selected row: Snooze 5 Threads › In 2 days
+menu-item selected row: Snooze 5 Threads › Pick a Time…
+menu-item selected row: Unarchive 1 Thread
+menu-item selected row: Unpin 1 Thread
+menu-item selected row: Unsnooze 1 Thread
+menu-item selection: Archive 5 Threads
+menu-item selection: Delete 6 Threads…
+menu-item selection: Group
+menu-item selection: Group › Billing
+menu-item selection: Group › New Group…
+menu-item selection: Mark 1 Thread as Read
+menu-item selection: Mark 1 Thread as Unread
+menu-item selection: Pin 5 Threads
+menu-item selection: Reopen 1 Thread
+menu-item selection: Settle 5 Threads
+menu-item selection: Snooze 5 Threads
+menu-item selection: Snooze 5 Threads › In 1 hour
+menu-item selection: Snooze 5 Threads › In 2 days
+menu-item selection: Snooze 5 Threads › Pick a Time…
+menu-item selection: Unarchive 1 Thread
+menu-item selection: Unpin 1 Thread
+menu-item selection: Unsnooze 1 Thread
+menu-item send in a new thread: Start in Background
+menu-item send: Send and Start New Thread
+menu-item settled thread: Archive
+menu-item settled thread: Copy Thread Link
+menu-item settled thread: Delete…
+menu-item settled thread: Group
+menu-item settled thread: Group › Billing
+menu-item settled thread: Group › New Group…
+menu-item settled thread: Mark as Unread
+menu-item settled thread: Pin
+menu-item settled thread: Regenerate Title
+menu-item settled thread: Rename
+menu-item settled thread: Reopen
+menu-item settled thread: Show changes panel
+menu-item settled thread: Snooze
+menu-item settled thread: Snooze › In 1 hour
+menu-item settled thread: Snooze › In 2 days
+menu-item settled thread: Snooze › Pick a Time…
+menu-item settled thread: Start Side Chat
+menu-item skipped team step: Undo skip
+menu-item snoozed thread: Archive
+menu-item snoozed thread: Copy Thread Link
+menu-item snoozed thread: Delete…
+menu-item snoozed thread: Group
+menu-item snoozed thread: Group › Billing
+menu-item snoozed thread: Group › New Group…
+menu-item snoozed thread: Mark as Unread
+menu-item snoozed thread: Pin
+menu-item snoozed thread: Regenerate Title
+menu-item snoozed thread: Rename
+menu-item snoozed thread: Settle
+menu-item snoozed thread: Show changes panel
+menu-item snoozed thread: Start Side Chat
+menu-item snoozed thread: Unsnooze
+menu-item team step: Skip this step
+menu-item thread with a pull request: Archive
+menu-item thread with a pull request: Copy PR Link
+menu-item thread with a pull request: Delete…
+menu-item thread with a pull request: Group
+menu-item thread with a pull request: Group › Billing
+menu-item thread with a pull request: Group › New Group…
+menu-item thread with a pull request: Mark as Unread
+menu-item thread with a pull request: Pin
+menu-item thread with a pull request: Regenerate Title
+menu-item thread with a pull request: Rename
+menu-item thread with a pull request: Settle
+menu-item thread with a pull request: Show changes panel
+menu-item thread with a pull request: Snooze
+menu-item thread with a pull request: Snooze › In 1 hour
+menu-item thread with a pull request: Snooze › In 2 days
+menu-item thread with a pull request: Snooze › Pick a Time…
+menu-item thread with a pull request: Start Side Chat
+menu-item thread: Archive
+menu-item thread: Copy Thread Link
+menu-item thread: Delete…
+menu-item thread: Group
+menu-item thread: Group › Billing
+menu-item thread: Group › New Group…
+menu-item thread: Mark as Unread
+menu-item thread: Pin
+menu-item thread: Regenerate Title
+menu-item thread: Rename
+menu-item thread: Settle
+menu-item thread: Show changes panel
+menu-item thread: Snooze
+menu-item thread: Snooze › In 1 hour
+menu-item thread: Snooze › In 2 days
+menu-item thread: Snooze › Pick a Time…
+menu-item thread: Start Side Chat
+
+# button-label   the fixed label of every button, by the file that makes it, read from the original source
+button-label addproject.go: Add project
+button-label addproject.go: Cancel
+button-label agentrequests.go: Decline
+button-label agentrequests.go: Open 
+button-label agentvisual.go: Open
+button-label attachments.go: Download 
+button-label attachments.go: Remove 
+button-label changespanel.go: Comment on 
+button-label changespanel.go: Open on server
+button-label comments.go: Done
+button-label comments.go: Remove
+button-label comments.go: Remove the comment on 
+button-label composer.go: Attach files
+button-label composer.go: Toggle Markdown preview
+button-label diffview.go: Open diff
+button-label filepreview.go: Download
+button-label findinthread.go: Close find
+button-label findinthread.go: Next match
+button-label findinthread.go: Previous match
+button-label gitpanel.go: Comment on 
+button-label imageviewer.go: +
+button-label imageviewer.go: Close
+button-label imageviewer.go: Copy image
+button-label imageviewer.go: Save image…
+button-label imageviewer.go: −
+button-label issues.go: Apply
+button-label issues.go: Cancel
+button-label issues.go: Comment
+button-label issues.go: Create
+button-label issues.go: Edit
+button-label issues.go: Edit labels
+button-label issues.go: Edit title and description
+button-label issues.go: Load older comments
+button-label issues.go: New issue
+button-label issues.go: Open in browser
+button-label issues.go: Save
+button-label issues.go: Start thread
+button-label issuesettings.go: Connect
+button-label issuesettings.go: Disconnect
+button-label issuesettings.go: Get a token
+button-label issuesettings.go: Unbind
+button-label maintenance.go: Clean up
+button-label maintenance.go: Copy report
+button-label maintenance.go: Leave it
+button-label maintenance.go: Not now
+button-label maintenance.go: Open Worktrees
+button-label maintenance.go: Refresh
+button-label maintenance.go: Update
+button-label mermaidpreview.go: Open larger
+button-label pair.go: Cancel
+button-label pair.go: Pair
+button-label pdfpreview.go: Download
+button-label plan.go: Implement
+button-label prdiff.go: Finish review…
+button-label prdiff.go: Remove this comment
+button-label prdiff.go: Show more files
+button-label projecticonsettings.go: Use emoji
+button-label projecticonsettings.go: Use letters
+button-label projecticonsettings.go: Use the automatic icon
+button-label projectoverrides.go: Follow server
+button-label projectsettings.go: Add script
+button-label projectsettings.go: Back
+button-label projectsettings.go: Import from t3.json
+button-label projectsettings.go: Keep it
+button-label projectsettings.go: Keep them
+button-label projectsettings.go: Remove project
+button-label projectsettings.go: Remove project…
+button-label projectsettings.go: Rename
+button-label projectsettings.go: Use server scripts
+button-label projectsettings.go: Use server scripts…
+button-label providerextras.go: Add
+button-label providerextras.go: Add custom model
+button-label providerextras.go: Add model
+button-label providerextras.go: Add variable
+button-label providerextras.go: Cancel
+button-label providerextras.go: Clear
+button-label providerextras.go: Close ACP registry
+button-label providerextras.go: Prepare agent
+button-label providerextras.go: Remove 
+button-label providerextras.go: Save
+button-label providerextras.go: Save variable
+button-label providerextras.go: Search
+button-label providers.go: Add
+button-label providers.go: Add provider
+button-label providers.go: Browse ACP registry
+button-label providers.go: Cancel
+button-label providers.go: Check again
+button-label providers.go: Copy command
+button-label providers.go: Remove 
+button-label providers.go: Setup guide
+button-label providersignin.go: Cancel sign-in
+button-label providersignin.go: Continue
+button-label providersignin.go: Copy code
+button-label providersignin.go: Copy link
+button-label providersignin.go: Open sign-in page
+button-label providersignin.go: Sign out…
+button-label prthreads.go: Cancel
+button-label prthreads.go: Send reply
+button-label pullrequests.go: Add a review
+button-label pullrequests.go: Cancel
+button-label pullrequests.go: Comment
+button-label pullrequests.go: Merge
+button-label pullrequests.go: Merge…
+button-label pullrequests.go: Open check
+button-label pullrequests.go: Open in browser
+button-label question.go: Attach files to this answer
+button-label queue.go: Cancel
+button-label queue.go: Remove the comment on 
+button-label queue.go: Resume
+button-label queue.go: Save
+button-label quotes.go: Remove the quote
+button-label scheduledtasks.go: Delete task
+button-label scheduledtasks.go: Delete…
+button-label scheduledtasks.go: Keep it
+button-label scheduledtasks.go: Open thread
+button-label scheduledtasks.go: Run now
+button-label scriptform.go: Add default script
+button-label scriptform.go: Cancel
+button-label scriptform.go: Keep it
+button-label scriptform.go: Remove
+button-label scriptform.go: Remove script
+button-label scriptform.go: Save script
+button-label scripts.go: Close
+button-label scripts.go: Run again
+button-label scripts.go: Stop
+button-label serversettings.go: Save
+button-label serversettings.go: Undo
+button-label settings.go: Keep it
+button-label settings.go: Pair a server
+button-label settings.go: Pair again
+button-label settings.go: Remove
+button-label settings.go: Remove 
+button-label settings.go: Revoke
+button-label shortcutkeys.go: Keep mine
+button-label shortcutkeys.go: Reset all
+button-label shortcutkeys.go: Reset shortcuts
+button-label shortcutkeys.go: Reset: 
+button-label snooze.go: Cancel
+button-label snooze.go: Snooze
+button-label snoozepresets.go: Add choice
+button-label snoozepresets.go: Back to defaults
+button-label snoozepresets.go: Cancel
+button-label snoozepresets.go: Edit 
+button-label snoozepresets.go: Remove 
+button-label snoozepresets.go: Save choice
+button-label stash.go: Delete 
+button-label teambrief.go: Approve my version
+button-label teambrief.go: Approve plan
+button-label teambrief.go: Cancel
+button-label teambrief.go: Discard edits
+button-label teambrief.go: Dismiss
+button-label teambrief.go: Edit
+button-label teambrief.go: Keep my version
+button-label teambrief.go: Request changes
+button-label teambrief.go: See the new plan
+button-label teambrief.go: Send
+button-label teampicker.go: Follow server
+button-label teams.go: Add team
+button-label teams.go: Delete team
+button-label teams.go: Delete…
+button-label teams.go: Duplicate
+button-label teams.go: Keep it
+button-label threadactions.go: Cancel
+button-label threadactions.go: Delete
+button-label threadbanner.go: Change model
+button-label threadbanner.go: Dismiss
+button-label threaddetails.go: Link
+button-label threaddetails.go: Stop opening 
+button-label threaddetails.go: Unlink 
+button-label threadfilter.go: Filter threads
+button-label threadgroups.go: Cancel
+button-label threadpicks.go: Clear selection
+button-label toolsettings.go: Add 
+button-label toolsettings.go: Add argument
+button-label toolsettings.go: Add server
+button-label toolsettings.go: Cancel
+button-label toolsettings.go: Edit
+button-label toolsettings.go: Keep it
+button-label toolsettings.go: Remove
+button-label toolsettings.go: Remove 
+button-label toolsettings.go: Remove argument
+button-label toolsettings.go: Save server
+button-label topbar.go: Thread actions
+button-label turncontrol.go: Dismiss
+button-label turncontrol.go: Submit
+button-label uploading.go: Cancel
+button-label usage.go: Close usage
+button-label usage.go: Refresh usage
+button-label worklog.go: Retry

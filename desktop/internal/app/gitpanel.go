@@ -626,24 +626,24 @@ func (a *App) parseThreadDiffFiles(gp *gitPanel) {
 func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 	selected := live(a, func() bool { return gp.selectedFile == f.Path })
 	name := filepath.Base(f.Path)
-	ui.ButtonBase().Label(f.Path).
-		Style(s.Height(scaled(32)), s.PaddingX(8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), lit(selected, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+	listRow(f.Path, selected).
+		Style(s.Height(scaled(32))).
 		Children(func() {
 			fileIcon(iconFileDiff, s.Color{})
-			ui.Text(name).Style(fontSize(13), s.Shrink(1), s.MinWidth(60), s.SingleLine(true))
+			ui.Text(name).Style(textControl, s.Shrink(1), s.MinWidth(60), s.SingleLine(true))
 			dir := filepath.Dir(f.Path)
 			if dir == "." {
 				dir = ""
 			}
-			ui.Text(dir).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(4), s.MinWidth(0))
+			ui.Text(dir).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.Shrink(4), s.MinWidth(0))
 			iconButton(iconMessageCircle, "Comment on "+name).
 				Style(s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1))).
 				OnClick(a.do(func() { a.prefillComposer(e, f.Path) }))
 			if f.Insertions > 0 {
-				ui.Textf("+%d", f.Insertions).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Success))
+				ui.Textf("+%d", f.Insertions).Style(textSmall, s.Font(monoFont), s.TextColor(s.Palette.Success))
 			}
 			if f.Deletions > 0 {
-				ui.Textf("-%d", f.Deletions).Style(fontSize(12), s.Font("monospace"), s.TextColor(s.Palette.Danger))
+				ui.Textf("-%d", f.Deletions).Style(textSmall, s.Font(monoFont), s.TextColor(s.Palette.Danger))
 			}
 		}).
 		OnClick(a.do(func() {
@@ -657,9 +657,9 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 
 // The tints of a diff's added, deleted and hunk header lines.
 var (
-	diffAddBg  = s.LightDark(s.RGBA(34, 197, 94, 0.12), s.RGBA(34, 197, 94, 0.08))
-	diffDelBg  = s.LightDark(s.RGBA(239, 68, 68, 0.12), s.RGBA(239, 68, 68, 0.08))
-	diffHunkBg = s.LightDark(s.RGBA(96, 165, 250, 0.12), s.RGBA(96, 165, 250, 0.08))
+	diffAddBg  = s.Palette.Success.Alpha(0.12)
+	diffDelBg  = s.Palette.Danger.Alpha(0.12)
+	diffHunkBg = s.Palette.SurfaceHover
 )
 
 // diffBlock renders a unified diff as a styled code block with line-level coloring.
@@ -688,8 +688,8 @@ func (a *App) diffBlock(diff string) {
 		ui.ButtonBase().Label("Diff line").
 			Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start), s.Background(bg)).
 			Children(func() {
-				ui.Textf("%4d", l.n).Style(fontSize(12), s.Font("monospace"), s.TextColor(pal.subtle), s.MinWidth(36))
-				ui.Text(l.text).Selectable().Style(fontSize(12), s.Font("monospace"), s.Grow(1), s.TextColor(fg))
+				ui.Textf("%4d", l.n).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint), s.MinWidth(36))
+				ui.Text(l.text).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.TextColor(fg))
 			})
 	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
 }
@@ -777,37 +777,25 @@ func (a *App) textGenModelPopover(e *Env, gp *gitPanel, anchor ui.Element) {
 		}
 		return out
 	})
-	window := ui.Current().Size()
-	ui.PopoverBase(anchor, gp.textGenModelOpen, func(panel ui.Element) {
-		popupPanel(panel, 280)
-		panel.Style(s.Radius(12), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.2)}), s.Overflow(s.Clip))
-		ui.ScrollView().Style(s.MaxHeight(func() float32 { return min(300, window.Get().Height-120) })).Children(func() {
-			ui.Column().Style(s.Gap(2), s.Padding(6)).Children(func() {
-				ui.For(choices, func(m textGenChoice) string { return m.instanceID + "/" + m.slug }, func(m textGenChoice) {
-					sel := state.ModelSelection{InstanceID: m.instanceID, Model: m.slug}
-					ui.ButtonBase().Label(m.name).
-						Style(s.Height(scaled(32)), s.Padding(0, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.NoShrink(true), s.Hover(s.Background(s.Palette.SurfaceHover))).
-						Children(func() {
-							providerIcon(m.driver, m.provider, 14)
-							ui.Text(m.name).Style(fontSize(13), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							ui.Text(m.provider).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-							ui.Show(live(a, func() bool {
-								cur := gp.textGenModel
-								return cur != nil && cur.InstanceID == m.instanceID && cur.Model == m.slug
-							}), func() { ui.Icon(iconCheck).Style(fontSize(13), s.TextColor(s.Palette.Accent)) })
-						}).
-						OnClick(a.do(func() {
-							a.setTextGenModel(e, sel)
-							gp.textGenModelOpen.Set(false)
-						}))
-				})
-				ui.Show(live(a, func() bool { return len(usableProviders(&e.config, "")) == 0 }), func() {
-					ui.Text("No providers available.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
-				})
+	choicePanel(anchor, gp.textGenModelOpen, 280, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6}, "No providers available.", live(a, func() []choice {
+		var out []choice
+		for _, m := range choices() {
+			sel := state.ModelSelection{InstanceID: m.instanceID, Model: m.slug}
+			out = append(out, choice{
+				key: m.instanceID + "/" + m.slug, label: m.name, detail: m.provider,
+				icon: func() { providerIcon(m.driver, m.provider, 16) },
+				chosen: live(a, func() bool {
+					cur := gp.textGenModel
+					return cur != nil && cur.InstanceID == m.instanceID && cur.Model == m.slug
+				}),
+				pick: a.do(func() {
+					a.setTextGenModel(e, sel)
+					gp.textGenModelOpen.Set(false)
+				}),
 			})
-		})
-	}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
+		}
+		return out
+	}))
 }
 
 // loadTreeFolder loads the children of a directory in the tree, if not already loaded.

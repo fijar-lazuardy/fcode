@@ -192,7 +192,7 @@ func (a *App) openDevPage(e *Env, u *url.URL, port int) {
 		name := "localhost:" + strconv.Itoa(port)
 		switch {
 		case err != nil:
-			a.toast = "Could not open " + name + ": " + devPageProblem(e, err)
+			a.fail("Could not open " + name + ": " + devPageProblem(e, err))
 		case f == nil:
 			a.refs.window.OpenURL(u.String())
 		case a.env(e.ID()) != e: // removed, or paired again, in the meantime

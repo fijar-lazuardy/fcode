@@ -193,34 +193,22 @@ func (a *App) pdfPreviewBody(e *Env, gp *gitPanel, src fileSource, p *filePrevie
 	}
 
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Gap(6), s.Padding(6, 12), s.Align(s.Center), s.Wrap(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Padding(4, 12), s.Align(s.Center), s.Wrap(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			if n > 1 {
-				ui.ButtonBase().Label("Previous page").Tooltip("Previous page").Disabled(func() bool { return pv.page.Get() <= 0 }).
-					Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text("‹").Style(fontSize(16)) }).
+				textIconButton("‹", "Previous page").Disabled(func() bool { return pv.page.Get() <= 0 }).
 					OnClick(a.do(func() { stepPage(-1) }))
-				ui.Text(func() string { return fmt.Sprintf("%d / %d", pv.page.Get()+1, n) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(38), s.TextAlign(s.Center))
-				ui.ButtonBase().Label("Next page").Tooltip("Next page").Disabled(func() bool { return pv.page.Get() >= n-1 }).
-					Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text("›").Style(fontSize(16)) }).
+				ui.Text(func() string { return fmt.Sprintf("%d / %d", pv.page.Get()+1, n) }).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.MinWidth(38), s.TextAlign(s.Center))
+				textIconButton("›", "Next page").Disabled(func() bool { return pv.page.Get() >= n-1 }).
 					OnClick(a.do(func() { stepPage(1) }))
 			}
-			ui.ButtonBase().Label("Zoom out").Tooltip("Zoom out").Disabled(func() bool { return pv.zoom.Get() <= minPDFZoom }).
-				Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("−").Style(fontSize(15)) }).
+			textIconButton("−", "Zoom out").Disabled(func() bool { return pv.zoom.Get() <= minPDFZoom }).
 				OnClick(a.do(func() { setZoom(pv.zoom.Peek() - 0.25) }))
-			ui.ButtonBase().Label("Reset zoom").Tooltip("Fit page").
-				Style(s.Padding(3, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() {
-					ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(pv.zoom.Get())*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
-				}).
+			quietButton(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(pv.zoom.Get())*100))) }).Label("Reset zoom").Tooltip("Fit page").
 				OnClick(a.do(func() { setZoom(1) }))
-			ui.ButtonBase().Label("Zoom in").Tooltip("Zoom in").Disabled(func() bool { return pv.zoom.Get() >= maxPDFZoom }).
-				Style(s.Width(scaled(26)), s.Height(scaled(26)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("+").Style(fontSize(15)) }).
+			textIconButton("+", "Zoom in").Disabled(func() bool { return pv.zoom.Get() >= maxPDFZoom }).
 				OnClick(a.do(func() { setZoom(pv.zoom.Peek() + 0.25) }))
 			ui.Spacer()
-			ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
+			normalButton("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
 		})
 
 		ui.Show(func() bool { return pv.zoom.Get() > 1 }, func() {
@@ -258,7 +246,7 @@ func (a *App) pdfPageView(pv *pdfPreview, item pdfPageItem, path string, zoomed 
 		aspect = 612.0 / 792.0
 	}
 	box := ui.Column().Role(ui.RoleGroup).Label(fmt.Sprintf("Page %d of %s", item.index+1, filepath.Base(path))).
-		Style(s.Background(s.Hex("#ffffff")), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(2), s.Overflow(s.Clip), s.AspectRatio(aspect), s.Align(s.Center), s.Justify(s.Center))
+		Style(s.Background(s.Hex("#ffffff")), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(4), s.Overflow(s.Clip), s.AspectRatio(aspect), s.Align(s.Center), s.Justify(s.Center))
 	if zoomed {
 		box.Style(s.Width(func() s.Length { return s.Length(float32(max(item.w, 1)) * 1.1 * pv.zoom.Get()) }))
 	} else {
@@ -270,7 +258,7 @@ func (a *App) pdfPageView(pv *pdfPreview, item pdfPageItem, path string, zoomed 
 				Style(s.Width(s.Fill), s.Height(s.Fill))
 		}, func() {
 			ui.Show(func() bool { return entry().err != "" }, func() {
-				ui.Text(func() string { return entry().err }).Style(fontSize(12), s.TextColor(s.Palette.Danger), s.Padding(12))
+				ui.Text(func() string { return entry().err }).Style(textSmall, s.TextColor(s.Palette.Danger), s.Padding(12))
 			}, func() {
 				ui.Spinner()
 			})

@@ -32,7 +32,7 @@ func TestFoldedWorkOpensToItsStepsAndClosesAgain(t *testing.T) {
 		ranCommand("w4", 5, "gofmt -l .", "completed", 0),
 		reply("m2", 6, "Fixed.", false),
 	)
-	if h.tt.HasText("Ran: go test") || !h.tt.HasText("3 steps") || !h.tt.HasText("1 failed") {
+	if h.tt.HasText("Ran: go test") || !h.tt.HasText("3 steps") || !h.tt.HasText("1 Failed") {
 		t.Fatalf("not folded, or the failure is hidden: %q", h.tt.Texts())
 	}
 	if !h.tt.HasText("Ran: gofmt -l .") {
@@ -59,7 +59,7 @@ func TestFoldedWorkFollowsTheRunningTurn(t *testing.T) {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.update(2, ranCommand("w2", 2, "go test ./...", "completed", 1))
-	if !h.tt.HasText("1 failed") || h.tt.HasText("go test") {
+	if !h.tt.HasText("1 Failed") || h.tt.HasText("go test") {
 		t.Fatalf("after it ended: %q", h.tt.Texts())
 	}
 	h.update(3, ranCommand("w3", 3, "go vet", "running", 0))

@@ -147,25 +147,18 @@ func (a *App) providerConfigChoice(e *Env, id, driver, name, title, detail strin
 		b := a.defaultButton(r.e, r.key, open, a.settingOff(r), func() string { return title + ": " + label() }, func() {
 			ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		})
-		fit := fitWindow(280)
-		ui.PopoverBase(b, open, func(panel ui.Element) {
-			panel.Style(panelLook, s.Width(fit))
-			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Style(s.Gap(2), s.Padding(8)).Children(func() {
-					for _, o := range options {
-						menuRow("option-"+name+"-"+o.value, o.label).Children(func() {
-							ui.Text(o.label).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
-						}).OnClick(a.do(func() {
-							open.Set(false)
-							if current() != o.value {
-								save(o.value)
-							}
-						}))
+		choicePanel(b, open, 280, ui.Placement{Align: s.End, Offset: 6}, "", live(a, func() []choice {
+			var out []choice
+			for _, o := range options {
+				out = append(out, choice{key: "option-" + name + "-" + o.value, label: o.label, chosen: live(a, func() bool { return current() == o.value }), pick: a.do(func() {
+					open.Set(false)
+					if current() != o.value {
+						save(o.value)
 					}
-				})
-			})
-		}, ui.Placement{Align: s.End, Offset: 6})
+				})})
+			}
+			return out
+		}))
 	})
 }
 
@@ -233,18 +226,24 @@ func (a *App) providerConfigSecret(e *Env, id, driver, name, title, detail, plac
 	a.settingRow(r, func() {
 		ui.Show(has, func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("Saved on server").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(100), s.MinWidth(0))
-				ui.Button("Clear").Label("Clear " + title).Disabled(off).OnClick(clearVal)
+				ui.Text("Saved on server").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(100), s.MinWidth(0))
+				normalButton("Clear…").Label("Clear " + title + "…").Disabled(off).OnClick(a.do(func() {
+					e.lock()
+					instance := instanceName(e.config.Instance(id))
+					e.unlock()
+					a.askDelete("Delete saved secret?", "The “"+title+"” saved for "+instance+" on "+e.Label()+" is deleted. This can't be undone.", "Delete", off, clearVal).
+						closeWhen(func() bool { return a.unpaired(e) || !e.config.Instance(id).HasSecretSetting(name) })
+				}))
 			})
 		})
-		ui.TextInput(draft).Password(true).Placeholder(placeholder).OnSubmit(save).Label(title).Disabled(off)
+		textField(draft).Password(true).Placeholder(placeholder).OnSubmit(save).Label(title).Disabled(off)
 		ui.Show(func() bool { return strings.TrimSpace(draft.Get()) != "" }, func() {
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button("Cancel").Label("Cancel: " + title).Disabled(off).OnClick(a.do(func() {
+			buttonRow(func() {
+				quietButton("Cancel").Label("Cancel: " + title).Disabled(off).OnClick(a.do(func() {
 					draft.Set("")
 					delete(a.settings.failed, r.id())
 				}))
-				ui.PrimaryButton("Save").Label("Save: " + title).Disabled(off).OnClick(save)
+				mainButton("Save").Label("Save: " + title).Disabled(off).OnClick(save)
 			})
 		})
 	})
@@ -259,9 +258,9 @@ func (a *App) providerPrepareAcp(e *Env, id, driver string, source func() string
 	failed := live(a, func() string { return a.settings.providers.acpPrepErr })
 	key := providerKey(e, id)
 	ui.Show(func() bool { return source() != "local" && agentID() != "" }, func() {
-		ui.Column().Style(s.Gap(6), s.Padding(4, 16)).Children(func() {
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button("Prepare agent").Disabled(func() bool { return off() || busy() }).OnClick(a.do(func() {
+		ui.Column().Style(s.Gap(8), s.Padding(4, 16)).Children(func() {
+			buttonRow(func() {
+				normalButton("Prepare agent").Disabled(func() bool { return off() || busy() }).OnClick(a.do(func() {
 					target := ui.Untrack(agentID)
 					if target == "" || a.settings.providers.acpPrepBusy {
 						return
@@ -294,10 +293,10 @@ func (a *App) providerPrepareAcp(e *Env, id, driver string, source func() string
 				ui.Show(busy, func() { ui.Spinner() })
 			})
 			ui.Show(func() bool { return msg() != "" }, func() {
-				ui.Text(msg).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(msg).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Show(func() bool { return failed() != "" }, func() {
-				ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 			})
 		})
 	})
@@ -316,10 +315,10 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 		}
 		return nil
 	})
-	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(textSmall, s.TextColor(s.Palette.TextMuted))
 
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text("Environment variables").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Text("Environment variables").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		ui.For(vars, func(v state.EnvVar) string {
 			return fmt.Sprintf("%s\x00%t\x00%t\x00%s", v.Name, v.Sensitive, v.KeptSecret(), v.Value)
 		}, func(v state.EnvVar) {
@@ -335,12 +334,12 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 				verb = "Replace"
 			}
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(v.Name).Style(s.Font("monospace"), fontSize(12), s.SingleLine(true))
+				ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(4)).Children(func() {
+					ui.Text(v.Name).Style(s.Font(monoFont), textSmall, s.SingleLine(true))
 					ui.Text(summary).Style(muted, s.SingleLine(true))
 				})
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					ui.Button(verb).Label(verb + " " + v.Name).Disabled(off).OnClick(a.do(func() {
+					normalButton(verb).Label(verb + " " + v.Name).Disabled(off).OnClick(a.do(func() {
 						val := v.Value
 						if isSecret {
 							val = ""
@@ -354,12 +353,22 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 							sensitive: ui.NewSignal(isSecret),
 						}
 					}))
-					iconButton(iconX, "Remove "+v.Name).Disabled(off).OnClick(a.do(func() {
+					remove := a.do(func() {
 						next := a.instance(e, id).WithoutEnvVar(v.Name)
 						r.send = func(_ map[string]any, done func(error)) {
 							a.editInstance(e, id, map[string]any{"environment": state.EnvVarsField(next)}, nil, done)
 						}
 						a.saveSetting(r, nil, nil)
+					})
+					if !v.KeptSecret() {
+						iconButton(iconX, "Remove "+v.Name).Disabled(off).OnClick(remove)
+						return
+					}
+					// A saved secret cannot be read back to add it again.
+					iconButton(iconX, "Remove "+v.Name+"…").Disabled(off).OnClick(a.do(func() {
+						a.askDelete("Delete saved secret?", "Delete “"+v.Name+"”? Its value saved on "+e.Label()+" is deleted. This can't be undone.", "Delete", off, remove).closeWhen(func() bool {
+							return a.unpaired(e) || !slices.ContainsFunc(e.config.Instance(id).Vars, func(o state.EnvVar) bool { return o.Name == v.Name })
+						})
 					}))
 				})
 			})
@@ -373,7 +382,7 @@ func (a *App) providerEnvVars(e *Env, id, driver string) {
 		a.settingNotes(r)
 		ui.Show(func() bool { return form() == nil }, func() {
 			ui.Row().Children(func() {
-				ui.Button("Add variable").Disabled(off).OnClick(a.do(func() {
+				normalButton("Add variable").Disabled(off).OnClick(a.do(func() {
 					a.settings.providers.envForm = &envVarForm{
 						key:       key,
 						name:      ui.NewSignal(""),
@@ -421,24 +430,24 @@ func (a *App) envVarFormView(e *Env, id string, r setting, f *envVarForm, off fu
 		placeholder = "Leave blank to keep saved secret"
 	}
 	failed := live(a, func() string { return f.err })
-	ui.Column().Style(s.Gap(8), s.Padding(10), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
-		ui.TextInput(f.name).Placeholder("OPENAI_API_KEY").OnSubmit(save).Label("Variable name").Disabled(off)
+	ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		textField(f.name).Placeholder("OPENAI_API_KEY").OnSubmit(save).Label("Variable name").Disabled(off)
 		ui.DynamicOn(f.sensitive.Get, func(secret bool) {
 			p := "Value"
 			if secret {
 				p = placeholder
 			}
-			ui.TextInput(f.value).Password(secret).Placeholder(p).OnSubmit(save).Label("Variable value").Disabled(off)
+			textField(f.value).Password(secret).Placeholder(p).OnSubmit(save).Label("Variable value").Disabled(off)
 		})
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Switch(f.sensitive, "Store as secret").Label("Store as secret").Disabled(off)
+			labelledToggle(f.sensitive, "Store as secret").Disabled(off)
 		})
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").OnClick(a.do(func() { a.settings.providers.envForm = nil }))
-			ui.PrimaryButton("Save variable").Disabled(off).OnClick(save)
+		buttonRow(func() {
+			quietButton("Cancel").OnClick(a.do(func() { a.settings.providers.envForm = nil }))
+			mainButton("Save variable").Disabled(off).OnClick(save)
 		})
 	})
 }
@@ -474,7 +483,7 @@ func (a *App) providerCustomModelEditor(e *Env, id, driver string) {
 		ui.DynamicOn(form, func(f *customModelForm) {
 			if f == nil {
 				ui.Row().Children(func() {
-					ui.Button("Add custom model").Disabled(off).OnClick(a.do(func() {
+					normalButton("Add custom model").Disabled(off).OnClick(a.do(func() {
 						a.settings.providers.modelForm = &customModelForm{
 							key:  key,
 							slug: ui.NewSignal(""),
@@ -506,19 +515,19 @@ func (a *App) providerCustomModelEditor(e *Env, id, driver string) {
 				})
 			})
 			failed := live(a, func() string { return f.err })
-			ui.Column().Style(s.Gap(8), s.Padding(10), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+			ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.TextInput(f.slug).Placeholder("e.g. gpt-5-custom").OnSubmit(save).Label("Custom model ID").Disabled(off).
+					textField(f.slug).Placeholder("e.g. gpt-5-custom").OnSubmit(save).Label("Custom model ID").Disabled(off).
 						Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
-					ui.TextInput(f.name).Placeholder("Optional display name").OnSubmit(save).Label("Custom model name").Disabled(off).
+					textField(f.name).Placeholder("Optional display name").OnSubmit(save).Label("Custom model name").Disabled(off).
 						Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
 				})
 				ui.Show(func() bool { return failed() != "" }, func() {
-					ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+					ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 				})
-				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-					ui.Button("Cancel").Label("Cancel custom model").OnClick(a.do(func() { a.settings.providers.modelForm = nil }))
-					ui.PrimaryButton("Add model").Disabled(off).OnClick(save)
+				buttonRow(func() {
+					quietButton("Cancel").Label("Cancel custom model").OnClick(a.do(func() { a.settings.providers.modelForm = nil }))
+					mainButton("Add model").Disabled(off).OnClick(save)
 				})
 			})
 		})
@@ -573,7 +582,7 @@ func (a *App) installAcpAgent(b *acpRegistryBrowser, agent acpRegistryAgent) {
 			if a.settings.providers.acpBrowser == b {
 				b.err = agent.Name + " was not prepared: " + friendly(err)
 			} else {
-				a.toast = agent.Name + " was not prepared on " + e.Label() + ": " + friendly(err)
+				a.fail(agent.Name + " was not prepared on " + e.Label() + ": " + friendly(err))
 			}
 			return
 		}
@@ -599,7 +608,7 @@ func (a *App) installAcpAgent(b *acpRegistryBrowser, agent acpRegistryAgent) {
 			case err != nil && here:
 				b.err = agent.Name + " was not added: " + friendly(err)
 			case err != nil:
-				a.toast = agent.Name + " was not added to " + e.Label() + ": " + friendly(err)
+				a.fail(agent.Name + " was not added to " + e.Label() + ": " + friendly(err))
 			}
 		})
 	})
@@ -614,22 +623,22 @@ func (a *App) acpRegistryBrowserView(b *acpRegistryBrowser, off func() bool) {
 	searched := live(a, func() bool { return b.searched })
 	failed := live(a, func() string { return b.err })
 	search := a.do(func() { a.searchAcpRegistry(b) })
-	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(textSmall, s.TextColor(s.Palette.TextMuted))
 
 	card().Children(func() {
-		ui.Column().Style(s.Gap(10), s.Padding(12, 16)).Children(func() {
+		ui.Column().Style(s.Gap(12), s.Padding(12, 16)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text("ACP Registry").Style(s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
 				iconButton(iconX, "Close ACP registry").OnClick(a.do(func() { a.settings.providers.acpBrowser = nil }))
 			})
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.TextInput(b.query).Placeholder("Search ACP registry").OnSubmit(search).Label("Search ACP registry").Disabled(searchBusy).
+				findField(b.query).Placeholder("Search ACP registry").OnSubmit(search).Label("Search ACP registry").Disabled(searchBusy).
 					Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
-				ui.Button("Search").Disabled(searchBusy).OnClick(search)
+				normalButton("Search").Disabled(searchBusy).OnClick(search)
 				ui.Show(loading, func() { ui.Spinner() })
 			})
 			ui.Show(func() bool { return failed() != "" }, func() {
-				ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return searched() && !loading() && len(agents()) == 0 && failed() == "" }, func() {
 				ui.Text("No matching agents.").Style(muted)
@@ -644,17 +653,17 @@ func (a *App) acpRegistryBrowserView(b *acpRegistryBrowser, off func() bool) {
 				meta += " · " + agent.Distribution
 			}
 			divided(func() {
-				ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(10, 16), s.Align(s.Center)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(agent.Name).Style(s.FontWeight(500), s.SingleLine(true))
+				ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(8, 16), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Text(agent.Name).Style(semibold, s.SingleLine(true))
 						ui.Text(meta).Style(muted, s.SingleLine(true))
 						if agent.Description != "" {
 							ui.Text(agent.Description).Style(muted)
 						}
 					})
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 						ui.Show(func() bool { return installing() == agent.ID }, func() { ui.Spinner() })
-						ui.Button("Add").Label("Add ACP agent " + agent.Name).Disabled(busy).OnClick(a.do(func() {
+						normalButton("Add").Label("Add ACP agent " + agent.Name).Disabled(busy).OnClick(a.do(func() {
 							a.installAcpAgent(b, agent)
 						}))
 					})

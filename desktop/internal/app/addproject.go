@@ -71,8 +71,8 @@ func (a *App) projectFormView() {
 		}
 	})
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(520), s.Gap(14), s.Padding(24)).Children(func() {
-			ui.Text("Add a project").Style(fontSize(20), s.FontWeight(s.Bold))
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(520), s.Gap(16), s.Padding(24)).Children(func() {
+			ui.Text("Add a project").Style(textPage)
 			ui.Text("Pick a folder on the server. The agent works inside it.").Style(s.TextColor(s.Palette.TextMuted))
 			ui.DynamicOn(live(a, func() string {
 				labels := make([]string, len(a.envs))
@@ -84,10 +84,16 @@ func (a *App) projectFormView() {
 				if !strings.Contains(labels, "\n") {
 					return
 				}
-				segmented(f.env, strings.Split(labels, "\n")...).OnChange(a.do(func() {
-					f.err, f.browsed, f.suggestions = "", "", nil
-					a.browse()
-				}))
+				names := strings.Split(labels, "\n")
+				dropdown("Server", func() []string { return names }, f.env.Get, func(i int) {
+					if f.env.Peek() != i {
+						a.do(func() {
+							f.env.Set(i)
+							f.err, f.browsed, f.suggestions = "", "", nil
+							a.browse()
+						})()
+					}
+				})
 			})
 			ui.Autocomplete(f.path, live(a, func() []string { return f.suggestions })).
 				Placeholder("~/code/my-app").OnSubmit(submit).
@@ -95,18 +101,15 @@ func (a *App) projectFormView() {
 					f.err = ""
 					a.browse()
 				})).
-				Label("Folder").Disabled(busy).AutoFocus().Ref(&input)
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Style(s.TextColor(s.Palette.Danger))
-			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.PrimaryButton("Add project").
-					Disabled(func() bool { return busy() || strings.TrimSpace(f.path.Get()) == "" }).OnClick(submit).Ref(&add)
-				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() {
+				Label("Folder").Disabled(busy).AutoFocus().Style(fieldLook(), s.Padding(4, 12), tall(32)).FocusRing(false).Ref(&input)
+			fieldProblem(input, failure)
+			buttonRow(func() {
+				quietButton("Cancel").Disabled(busy).OnClick(a.do(func() {
 					f.reset("")
 					a.page = pageNone
 				}))
-				ui.Show(busy, func() { ui.Spinner() })
+				add = mainButton("Add project", busyWhile(busy)).
+					Disabled(func() bool { return busy() || strings.TrimSpace(f.path.Get()) == "" }).OnClick(submit)
 			})
 			hold = keepFocus(busy, input, add)
 		})

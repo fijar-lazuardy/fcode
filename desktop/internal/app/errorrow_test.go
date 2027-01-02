@@ -1,11 +1,14 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 // An error row is often all the user has to go on, so it shows the whole reason
@@ -49,5 +52,14 @@ func TestErrorRowShowsWhyItFailed(t *testing.T) {
 			h.snapshot("error-" + tc.name + "-narrow")
 			h.withinWindow(480)
 		})
+	}
+}
+
+// An empty error matches no row: an old one with no message would stand for
+// the failure and hide it.
+func TestAFailureWithoutAMessageHasNoRow(t *testing.T) {
+	th := &state.Thread{Visible: []state.Row{{Item: state.TurnItem{ID: "old", Type: "error", Raw: json.RawMessage(`{"failure":{}}`)}}}}
+	if id := failureRowID(th, state.ThreadSummary{LatestRunID: "r2"}); id != "" {
+		t.Fatalf("the failure is said by %q", id)
 	}
 }

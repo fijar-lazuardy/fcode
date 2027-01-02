@@ -386,9 +386,9 @@ func (a *App) mentionPopover(e *Env, area *ui.TextAreaElement) {
 			return menuItem{}
 		}
 		lead := live(a, func() string { return a.mention.lead(len(items.Get())) })
-		panel.Style(panelLook, style.MinWidth(340), style.MaxWidth(width))
+		panel.Style(popupLook, style.MinWidth(340), style.MaxWidth(width))
 		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(6)).Children(func() {
+			ui.Column().Style(style.Gap(listGap), style.Padding(4)).Children(func() {
 				ui.DynamicOn(live(a, func() bool { return a.mention.err != "" }), func(failed bool) {
 					if failed {
 						ui.Text(lead).Style(style.TextColor(style.Palette.Danger), style.Padding(8))
@@ -436,19 +436,18 @@ func (m *mentionState) emptyLabel() string {
 }
 
 func (a *App) mentionRow(item menuItem, width func() style.Length, picked func() bool) ui.Element {
-	return ui.ButtonBase().Label(item.label).
-		Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), lit(picked, style.Palette.SurfaceHover, style.Palette.SurfaceHover)).
+	return listRow(item.label, picked).
 		Children(func() {
 			if item.icon != nil {
-				ui.Icon(item.icon).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(item.icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 			} else {
-				providerIcon(item.driver, item.provider, 14)
+				providerIcon(item.driver, item.provider, 16)
 			}
 			// Files often differ only in their ending or their nearest folder, so
 			// both are cut in the middle, and the name leaves the folder some room.
 			ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(func() style.Length { return width() - 200 })).TruncateMiddle()
 			if item.sub != "" {
-				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), fontSize(12), style.SingleLine(true), style.Shrink(1))
+				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), textSmall, style.SingleLine(true), style.Shrink(1))
 				if item.icon == iconFile {
 					sub.TruncateMiddle()
 				}

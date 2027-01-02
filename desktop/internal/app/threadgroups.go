@@ -78,11 +78,7 @@ func sortedGroups(groups map[string][]*state.ThreadSummary) [][]*state.ThreadSum
 func (a *App) mostUrgent(e *Env, threads []*state.ThreadSummary) threadShown {
 	var out threadShown
 	for _, th := range threads {
-		out.ChildNeedsUser = out.ChildNeedsUser || th.NeedsUser()
-		if th.ActiveRunID != nil {
-			out.ActiveRunID = th.ActiveRunID
-		}
-		out.unread = out.unread || (th.IsUnread() && a.openRow != itemID("thread", e.ID(), th.ID))
+		out.addHidden(*th, th.IsUnread() && a.openRow != itemID("thread", e.ID(), th.ID))
 	}
 	return out
 }
@@ -91,18 +87,23 @@ func (a *App) threadGroupHeader(r sideRow) {
 	closed := live(a, func() bool { return slices.Contains(a.prefs.Sidebar.ClosedGroups, r.group) })
 	count := live(a, func() string { return strconv.Itoa(a.sidebarData().groups[r.group].count) })
 	status := ui.NewMemoFunc(live(a, func() threadShown { return a.sidebarData().groups[r.group].urgent }), sameThreadShown)
-	row := ui.ButtonBase().Label("Group "+r.label).Expanded(func() bool { return !closed() }).
-		Style(s.Padding(3, 10, 3, 10), s.Margin(4, 0, 1, 0), s.Radius(6), s.Gap(6), s.Align(s.Center), s.Justify(s.Start), hoverBg(pal.sidebarHover)).
+	row := headingRow("Group " + r.label).Expanded(func() bool { return !closed() }).
 		Children(func() {
-			ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return chevronRotation(closed()) }))
-			ui.Icon(iconFolder).Style(fontSize(14), s.TextColor(groupColor(r.color)))
-			ui.Text(r.label).Style(fontSize(12), s.FontWeight(600), s.TextColor(groupColor(r.color)), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-			ui.Text(count).Style(fontSize(11), s.TextColor(pal.subtle), s.NoShrink(true))
+			ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return chevronRotation(closed()) }))
+			ui.Icon(iconFolder).Style(iconSize(16), s.TextColor(groupColor(r.color)))
+			ui.Text(r.label).Style(textSmall, s.FontWeight(600), s.TextColor(groupColor(r.color)), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			ui.Text(count).Style(textSmall, s.TextColor(pal.textFaint), s.NoShrink(true))
 			ui.Spacer()
-			ui.Dynamic(func() { threadStatusMark(status.Get(), headerPill) })
+			ui.Dynamic(func() {
+				th := status.Get()
+				st := sidebarStatus(statusOf(th.ThreadSummary, th.unread, time.Now()))
+				if st.word != "" {
+					statusMark(st, never, textSmall, 1)
+				}
+			})
 		}).
 		OnClick(a.do(func() { a.toggleThreadGroup(r.group) }))
-	row.ContextMenu(func(m *ui.Menu) { a.groupHeadingMenu(m, r.env, r.groupID) })
+	contextMenu(row, func(m *menu) { a.groupHeadingMenu(m, r.env, r.groupID) })
 }
 
 func (a *App) toggleThreadGroup(key string) {
@@ -175,30 +176,41 @@ func (a *App) groupable(ids []string) (groupTargets, bool) {
 	return out, e.config.ThreadGroups
 }
 
+// findGroup opens the command box on the groups the threads of ids can go in.
+func (a *App) findGroup(ids []string) {
+	if len(ids) == 1 && !a.isPicked(ids[0]) {
+		a.groupFind = ids // the command box offers the open thread's otherwise
+	}
+	a.commands.Query.Set("group")
+	a.commands.Open.Set(true)
+}
+
 // pickedIDs are the selected rows, top to bottom.
 func (a *App) pickedIDs() []string {
 	return slices.DeleteFunc(a.threadOrder(), func(id string) bool { return !a.isPicked(id) })
 }
 
 // groupSubmenu adds the "Group" submenu for the threads of ids, and says
-// whether there is one.
-func (a *App) groupSubmenu(m *ui.Menu, ids []string) bool {
+// whether there is one. A submenu has no search, so past the first groups the
+// command box finds the rest.
+func (a *App) groupSubmenu(m *menu, ids []string) bool {
 	t, ok := a.groupable(ids)
 	if !ok {
 		return false
 	}
-	m.Submenu("Group", func(m *ui.Menu) {
-		m.Item("New Group…").OnClick(a.do(func() { a.openNewGroup(ids) }))
-		if len(t.groups) > 0 {
-			m.Separator()
-		}
-		for _, g := range t.groups {
+	m.submenu(iconFolder, "Group", func(m *menu) {
+		m.item(iconFolderAdd, "New group…").onClick(a.do(func() { a.openNewGroup(ids) }))
+		m.separator()
+		for _, g := range t.groups[:min(len(t.groups), choicesBare)] {
 			in := !slices.ContainsFunc(t.threads, func(th state.ThreadSummary) bool { return th.Group == nil || th.Group.ID != g.ID })
-			m.Item(g.Name).Radio(in).OnClick(a.do(func() { a.joinGroup(ids, &g) }))
+			m.item(nil, g.Name).chosen(in).onClick(a.do(func() { a.joinGroup(ids, &g) }))
+		}
+		if len(t.groups) > choicesBare {
+			m.item(iconSearch, "Find group…").onClick(a.do(func() { a.findGroup(ids) }))
 		}
 		if slices.ContainsFunc(t.threads, func(th state.ThreadSummary) bool { return th.Group != nil }) {
-			m.Separator()
-			m.Item("Remove from Group").OnClick(a.do(func() { a.joinGroup(ids, nil) }))
+			m.separator()
+			m.item(iconX, "Remove from group").onClick(a.do(func() { a.joinGroup(ids, nil) }))
 		}
 	})
 	return true
@@ -310,7 +322,7 @@ func (e *Env) groupNamed(groupID string) (state.ThreadGroup, bool) {
 	return *newest.Group, true
 }
 
-func (a *App) groupHeadingMenu(m *ui.Menu, e *Env, groupID string) {
+func (a *App) groupHeadingMenu(m *menu, e *Env, groupID string) {
 	e.lock()
 	g, ok := e.groupNamed(groupID)
 	writable := e.config.ThreadGroups
@@ -318,18 +330,11 @@ func (a *App) groupHeadingMenu(m *ui.Menu, e *Env, groupID string) {
 	if !ok || !writable {
 		return
 	}
-	m.Item("Rename Group…").OnClick(a.do(func() { a.openRenameGroup(e, g) }))
-	m.Submenu("Color", func(m *ui.Menu) {
-		for _, color := range groupColors {
-			m.Item(strings.ToUpper(color[:1]) + color[1:]).Radio(g.Color() == color).OnClick(a.do(func() {
-				next := g
-				next.Icon = state.ColoredGroupIcon(color)
-				a.writeGroup(e, g.ID, "recolored", &next)
-			}))
-		}
-	})
-	m.Separator()
-	m.Item("Ungroup All").OnClick(a.do(func() { a.writeGroup(e, g.ID, "ungrouped", nil) }))
+	m.item(iconPencil, "Rename group…").onClick(a.do(func() { a.openRenameGroup(e, g, false) }))
+	// The eighteen colours are swatches in the dialog, too many for a menu.
+	m.item(iconPalette, "Color…").onClick(a.do(func() { a.openRenameGroup(e, g, true) }))
+	m.separator()
+	m.item(iconX, "Ungroup all").onClick(a.do(func() { a.writeGroup(e, g.ID, "ungrouped", nil) }))
 }
 
 // groupForm asks for a group's name, of a new one or of one being renamed.
@@ -338,6 +343,9 @@ type groupForm struct {
 	name *ui.Signal[string]
 	ids  []string // of a new group's threads
 
+	color   *ui.Signal[string] // of a group being renamed or recoloured
+	recolor bool               // the dialog was opened for the colour
+
 	env    *Env // of a group being renamed, else nil
 	rename state.ThreadGroup
 	err    string
@@ -345,14 +353,15 @@ type groupForm struct {
 
 func (a *App) openNewGroup(ids []string) {
 	f := &a.grouping
-	f.ids, f.env, f.err = slices.Clone(ids), nil, ""
+	f.ids, f.env, f.err, f.recolor = slices.Clone(ids), nil, "", false
 	f.name.Set("")
 	f.open.Set(true)
 }
 
-func (a *App) openRenameGroup(e *Env, g state.ThreadGroup) {
+func (a *App) openRenameGroup(e *Env, g state.ThreadGroup, recolor bool) {
 	f := &a.grouping
-	f.ids, f.env, f.rename, f.err = nil, e, g, ""
+	f.ids, f.env, f.rename, f.err, f.recolor = nil, e, g, "", recolor
+	f.color.Set(g.Color())
 	f.name.Set(g.Name)
 	f.open.Set(true)
 }
@@ -375,10 +384,15 @@ func (a *App) submitGroup() {
 	}
 	f.open.Set(false)
 	if f.env != nil {
+		next, what := f.rename, ""
+		if color := f.color.Peek(); color != f.rename.Color() {
+			next.Icon, what = state.ColoredGroupIcon(color), "recolored"
+		}
 		if name != f.rename.Name {
-			next := f.rename
-			next.Name = name
-			a.writeGroup(f.env, next.ID, "renamed", &next)
+			next.Name, what = name, "renamed"
+		}
+		if what != "" {
+			a.writeGroup(f.env, next.ID, what, &next)
 		}
 		return
 	}
@@ -404,28 +418,30 @@ func (a *App) submitGroup() {
 func (a *App) groupDialog() {
 	f := &a.grouping
 	title := func() string {
+		if f.env != nil && f.recolor {
+			return "Group color"
+		}
 		if f.env != nil {
 			return "Rename group"
 		}
 		return "New group"
 	}
-	ui.Dialog(f.open, func(panel ui.Element) {
-		panel.Style(s.BorderWidth(0))
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(fitWindow(380))).Children(func() {
-			ui.Text(live(a, title)).Style(fontSize(15), s.FontWeight(600))
-			ui.TextInput(f.name).OnSubmit(a.do(a.submitGroup)).Label("Group name").Placeholder("Name").AutoFocus()
-			ui.Show(live(a, func() bool { return f.err != "" }), func() {
-				ui.Text(live(a, func() string { return f.err })).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
-			})
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button("Cancel").OnClick(func() { f.open.Set(false) })
-				ui.PrimaryButton(live(a, func() string {
-					if f.env != nil {
-						return "Rename"
-					}
-					return "Create"
-				})).OnClick(a.do(a.submitGroup))
-			})
+	dialog(f.open, title, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			name := textField(f.name).OnSubmit(a.do(a.submitGroup)).Label("Group name").Placeholder("Name").AutoFocus()
+			fieldProblem(name, live(a, func() string { return f.err }))
 		})
+		ui.Show(live(a, func() bool { return f.env != nil }), func() { a.colorSwatches(groupColors, f.color, never) })
+	}, func() {
+		quietButton("Cancel").OnClick(func() { f.open.Set(false) })
+		mainButton(live(a, func() string {
+			if f.env != nil && f.recolor {
+				return "Save"
+			}
+			if f.env != nil {
+				return "Rename"
+			}
+			return "Create"
+		})).OnClick(a.do(a.submitGroup))
 	})
 }

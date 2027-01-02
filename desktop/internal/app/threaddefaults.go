@@ -25,12 +25,12 @@ func (a *App) newThreadSettings() {
 		Style(style.TextColor(style.Palette.TextMuted))
 	a.eachEnv(a.envThreadDefaults)
 	ui.Text("Projects with their own default permissions keep using those.").
-		Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+		Style(textSmall, style.TextColor(style.Palette.TextMuted))
 }
 
 func (a *App) envThreadDefaults(e *Env) {
-	card().Style(style.Gap(14), style.Padding(14, 16)).Children(func() {
-		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+	card().Style(style.Gap(16), style.Padding(16, 16)).Children(func() {
+		ui.Text(e.Label()).Style(semibold)
 		ui.Show(live(a, func() bool { return e.conn.Kind == session.Ready }), func() {
 			a.defaultModel(e)
 			a.defaultPermissions(e)
@@ -107,10 +107,10 @@ func (a *App) modelSettingButton(e *Env, m modelSetting, shown func() shownModel
 			return pickerProvider{m.instance, m.driver, firstNonEmpty(m.instance, m.name)}
 		}, func(p pickerProvider) {
 			if p.instance == "" {
-				ui.Icon(iconSparkles).Style(fontSize(15), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconSparkles).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 				return
 			}
-			providerIcon(p.driver, p.name, 15)
+			providerIcon(p.driver, p.name, 16)
 		})
 		ui.Text(func() string { return shown().name }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 	})
@@ -146,19 +146,16 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 	}
 	width := fitWindow(320)
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(panelLook, style.Width(width))
-		ui.Column().Style(style.Gap(6), style.Padding(8)).Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(4, 8), style.BorderColor(style.Palette.Accent), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
-				ui.TextInputBase(query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, style.Grow(1))
-			})
+		panel.Style(popupLook, style.Width(width))
+		ui.Column().Style(style.Gap(8), style.Padding(8)).Children(func() {
+			findField(query).Placeholder("Search models…").Label("Search models").AutoFocus()
 			ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Column().Style(style.Gap(listGap)).Children(func() {
 					ui.Show(func() bool { return query.Get() == "" }, func() {
 						if setting.automatic == "" {
 							return
 						}
-						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(fontSize(16), style.TextColor(style.Palette.TextMuted)) },
+						defaultModelRow("", setting.noChoice(), "", func() { ui.Icon(iconSparkles).Style(iconSize(16), style.TextColor(style.Palette.TextMuted)) },
 							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
 					}, func() {
 						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
@@ -177,14 +174,14 @@ func (a *App) modelSettingMenu(e *Env, setting modelSetting, anchor ui.Element, 
 }
 
 func defaultModelRow(key, name, provider string, icon func(), chosen func() bool) ui.Element {
-	return menuRow("default-model-"+key, name).Description(provider).Children(func() {
+	return listRow(name, chosen).Key("default-model-" + key).Description(provider).Children(func() {
 		icon()
 		ui.Text(name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		ui.Spacer()
 		if provider != "" {
-			ui.Text(provider).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			ui.Text(provider).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 		}
-		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+		ui.Show(chosen, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 	})
 }
 
@@ -195,13 +192,13 @@ func (a *App) defaultPermissions(e *Env) {
 	defaultRow("Permissions", func() string { return permission(mode()).description }, muted, func() {
 		fg := style.TextColor(func() style.Color { return permissionColor(mode()) })
 		b := a.defaultButton(e, defaultModeKey, open, never, func() string { return "Default permissions: " + permission(mode()).label }, func() {
-			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
+			ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(iconSize(16), fg)
 			ui.Text(func() string { return permission(mode()).label }).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		})
 		width := fitWindow(320)
 		ui.PopoverBase(b, open, func(panel ui.Element) {
-			panel.Style(panelLook, style.Width(width))
-			ui.Column().Style(style.Gap(2), style.Padding(8)).Children(func() {
+			panel.Style(popupLook, style.Width(width))
+			ui.Column().Style(style.Gap(listGap), style.Padding(4)).Children(func() {
 				for _, m := range state.RuntimeModes {
 					a.permissionRow(e, m, never, func() bool { return mode() == m }).OnClick(a.do(func() {
 						open.Set(false)
@@ -216,10 +213,10 @@ func (a *App) defaultPermissions(e *Env) {
 }
 
 func defaultRow(title string, detail func() string, detailColor func() style.Color, control func()) {
-	ui.Row().Style(style.Wrap(true), style.Gap(12), style.GapY(6), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Basis(160), style.MinWidth(0), style.Gap(2)).Children(func() {
+	ui.Row().Style(style.Wrap(true), style.Gap(12), style.GapY(8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(160), style.MinWidth(0), style.Gap(4)).Children(func() {
 			ui.Text(title)
-			ui.Text(detail).Style(fontSize(12), style.TextColor(detailColor))
+			ui.Text(detail).Style(textSmall, style.TextColor(detailColor))
 		})
 		control()
 	})
@@ -230,15 +227,14 @@ func defaultRow(title string, detail func() string, detailColor func() style.Col
 // the order they were made.
 func (a *App) defaultButton(e *Env, key string, open *ui.Signal[bool], off func() bool, label func() string, value func()) ui.Element {
 	saving := live(a, func() bool { return e.saving[key] })
-	return ui.ButtonBase().Label(label).Disabled(func() bool { return saving() || off() }).
-		Style(style.Padding(6, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.MaxWidth(280), style.Shrink(1),
-			style.BorderWidth(1), style.BorderColor(style.Palette.Border), lit(open.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
+	return chooserButton(label, open.Get).Disabled(func() bool { return saving() || off() }).
+		Style(style.MaxWidth(280)).
 		Children(func() {
 			value()
 			ui.Show(saving, func() {
-				ui.Spinner().Style(style.Width(14), style.Height(14))
+				ring(func() style.Color { return style.Palette.TextMuted })
 			}, func() {
-				ui.Icon(iconChevron).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+				dropdownArrow()
 			})
 		}).
 		OnClick(a.do(func() {
@@ -266,7 +262,7 @@ func (a *App) setThreadDefault(e *Env, key string, value any, what string) {
 		if a.page == pageSettings && a.settings.page == newThreadsPage {
 			a.settings.err = failed
 		} else {
-			a.toast = failed
+			a.fail(failed)
 		}
 	})
 }

@@ -125,7 +125,9 @@ func TestUsageByThreadAndProject(t *testing.T) {
 	h.snapshot("usage-projects")
 	h.resize(480, 1500)
 	h.snapshot("usage-projects-narrow")
-	h.click("Thread")
+	// Too narrow for the joined buttons, so a dropdown.
+	h.resize(240, 1500)
+	h.choose("Breakdown by: Project", "Thread")
 	h.withinWindow(480)
 	for _, text := range h.tt.Texts() {
 		if r, ok := h.tt.Find(text); ok && r.X+r.W > 480 {

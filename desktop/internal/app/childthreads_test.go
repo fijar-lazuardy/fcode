@@ -93,11 +93,11 @@ func TestAWaitingChildReachesTheUserThroughItsParent(t *testing.T) {
 	h := newHarness(t, true, nil)
 	mid := childOf("t1", "c1", "Refactor", "running", nil)
 	h.children(1, mid, childOf("c1", "c2", "Write tests", "running", nil))
-	if h.tt.HasText("needs you") {
+	if h.tt.HasText("Needs you") {
 		t.Fatal("flagged before anything waits")
 	}
 	h.children(2, mid, childOf("c1", "c2", "Write tests", "waiting", approve))
-	if !h.tt.HasText("needs you") || !slices.Equal(h.badges, []int{1}) {
+	if !h.tt.HasText("Needs you") || !slices.Equal(h.badges, []int{1}) {
 		t.Fatalf("badges %v, texts %q", h.badges, h.tt.Texts())
 	}
 	if want := []string{"Fix the bug: “Write tests” needs your approval"}; !slices.Equal(h.notes, want) {
@@ -145,12 +145,12 @@ func TestOnlyQuestionsForTheUserNotify(t *testing.T) {
 func TestChildListOpensAChildAndTheWayBack(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Subagent: Write tests", "running", nil), childOf("t1", "c2", "/root/find_cause", "failed", nil),
 		childOf("t1", "c3", "Update docs", "completed", nil), childOf("t1", "c4", "Run migration", "waiting", approve))
-	if !h.tt.HasText("4 child threads · 1 needs you · 1 working · 1 failed · 1 done") {
+	if !h.tt.HasText("4 child threads · 1 Needs you · 1 Running · 1 Failed · 1 Done") {
 		t.Fatalf("no summary: %q", h.tt.Texts())
 	}
 	h.childStream("c4", approval("pending"))
 	h.snapshot("children")
-	h.click("Find Cause, failed")
+	h.click("Find Cause, Failed")
 	if h.a.threadID != "c2" || h.a.openRow != "thread|env-1|t1" {
 		t.Fatalf("thread %q, lit row %q", h.a.threadID, h.a.openRow)
 	}
@@ -168,7 +168,7 @@ func TestChildListOpensAChildAndTheWayBack(t *testing.T) {
 // Finished children stay within reach without taking the page's room.
 func TestChildListIsQuietOnceAllAreDone(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "running", nil))
-	if !h.tt.HasText("working") {
+	if !h.tt.HasText("Running") {
 		t.Fatalf("a working child is not named: %q", h.tt.Texts())
 	}
 	h.children(2, childOf("t1", "c1", "Write tests", "completed", nil))
@@ -176,7 +176,7 @@ func TestChildListIsQuietOnceAllAreDone(t *testing.T) {
 		t.Fatal("still open with nothing live")
 	}
 	h.snapshot("children-done")
-	h.click("1 child thread · 1 done")
+	h.click("1 child thread · 1 Done")
 	if !h.tt.HasText("Write tests") {
 		t.Fatal("a finished child cannot be reached")
 	}
@@ -206,7 +206,7 @@ func TestManyChildrenLeaveRoomForTheThread(t *testing.T) {
 		}
 	}
 	h.click(childSummary(h.a.childRows(h.a.env(envID))))
-	if _, ok := h.tt.AccessNamed(childTitle(children[0]) + ", needs you"); ok {
+	if _, ok := h.tt.AccessNamed(childTitle(children[0]) + ", Needs you"); ok {
 		t.Fatal("the list does not collapse")
 	}
 }
@@ -280,7 +280,7 @@ func TestAProvidersOwnSubagentTakesNoMessages(t *testing.T) {
 	native.CreationSource = "provider"
 	h := withChildren(t, native)
 	h.thread("t1", threadSnap{runs: running, items: []any{map[string]any{"id": "i1", "type": "subagent", "title": "Explore", "status": "running", "childThreadId": "c1", "prompt": "Look around"}}})
-	if !h.tt.HasText("1 working") {
+	if !h.tt.HasText("1 Running") {
 		t.Fatalf("its shell has no run, so the parent's item has to speak for it: %q", h.tt.Texts())
 	}
 	h.snapshot("subagent-row")
@@ -327,8 +327,8 @@ func TestAProvidersOwnSubagentHasNoBanners(t *testing.T) {
 // Pinning, settling or archiving a thread without a row could not be seen or undone.
 func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "completed", nil))
-	h.click("1 child thread · 1 done")
-	h.click("Write tests, done")
+	h.click("1 child thread · 1 Done")
+	h.click("Write tests, Done")
 	h.click("Thread actions")
 	if menu := strings.Join(h.drawnMenu(), "|"); strings.Contains(menu, "Pin") || strings.Contains(menu, "Archive") || strings.Contains(menu, "Rename") || !strings.Contains(menu, "Delete") {
 		t.Fatalf("menu %q", menu)
@@ -361,7 +361,7 @@ func TestJumpToLatestLeavesTheTimelineAboveTheChildThreads(t *testing.T) {
 	h.shows("Jump to latest", "1 child thread")
 	h.snapshot("timeline-above-children")
 	list := h.a.refs.timeline.Bounds()
-	if strip, ok := h.tt.Find("1 child thread · 1 done"); !ok || list.Y+list.H > strip.Y {
+	if strip, ok := h.tt.Find("1 child thread · 1 Done"); !ok || list.Y+list.H > strip.Y {
 		t.Fatalf("timeline to %v, child threads from %v", list.Y+list.H, strip.Y)
 	}
 	h.click("Jump to latest")
@@ -571,12 +571,12 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 	h.resize(480, 600)
 	inReach("small window")
 	h.resize(1100, 760)
-	h.click("7 child threads · 7 done")
+	h.click("7 child threads · 7 Done")
 	inReach("list open")
 	h.snapshot("question-long")
 
 	r := h.control("Submit").Bounds
-	h.tt.Wheel(ui.Point{X: r.X + 100, Y: r.Y - 40}, 0, 5000, true, 0)
+	h.tt.Wheel(ui.Point{X: r.X - 300, Y: r.Y - 40}, 0, 5000, true, 0) // the buttons are at the right of the card
 	h.settle()
 	h.snapshot("question-long-end")
 	h.click("Go ahead")

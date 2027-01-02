@@ -40,7 +40,7 @@ func projectHarness(t *testing.T, settings, more string) *harness {
 		return all, nil
 	}
 	h.resize(1100, 1400)
-	h.menu("App", "Project Settings…")
+	h.menu("App", "Project settings…")
 	return h
 }
 
@@ -61,10 +61,9 @@ func (h *harness) more(script string, item string) {
 	h.t.Helper()
 	h.press("More for " + script)
 	h.settle()
-	if err := h.tt.ChooseMenuItem(item); err != nil {
-		h.t.Fatalf("%v; items %q", err, h.tt.Menu())
+	if err := h.chooseItem(item); err != nil {
+		h.t.Fatal(err)
 	}
-	h.settle()
 }
 
 func scriptNamed(t *testing.T, list []any, name string) map[string]any {
@@ -133,7 +132,7 @@ func TestOnlyOneScriptRunsOnWorktreeCreation(t *testing.T) {
 // brought that one yet.
 func TestChangesInARowAddUp(t *testing.T) {
 	h := projectHarness(t, ownScripts, "")
-	h.more("Prepare", "Move Up")
+	h.more("Prepare", "Move up")
 	if got := h.savedScripts(); asMap(got[0])["id"] != "prep" || asMap(got[1])["id"] != "dev" {
 		t.Fatalf("order %v", got)
 	}
@@ -184,7 +183,7 @@ func TestAFailedSaveKeepsTheForm(t *testing.T) {
 	// Looking something up in a thread does not lose it either.
 	h.click("Fix the bug")
 	h.thread("t1", threadSnap{})
-	h.menu("App", "Project Settings…")
+	h.menu("App", "Project settings…")
 	if f := h.a.projectPage.form; f == nil || f.command.Peek() != "make dev" {
 		t.Fatal("the script being edited is gone")
 	}
@@ -256,7 +255,7 @@ func TestProjectSettingsFromElsewhere(t *testing.T) {
 	h.shows("/home/u/site")
 	h.click("Back")
 	h.at("t1")
-	h.runMenu("Edit Scripts…")
+	h.runMenu("Edit scripts…")
 	h.shows("/home/u/app")
 }
 

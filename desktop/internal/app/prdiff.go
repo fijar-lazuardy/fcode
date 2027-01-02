@@ -275,7 +275,7 @@ func (a *App) prChangesBody(e *Env, pp *prPanel, projectID string, d func() *prD
 		switch part {
 		case "review":
 			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
-				ui.Column().Style(style.Padding(0, 2)).Children(func() { a.prReviewComposer(e, pp, projectID, d) })
+				ui.Column().Style(style.Padding(0, 4)).Children(func() { a.prReviewComposer(e, pp, projectID, d) })
 			})
 			return
 		case "file":
@@ -288,7 +288,7 @@ func (a *App) prChangesBody(e *Env, pp *prPanel, projectID string, d func() *prD
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				prNote(func() string { return fmt.Sprintf("%d comment%s not sent yet", waiting(), plural(waiting())) })
 				ui.Spacer()
-				ui.PrimaryButton("Finish review…").OnClick(a.do(func() { pp.reviewOpen = true }))
+				mainButton("Finish review…").OnClick(a.do(func() { pp.reviewOpen = true }))
 			})
 		})
 	})
@@ -308,7 +308,7 @@ func scrollWhenShort(least float32, children func()) {
 func (a *App) prDiffProblem(pp *prPanel) {
 	failure := live(a, func() string { return pp.diff.err })
 	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Style(fontSize(12), style.TextColor(style.Palette.Danger))
+		ui.Text(failure).Style(textSmall, style.TextColor(style.Palette.Danger))
 	})
 }
 
@@ -341,20 +341,20 @@ func (a *App) prFileList(e *Env, pp *prPanel, projectID string) {
 	})
 	ui.Show(live(a, func() bool { return df.loaded && len(df.files) == 0 && !df.loading }), func() { prNote("No changes to show.") })
 	ui.List(rows, func(f prFileRow) string { return f.path }, func(f prFileRow, _ ui.ListRow) {
-		ui.ButtonBase().Label(f.path).
-			Style(style.Height(scaled(32)), style.PaddingX(8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		listRow(f.path).
+			Style(style.Height(scaled(32))).
 			Children(func() {
 				prChangeMark(f.change)
-				ui.Text(f.path).Style(fontSize(13), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
+				ui.Text(f.path).Style(style.Font(monoFont), textSmall, style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 				if f.comments > 0 {
-					ui.Icon(iconMessageCircle).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Icon(iconMessageCircle).Style(iconSize(12), style.TextColor(style.Palette.TextMuted))
 					prNote(fmt.Sprint(f.comments))
 				}
 				if f.adds > 0 {
-					ui.Textf("+%d", f.adds).Style(fontSize(12), style.Font("monospace"), style.TextColor(style.Palette.Success))
+					ui.Textf("+%d", f.adds).Style(textSmall, style.Font(monoFont), style.TextColor(style.Palette.Success))
 				}
 				if f.dels > 0 {
-					ui.Textf("-%d", f.dels).Style(fontSize(12), style.Font("monospace"), style.TextColor(style.Palette.Danger))
+					ui.Textf("-%d", f.dels).Style(textSmall, style.Font(monoFont), style.TextColor(style.Palette.Danger))
 				}
 			}).
 			OnClick(a.do(func() { df.file, df.thread = f.path, "" }))
@@ -365,14 +365,14 @@ func (a *App) prFileList(e *Env, pp *prPanel, projectID string) {
 	})
 	ui.Show(live(a, func() bool { return df.cursor != "" }), func() {
 		ui.Row().Children(func() {
-			ui.Button("Show more files").Disabled(live(a, func() bool { return df.loading })).
+			normalButton("Show more files").Disabled(live(a, func() bool { return df.loading })).
 				OnClick(a.do(func() { a.loadPRDiff(e, projectID, true) }))
 		})
 	})
 }
 
 func prChangeMark(change string) {
-	ui.Text(changeLabel(change)).Style(fontSize(12), style.FontWeight(600), style.TextColor(func() style.Color {
+	ui.Text(changeLabel(change)).Style(textSmall, style.FontWeight(600), style.TextColor(func() style.Color {
 		return changeColor(ui.Current().Theme(), change)
 	}))
 }
@@ -380,9 +380,9 @@ func prChangeMark(change string) {
 func (a *App) prFileView(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	df := &pp.diff
 	back := a.do(func() { df.file, df.thread = "", "" })
-	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 		backButton("Back to files").OnClick(back)
-		ui.Text(live(a, func() string { return df.file })).Selectable().Style(fontSize(12), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
+		ui.Text(live(a, func() string { return df.file })).Selectable().Style(textSmall, style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 	})
 	a.prDiffProblem(pp)
 	ui.DynamicOn(live(a, func() *prFile {
@@ -463,7 +463,7 @@ func (a *App) prFileDiff(e *Env, pp *prPanel, projectID string, d func() *prDeta
 	}
 	st.RenderAnnotation = func(n editor.DiffAnnotation) {
 		key := n.Key.(string)
-		box := ui.Column().Style(style.Padding(4, 8, 8, 6), style.Shrink(0)).Children(func() {
+		box := ui.Column().Style(style.Padding(4, 8, 8, 8), style.Shrink(0)).Children(func() {
 			if id, ok := strings.CutPrefix(key, threadNote); ok {
 				a.prThreadCard(e, pp, projectID, d, id, true)
 				return
@@ -538,20 +538,20 @@ func (a *App) commentOnLine(pp *prPanel, f *prFile, line patchLine, side string)
 // prLineDraft is the box a comment on a line is written in. In the review it
 // names its line; in the diff it is under it.
 func (a *App) prLineDraft(pp *prPanel, l *lineDraft, named bool) {
-	ui.Column().Style(style.Gap(4), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			text := "Goes with your review"
 			if named {
 				text = linePlace(l.path, l.number(), l.side)
 			}
-			ui.Text(text).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Text(text).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 			iconButton(iconX, "Remove this comment").Disabled(live(a, func() bool { return pp.writing })).
 				OnClick(a.do(func() { pp.draft.drop(l.id) }))
 		})
 		if named && !blank(l.line.text) {
-			ui.Text(strings.TrimSpace(l.line.text)).Style(style.Font("monospace"), fontSize(12), style.SingleLine(true))
+			ui.Text(strings.TrimSpace(l.line.text)).Style(style.Font(monoFont), textSmall, style.SingleLine(true))
 		}
-		area := ui.TextAreaBase(l.text).Placeholder("Comment on this line…").Lines(2, 8).Label("Comment on line " + fmt.Sprint(l.number())).
+		area := areaField(l.text).Placeholder("Comment on this line…").Lines(2, 8).Label("Comment on line " + fmt.Sprint(l.number())).
 			Disabled(live(a, func() bool { return pp.writing }))
 		if !named && blank(l.text.Peek()) {
 			area.AutoFocus()
@@ -576,6 +576,6 @@ func (a *App) prLineDrafts(pp *prPanel, d func() *prDetail) {
 		return slices.ContainsFunc(pp.draft.lines, func(l *lineDraft) bool { return l.sha != d().HeadSha })
 	}), func() {
 		ui.Text("There are new commits since you wrote some of these. Check that each is still on the right line.").
-			Style(fontSize(12), style.TextColor(style.Palette.Warning))
+			Style(textSmall, style.TextColor(style.Palette.Warning))
 	})
 }

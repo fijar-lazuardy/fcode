@@ -43,10 +43,9 @@ func newTeamForm(open string) teamForm {
 
 // teamForm is the team that is open for editing.
 type teamForm struct {
-	open     string // environment id and team id
-	removing bool
-	notes    map[string]bool // roles whose instructions are shown
-	focus    string          // the model picked, which takes the focus back
+	open  string          // environment id and team id
+	notes map[string]bool // roles whose instructions are shown
+	focus string          // the model picked, which takes the focus back
 }
 
 func (a *App) teamSettings() {
@@ -84,10 +83,10 @@ func (a *App) envTeams(e *Env) {
 	a.settingNotes(r)
 	ui.Show(live(a, func() bool { return !r.locked() }), func() {
 		none := live(a, func() bool { _, ok := e.config.NewThreadModel(state.Project{}); return !ok })
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Add team").Disabled(func() bool { return off() || none() }).OnClick(a.do(func() { a.addTeam(e, "") }))
+		buttonRow(func() {
+			normalButton("Add team").Disabled(func() bool { return off() || none() }).OnClick(a.do(func() { a.addTeam(e, "") }))
 			ui.Show(none, func() {
-				ui.Text("Sign in to a provider first.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Sign in to a provider first.").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})
@@ -125,22 +124,22 @@ func (a *App) teamItem(e *Env, id string) {
 	name := live(a, func() string { return team().Name })
 	open := live(a, func() bool { return a.settings.team.open == key })
 	summary := live(a, func() string { return teamSummary(&e.config, team()) })
-	ui.ButtonBase().Label(func() string { return name() + ", " + summary() }).
-		Style(s.Gap(8), s.Align(s.Center), s.Padding(16), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	listRow(func() string { return name() + ", " + summary() }).
+		Style(s.Padding(16)).
 		Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(name).Style(s.FontWeight(500), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					ui.Text(name).Style(semibold, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 					ui.Show(live(a, func() bool { return e.config.DefaultTeam == id }), func() { ui.Badge("Default") })
 				})
-				ui.Text(summary).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(summary).Style(textControl, s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Icon(func() *ui.SVG {
 				if open() {
 					return iconChevronUp
 				}
 				return iconChevron
-			}).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
+			}).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
 		}).
 		OnClick(a.do(func() {
 			if a.settings.team.open == key {
@@ -242,7 +241,7 @@ func (a *App) teamEditor(e *Env, id string) {
 	ui.Show(live(a, func() bool { return e.config.AgentTeamFallbacks }), func() {
 		divided(func() {
 			ui.Text("Lokal starts with 1 and moves to the next model when one fails or reaches its limit.").
-				Style(fontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(11, 16))
+				Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(12, 16))
 		})
 	})
 	for _, role := range state.TeamRoles {
@@ -326,28 +325,32 @@ func (a *App) teamReviewRounds(e *Env, id string) {
 func (a *App) teamActions(e *Env, id string) {
 	r := setting{e: e, key: agentTeamsKey, title: "Teams"}
 	blocked := a.settingOff(r)
-	removing := live(a, func() bool { return a.settings.team.removing })
-	ui.Column().Style(s.Gap(8), s.Padding(16)).Children(func() {
-		ui.Show(removing, func() {
-			ui.Text("Delete this team? Threads that use it go on with their own model.")
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				dangerButton("Delete team").Disabled(blocked).OnClick(a.do(func() {
-					e.lock()
-					patch := e.config.RemoveAgentTeamPatch(id)
-					e.unlock()
-					a.saveSetting(r, patch, func(err error) {
-						if err == nil && a.settings.team.open == e.ID()+"/"+id {
-							a.settings.team = teamForm{}
-						}
-					})
-				}))
-				ui.Button("Keep it").OnClick(a.do(func() { a.settings.team.removing = false }))
-			})
-		}, func() {
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.Button("Duplicate").Disabled(blocked).OnClick(a.do(func() { a.addTeam(e, id) }))
-				ui.Button("Delete…").Disabled(blocked).OnClick(a.do(func() { a.settings.team.removing = true }))
-			})
+	remove := func() {
+		e.lock()
+		patch := e.config.RemoveAgentTeamPatch(id)
+		e.unlock()
+		a.saveSetting(r, patch, func(err error) {
+			if err == nil && a.settings.team.open == e.ID()+"/"+id {
+				a.settings.team = teamForm{}
+			}
+		})
+	}
+	ui.Column().Style(s.Padding(16)).Children(func() {
+		buttonRow(func() {
+			normalButton("Duplicate").Disabled(blocked).OnClick(a.do(func() { a.addTeam(e, id) }))
+			deleteButton("Delete…").Disabled(blocked).OnClick(a.do(func() {
+				e.lock()
+				team, _ := e.config.AgentTeam(id)
+				e.unlock()
+				a.askDelete("Delete team?", "Delete “"+team.Name+"”? Threads that use it go on with their own model.", "Delete team", blocked, remove).closeWhen(func() bool {
+					// An unpaired server is not locked, so nothing of it is read.
+					if a.unpaired(e) {
+						return true
+					}
+					_, ok := e.config.AgentTeam(id)
+					return !ok
+				})
+			}))
 		})
 	})
 }

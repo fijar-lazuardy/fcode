@@ -124,6 +124,11 @@ func (a *App) selectThreads() {
 	if len(a.picks.ids) == 0 {
 		a.togglePick(id)
 	}
+	if a.folded() && !a.sidebarOpen.Peek() {
+		a.focusRow = id
+		a.showSidebar()
+		return
+	}
 	a.focusThread(id)
 }
 
@@ -132,10 +137,10 @@ func (a *App) selectThreads() {
 func (a *App) pickBar() {
 	ui.Show(live(a, func() bool { return len(a.picks.ids) > 0 }), func() {
 		ui.Shortcut(0, ui.KeyEscape, a.do(a.clearPicks))
-		ui.Row().Style(style.Gap(4), style.Padding(8, 8, 8, 18), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(4), style.Padding(8, 8, 8, 24), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Text(live(a, func() string { return fmt.Sprintf("%d selected", len(a.picks.ids)) })).
-				Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
-			ui.MenuButton("Actions", a.pickMenu)
+				Style(semibold, style.SingleLine(true), style.Grow(1))
+			menuButton(normalButton("Actions"), style.End, nil, a.pickMenu)
 			iconButton(iconX, "Clear selection").OnClick(a.do(a.clearPicks))
 		})
 	})
@@ -156,9 +161,9 @@ var byUser = map[string]any{"reason": "user"}
 var lotActions = []lotAction{
 	{label: "Pin %s", past: "pinned", typ: "thread.pin", fits: func(t state.ThreadSummary) bool { return !t.IsPinned() }},
 	{label: "Unpin %s", past: "unpinned", typ: "thread.unpin", fits: state.ThreadSummary.IsPinned},
-	{label: "Mark %s as Read", past: "marked as read", typ: "thread.visit", fits: state.ThreadSummary.IsUnread},
+	{label: "Mark %s as read", past: "marked as read", typ: "thread.visit", fits: state.ThreadSummary.IsUnread},
 	// The server refuses a thread without a finished run.
-	{label: "Mark %s as Unread", past: "marked as unread", typ: "thread.mark-unread", fits: func(t state.ThreadSummary) bool { return !t.IsUnread() && t.LatestRunCompletedAt != nil }},
+	{label: "Mark %s as unread", past: "marked as unread", typ: "thread.mark-unread", fits: func(t state.ThreadSummary) bool { return !t.IsUnread() && t.LatestRunCompletedAt != nil }},
 	{label: "Settle %s", past: "settled", typ: "thread.settle", fits: func(t state.ThreadSummary) bool { return !t.IsSettled() }, line: true},
 	{label: "Reopen %s", past: "reopened", typ: "thread.unsettle", extra: byUser, fits: state.ThreadSummary.IsSettled},
 	{label: "Snooze %s", past: "snoozed", typ: "thread.snooze", fits: func(t state.ThreadSummary) bool { return !t.IsSnoozed(time.Now()) }},
@@ -193,31 +198,39 @@ func (a *App) eachPickAction(fn func(act lotAction, ids []string)) {
 }
 
 // pickMenu fills the menu of the selection.
-func (a *App) pickMenu(m *ui.Menu) {
+func (a *App) pickMenu(m *menu) {
 	type entry struct {
 		act lotAction
 		ids []string
 	}
 	if a.groupSubmenu(m, a.pickedIDs()) {
-		m.Separator()
+		m.separator()
 	}
 	for _, en := range live(a, func() (out []entry) {
 		a.eachPickAction(func(act lotAction, ids []string) { out = append(out, entry{act, ids}) })
 		return out
 	})() {
 		if en.act.line {
-			m.Separator()
+			m.separator()
 		}
-		label := fmt.Sprintf(en.act.label, count(len(en.ids), "Thread"))
+		label := fmt.Sprintf(en.act.label, count(len(en.ids), "thread"))
+		icon := lotIcons[en.act.typ]
 		if en.act.typ == "thread.snooze" {
-			m.Submenu(label, func(m *ui.Menu) { a.snoozeLotMenu(m, en.ids) })
+			m.submenu(icon, label, func(m *menu) { a.snoozeLotMenu(m, en.ids) })
 			continue
 		}
-		item := m.Item(label).OnClick(a.do(func() { a.startLot(en.act, en.ids) }))
+		item := m.item(icon, label).onClick(a.do(func() { a.startLot(en.act, en.ids) }))
 		if en.act.typ == "thread.delete" {
-			item.Danger()
+			item.danger()
 		}
 	}
+}
+
+// lotIcons are the icons of the selection's actions, as the thread menu has them.
+var lotIcons = map[string]*ui.SVG{
+	"thread.pin": iconPin, "thread.unpin": iconPin, "thread.visit": iconEye, "thread.mark-unread": iconCircleDot,
+	"thread.settle": iconCheck, "thread.unsettle": iconInbox, "thread.snooze": iconClock, "thread.unsnooze": iconClock,
+	"thread.archive": iconArchive, "thread.unarchive": iconArchive, "thread.delete": iconTrash,
 }
 
 func (a *App) palettePicks(add func(id, title, detail, keywords string, run func()) *command.Item) {
@@ -244,7 +257,7 @@ func count(n int, noun string) string {
 }
 
 // snoozeLotMenu offers the times of the first thread's server for all.
-func (a *App) snoozeLotMenu(m *ui.Menu, ids []string) {
+func (a *App) snoozeLotMenu(m *menu, ids []string) {
 	e, _ := a.threadAt(ids[0])
 	if e == nil {
 		return
@@ -390,7 +403,7 @@ func titleList(titles []string) string {
 
 // offerLotUndo is offerUndo for several threads, with one way back for all.
 func (a *App) offerLotUndo(typ string, threads []lotThread, open string) {
-	if len(threads) == 0 || a.refs.window == nil {
+	if len(threads) == 0 {
 		return
 	}
 	said, _, ok := threadUndo(typ, threads[0].ThreadSummary)
@@ -406,8 +419,8 @@ func (a *App) offerLotUndo(typ string, threads []lotThread, open string) {
 	for _, t := range threads {
 		a.lotUndos[undoToastID(t.env, t.ID)] = toast
 	}
-	a.refs.window.AddToast(ui.Toast{
-		ID: toast, Title: said + " " + what, Timeout: undoTime,
+	a.showMessage(ui.Toast{
+		ID: toast, Title: said + " " + what, Type: messageDone, Timeout: undoTime,
 		OnClose: func() {
 			for _, t := range threads {
 				if id := undoToastID(t.env, t.ID); a.lotUndos[id] == toast {

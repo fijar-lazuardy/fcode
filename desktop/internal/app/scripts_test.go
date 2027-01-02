@@ -137,7 +137,7 @@ func TestARunningScriptIsShownNotStartedAgain(t *testing.T) {
 func TestOtherTerminalsAreReadOnly(t *testing.T) {
 	h := scriptsHarness(t, nil)
 	h.terminal("term-1", true)
-	h.runMenuBusy("Show Output")
+	h.runMenuBusy("Show output")
 	h.shows("zsh")
 	h.hides("Stop", "Close")
 }
@@ -177,7 +177,7 @@ func TestOutputStreamsOnlyWhileShown(t *testing.T) {
 	if open(observeTerminalRPC) != 0 {
 		t.Fatal("streams output nobody sees")
 	}
-	h.runMenu("Show Output")
+	h.runMenu("Show output")
 	if open(observeTerminalRPC) != 1 {
 		t.Fatal("does not stream the output shown")
 	}

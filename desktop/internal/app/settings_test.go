@@ -22,7 +22,26 @@ func device(id, label string, current, connected bool) map[string]any {
 	}
 }
 
+// showArchived chooses "Show archived" in the filter menu.
+func (h *harness) showArchived() {
+	h.t.Helper()
+	h.openMenu("Filter threads")
+	if err := h.chooseItem("Show archived"); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// openSidebar shows the sidebar of a folded window, over the page.
+func (h *harness) openSidebar() {
+	h.t.Helper()
+	if h.a.folded() && !h.a.sidebarOpen.Peek() {
+		h.click("Show sidebar")
+	}
+}
+
 func (h *harness) openSettings() {
+	h.t.Helper()
+	h.openSidebar()
 	h.click("Settings")
 	if h.a.page != pageSettings {
 		h.t.Fatalf("page %d", h.a.page)
@@ -32,6 +51,7 @@ func (h *harness) openSettings() {
 func (h *harness) openSettingsPage(title string) {
 	h.t.Helper()
 	h.openSettings()
+	h.openSidebar()
 	h.click(title)
 }
 
@@ -61,11 +81,16 @@ func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
 	}
 
 	h.revoke = errors.New("server answered 403 (operation_forbidden)")
+	h.click("Revoke…")
+	if len(h.revoked) != 0 {
+		t.Fatal("revoked without asking")
+	}
 	h.click("Revoke")
 	if !h.tt.HasText("Not revoked: server answered 403 (operation_forbidden)") || h.a.settings.revoking["s2"] {
 		t.Fatalf("failed revoke: texts %q", h.tt.Texts())
 	}
 	h.revoke = nil
+	h.click("Revoke…")
 	h.click("Revoke")
 	if len(h.revoked) != 2 || h.revoked[1] != envID+"/s2" {
 		t.Fatalf("revoked %v", h.revoked)
@@ -90,12 +115,12 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, nil, 1)
 	h.openSettingsPage("Servers")
-	h.click("Remove")
+	h.click("Remove…")
 	if creds, _ := h.store.Load(); len(creds) != 1 {
 		t.Fatal("removed before confirming")
 	}
 	h.click("Keep it")
-	h.click("Remove")
+	h.click("Remove…")
 	h.click("Remove box")
 	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {
 		t.Fatalf("after remove: creds %v envs %d page %d", creds, len(h.a.envs), h.a.page)
@@ -314,7 +339,7 @@ func TestCtrlTabCyclesArchivedThreadsWhileShowArchivedIsOn(t *testing.T) {
 		},
 	}})
 	h.settle()
-	h.click("Show archived")
+	h.showArchived()
 	if !h.tt.HasText("Archived newest") {
 		t.Fatalf("archived thread hidden with Show archived on: %q", h.tt.Texts())
 	}

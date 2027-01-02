@@ -383,7 +383,7 @@ func TestFindingAFileReplacesFindInANarrowWindow(t *testing.T) {
 	h, _ := walrusFiles(t)
 	h.stale = true // a view made anew takes the panel for the one opened last
 	h.click("Files")
-	h.resize(700, 760)
+	h.resize(500, 760)
 	h.key(ui.Cmd, ui.KeyF)
 	if !h.a.find.open {
 		t.Fatal("find is not open")

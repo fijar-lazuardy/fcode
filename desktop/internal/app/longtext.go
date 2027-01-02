@@ -60,6 +60,6 @@ func (a *App) pasteLongText(key, text string) bool {
 	at := makeFileAttachment(name, "text/plain", "", int64(len(text)))
 	at.id, at.data = a.nextAttachment, []byte(text)
 	a.attachments[key] = append(a.attachments[key], at)
-	a.toast = "Too long for a message, so attached as " + name
+	a.say("Too long for a message, so attached as " + name)
 	return true
 }

@@ -95,10 +95,10 @@ func TestNotificationShellFieldsAndHoldsCompletion(t *testing.T) {
 		t.Fatalf("pending tasks not decoded: %+v", t1.PendingBackgroundTasks)
 	}
 	cases := []struct {
-		id         string
-		wantBG     bool
-		wantMon    bool
-		wantHolds  bool
+		id        string
+		wantBG    bool
+		wantMon   bool
+		wantHolds bool
 	}{
 		{"t1", true, false, true},
 		{"t2", true, false, true},

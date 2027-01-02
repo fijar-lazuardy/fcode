@@ -43,15 +43,15 @@ func (a *App) mermaidPreviewBody(gp *gitPanel, path string, p *filePreview) {
 	}
 	open := a.do(func() { a.viewing.Set(ref()) })
 	ui.ScrollView().TrackScroll(gp.previewScroll).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Padding(12, 16), s.Gap(10), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.ButtonBase().Label("Open "+name).Tooltip("Open larger to zoom and pan").
-				Style(s.Width(s.Fill), s.MaxWidth(w), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(themeRadius+2), s.Padding(12)).
+		ui.Column().Style(s.Padding(12, 16), s.Gap(12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			picture := pictureButton("Open "+name).Tooltip("Open larger to zoom and pan").
+				Style(s.Width(s.Fill), s.MaxWidth(w), s.Shrink(1), s.MinWidth(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Padding(12)).
 				Children(func() {
 					ui.Image(d.svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/max(h, 1)))
 				}).
-				OnClick(open).
-				ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(nil, ref())) })
-			ui.Button("Open larger").Tooltip("Zoom and pan the diagram").OnClick(open)
+				OnClick(open)
+			a.pictureContext(picture, func() pictureFile { return a.pictureFile(nil, ref()) })
+			normalButton("Open larger").Tooltip("Zoom and pan the diagram").OnClick(open)
 		})
 	})
 }

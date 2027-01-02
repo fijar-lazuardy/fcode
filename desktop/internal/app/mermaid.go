@@ -112,9 +112,9 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 		f := &a.find
 		return f.open && f.term != "" && strings.Contains(strings.ToLower(b.Code()), f.term)
 	})
-	ui.Column().Style(s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(themeRadius+2), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label("Mermaid diagram").Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(5, 6, 0, 12)).Children(func() {
-			ui.Text("mermaid").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Unselectable()
+	ui.Column().Style(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label("Mermaid diagram").Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(4, 8, 0, 12)).Children(func() {
+			ui.Text("mermaid").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Unselectable()
 			ui.Spacer()
 			ui.Show(drawn, func() {
 				label := func() string {
@@ -123,14 +123,12 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 					}
 					return "Show code"
 				}
-				ui.ButtonBase().Label(label).Style(s.NoShrink(true), s.Padding(3, 7), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).
-					Children(func() { ui.Text(label).Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-					OnClick(func() {
-						asCode.Set(!asCode.Peek())
-						if a.refs.timeline != nil {
-							a.refs.timeline.HoldPlace() // or following the end takes the button out of view
-						}
-					})
+				quietButton(label).Style(s.NoShrink(true)).OnClick(func() {
+					asCode.Set(!asCode.Peek())
+					if a.refs.timeline != nil {
+						a.refs.timeline.HoldPlace() // or following the end takes the button out of view
+					}
+				})
 			})
 			b.CopyButton().Style(s.NoShrink(true))
 		})
@@ -143,7 +141,7 @@ func (a *App) mermaidBlock(b *markdown.CodeBlockView) {
 						return "Could not draw the diagram: " + err.Error()
 					}
 					return ""
-				}).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12))
+				}).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(4, 12))
 			})
 			b.Body()
 		})
@@ -161,12 +159,12 @@ func (a *App) diagramImage(d diagram) {
 		return imageRef{env: a.envID, name: "Diagram", diagram: d, dark: c.Theme().Dark}
 	}
 	ui.Row().Style(s.Justify(s.Center), s.Padding(4, 12, 12)).Children(func() {
-		ui.ButtonBase().Label("Open diagram").Style(s.Width(shownW), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer)).
+		open := pictureButton("Open diagram").Style(s.Width(shownW), s.Shrink(1), s.MinWidth(0)).
 			Children(func() {
 				ui.Image(d.svg).Style(s.Width(s.Fill), s.Height(s.Auto), s.AspectRatio(w/h))
 			}).
-			OnClick(a.do(func() { a.viewing.Set(ref()) })).
-			ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(nil, ref())) })
+			OnClick(a.do(func() { a.viewing.Set(ref()) }))
+		a.pictureContext(open, func() pictureFile { return a.pictureFile(nil, ref()) })
 	})
 }
 
@@ -198,8 +196,8 @@ func diagramStyle(p colorPalette) string {
 	}
 	// The renderer sizes boxes for the widths of Helvetica's letters, which
 	// Arial shares.
-	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(lokalTheme(ui.LightTheme(), p), p.light.card) +
-		"}@media (prefers-color-scheme:dark){:root{" + vars(lokalTheme(ui.DarkTheme(), p), p.dark.card) + "}}</style>"
+	return "<style>:root{--pele-font:Helvetica,Arial,sans-serif;" + vars(lokalTheme(ui.LightTheme(), p), p.light.surface) +
+		"}@media (prefers-color-scheme:dark){:root{" + vars(lokalTheme(ui.DarkTheme(), p), p.dark.surface) + "}}</style>"
 }
 
 var (

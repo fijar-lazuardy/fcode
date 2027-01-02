@@ -109,38 +109,29 @@ func (a *App) relatedThreads(e *Env) []relatedThread {
 
 // detailsDialog shows what the thread is linked to and where it runs.
 func (a *App) detailsDialog() {
-	ui.Dialog(a.details.open, func(panel ui.Element) {
-		e := a.env(a.envID)
-		if e == nil || a.page != pageThread {
-			return
+	dialog(a.details.open, func() string { return "Thread details" }, func() {
+		if e := a.env(a.envID); e != nil && a.page == pageThread {
+			a.detailsContent(e)
 		}
-		panel.Style(s.Width(400), s.Padding(0), caret)
-		window := ui.Current().Size()
-		ui.ScrollView().Style(s.MaxHeight(func() float32 { return window.Get().Height - 96 })).Children(func() {
-			ui.Column().Style(s.Gap(16), s.Padding(16)).Children(func() {
-				ui.Text("Thread details").Style(s.FontWeight(600))
-				a.detailsContent(e)
-			})
-		})
-	})
+	}, nil)
 }
 
 func detailHeading(text string) {
-	ui.Text(text).Style(fontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+	ui.Text(text).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 }
 
 func (a *App) detailsContent(e *Env) {
 	d := &a.details
-	small := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	small := s.Of(textSmall, s.TextColor(s.Palette.TextMuted))
 	// Where it runs.
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Gap(8)).Children(func() {
 		detailHeading("Workspace")
 		fact := func(label string, value func() string) {
 			value = live(a, value)
 			ui.Show(func() bool { return value() != "" }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 					ui.Text(label).Style(small, s.Width(scaled(64)), s.NoShrink(true))
-					ui.Text(value).Selectable().Style(fontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
+					ui.Text(value).Selectable().Style(textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0))
 				})
 			})
 		}
@@ -165,10 +156,10 @@ func (a *App) detailsContent(e *Env) {
 	// row is a line that opens something, with a button that unlinks it.
 	row := func(label string, icon func(), title, note string, open, unlink func()) {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			ui.ButtonBase().Label(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(4, 6), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+			listRow(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(4, 8)).
 				Children(func() {
 					icon()
-					ui.Text(title).Style(fontSize(13), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+					ui.Text(title).Style(textControl, s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 					ui.Text(note).Style(small, s.NoWrap(true))
 				}).OnClick(open)
 			if unlink != nil {
@@ -185,7 +176,7 @@ func (a *App) detailsContent(e *Env) {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 						row("Open "+p.title, func() {
-							ui.Icon(iconServer).Style(fontSize(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+							ui.Icon(iconServer).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 						}, p.title, p.note, func() { a.openDevLink(p.url) }, nil)
 					})
 					if p.local != 0 {
@@ -229,13 +220,13 @@ func (a *App) detailsContent(e *Env) {
 				unlink = a.do(func() { a.detailCommand(e, "thread.pull-request.unlink", prKey(r.pr), nil) })
 			}
 			row("Open "+name, func() {
-				ui.Icon(iconGitPullRequest).Style(fontSize(14), s.TextColor(prStateColor(r.state)), s.NoShrink(true))
+				ui.Icon(iconGitPullRequest).Style(iconSize(16), s.TextColor(prStateColor(r.state)), s.NoShrink(true))
 			}, strings.TrimSpace(name+" "+r.title), r.state, func() { ui.Current().OpenURL(r.pr.URL) }, unlink)
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 0)).Children(func() {
-			ui.TextInput(d.link).OnSubmit(a.do(func() { a.linkPullRequest(e) })).Placeholder("Paste a pull request's address").Label("Pull request address").
-				Style(s.Grow(1), fontSize(13))
-			ui.Button("Link").Disabled(func() bool { return off() || strings.TrimSpace(d.link.Get()) == "" }).OnClick(a.do(func() { a.linkPullRequest(e) }))
+			textField(d.link).OnSubmit(a.do(func() { a.linkPullRequest(e) })).Placeholder("Paste a pull request's address").Label("Pull request address").
+				Style(s.Grow(1), textControl)
+			normalButton("Link").Disabled(func() bool { return off() || strings.TrimSpace(d.link.Get()) == "" }).OnClick(a.do(func() { a.linkPullRequest(e) }))
 		})
 	})
 
@@ -245,7 +236,7 @@ func (a *App) detailsContent(e *Env) {
 			detailHeading("Issues")
 			ui.For(issues, func(i state.LinkedIssue) string { return i.URL }, func(i state.LinkedIssue) {
 				row("Open "+i.DisplayKey, func() {
-					ui.Icon(iconCircleDot).Style(fontSize(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					ui.Icon(iconCircleDot).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				}, i.DisplayKey+" "+i.Title, "", func() { ui.Current().OpenURL(i.URL) }, a.do(func() {
 					a.detailCommand(e, "thread.issue.unlink", map[string]any{"tracker": i.Tracker, "host": i.Host, "scope": i.Scope, "key": i.Key}, nil)
 				}))
@@ -259,7 +250,7 @@ func (a *App) detailsContent(e *Env) {
 			detailHeading("Related threads")
 			ui.For(related, func(r relatedThread) string { return r.id }, func(r relatedThread) {
 				row("Open "+r.title, func() {
-					ui.Icon(iconMessage).Style(fontSize(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					ui.Icon(iconMessage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				}, r.title, r.relation, a.do(func() {
 					d.open.Set(false)
 					a.choose(itemID("thread", e.ID(), r.id))
@@ -269,6 +260,6 @@ func (a *App) detailsContent(e *Env) {
 	})
 	problem := live(a, func() string { return d.err })
 	ui.Show(func() bool { return problem() != "" }, func() {
-		ui.Text(problem).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
+		ui.Text(problem).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger))
 	})
 }

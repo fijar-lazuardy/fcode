@@ -38,12 +38,54 @@ var (
 // scaled is a length that holds text, following textScale.
 func scaled(n float32) func() float32 { return func() float32 { return n * textScale.Get() } }
 
-// fontSize sizes text and icons. Use it rather than style.FontSize, which
-// ignores the text size settings.
-func fontSize(n float32) style.Attr { return style.FontSize(scaled(n)) }
+// The text styles of the design: a size and its line height, both following
+// textScale. Use them rather than style.FontSize, which ignores the settings.
+var (
+	textBig     = style.Of(textAt(28, 36), semibold)
+	textPage    = style.Of(textAt(20, 28), semibold)
+	textSection = style.Of(textAt(16, 24), semibold)
+	textBody    = textAt(14, 20)
+	textControl = textAt(13, 18)
+	textSmall   = textAt(12, 16)
+	semibold    = style.FontWeight(600)
+)
+
+func textAt(size, line float32) style.Attr {
+	return style.Of(style.FontSize(scaled(size)), style.LineHeight(line/size))
+}
+
+// iconSize sizes an icon: 12 for small arrows and marks, 16 usually, and 20
+// for the provider of a thread row.
+func iconSize(n float32) style.Attr { return style.FontSize(scaled(n)) }
+
+// tall is a least height that follows textScale, for what may hold two lines,
+// wrapped text or a fallback font. high is a height for one line of the text
+// above, which grows with it.
+func tall(n float32) style.Attr { return style.MinHeight(scaled(n)) }
+func high(n float32) style.Attr { return style.Height(scaled(n)) }
+
+// indent is the padding that lines something up under the text after an icon:
+// what stands before that text, added up. The sum need not be a named gap.
+func indent(parts ...float32) float32 {
+	var sum float32
+	for _, p := range parts {
+		sum += p
+	}
+	return sum
+}
+
+// listGap is between rows stacked in a list.
+const listGap = 2
+
+// The parts of a row's indent, so that what stands under an icon's title lines up with it.
+const (
+	rowPad  = 8
+	rowIcon = 16
+	rowGap  = 8
+)
 
 // codeFont is the font of the file and diff viewers.
-func codeFont() editor.Font { return editor.Font{Size: 13 * textScale.Peek()} }
+func codeFont() editor.Font { return editor.Font{Family: monoFont, Size: 13 * textScale.Peek()} }
 
 // followCodeFont keeps an open viewer at the text size.
 func followCodeFont(font *editor.Font, refresh func()) {
@@ -55,20 +97,29 @@ func followCodeFont(font *editor.Font, refresh func()) {
 
 // rowMetrics are the sizes of a sidebar thread row, before textScale.
 type rowMetrics struct {
-	title, detail, pill float32
-	icon, slot          float32
-	gap, line           float32 // beside the icon, and between lines
-	padY, padX          float32
-	tiled               bool // the icon stands on a tile
+	one, two      float32 // least height with one line and with two
+	title, detail float32
+	icon, slot    float32
+	gap           float32 // beside the icon
+	padX          float32
+	tiled         bool    // the icon stands on a tile
+	scale         float32 // of the thread size, for the small icons and marks
 }
 
 func threadMetrics(step int) rowMetrics {
 	if step == 0 {
-		return rowMetrics{title: 14, detail: 10, pill: 11, icon: 14, slot: 18, gap: 8, line: 2, padY: 5, padX: 9}
+		return rowMetrics{one: 28, two: 40, title: 14, detail: 12, icon: 20, slot: 20, gap: 8, padX: 8, scale: 1}
 	}
 	k := threadSizes[step].scale
-	return rowMetrics{title: 15 * k, detail: 12 * k, pill: 12 * k, icon: 16 * k, slot: 28 * k, gap: 9 * k, line: 3 * k, padY: 7 * k, padX: 9 * k, tiled: true}
+	return rowMetrics{one: 32 * k, two: 48 * k, title: 14 * k, detail: 12 * k, icon: 20 * k, slot: 20 * k, gap: 8 * k, padX: 8 * k, tiled: true, scale: k}
 }
+
+// titleText and detailText are textBody and textSmall at the thread size.
+func (m rowMetrics) titleText() style.Attr  { return textAt(m.title, m.title*20/14) }
+func (m rowMetrics) detailText() style.Attr { return textAt(m.detail, m.detail*16/12) }
+
+// iconText sizes the provider icon of a row, which grows with the thread size.
+func (m rowMetrics) iconText(share float32) style.Attr { return style.FontSize(scaled(m.icon * share)) }
 
 // followTextScale keeps textScale at the chosen size on top of the desktop's.
 func (a *App) followTextScale(c *ui.Context) {
@@ -91,25 +142,4 @@ func (a *App) setThreadSize(step int) {
 	a.prefs.ThreadSize = threadSizes[max(0, min(step, len(threadSizes)-1))].id
 	threadSize.Set(sizeIndex(threadSizes, a.prefs.ThreadSize))
 	a.savePrefs("The thread size")
-}
-
-// sizeRow is a setting of steps, from a small A to a large one.
-func (a *App) sizeRow(title, detail string, steps []sizeStep, current func() int, set func(int)) {
-	step := ui.NewSignal(float64(current()))
-	ui.Watch(live(a, current), func(now, _ int) { step.Set(float64(now)) }) // from the command palette
-	ui.Watch(step.Get, func(v, _ float64) {
-		if int(v) != current() {
-			a.do(func() { set(int(v)) })()
-		}
-	})
-	prefRow(title, func() string { return detail }, func() {
-		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
-				ui.Text("A").Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
-				ui.StepSlider(step, 0, float64(len(steps)-1), 1).Label(title).Style(style.Width(140), style.MinWidth(60), style.Shrink(1))
-				ui.Text("A").Style(fontSize(18), style.TextColor(style.Palette.TextMuted))
-			})
-			ui.Text(live(a, func() string { return steps[current()].name })).Style(style.MinWidth(scaled(56)))
-		})
-	})
 }

@@ -94,6 +94,7 @@ func (a *App) reconcile() {
 	a.syncBriefDraft()
 	a.syncTeamProgress()
 	a.syncTeamDrag()
+	a.closeStaleQuestions()
 }
 
 // syncWindow passes the window's title, the menu bar's state and toasts on.
@@ -108,10 +109,8 @@ func (a *App) syncWindow() {
 			a.setThreadMenuEnabled(open)
 		}
 	}
-	if a.toast != "" && a.refs.window != nil {
-		a.refs.window.Toast(a.toast)
-		a.toast = ""
-	}
+	a.sayHiddenSidebarError()
+	a.queueToast()
 }
 
 // viewRefs are the elements handlers reach, set as the view is made.
@@ -120,7 +119,8 @@ type viewRefs struct {
 	composer ui.Element
 	steps    ui.Reader[ui.Size] // of the team's steps, above the cards
 	timeline *ui.ListElement[string, string]
-	message  *ui.TextAreaElement // composer, for its caret
+	message  *ui.TextAreaElement    // composer, for its caret
+	box      *ui.Signal[messageBox] // which short messages keep clear of
 	find     *ui.TextInputElement
 
 	fileSearch  *ui.TextInputElement

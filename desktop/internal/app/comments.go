@@ -333,24 +333,22 @@ func (a *App) draftComments(e *Env, key string) {
 					place := commentPlace(c.ReviewComment)
 					stale := live(a, func() bool { return a.staleComments[id] })
 					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Padding(2, 0, 2, 10), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Padding(4, 0, 4, 12), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2)).Children(func() {
 							ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-								ui.ButtonBase().Label("Show "+place).Tooltip("Show these lines").
-									Style(s.MinWidth(0), s.Padding(0, 4, 0, 0), s.Radius(4), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+								linkButton("Show " + place).Tooltip("Show these lines").
 									Children(func() {
-										ui.Text(place).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+										ui.Text(place).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 									}).OnClick(a.do(func() { a.jumpToComment(e, c.ReviewComment) }))
 								ui.Show(stale, func() {
-									ui.Text("diff changed since").Style(fontSize(12), s.TextColor(s.Palette.Warning), s.NoWrap(true))
+									ui.Text("diff changed since").Style(textSmall, s.TextColor(s.Palette.Warning), s.NoWrap(true))
 								})
 							})
 							if c.PullRequest() {
 								return
 							}
-							in := ui.TextInputBase(c.text).OnSubmit(func() { a.refs.composer.Focus() })
+							in := textField(c.text).OnSubmit(func() { a.refs.composer.Focus() })
 							in.Placeholder("Write a comment to send it").Label("Comment on " + place).Disabled(sending)
 							in.OnChange(a.autosaveDrafts)
-							in.Style(caret, fontSize(13))
 						})
 						iconButton(iconX, "Remove the comment on "+place).Disabled(sending).
 							OnClick(a.do(func() { a.dropComments(key, []string{id}) }))
@@ -378,19 +376,19 @@ func sentComments(comments func() []state.ReviewComment) {
 			return state.ReviewComment{}
 		}
 		isPR := func() bool { return c().PullRequest() }
-		ui.Column().Style(s.Gap(4), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconMessageCircle).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Column().Style(s.Gap(4), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconMessageCircle).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string {
 					if isPR() {
 						return firstNonEmpty(c().RangeLabel, c().FilePath) + " · " + c().SectionTitle
 					}
 					return commentPlace(c())
-				}).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+				}).Selectable().Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
 			})
 			ui.Show(func() bool { return !isPR() && c().Diff != "" }, func() {
 				ui.Text(func() string { return excerptBody(c().Diff) }).Selectable().
-					Style(breakLong(func() string { return excerptBody(c().Diff) }), s.Font("monospace"), fontSize(12), s.MaxLines(6))
+					Style(breakLong(func() string { return excerptBody(c().Diff) }), s.Font(monoFont), textSmall, s.MaxLines(6))
 			})
 			ui.Show(func() bool { return !isPR() && c().Text != "" }, func() {
 				ui.Text(func() string { return c().Text }).Selectable().Style(breakLong(func() string { return c().Text }))
@@ -462,17 +460,17 @@ func (a *App) diffNotes(e *Env, gp *gitPanel, fd *parsedFileDiff, st *editor.Dif
 	st.RenderAnnotation = func(n editor.DiffAnnotation) {
 		key := n.Key.(string)
 		id := strings.TrimPrefix(key, notePrefix)
-		box := ui.Column().Style(s.Padding(4, 8, 6, 6), s.Shrink(0)).Children(func() {
+		box := ui.Column().Style(s.Padding(4, 8, 8, 8), s.Shrink(0)).Children(func() {
 			ui.DynamicOn(live(a, func() bool { return a.commentBox == id }), func(open bool) {
 				c, ok := a.comment(a.draftKey(e), id)
 				if !ok {
 					return
 				}
 				if !open {
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8)).Children(func() {
-						ui.Icon(iconMessageCircle).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8)).Children(func() {
+						ui.Icon(iconMessageCircle).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
 						ui.Text(func() string { return "Comment: " + firstLine(c.text.Get(), "not written yet") }).
-							Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+							Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
 					})
 					return
 				}
@@ -511,8 +509,8 @@ func (a *App) commentBoxView(c diffComment) {
 		a.closeCommentBox()
 		a.refs.composer.Focus()
 	})
-	ui.Column().Style(s.Gap(6), s.Padding(8, 10), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
-		area := ui.TextAreaBase(c.text)
+	ui.Column().Style(s.Gap(8), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		area := areaField(c.text)
 		area.Style(breakLong(c.text.Get))
 		area.Placeholder("What should change here?").Lines(2, 8).
 			OnChange(a.autosaveDrafts).
@@ -525,13 +523,13 @@ func (a *App) commentBoxView(c diffComment) {
 			}).
 			Label("Comment on " + commentPlace(c.ReviewComment)).AutoFocus()
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Goes with your next message").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
-			ui.Button("Remove").Style(fontSize(12), s.Padding(3, 10)).
+			ui.Text("Goes with your next message").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
+			normalButton("Remove").
 				OnClick(a.do(func() {
 					a.commentBox = ""
 					a.dropComments(a.composerKey(), []string{c.ContextID})
 				}))
-			ui.Button("Done").Label("Keep the comment").Style(fontSize(12), s.Padding(3, 10)).OnClick(done)
+			normalButton("Done").Label("Keep the comment").OnClick(done)
 		})
 	})
 }

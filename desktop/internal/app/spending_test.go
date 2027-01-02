@@ -121,7 +121,9 @@ func TestUsageShowsCostAndTokens(t *testing.T) {
 		t.Error("the filter let another provider through")
 	}
 	h.a.usage.provider.Set(allProviders)
-	h.resize(480, 760)
+	// Tall, so that every part is laid out: what is below the fold has not
+	// measured itself yet.
+	h.resize(480, 1500)
 	h.withinWindow(480)
 	for _, text := range h.tt.Texts() { // plain text is not among withinWindow's elements
 		if r, ok := h.tt.Find(text); ok && r.X+r.W > 480 {

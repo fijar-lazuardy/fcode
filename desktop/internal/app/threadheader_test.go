@@ -66,8 +66,12 @@ func TestThreadHeaderGroups(t *testing.T) {
 					t.Errorf("%q to %q is %v, want %v", barControls[i], barControls[i+1], got, want)
 				}
 			}
-			// The page's panel ends in a border, the window's margin after it.
-			end := tc.width - panelMargin(tc.width) - 1 - 8
+			// The page's panel ends in a border and the window's margin, which a
+			// folded window has neither of.
+			end := tc.width - panelMargin(tc.width) - 8
+			if tc.width >= foldBelow {
+				end--
+			}
 			if more := h.bounds("Thread actions"); more.X+more.W < end-0.5 || more.X+more.W > end+0.5 {
 				t.Errorf("the bar ends %v from the window's edge", tc.width-more.X-more.W)
 			}
@@ -86,18 +90,15 @@ func TestThreadHeaderGroups(t *testing.T) {
 	}
 }
 
-// 368 is what a bar has in a small window with the sidebar dragged nearly shut.
+// 368 is about what a bar has beside the widest sidebar, before it folds.
 func TestThreadHeaderNarrow(t *testing.T) {
 	run := "r1"
 	t.Run("thread", func(t *testing.T) {
 		h := headerHarness(t, "T "+longName, longBranch)
-		h.a.sidebarWidth.Set(sidebarMinW)
-		h.resize(368+sidebarMinW+4+2, 760)
+		h.a.sidebarWidth.Set(sidebarMaxW)
+		h.resize(368+sidebarMaxW+8+2, 760)
 		h.inOrder(h.width, barControls...)
 		h.hides(longBranch)
-		if _, ok := h.prefix("App"); ok {
-			t.Error("the project is named without room for it")
-		}
 		if dot := h.bounds("Running"); dot.W != 8 {
 			t.Errorf("the status is %v wide, want its dot alone", dot.W)
 		}
@@ -111,8 +112,8 @@ func TestThreadHeaderNarrow(t *testing.T) {
 				Lineage: state.Lineage{ParentThreadID: "t0", RelationshipToParent: "subagent"}})
 		h.a.choose(itemID("thread", envID, "t1"))
 		h.settle()
-		h.a.sidebarWidth.Set(sidebarMinW)
-		h.resize(368+sidebarMinW+4+2, 760)
+		h.a.sidebarWidth.Set(sidebarMaxW)
+		h.resize(368+sidebarMaxW+8+2, 760)
 		back := "Back to The parent thread"
 		stop := ""
 		for _, info := range h.tt.AccessAll() {
@@ -122,8 +123,7 @@ func TestThreadHeaderNarrow(t *testing.T) {
 		}
 		h.inOrder(h.width, back, "Switch branch", "Pull requests", "Issues", "Context window: not reported yet", stop, "Run a script", "Show changes panel", "Thread actions")
 		h.withinWindow(h.width)
-		_, named := h.prefix("App")
-		if title := h.bounds("Row"); title.W < 23 || named {
+		if title := h.bounds("Row"); title.W < 23 {
 			t.Errorf("the title has %v, too little for more than dots", title.W)
 		}
 		h.snapshot("topbar-narrow-child")
@@ -138,67 +138,99 @@ func withUsage(more map[string]any) map[string]any {
 	return out
 }
 
-func TestThreadHeaderNamesTheProjectWithTheSidebarShut(t *testing.T) {
+func TestThreadHeaderTooltipNamesTheProject(t *testing.T) {
 	h := headerHarness(t, "Fix the bug", "improve/circuit-breaker")
 	h.thread("t1", threadSnap{extra: withUsage(map[string]any{"thread": map[string]any{"id": "t1", "title": "Fix the bug"}})})
 	h.look("topbar-wide")
-	if _, ok := h.prefix("App"); ok {
-		t.Error("the bar names the project beside a sidebar that does")
+	if h.tt.HasText("App / Fix the bug") {
+		t.Error("the bar names the project")
 	}
-	h.a.sidebarWidth.Set(projectNeededW)
-	h.settle()
-	h.inOrder(h.width, "Fix the bug", "Running")
-	project, ok := h.prefix("App")
-	if title, _ := h.tt.Find("Fix the bug"); !ok || project.X+project.W > title.X {
-		t.Errorf("the project at %v is not before the title at %v", project, title)
-	}
-	h.look("topbar-sidebar-shut")
-	if status, title := h.tt.Find("Running"); title {
-		name, _ := h.tt.Find("Fix the bug")
-		if gap := status.X - (name.X + name.W); gap > 30 {
-			t.Errorf("the status is %v from the title", gap)
+	for _, width := range []float32{1100, 600} {
+		h.resize(width, 760)
+		title := h.bounds("Fix the bug")
+		h.tt.MoveTo(ui.Point{X: title.X + 4, Y: title.Y + title.H/2})
+		h.tt.Advance(time.Second)
+		if !h.tt.HasText("App / Fix the bug") {
+			t.Errorf("at %v the title's tooltip does not name the project: %q", width, h.tt.Texts())
 		}
+		h.tt.MoveTo(ui.Point{X: 1, Y: 700})
+		h.tt.Advance(time.Second)
+	}
+}
+
+func TestThreadHeaderStatusKeepsBesideTheTitle(t *testing.T) {
+	h := headerHarness(t, "Fix the bug", "main")
+	status, ok := h.topStatus("Running")
+	if !ok {
+		t.Fatal("no status in the top bar")
+	}
+	name := h.bounds("Fix the bug")
+	if gap := status.X - (name.X + name.W); gap > 30 {
+		t.Errorf("the status is %v from the title", gap)
 	}
 }
 
 func TestStatusOfAThread(t *testing.T) {
 	ask := &state.PendingRequest{ID: "q1"}
+	now := time.Now()
 	for _, tc := range []struct {
 		status string
 		asks   bool
+		unread bool
 		word   string
 		color  any
+		dot    bool
 	}{
-		{"", false, "", nil},
-		{"idle", false, "", nil},
-		{"preparing", false, "Running", "accent"},
-		{"queued", false, "Running", "accent"},
-		{"starting", false, "Running", "accent"},
-		{"running", false, "Running", "accent"},
-		{"waiting", false, "Running", "accent"},
-		{"waiting", true, "Waiting for you", "warning"},
-		{"running", true, "Waiting for you", "warning"},
-		{"completed", true, "Waiting for you", "warning"},
-		{"completed", false, "Completed", "success"},
-		{"failed", false, "Failed", "danger"},
-		{"interrupted", false, "Interrupted", "muted"},
-		{"cancelled", false, "Cancelled", "muted"},
-		{"rolled_back", false, "Rolled back", "muted"},
+		{"", false, false, "", nil, false},
+		{"idle", false, false, "", nil, false},
+		{"preparing", false, false, "Running", "accent", true},
+		{"queued", false, false, "Running", "accent", true},
+		{"starting", false, false, "Running", "accent", true},
+		{"running", false, false, "Running", "accent", true},
+		{"waiting", false, false, "Running", "accent", true},
+		{"waiting", true, false, "Needs you", "warning", true},
+		{"running", true, false, "Needs you", "warning", true},
+		{"completed", true, false, "Needs you", "warning", true},
+		{"completed", false, false, "", nil, false},
+		{"completed", false, true, "Done", "success", true},
+		{"failed", false, false, "Failed", "danger", true},
+		{"interrupted", false, false, "Stopped", "faint", true},
+		{"cancelled", false, false, "Stopped", "faint", true},
+		{"stopped", false, false, "Stopped", "faint", true},
+		{"rolled_back", false, false, "Rolled back", "faint", false},
 	} {
 		th := state.ThreadSummary{Status: tc.status}
 		if tc.asks {
 			th.PendingRuntimeRequest = ask
 		}
-		got := statusOf(th)
-		want := map[any]any{"accent": statusColors.accent, "warning": statusColors.warning, "success": statusColors.success, "danger": statusColors.danger, "muted": statusColors.muted}[tc.color]
-		if got.word != tc.word || want != nil && got.color != want {
-			t.Errorf("%q asks=%v: %q %v", tc.status, tc.asks, got.word, got.color)
+		got := statusOf(th, tc.unread, now)
+		want := map[any]any{"accent": statusColors.accent, "warning": statusColors.warning, "success": statusColors.success, "danger": statusColors.danger, "faint": statusColors.faint}[tc.color]
+		if got.word != tc.word || want != nil && got.color != want || got.dot != tc.dot {
+			t.Errorf("%q asks=%v unread=%v: %q %v dot=%v", tc.status, tc.asks, tc.unread, got.word, got.color, got.dot)
 		}
+	}
+	// A snoozed thread shows its status and time, and an archived one is plain text.
+	snoozed := state.ThreadSummary{Status: "idle", SnoozedUntil: ptr(now.Add(2 * time.Hour).Format(time.RFC3339))}
+	if got := statusOf(snoozed, false, now); got.word != "Snoozed until "+state.Clock(snoozedTime(t, snoozed).Local()) || got.color != statusColors.faint || !got.dot {
+		t.Errorf("snoozed: %+v", got)
+	}
+	archived := state.ThreadSummary{Status: "idle", ArchivedAt: ptr(now.Add(-time.Hour).Format(time.RFC3339))}
+	if got := statusOf(archived, false, now); got.word != "Archived" || got.color != statusColors.faint || got.dot {
+		t.Errorf("archived: %+v", got)
 	}
 }
 
-var statusColors = struct{ accent, warning, success, danger, muted any }{
-	style.Palette.Accent, style.Palette.Warning, style.Palette.Success, style.Palette.Danger, style.Palette.TextMuted,
+func snoozedTime(t *testing.T, th state.ThreadSummary) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, *th.SnoozedUntil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+var statusColors = struct{ accent, warning, success, danger, faint any }{
+	style.Palette.Accent, style.Palette.Warning, style.Palette.Success, style.Palette.Danger, pal.textFaint(),
 }
 
 func TestRingColorsAndDot(t *testing.T) {
@@ -214,7 +246,7 @@ func TestRingColorsAndDot(t *testing.T) {
 		h.b.opts.OnConfig(limitsConfig(used))
 		h.settle()
 		want := "Context window: 42% used"
-		if used >= 90 {
+		if used >= ringDotAt {
 			want += ", a usage limit is nearly reached"
 		}
 		h.bounds(want)
@@ -328,7 +360,7 @@ func TestMoreMenu(t *testing.T) {
 	}
 	reply("")
 	got := items()
-	want := []string{"Rename", "Regenerate Title", "Pin", "Mark as Unread", "Settle", "Snooze", "Archive", "Copy Thread Link", "Show changes panel", "Copy folder path", "Thread details", "Create PR", "Delete…"}
+	want := []string{"Rename", "Copy thread link", "Pin", "Mark as unread", "Settle", "Snooze", "Regenerate title", "Show changes panel", "Copy folder path", "Thread details", "Create PR", "Archive", "Delete…"}
 	got = slices.DeleteFunc(got, func(s string) bool { return s == "Group" })
 	if !slices.Equal(got, want) {
 		t.Errorf("menu %q", got)
@@ -413,7 +445,11 @@ func TestRingPopupShowsTheModelsLimits(t *testing.T) {
 }
 
 // prefix is where the bar names the project, if it does.
-func (h *harness) prefix(project string) (ui.Rect, bool) {
-	info, ok := h.tt.AccessNamed(project + " /")
-	return info.Bounds, ok
+func (h *harness) topStatus(label string) (ui.Rect, bool) {
+	for _, a := range h.tt.AccessAll() {
+		if a.Name == label && a.Bounds.W > 0 && a.Bounds.Y < topBarH {
+			return a.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
 }

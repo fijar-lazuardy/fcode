@@ -169,8 +169,8 @@ func (a *App) projectName(e *Env, p state.Project) string {
 }
 
 func pinnedHeader() {
-	ui.Row().Style(style.Gap(8), style.Padding(4, 4, 4, 10), style.Margin(0, 0, 2, 0), style.Align(style.Center)).Children(func() {
-		ui.Icon(iconPin).Style(fontSize(15), style.TextColor(style.Palette.TextMuted))
-		ui.Text(pinnedHeading).Style(style.FontWeight(500))
+	ui.Row().Style(style.Gap(8), tall(32), style.Padding(0, rowPad), style.Align(style.Center)).Children(func() {
+		ui.Icon(iconPin).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
+		ui.Text(pinnedHeading).Style(semibold)
 	})
 }

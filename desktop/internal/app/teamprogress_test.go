@@ -230,26 +230,25 @@ func (h *harness) stepLabels() (out []string) {
 func TestTeamStepsSkipAndUndo(t *testing.T) {
 	progress := jsonMap{"steps": everyState, "rounds": nil}
 	h := openLead(t, &progress, teamSnap()) // no child threads yet
-	want := []string{"Research: done", "Planning: skipped", "Implementation: running", "Review: to do"}
+	want := []string{"Research: Done", "Planning: Skipped", "Implementation: Running", "Review: To do"}
 	if got := h.stepLabels(); !slices.Equal(got, want) {
 		t.Fatalf("steps %q", got)
 	}
 	h.snapshot("team-steps")
-	h.click("Research: done")
-	if h.tt.Menu() != nil {
-		t.Fatalf("a finished step offers %q", h.tt.Menu())
+	h.click("Research: Done")
+	if h.menuItems() != nil {
+		t.Fatalf("a finished step offers %q", h.menuItems())
 	}
 
 	choose := func(label, item string) {
 		t.Helper()
 		h.click(label)
-		if got := h.tt.Menu(); !slices.Equal(got, []string{item}) {
+		if got := h.menuItems(); !slices.Equal(got, []string{item}) {
 			t.Fatalf("%q offers %q", label, got)
 		}
-		if err := h.tt.ChooseMenuItem(item); err != nil {
+		if err := h.chooseItem(item); err != nil {
 			t.Fatal(err)
 		}
-		h.settle()
 	}
 	var held []func()
 	h.a.opts.spawn = func(fn func()) { held = append(held, fn) }
@@ -261,24 +260,24 @@ func TestTeamStepsSkipAndUndo(t *testing.T) {
 			h.settle()
 		}
 	}
-	choose("Review: to do", "Skip this step")
-	if !h.control("Review: to do").Disabled {
+	choose("Review: To do", "Skip this step")
+	if !h.control("Review: To do").Disabled {
 		t.Fatal("can be asked twice")
 	}
-	h.click("Review: to do")
-	if h.tt.Menu() != nil {
-		t.Fatalf("offers %q while on its way", h.tt.Menu())
+	h.click("Review: To do")
+	if h.menuItems() != nil {
+		t.Fatalf("offers %q while on its way", h.menuItems())
 	}
 	progress = jsonMap{"steps": []any{step("review", "skipped", false, true)}, "rounds": nil}
 	release()
 	if got := h.payloads(skipRPC); len(got) != 1 || got[0]["threadId"] != "t1" || got[0]["step"] != "review" || got[0]["skipped"] != true {
 		t.Fatalf("sent %v", got)
 	}
-	if h.control("Review: skipped").Disabled {
+	if h.control("Review: Skipped").Disabled {
 		t.Fatal("still off")
 	}
 
-	choose("Review: skipped", "Undo skip")
+	choose("Review: Skipped", "Undo skip")
 	progress = jsonMap{"steps": []any{step("review", "todo", true, false)}, "rounds": nil}
 	release()
 	if got := h.payloads(skipRPC); len(got) != 2 || got[1]["skipped"] != false {
@@ -288,10 +287,10 @@ func TestTeamStepsSkipAndUndo(t *testing.T) {
 	h.b.reply[skipRPC] = func(jsonMap) (any, error) {
 		return nil, &rpc.FailError{Message: "Thread t1 is archived."}
 	}
-	choose("Review: to do", "Skip this step")
+	choose("Review: To do", "Skip this step")
 	release()
 	h.shows("Not skipped: Thread t1 is archived.")
-	if h.control("Review: to do").Disabled {
+	if h.control("Review: To do").Disabled {
 		t.Fatal("cannot be tried again")
 	}
 	h.snapshot("team-steps-refused")
@@ -311,7 +310,7 @@ func TestTeamStepsSkipAndUndo(t *testing.T) {
 	h.b.opts.OnState(session.State{Kind: session.Ready})
 	h.settle()
 	release()
-	h.control("Review: running")
+	h.control("Review: Running")
 }
 
 func TestARefusedSkipIsNotToldOnAnotherThread(t *testing.T) {
@@ -417,14 +416,14 @@ func TestTeamTaskRowsSayWhoAndWhat(t *testing.T) {
 	progress := jsonMap{"steps": []any{}, "rounds": nil}
 	snap, children := reviews()
 	h := openLead(t, &progress, snap, children...)
-	h.click("8 child threads · 8 done")
+	h.click("8 child threads · 8 Done")
 	h.resize(1100, 800)
 	for _, label := range []string{
 		"Check the login page, Review, Haiku", "Verdict of Check the login page: Pass",
 		"Verdict of Check the tests of the whole project for flakiness: Fail",
 		"Verdict of Check the lock file: Not verified", "Verdict of Check the docs: No verdict",
-		"Check the names, Review, Haiku, done", "Build the form, Implementation, Haiku, done",
-		"Explore, done", "Plain helper, done",
+		"Check the names, Review, Haiku, Done", "Build the form, Implementation, Haiku, Done",
+		"Explore, Done", "Plain helper, Done",
 	} {
 		h.wantControl(label)
 	}
@@ -480,7 +479,7 @@ func TestCardsStayInReachBelowTheSteps(t *testing.T) {
 		h := openLead(t, &progress, tc.snap, children...)
 		h.resize(480, 600)
 		h.settle()
-		h.shows("5 child threads · 5 working")
+		h.shows("5 child threads · 5 Running")
 		for _, label := range tc.buttons {
 			r, ok := h.tt.Find(label)
 			if label == "Attach files" { // the bottom of the message box

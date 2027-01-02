@@ -21,6 +21,7 @@ type threadEdit struct {
 }
 
 func (a *App) startRename(id, title string) {
+	a.showSidebar()
 	a.rename.id = id
 	a.rename.title.Set(title)
 }
@@ -40,74 +41,86 @@ func (a *App) dropRename() {
 }
 
 // threadMenu fills a thread's context menu.
-func (a *App) threadMenu(m *ui.Menu, e *Env, threadID string) { a.threadMenuWith(m, e, threadID, nil) }
+func (a *App) threadMenu(m *menu, e *Env, threadID string) { a.threadMenuWith(m, e, threadID, nil) }
 
-// threadMenuWith is threadMenu with more items, above Delete.
-func (a *App) threadMenuWith(m *ui.Menu, e *Env, threadID string, more func(*ui.Menu)) {
+// threadMenuWith is threadMenu with more items among the details. The common
+// actions come first and Delete last.
+func (a *App) threadMenuWith(m *menu, e *Env, threadID string, more func(*menu)) {
 	e.lock()
 	th, ok := e.summary(threadID)
 	e.unlock()
 	if !ok {
 		return
 	}
-	item := func(m *ui.Menu, label, typ string, extra map[string]any) *ui.MenuItem {
-		return m.Item(label).OnClick(a.do(func() { a.threadAction(e, typ, th.ID, extra) }))
+	item := func(icon *ui.SVG, label, typ string, extra map[string]any) *menuEntry {
+		return m.item(icon, label).onClick(a.do(func() { a.threadAction(e, typ, th.ID, extra) }))
+	}
+	// A shortcut acts on the open thread, so it shows in that one's menu only.
+	keys := func(cmd Command) ui.KeyShortcut {
+		if a.page == pageThread && a.envID == e.ID() && a.threadID == th.ID {
+			return a.keys[cmd]
+		}
+		return ui.KeyShortcut{}
+	}
+	copyLink := func() {
+		label, link := threadReference(e, th)
+		m.item(iconCopy, label).keys(keys(CmdCopyReference)).onClick(func() { a.copyText(link) })
 	}
 	id := itemID("thread", e.ID(), th.ID)
 	// The rest arranges the sidebar, which has no row for a child thread.
 	if !th.IsListed() {
-		item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
-		m.Separator()
-		a.threadMenuEnd(m, e, th, more)
+		copyLink()
+		m.separator()
+		item(iconRefresh, "Regenerate title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
+		a.threadDetailsItems(m, e, th, more)
+		a.threadDeleteItem(m, e, th)
 		return
 	}
-	m.Item("Rename").OnClick(a.do(func() { a.startRename(id, th.Title) }))
-	item(m, "Regenerate Title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
+	m.item(iconPencil, "Rename").keys(keys(CmdRenameThread)).onClick(a.do(func() { a.startRename(id, th.Title) }))
+	copyLink()
 	a.groupSubmenu(m, []string{id})
-	m.Separator()
 	if th.IsPinned() {
-		item(m, "Unpin", "thread.unpin", nil)
+		item(iconPin, "Unpin", "thread.unpin", nil).keys(keys(CmdPinThread))
 		if sidebarHeading(th) == pinnedHeading && !th.IsArchived() {
-			move := func(label string, by int) {
-				m.Item(label).Disabled(len(a.planPinMove(e, th.ID, by)) == 0).OnClick(a.do(func() { a.movePinned(e, th.ID, by) }))
+			move := func(icon *ui.SVG, label string, by int) {
+				m.item(icon, label).disabled(len(a.planPinMove(e, th.ID, by)) == 0).onClick(a.do(func() { a.movePinned(e, th.ID, by) }))
 			}
-			move("Move Up", -1)
-			move("Move Down", 1)
+			move(iconArrowUp, "Move up", -1)
+			move(iconArrowDown, "Move down", 1)
 		}
 	} else {
-		m.Item("Pin").OnClick(a.do(func() { a.pin(e, th.ID) }))
+		m.item(iconPin, "Pin").keys(keys(CmdPinThread)).onClick(a.do(func() { a.pin(e, th.ID) }))
 	}
-	item(m, "Mark as Unread", "thread.mark-unread", nil).Disabled(th.IsUnread())
+	item(iconCircleDot, "Mark as unread", "thread.mark-unread", nil).disabled(th.IsUnread())
 	if th.IsSettled() {
-		item(m, "Reopen", "thread.unsettle", map[string]any{"reason": "user"})
+		item(iconInbox, "Reopen", "thread.unsettle", map[string]any{"reason": "user"})
 	} else {
-		item(m, "Settle", "thread.settle", nil)
+		item(iconCheck, "Settle", "thread.settle", nil)
 	}
 	if th.IsSnoozed(time.Now()) {
-		item(m, "Unsnooze", "thread.unsnooze", map[string]any{"reason": "user"})
+		item(iconClock, "Unsnooze", "thread.unsnooze", map[string]any{"reason": "user"})
 	} else {
-		m.Submenu("Snooze", func(m *ui.Menu) { a.snoozeMenu(m, e, th.ID) })
-
+		m.submenu(iconClock, "Snooze", func(m *menu) { a.snoozeMenu(m, e, th.ID) })
 	}
+	m.separator()
+	item(iconRefresh, "Regenerate title", "thread.metadata.update", map[string]any{"regenerateTitle": true})
+	a.threadDetailsItems(m, e, th, more)
 	if th.IsArchived() {
-		item(m, "Unarchive", "thread.unarchive", nil)
+		item(iconArchive, "Unarchive", "thread.unarchive", nil).keys(keys(CmdArchiveThread))
 	} else {
-		item(m, "Archive", "thread.archive", nil)
+		item(iconArchive, "Archive", "thread.archive", nil).keys(keys(CmdArchiveThread))
 	}
-	m.Separator()
-	a.threadMenuEnd(m, e, th, more)
+	a.threadDeleteItem(m, e, th)
 }
 
-func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary, more func(*ui.Menu)) {
+func (a *App) threadDetailsItems(m *menu, e *Env, th state.ThreadSummary, more func(*menu)) {
 	e.lock()
 	sideChats := a.canSideChat(e, th)
 	e.unlock()
 	if sideChats {
-		m.Item("Start Side Chat").Disabled(a.sides.starting).OnClick(a.do(func() { a.startSideChat(e, th.ID, state.Citation{}) }))
+		m.item(iconMessage, "Start side chat").disabled(a.sides.starting).onClick(a.do(func() { a.startSideChat(e, th.ID, state.Citation{}) }))
 	}
-	label, link := threadReference(e, th)
-	m.Item(label).OnClick(func() { copyText(link) })
-	m.Item("Show changes panel").OnClick(a.do(func() {
+	show := m.item(iconPanelRight, "Show changes panel").onClick(a.do(func() {
 		if a.page != pageThread || a.envID != e.ID() || a.threadID != th.ID {
 			a.choose(itemID("thread", e.ID(), th.ID)) // the panel is the open thread's
 			if a.rightPanelOpen[a.gitPanelKey(e)] {
@@ -116,12 +129,17 @@ func (a *App) threadMenuEnd(m *ui.Menu, e *Env, th state.ThreadSummary, more fun
 		}
 		a.toggleChangesPanel(e, a.threadCwd(e, th.ID))
 	}))
+	if a.page == pageThread && a.envID == e.ID() && a.threadID == th.ID {
+		show.keys(a.keys[CmdToggleChangesPanel])
+	}
 	if more != nil {
-		m.Separator()
 		more(m)
 	}
-	m.Separator()
-	m.Item("Delete…").Danger().OnClick(a.do(func() {
+}
+
+func (a *App) threadDeleteItem(m *menu, e *Env, th state.ThreadSummary) {
+	m.separator()
+	m.item(iconTrash, "Delete…").danger().onClick(a.do(func() {
 		a.confirmDelete = []string{itemID("thread", e.ID(), th.ID)}
 		a.deleting.Set(true)
 	}))
@@ -166,7 +184,7 @@ func (a *App) renameRow() {
 		}
 	})
 	ui.Shortcut(0, ui.KeyEscape, stop)
-	ui.TextInput(a.rename.title).OnSubmit(a.do(func() {
+	textField(a.rename.title).OnSubmit(a.do(func() {
 		if a.rename.id != id {
 			return
 		}
@@ -185,7 +203,9 @@ func (a *App) renameRow() {
 	})).Label("Thread title").AutoFocus().OnFocusLeave(stop).Style(s.Dynamic(func() s.Attr {
 		// Where the title of its row was, under the same size.
 		m := threadMetrics(threadSize.Get())
-		return s.Of(fontSize(m.title-1), s.Margin(0, 0, 0, m.slot*textScale.Get()+m.gap-3))
+		// The field's text starts where the row's title was: after the row's
+		// padding, icon and gap, less the field's own border and padding.
+		return s.Of(m.titleText(), s.Margin(0, 0, 0, indent(m.padX, m.slot*textScale.Get(), m.gap, -12, -1)))
 	}))
 }
 
@@ -206,41 +226,76 @@ func (a *App) threadAt(id string) (*Env, state.ThreadSummary) {
 
 // deleteDialog asks before threads are deleted, since the server cannot undo it.
 func (a *App) deleteDialog() {
-	ui.Dialog(a.deleting, func(panel ui.Element) {
-		panel.Style(s.BorderWidth(0))
-		card().Style(s.Gap(14), s.Padding(18, 20), s.Width(fitWindow(380))).Children(func() {
-			ui.Text(live(a, func() string {
-				if n := len(a.confirmDelete); n > 1 {
-					return "Delete " + count(n, "thread") + "?"
+	several := func() bool {
+		a.rev.Get()
+		return len(a.confirmDelete) > 1
+	}
+	dialog(a.deleting, func() string {
+		if several() {
+			return "Delete " + count(len(a.confirmDelete), "thread") + "?"
+		}
+		return "Delete this thread?"
+	}, func() {
+		ui.Text(func() string {
+			if !several() {
+				return a.deleteOneText()
+			}
+			var titles []string
+			for _, id := range a.confirmDelete {
+				if _, th := a.threadAt(id); th.Title != "" {
+					titles = append(titles, th.Title)
 				}
-				return "Delete thread?"
-			})).Style(fontSize(15), s.FontWeight(600))
-			ui.Text(func() string {
-				a.rev.Get()
-				var titles []string
-				for _, id := range a.confirmDelete {
-					if _, th := a.threadAt(id); th.Title != "" {
-						titles = append(titles, th.Title)
-					}
-				}
-				if len(titles) == 0 {
-					titles = []string{"this thread"}
-				}
-				return "Delete " + titleList(titles) + "? This can't be undone."
-			}).Style(s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button("Cancel").OnClick(func() { a.deleting.Set(false) })
-				dangerButton("Delete").OnClick(a.do(func() {
-					a.deleting.Set(false)
-					if len(a.confirmDelete) > 1 {
-						a.runLot(lotActions[len(lotActions)-1], a.confirmDelete)
-					} else if e, th := a.threadAt(a.confirmDelete[0]); e != nil {
-						a.threadAction(e, "thread.delete", th.ID, nil)
-					}
-				}))
-			})
+			}
+			if len(titles) == 0 {
+				titles = []string{"these threads"}
+			}
+			return "Delete " + titleList(titles) + "? This can't be undone."
+		}).Style(s.TextColor(s.Palette.TextMuted))
+	}, func() {
+		quietButton("Cancel").AutoFocus().OnClick(func() { a.deleting.Set(false) })
+		ui.Show(several, func() {
+			finalDeleteButton("Delete").OnClick(a.do(a.answerDelete))
+		}, func() {
+			finalDeleteButton("Delete thread").OnClick(a.do(a.answerDelete))
 		})
 	})
+}
+
+// deleteOneText says what deleting the one thread asked about takes with it.
+func (a *App) deleteOneText() string {
+	name, kept := "This thread", "Your code stays as it is."
+	if len(a.confirmDelete) == 1 {
+		e, th := a.threadAt(a.confirmDelete[0])
+		if th.Title != "" {
+			name = "“" + th.Title + "”"
+		}
+		if e != nil && th.WorktreePath != nil && *th.WorktreePath != "" {
+			e.lock()
+			deletes := e.config.DeletesWorktrees(th.ProjectID)
+			e.unlock()
+			if deletes {
+				kept = "This server also deletes the thread's worktree folder when its cleanup rules allow it. Commits and branches stay; files Git does not have can be lost."
+			}
+		}
+	}
+	return name + " and its messages are removed for good. " + kept
+}
+
+// answerDelete deletes what the question is about, once.
+func (a *App) answerDelete() {
+	if !a.deleting.Peek() {
+		return
+	}
+	ids := a.confirmDelete
+	a.confirmDelete = nil
+	a.deleting.Set(false)
+	if len(ids) > 1 {
+		a.runLot(lotActions[len(lotActions)-1], ids)
+	} else if len(ids) == 1 {
+		if e, th := a.threadAt(ids[0]); e != nil {
+			a.threadAction(e, "thread.delete", th.ID, nil)
+		}
+	}
 }
 
 // visit tells the server the user has seen a thread, which clears its

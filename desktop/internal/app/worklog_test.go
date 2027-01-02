@@ -330,7 +330,7 @@ func TestWorkLogLayout(t *testing.T) {
 		}
 	}
 	h.snapshot("worklog-command-narrow")
-	h.resize(1100, 760)
+	h.resize(1100, 900)
 	h.settle()
 	h.click("Ran: " + cmd["input"].(string))
 	h.click("Searched files: HoldPlace")

@@ -120,9 +120,9 @@ func remoteImage(n parser.Inline) {
 	ui.ButtonBase().Label("Open "+label).Tooltip(n.Dest).
 		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
-			ui.Icon(iconImage).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 			ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(300))
-			ui.Text("Opens in your browser").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text("Opens in your browser").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		}).
 		OnClick(func() {
 			if strings.HasPrefix(n.Dest, "http") {
@@ -194,17 +194,17 @@ func (a *App) picture(e *Env, r imageRef) {
 	ui.Show(func() bool { return st().src != nil }, func() {
 		now := ui.Untrack(st)
 		w, h := fitWithin(now.w, now.h, 360, 320)
-		ui.ButtonBase().Label("Open "+r.title()).Style(s.Radius(10), s.Cursor(s.CursorPointer)).
+		open := pictureButton("Open " + r.title()).Style(s.Radius(12)).
 			Children(func() {
-				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(10), s.Overflow(s.Clip))
+				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(12), s.Overflow(s.Clip))
 			}).
-			OnClick(a.do(func() { a.viewing.Set(r) })).
-			ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
+			OnClick(a.do(func() { a.viewing.Set(r) }))
+		a.pictureContext(open, func() pictureFile { return a.pictureFile(e, r) })
 	}, func() {
-		ui.Row().Style(s.Width(200), s.Height(120), s.Radius(10), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(200), tall(120), s.Radius(12), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return st().err != nil }, func() {
-				ui.Icon(iconImage).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
-				ui.Text("Image unavailable").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Image unavailable").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			}, func() { ui.Spinner() })
 		})
 	})
@@ -251,7 +251,7 @@ func (a *App) imageViewer() {
 		}
 	})
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.86)))
+		backdrop.Style(s.Background(viewerBackdrop))
 		r := a.viewing.Peek()
 		panel.Label(r.title())
 		if e := a.env(r.env); e != nil {
@@ -338,7 +338,8 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 		x, y := middle(ev.X, ev.Y)
 		zoom(float32(math.Exp(float64(-ev.DY)/240)), x, y)
 		return true
-	}).ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
+	})
+	a.pictureContext(stage, func() pictureFile { return a.pictureFile(e, r) })
 	stage.Children(func() {
 		ui.Show(func() bool { return shown.Get().src != nil }, func() {
 			box := func(of func(v view, st imageState, w, h float32) float32) func() float32 {
@@ -357,19 +358,16 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 			}
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(s.RGBA(255, 255, 255, 1))) })
+				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(onViewer)) })
 			})
 		})
 	})
-	bar := s.Of(s.Gap(4), s.Padding(4, 6), s.Radius(10), s.Align(s.Center), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	bar := s.Of(s.Gap(4), s.Padding(4, 8), s.Radius(12), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	ui.Row().Style(s.Position(s.Absolute), s.Top(12), s.Right(12), bar).Children(func() {
-		ui.Text(r.title()).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 6))
-		textIconButton("−", "Zoom out", out)
-		ui.ButtonBase().Label("Show all of it").Tooltip("Show all of it (0)").Style(s.Padding(4, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
-			}).OnClick(whole)
-		textIconButton("+", "Zoom in", in)
+		ui.Text(r.title()).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 8))
+		textIconButton("−", "Zoom out").OnClick(out)
+		quietButton(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Label("Show all of it").Tooltip("Show all of it (0)").OnClick(whole)
+		textIconButton("+", "Zoom in").OnClick(in)
 		iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
 		iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
 		iconButton(iconX, "Close").OnClick(closeIt)
@@ -380,7 +378,6 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 // picture stays within some 60 MB of memory.
 const maxViewerSide = 4096
 
-func textIconButton(text, label string, onClick func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(scaled(28)), s.Height(scaled(28)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text(text).Style(fontSize(16)) }).OnClick(onClick)
+func textIconButton(text, label string) ui.Element {
+	return plainIconButton(label).Children(func() { ui.Text(text).Style(textBody) })
 }

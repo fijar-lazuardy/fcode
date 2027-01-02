@@ -57,7 +57,7 @@ func (h *harness) sentGroups() map[string]map[string]any {
 
 func TestThreadGroupsInTheSidebar(t *testing.T) {
 	h, _ := groupsFixture(t)
-	h.shows("Billing", "Invoices", "Refunds", "running")
+	h.shows("Billing", "Invoices", "Refunds", "Running")
 	// Pinned first, then the group, then the loose, snoozed and settled ones.
 	if got := h.order(); got != "t6 t1 t2 t3 t7" {
 		t.Fatalf("order %q", got)
@@ -69,7 +69,7 @@ func TestThreadGroupsInTheSidebar(t *testing.T) {
 		t.Fatalf("order with the group closed %q", got)
 	}
 	h.hides("Refunds")
-	h.shows("Billing", "running")
+	h.shows("Billing", "Running")
 	h.snapshot("thread-groups-closed")
 
 	// Kept on this device across a restart.
@@ -91,13 +91,13 @@ func TestThreadMenuGroupsThreads(t *testing.T) {
 	if cmd == nil || cmd["expectedGroup"] != nil || asMap(cmd["group"])["id"] != "g1" || asMap(cmd["group"])["name"] != "Billing" {
 		t.Fatalf("join sent %v", cmd)
 	}
-	h.menu("Refunds", "Group", "Remove from Group")
+	h.menu("Refunds", "Group", "Remove from group")
 	cmd = h.sentGroups()["t2"]
 	if cmd == nil || cmd["group"] != nil || asMap(cmd["expectedGroup"])["id"] != "g1" {
 		t.Fatalf("remove sent %v", cmd)
 	}
 
-	h.menu("Loose", "Group", "New Group…")
+	h.menu("Loose", "Group", "New group…")
 	h.tt.Type("  Launch  ")
 	h.click("Create")
 	group := asMap(h.sentGroups()["t3"]["group"])
@@ -112,7 +112,7 @@ func TestPickedThreadsAndThePaletteGroupThreads(t *testing.T) {
 	h.a.togglePick(a)
 	h.a.togglePick(b)
 	h.settle()
-	h.menu("Loose", "Group", "New Group…")
+	h.menu("Loose", "Group", "New group…")
 	h.tt.Type("Both")
 	h.click("Create")
 	sent := h.sentGroups()
@@ -145,7 +145,7 @@ func TestGroupHeadingWritesEveryMemberAndSaysWhatFailed(t *testing.T) {
 		return map[string]any{}, nil
 	}
 
-	h.menu("Group Billing", "Rename Group…")
+	h.menu("Group Billing", "Rename group…")
 	h.tt.Type(" 2027")
 	h.click("Rename")
 	sent := h.sentGroups()
@@ -164,13 +164,15 @@ func TestGroupHeadingWritesEveryMemberAndSaysWhatFailed(t *testing.T) {
 
 	delete(h.b.reply, "dispatch")
 	h.b.sent = nil
-	h.menu("Group Billing", "Color", "Green")
+	h.menu("Group Billing", "Color…")
+	h.click("Color green")
+	h.click("Save")
 	if got := h.sentGroups(); len(got) != 6 || asMap(asMap(got["t4"]["group"])["icon"])["color"] != "green" {
 		t.Fatalf("color sent %v", got)
 	}
 
 	h.b.sent = nil
-	h.menu("Group Billing", "Ungroup All")
+	h.menu("Group Billing", "Ungroup all")
 	if got := h.sentGroups(); len(got) != 6 || got["t1"]["group"] != nil || got["t4"]["group"] != nil {
 		t.Fatalf("ungroup sent %v", got)
 	}
@@ -179,13 +181,11 @@ func TestGroupHeadingWritesEveryMemberAndSaysWhatFailed(t *testing.T) {
 func TestServerWithoutThreadGroupsHasNoControls(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Loose", UpdatedAt: "2026-11-28T11:00:00Z"}}, 1)
-	if err := h.tt.RightClick("Loose"); err != nil {
-		t.Fatal(err)
+	h.rightClick("Loose")
+	if items := h.menuItems(); len(items) == 0 || slices.Contains(items, "Group") {
+		t.Fatalf("menu offers groups: %q", items)
 	}
-	h.settle()
-	if slices.Contains(h.tt.Menu(), "Group") {
-		t.Fatalf("menu offers groups: %q", h.tt.Menu())
-	}
+	h.closeMenu()
 }
 
 // Threads whose names differ after a rename that failed for some of them.

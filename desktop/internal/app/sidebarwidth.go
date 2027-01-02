@@ -7,62 +7,51 @@ import (
 )
 
 const (
-	sidebarNarrowW = 260
-	sidebarWideW   = 340
-	// Saved widths are kept within what a divider can be dragged to.
-	sidebarMinW = 40
-	sidebarMaxW = 800
-	// sidebarAutoMark is what a double click on the divider asks for: the
-	// split can only name a size, and a drag, which moves by fractions of a
-	// pixel at most, does not land on this one.
-	sidebarAutoMark = 40.0123
+	sidebarW    = 240 // until the user drags it
+	sidebarMinW = 200
+	sidebarMaxW = 360
 )
 
-// autoSidebarWidth is the sidebar's width until the user drags it: it grows
-// from a window 1100 wide to one 1600 wide.
-func autoSidebarWidth(window float32) float32 {
-	return min(max(sidebarNarrowW+(window-1100)*(sidebarWideW-sidebarNarrowW)/500, sidebarNarrowW), sidebarWideW)
-}
+var sidebarLimits = ui.SplitLimits{FirstMin: sidebarMinW, FirstMax: sidebarMaxW}
 
-// sidebarLimits keeps a wide sidebar from crowding out a smaller window,
-// without forgetting its width.
-func sidebarLimits(room float32) ui.SplitLimits {
-	return ui.SplitLimits{FirstMax: min(max(sidebarWideW, room-360), sidebarMaxW)}
+// savedSidebarWidth is the width to show for what settings.json holds. The
+// file keeps what it had until the divider is dragged.
+func savedSidebarWidth(w float32) float32 {
+	if w <= 0 {
+		return sidebarW
+	}
+	return min(max(w, sidebarMinW), sidebarMaxW)
 }
 
 // sidebarRoom is the width the sidebar takes of the window.
 func (a *App) sidebarRoom() float32 {
-	return min(a.sidebarWidth.Get(), sidebarLimits(a.refs.window.Size().Get().Width).FirstMax)
+	if a.folded() {
+		return 0
+	}
+	return a.sidebarWidth.Get()
 }
 
 // mainWidth is the width inside the page's panel.
 func (a *App) mainWidth() float32 {
 	w := a.refs.window.Size().Get().Width
+	if a.folded() {
+		return w
+	}
 	return w - a.sidebarRoom() - panelMargin(w) - 2
 }
 
-// keepSidebarWidth follows the window until the divider is dragged, and saves
-// what it was dragged to.
-func (a *App) keepSidebarWidth(c *ui.Context) {
-	size := c.Size()
-	follow := func() {
-		a.sidebarShown = autoSidebarWidth(size.Peek().Width)
-		a.sidebarWidth.Set(a.sidebarShown)
-	}
-	ui.Watch(func() float32 { return autoSidebarWidth(size.Get().Width) }, func(_, _ float32) {
-		if a.prefs.SidebarWidth == 0 {
-			follow()
-		}
-	})
+// keepSidebarWidth saves what the divider is dragged to. A double click on it
+// goes back to the usual width.
+func (a *App) keepSidebarWidth() {
 	ui.Watch(a.sidebarWidth.Get, func(w, _ float32) {
 		if w == a.sidebarShown {
 			return
 		}
-		if w == sidebarAutoMark {
+		a.sidebarShown = w
+		if w == sidebarW {
 			a.prefs.SidebarWidth = 0
-			follow()
 		} else {
-			a.sidebarShown, a.prefs.SidebarWidth = w, w
+			a.prefs.SidebarWidth = w
 		}
 		a.saveSidebarSoon()
 	})

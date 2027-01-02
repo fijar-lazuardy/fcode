@@ -108,16 +108,19 @@ func (a *App) projectIcon(e *Env, projectID string) {
 				ui.Image(func() ui.ImageSource { return v.src }).Fit(ui.Contain).Style(style.Width(scaled(projectIconSize)), style.Height(scaled(projectIconSize)), style.Radius(4), style.Overflow(style.Clip))
 			})
 		case v.icon.Kind == "emoji":
-			box.Children(func() { ui.Text(v.icon.Emoji).Style(fontSize(13), style.NoWrap(true)) })
+			box.Children(func() { ui.Text(v.icon.Emoji).Style(textControl, style.NoWrap(true)) })
 		case v.icon.Kind == "monogram":
-			box.Style(style.Radius(4), style.Background(style.LightDark(color.Alpha(0.14), color.Alpha(0.2)))).Children(func() {
-				ui.Text(v.icon.Text).Style(fontSize(8.5), style.FontWeight(700), style.TextColor(color), style.NoWrap(true))
+			box.Style(style.Radius(4), style.Background(color.Alpha(0.15))).Children(func() {
+				ui.Text(v.icon.Text).Style(style.FontSize(scaled(8.5)), style.FontWeight(700), style.TextColor(color), style.NoWrap(true))
 			})
 		default:
-			box.Children(func() { ui.Icon(iconFolder).Style(fontSize(15), style.TextColor(color)) })
+			box.Children(func() { ui.Icon(iconFolder).Style(iconSize(16), style.TextColor(color)) })
 		}
 	})
 }
+
+// projectCheck is the tick shown on a project color swatch.
+var projectCheck = style.Hex("#ffffff")
 
 // projectColors are the ProjectIconColor names, in Tailwind's 600 and 400 as
 // the web app showed them.

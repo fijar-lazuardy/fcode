@@ -61,7 +61,7 @@ func TestSendMenuStartsInBackground(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	h.tt.Type("hello")
 	h.settle()
-	h.menu("Send", "Send and Start New Thread")
+	h.menu("Send", "Send and start new thread")
 	if h.b.lastOfType("message.dispatch")["text"] != "hello" || h.a.page != pageNewThread {
 		t.Fatalf("page %d", h.a.page)
 	}

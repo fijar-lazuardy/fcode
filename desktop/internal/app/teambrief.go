@@ -159,7 +159,7 @@ func (a *App) syncBriefDraft() {
 
 // teamPlanCard has the user approve, change or edit a team's plan.
 func (a *App) teamPlanCard(e *Env, p pendingRequest, busy func() bool) {
-	titledCard(p, "Approve this plan?", 10, func() {
+	titledCard(p, "Approve this plan?", 12, func() {
 		ui.DynamicOn(live(a, func() string { return a.openBrief(e).RevisionID }), func(string) {
 			// What is shown and what is answered are the same revision.
 			a.planForm(e, p, ui.Untrack(live(a, func() state.TeamBrief { return a.openBrief(e) })), busy)
@@ -178,15 +178,15 @@ const (
 func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy func() bool) {
 	key := e.ID() + "/" + p.threadID
 	draft := func() *briefDraft { return a.briefDrafts[key] }
-	scroll := func(children func()) { a.cardScroll(e, 440, 10, children) }
+	scroll := func(children func()) { a.cardScroll(e, 440, 12, children) }
 	outdated := live(a, func() bool { d := draft(); return d != nil && d.revision != brief.RevisionID })
 	ui.Show(func() bool { return outdated() && !busy() }, func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("The lead changed the plan while you were writing.").Role(ui.RoleAlert).
-				Style(fontSize(12), s.TextColor(s.Palette.Warning))
-			ui.Button("See the new plan").OnClick(a.do(func() { delete(a.briefDrafts, key) }))
+				Style(textSmall, s.TextColor(s.Palette.Warning))
+			normalButton("See the new plan").OnClick(a.do(func() { delete(a.briefDrafts, key) }))
 			ui.Show(live(a, func() bool { d := draft(); return d != nil && d.editing }), func() {
-				ui.Button("Keep my version").OnClick(a.do(func() {
+				normalButton("Keep my version").OnClick(a.do(func() {
 					if d := draft(); d != nil {
 						d.revision, d.base = brief.RevisionID, textsOf(brief)
 					}
@@ -219,10 +219,10 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 			a.answerTeamBrief(e, p, payload)
 		}
 		buttons := func(children func()) {
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				children()
-				a.dismissPlanButton(e, p, busy)
+			buttonRow(func() {
 				ui.Show(busy, func() { ui.Spinner() })
+				a.dismissPlanButton(e, p, busy)
+				children()
 			})
 		}
 		switch m {
@@ -230,26 +230,26 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 			scroll(func() { a.briefText(key, brief) })
 			buttons(func() {
 				a.planFoldButton(key, brief)
-				ui.PrimaryButton("Approve plan").Disabled(busy).OnClick(a.do(func() { answer("approve", "", nil) }))
-				ui.Button("Request changes").Disabled(busy).OnClick(a.do(func() { a.briefDrafts[key] = newBriefDraft(brief, false) }))
-				ui.Button("Edit").Disabled(busy).OnClick(a.do(func() { a.briefDrafts[key] = newBriefDraft(brief, true) }))
+				normalButton("Edit").Disabled(busy).OnClick(a.do(func() { a.briefDrafts[key] = newBriefDraft(brief, true) }))
+				normalButton("Request changes").Disabled(busy).OnClick(a.do(func() { a.briefDrafts[key] = newBriefDraft(brief, false) }))
+				mainButton("Approve plan").Disabled(busy).OnClick(a.do(func() { answer("approve", "", nil) }))
 			})
 		case planRequesting:
 			scroll(func() { a.briefText(key, brief) })
-			ui.TextArea(d.feedback).Lines(2, 5).Placeholder("What should the lead change?").Label("What to change").
+			areaField(d.feedback).Lines(2, 5).Placeholder("What should the lead change?").Label("What to change").
 				Disabled(busy).AutoFocus()
 			blank := func() bool { return strings.TrimSpace(d.feedback.Get()) == "" }
 			buttons(func() {
 				a.planFoldButton(key, brief)
-				ui.PrimaryButton("Send").Disabled(func() bool { return busy() || blank() }).
+				quietButton("Cancel").Disabled(busy).OnClick(a.do(func() { delete(a.briefDrafts, key) }))
+				mainButton("Send").Disabled(func() bool { return busy() || blank() }).
 					OnClick(a.do(func() { answer("request_changes", strings.TrimSpace(d.feedback.Peek()), nil) }))
-				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() { delete(a.briefDrafts, key) }))
 			})
 		case planEditing:
 			field := func(label, name string, value *ui.Signal[string], low, high int) {
 				ui.Column().Style(s.Gap(4)).Children(func() {
 					detailHeading(label)
-					ui.TextArea(value).Lines(low, high).Label(name).Disabled(busy)
+					areaField(value).Lines(low, high).Label(name).Disabled(busy)
 				})
 			}
 			scroll(func() {
@@ -267,10 +267,11 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 				return d.texts().problem(brief)
 			}
 			ui.Show(func() bool { return problem() != "" }, func() {
-				ui.Text(problem).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(problem).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 			})
 			buttons(func() {
-				ui.PrimaryButton("Approve my version").Disabled(func() bool { return busy() || outdated() || problem() != "" }).
+				quietButton("Discard edits").Disabled(busy).OnClick(a.do(func() { delete(a.briefDrafts, key) }))
+				mainButton("Approve my version").Disabled(func() bool { return busy() || outdated() || problem() != "" }).
 					OnClick(a.do(func() {
 						var edited *briefTexts
 						if changed() {
@@ -279,7 +280,6 @@ func (a *App) planForm(e *Env, p pendingRequest, brief state.TeamBrief, busy fun
 						}
 						answer("approve", "", edited)
 					}))
-				ui.Button("Discard edits").Disabled(busy).OnClick(a.do(func() { delete(a.briefDrafts, key) }))
 			})
 		}
 	})
@@ -339,7 +339,7 @@ func (a *App) planFoldButton(key string, b state.TeamBrief) {
 		return
 	}
 	open := a.planShownWhole(key, b)
-	ui.Button(func() string {
+	quietButton(func() string {
 		if open() {
 			return "Show less"
 		}
@@ -348,7 +348,7 @@ func (a *App) planFoldButton(key string, b state.TeamBrief) {
 }
 
 func checkList(checks []string) {
-	ui.Column().Style(s.Gap(2)).Children(func() {
+	ui.Column().Style(s.Gap(listGap)).Children(func() {
 		for _, check := range checks {
 			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 				ui.Text("•").Style(s.TextColor(s.Palette.TextMuted))
@@ -376,7 +376,7 @@ func (a *App) answerTeamBrief(e *Env, p pendingRequest, payload map[string]any) 
 }
 
 func (a *App) dismissPlanButton(e *Env, p pendingRequest, busy func() bool) {
-	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
+	quietButton("Dismiss").Disabled(busy).OnClick(a.do(func() {
 		a.responding[p.id], a.planAnswers[p.id], a.sendErr = true, true, ""
 		a.command(e, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id},
 			"Not answered: ", func(err error) {
@@ -390,7 +390,7 @@ func (a *App) dismissPlanButton(e *Env, p pendingRequest, busy func() bool) {
 }
 
 var planStatusText = map[state.PlanStatus]string{
-	state.PlanWaiting:          "Waiting for you",
+	state.PlanWaiting:          wordNeedsYou,
 	state.PlanApproved:         "Approved",
 	state.PlanChangesRequested: "You asked for changes",
 	state.PlanNotApproved:      "Not approved",
@@ -416,7 +416,7 @@ func (a *App) teamPlanSection(e *Env, now func() planSummary) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		detailHeading("Team plan")
 		ui.Spacer()
-		ui.Text(func() string { return now().status }).Style(fontSize(12), s.TextColor(func() s.Color {
+		ui.Text(func() string { return now().status }).Style(textSmall, s.TextColor(func() s.Color {
 			switch now().status {
 			case planStatusText[state.PlanApproved]:
 				return s.Palette.Success
@@ -430,7 +430,7 @@ func (a *App) teamPlanSection(e *Env, now func() planSummary) {
 		b := ui.Untrack(live(a, func() state.TeamBrief { return a.openBrief(e) }))
 		goal := breakLong(func() string { return b.Goal })
 		ui.DynamicOn(a.ring.planOpen.Get, func(all bool) {
-			ui.Column().Style(s.Gap(4), fontSize(13)).Children(func() {
+			ui.Column().Style(s.Gap(4), textControl).Children(func() {
 				if !all {
 					ui.Text(b.Goal).Style(goal, s.MaxLines(3))
 					return
@@ -446,7 +446,7 @@ func (a *App) teamPlanSection(e *Env, now func() planSummary) {
 		}
 		return "Show all"
 	}
-	ui.ButtonBase().Label(label).Style(s.Justify(s.Start), s.AlignSelf(s.Start), s.Padding(0, 4), s.Margin(0, -4), s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text(label).Style(fontSize(13), s.FontWeight(600), s.TextColor(s.Palette.Accent)) }).
+	linkButton(label).
+		Children(func() { ui.Text(label).Style(textControl, s.FontWeight(600), s.TextColor(s.Palette.Accent)) }).
 		OnClick(func() { a.ring.planOpen.Set(!a.ring.planOpen.Peek()) })
 }

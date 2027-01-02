@@ -190,7 +190,7 @@ func (a *App) skipTeamStep(e *Env, step string, skipped bool) {
 			if a.page == pageThread && a.envID == e.ID() && a.threadID == threadID {
 				a.sendErr = failed + friendly(err)
 			} else {
-				a.toast = failed + friendly(err)
+				a.fail(failed + friendly(err))
 			}
 		}
 	})
@@ -210,10 +210,10 @@ var stepLooks = map[string]struct {
 	icon  *ui.SVG
 	color s.Color
 }{
-	"todo":    {"to do", iconCircle, s.Palette.TextMuted},
-	"running": {"running", iconCircleDot, s.Palette.Accent},
-	"done":    {"done", iconCheck, s.Palette.Success},
-	"skipped": {"skipped", iconSkip, s.Palette.TextMuted},
+	"todo":    {"To do", iconCircle, s.Palette.TextMuted},
+	"running": {wordRunning, iconCircleDot, s.Palette.Accent},
+	"done":    {wordDone, iconCheck, s.Palette.Success},
+	"skipped": {"Skipped", iconSkip, s.Palette.TextMuted},
 }
 
 func roundsText(limit int) string {
@@ -312,8 +312,8 @@ func (a *App) teamSteps(e *Env) {
 				})
 				ui.Show(func() bool { return waiting() != "" }, func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(0, 8)).Children(func() {
-						ui.Icon(iconCircleAlert).Style(fontSize(13), s.TextColor(s.Palette.Warning), s.Margin(2, 0, 0, 0), s.NoShrink(true))
-						ui.Text(waiting).Role(ui.RoleStatus).Style(fontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
+						ui.Icon(iconCircleAlert).Style(iconSize(16), s.TextColor(s.Palette.Warning), s.NoShrink(true))
+						ui.Text(waiting).Role(ui.RoleStatus).Style(textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0))
 					})
 				})
 			})
@@ -330,15 +330,15 @@ func (a *App) teamStep(e *Env, r stepRow) {
 	name := roleName(r.Step)
 	label := name + ": " + look.word
 	content := func() {
-		ui.Icon(look.icon).Style(fontSize(12), s.TextColor(look.color), s.NoShrink(true))
+		ui.Icon(look.icon).Style(iconSize(12), s.TextColor(look.color), s.NoShrink(true))
 		muted := r.State != "running" && r.State != "done"
-		text := ui.Text(name).Style(fontSize(12), s.NoWrap(true), s.Strikethrough(r.State == "skipped"))
+		text := ui.Text(name).Style(textSmall, s.NoWrap(true), s.Strikethrough(r.State == "skipped"))
 		if muted {
 			text.Style(s.TextColor(s.Palette.TextMuted))
 		}
 	}
 	narrow := live(a, func() bool { return a.narrowRows(e) })
-	chip := s.Of(s.Gap(6), s.Align(s.Center), s.Padding(3, 6), s.Radius(8), s.BorderWidth(1))
+	chip := s.Of(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8), s.BorderWidth(1))
 	if !r.CanSkip && !r.CanUndo {
 		ui.Row().Label(label).Style(chip, s.BorderColor(s.Transparent)).Children(content)
 		return
@@ -348,17 +348,17 @@ func (a *App) teamStep(e *Env, r stepRow) {
 		item, skip = "Undo skip", false
 	}
 	// The border and the chevron say that it can be clicked.
-	ui.ButtonBase().Label(label).Disabled(r.busy).
+	step := chipButton(label, never).Disabled(r.busy).
 		Style(chip, s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.5))).
 		Children(func() {
 			content()
 			ui.Show(func() bool { return !narrow() }, func() {
-				ui.Icon(iconChevron).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
-		}).
-		Menu(func(m *ui.Menu) {
-			m.Item(item).OnClick(a.do(func() { a.skipTeamStep(e, r.Step, skip) }))
 		})
+	menuButton(step, s.Start, nil, func(m *menu) {
+		m.item(iconSkip, item).onClick(a.do(func() { a.skipTeamStep(e, r.Step, skip) }))
+	})
 }
 
 type verdictLook struct {
@@ -383,17 +383,17 @@ func (a *App) verdictButton(e *Env, r childRow, verdict verdictLook) {
 		a.verdictsOpen[key] = open
 	}
 	b := ui.ButtonBase().Label("Verdict of "+r.title+": "+verdict.word).
-		Style(s.Padding(3, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Margin(0, 8, 0, 0), // the list's scroll bar
 			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {
-			ui.Icon(verdict.icon).Style(fontSize(12), s.TextColor(verdict.color))
-			ui.Text(verdict.word).Style(fontSize(12), s.NoWrap(true), s.TextColor(verdict.color))
+			ui.Icon(verdict.icon).Style(iconSize(12), s.TextColor(verdict.color))
+			ui.Text(verdict.word).Style(textSmall, s.NoWrap(true), s.TextColor(verdict.color))
 		}).
 		OnClick(a.do(func() { open.Set(!open.Peek()) }))
 	fit := fitWindow(420)
 	ui.PopoverBase(b, open, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(fit))
+		panel.Style(popupLook, s.Width(fit))
 		size := ui.Current().Size()
 		ui.ScrollView().Style(s.MaxHeight(func() float32 { return min(360, size.Get().Height*0.6) })).Children(func() {
 			verdictDetails(ui.Untrack(live(a, func() state.ReviewVerdict { return a.verdict(e, r.verdictTask) })))
@@ -417,7 +417,7 @@ func verdictDetails(v state.ReviewVerdict) {
 	text := func(t string, style ...s.Attr) {
 		ui.Text(t).Selectable().Style(append(style, breakLong(func() string { return t }))...)
 	}
-	ui.Column().Style(s.Gap(10), s.Padding(12, 14), fontSize(13)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(12, 16), textControl).Children(func() {
 		if len(v.Checks) == 0 && len(v.Findings) == 0 {
 			text("The reviewer gave no checks or findings.", s.TextColor(s.Palette.TextMuted))
 		}
@@ -427,12 +427,12 @@ func verdictDetails(v state.ReviewVerdict) {
 				look.word, look.icon, look.color = check.Status, iconCircle, s.Palette.TextMuted
 			}
 			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-				ui.Icon(look.icon).Style(fontSize(13), s.TextColor(look.color), s.Margin(2, 0, 0, 0), s.NoShrink(true))
-				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Icon(look.icon).Style(iconSize(16), s.TextColor(look.color), s.NoShrink(true))
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 					text(check.Check)
-					ui.Text(look.word).Style(fontSize(12), s.FontWeight(600), s.TextColor(look.color))
+					ui.Text(look.word).Style(textSmall, s.FontWeight(600), s.TextColor(look.color))
 					if check.Reason != "" {
-						text(check.Reason, fontSize(12), s.TextColor(s.Palette.TextMuted))
+						text(check.Reason, textSmall, s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			})

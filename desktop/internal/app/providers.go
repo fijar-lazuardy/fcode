@@ -145,11 +145,11 @@ func instanceStatus(i state.Instance) string {
 	return word
 }
 
-// workingWith counts the threads with a run on the provider. Called with e locked.
+// workingWith counts the threads shown as running on the provider. Called with e locked.
 func (e *Env) workingWith(id string) int {
 	n := 0
 	for _, t := range e.shell.Threads {
-		if t.ActiveRunID != nil && t.ProviderInstanceID == id {
+		if isRunning(t) && t.ProviderInstanceID == id {
 			n++
 		}
 	}
@@ -225,7 +225,7 @@ func (a *App) refreshProviders(e *Env) {
 		if a.page == pageSettings && a.settings.page == providersPage {
 			a.settings.err = failed
 		} else {
-			a.toast = failed
+			a.fail(failed)
 		}
 	})
 }
@@ -267,16 +267,16 @@ func (a *App) providerSettings() {
 			return nil
 		})
 		allowsACP := live(a, func() bool { return e.config.Policy.AllowsDriver("acpRegistry") })
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Add provider").Label("Add provider to " + e.Label()).
+		buttonRow(func() {
+			normalButton("Add provider").Label("Add provider to " + e.Label()).
 				Disabled(func() bool { return off() || form() != nil }).
 				OnClick(a.do(func() { a.openProviderForm(e) }))
 			ui.Show(allowsACP, func() {
-				ui.Button("Browse ACP registry").Label("Browse ACP registry on " + e.Label()).
+				normalButton("Browse ACP registry").Label("Browse ACP registry on " + e.Label()).
 					Disabled(func() bool { return off() || acpBrowser() != nil }).
 					OnClick(a.do(func() { a.openAcpBrowser(e) }))
 			})
-			ui.Button("Check again").Label("Check the providers of " + e.Label() + " again").Disabled(checking).
+			normalButton("Check again").Label("Check the providers of " + e.Label() + " again").Disabled(checking).
 				OnClick(a.do(func() { a.refreshProviders(e) }))
 			ui.Show(checking, func() { ui.Spinner() })
 		})
@@ -321,7 +321,7 @@ func (a *App) addProvider(f *providerForm) {
 		case err != nil && here:
 			f.err = "Not added: " + friendly(err)
 		case err != nil:
-			a.toast = name + " was not added to " + e.Label() + ": " + friendly(err)
+			a.fail(name + " was not added to " + e.Label() + ": " + friendly(err))
 		}
 	})
 }
@@ -338,21 +338,21 @@ func (a *App) providerAdd(f *providerForm, off func() bool) {
 		})()
 	}
 	add := a.do(func() { a.addProvider(f) })
-	ui.Column().Style(s.Gap(10), s.Padding(12, 16)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(12, 16)).Children(func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.SelectNamed(f.driver, live(a, func() []string { return f.e.config.AddableDrivers() }), driverName).Label("Kind of provider").Disabled(busy)
-			ui.TextInput(f.name).Placeholder("Name, such as Work").OnSubmit(add).Label("Name of the new provider").Disabled(busy).
+			selectBox(f.driver, live(a, func() []string { return f.e.config.AddableDrivers() }), driverName).Label("Kind of provider").Disabled(busy)
+			textField(f.name).Placeholder("Name, such as Work").OnSubmit(add).Label("Name of the new provider").Disabled(busy).
 				Style(s.Grow(1), s.Basis(140), s.MinWidth(0))
 		})
 		ui.Text("Its program has to be on the server already. For a second account of Codex or Claude, give it a home folder of its own next, then sign in.").
-			Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		failed := live(a, func() string { return f.err })
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").OnClick(a.do(func() { a.settings.providers.add = nil }))
-			ui.PrimaryButton("Add").Disabled(busy).OnClick(add)
+		buttonRow(func() {
+			quietButton("Cancel").OnClick(a.do(func() { a.settings.providers.add = nil }))
+			mainButton("Add").Disabled(busy).OnClick(add)
 		})
 	})
 }
@@ -375,12 +375,12 @@ func (a *App) providerRow(e *Env, id string) {
 	open := live(a, func() bool { return a.settings.providers.open == key })
 	r := a.providerSetting(e, id, "enabled", "")
 
-	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(4, 10, 4, 6)).Children(func() {
-		ui.ButtonBase().Label(func() string { return name() + ", " + status() }).Expanded(open).
-			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 6), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8, 4, 8)).Children(func() {
+		listRow(func() string { return name() + ", " + status() }).Expanded(open).
+			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 8)).
 			Children(func() {
-				ui.Row().Style(s.Width(20), s.NoShrink(true), s.Justify(s.Center)).Children(func() { providerIcon(driver, driverName(driver), 18) })
-				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Width(20), s.NoShrink(true), s.Justify(s.Center)).Children(func() { providerIcon(driver, driverName(driver), 16) })
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 					ui.Text(name).Style(s.SingleLine(true))
 					bad := live(a, func() int {
 						switch n := instanceProblem(get()); {
@@ -391,11 +391,11 @@ func (a *App) providerRow(e *Env, id string) {
 						}
 						return 2
 					})
-					ui.Text(status).Style(fontSize(12), s.TextColor(func() s.Color {
+					ui.Text(status).Style(textSmall, s.TextColor(func() s.Color {
 						return []s.Color{s.Palette.TextMuted, s.Palette.Warning, s.Palette.Danger}[bad()]
 					}))
 				})
-				ui.Icon(iconChevron).Style(fontSize(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
+				ui.Icon(iconChevron).Style(iconSize(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
 					s.Rotate(func() float32 { return arrowAngle(open()) }))
 			}).
 			OnClick(a.do(func() {
@@ -439,7 +439,7 @@ func (a *App) providerRow(e *Env, id string) {
 func (a *App) followSwitch(value func() bool, label func() string, off func() bool, change func(on bool, back func())) {
 	on := ui.NewSignal(false)
 	ui.Watch(value, func(now, _ bool) { on.Set(now) })
-	ui.Switch(on, "").Label(label).Disabled(off).OnChange(a.do(func() {
+	toggle(on).Label(label).Disabled(off).OnChange(a.do(func() {
 		change(on.Peek(), func() { on.Set(ui.Untrack(value)) })
 	}))
 }
@@ -449,12 +449,17 @@ func (a *App) providerConfirm(key string, question func() string, yes, no string
 	ui.Show(live(a, func() bool { return a.settings.providers.confirm == key }), func() {
 		ui.Column().Style(s.Gap(8), s.Padding(4, 0, 12, 0)).Children(func() {
 			ui.Text(question).Role(ui.RoleAlert)
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.PrimaryButton(yes).Disabled(off).OnClick(a.do(func() {
+			buttonRow(func() {
+				quietButton(no).OnClick(a.do(func() { a.settings.providers.confirm = "" }))
+				// Turning off and signing out can be undone, so they are not red.
+				confirm := normalButton[string]
+				if yes == "Remove" || yes == "Reset" {
+					confirm = finalDeleteButton[string]
+				}
+				confirm(yes).Disabled(off).OnClick(a.do(func() {
 					a.settings.providers.confirm = ""
 					do()
 				}))
-				ui.Button(no).OnClick(a.do(func() { a.settings.providers.confirm = "" }))
 			})
 		})
 	})
@@ -463,12 +468,12 @@ func (a *App) providerConfirm(key string, question func() string, yes, no string
 func (a *App) providerDetails(e *Env, id, driver string) {
 	key := providerKey(e, id)
 	get := func() state.Instance { return e.config.Instance(id) }
-	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(textSmall, s.TextColor(s.Palette.TextMuted))
 	note := func(value func() string, look s.Attr) {
 		ui.Show(func() bool { return value() != "" }, func() { ui.Text(value).Selectable().Style(look) })
 	}
 
-	ui.Column().Style(s.Gap(6), s.Padding(0, 16)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(0, 16)).Children(func() {
 		note(live(a, func() string { return strings.ReplaceAll(instanceProblem(get()).detail, "`", "") }), s.Attr{})
 		note(live(a, func() string {
 			i := get()
@@ -492,9 +497,9 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
 			ui.Text("To sign in, run this on " + e.Label() + ", then check again:").Style(muted)
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 10), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
-				ui.Text(command).Selectable().Style(s.Font("monospace"), fontSize(12), s.Grow(1), s.Basis(0), s.MinWidth(0))
-				iconButton(iconFile, "Copy command").OnClick(func() { copyText(ui.Untrack(command)) })
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+				ui.Text(command).Selectable().Style(s.Font(monoFont), textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0))
+				iconButton(iconFile, "Copy command").OnClick(func() { a.copyText(ui.Untrack(command)) })
 			})
 		})
 		guide := live(a, func() string {
@@ -505,7 +510,7 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		})
 		ui.Show(func() bool { return guide() != "" }, func() {
 			ui.Row().Children(func() {
-				ui.Button("Setup guide").OnClick(func() { ui.Current().OpenURL(ui.Untrack(guide)) })
+				normalButton("Setup guide").OnClick(func() { ui.Current().OpenURL(ui.Untrack(guide)) })
 			})
 		})
 		a.providerSignInView(e, id)
@@ -550,7 +555,7 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		config("homePath", "Home folder", "Where it keeps its settings and account on the server. Empty for the usual one.", d.home)
 	})
 	a.providerDriverOptions(e, id, driver, stops)
-	ui.Column().Style(s.Gap(10), s.Padding(4, 16)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(4, 16)).Children(func() {
 		a.providerEnvVars(e, id, driver)
 		a.providerModels(e, id, driver)
 		a.providerRemove(e, id, key)
@@ -568,7 +573,11 @@ func (a *App) providerRemove(e *Env, id, key string) {
 	}
 	ui.Show(live(a, func() bool { return get().Configured }), func() {
 		ui.Row().Children(func() {
-			ui.Button(action).Label(live(a, func() string { return strings.TrimSuffix(action, "…") + " " + instanceName(get()) })).Disabled(off).
+			opener := normalButton[string]
+			if !reset {
+				opener = deleteButton[string]
+			}
+			opener(action).Label(live(a, func() string { return strings.TrimSuffix(action, "…") + " " + instanceName(get()) })).Disabled(off).
 				OnClick(a.do(func() { a.settings.providers.confirm = confirmRemove + key }))
 		})
 		a.providerConfirm(confirmRemove+key, live(a, func() string {
@@ -595,7 +604,7 @@ func (a *App) providerRemove(e *Env, id, key string) {
 					if here {
 						a.settings.failed[r.id()] = failed
 					} else {
-						a.toast = failed
+						a.fail(failed)
 					}
 				}
 			})
@@ -643,11 +652,11 @@ func (a *App) providerModels(e *Env, id, driver string) {
 		return fmt.Sprintf("Models · %d of %d shown", total-hidden, total)
 	})
 	open := live(a, func() bool { return a.settings.providers.models })
-	ui.ButtonBase().Label(summary).Expanded(open).
-		Style(s.Padding(6, 8), s.Margin(0, -8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	listRow(summary).Expanded(open).
+		Style(s.Padding(4, 8)).
 		Children(func() {
 			ui.Text(summary).Style(s.Grow(1))
-			ui.Icon(iconChevron).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
+			ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 { return arrowAngle(open()) }))
 		}).
 		OnClick(a.do(func() { a.settings.providers.models = !a.settings.providers.models }))
 	a.settingNotes(r)
@@ -666,15 +675,15 @@ func (a *App) providerModels(e *Env, id, driver string) {
 			return out
 		}
 		ui.Text("Hidden models are left out of the model pickers on all your devices. The order is the one they show in.").
-			Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		ui.Show(func() bool { return len(all()) > 8 }, func() {
-			ui.TextInput(query).Placeholder("Search models").Label("Search models")
+			findField(query).Placeholder("Search models").Label("Search models")
 		})
 		ui.Column().Children(func() {
 			ui.For(func() []providerModel { m := matches(); return m[:min(len(m), mostModels)] },
 				func(m providerModel) string { return m.slug },
 				func(m providerModel) {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), tall(32)).Children(func() {
 						ui.Text(m.name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 						ui.Show(func() bool { return search() == "" }, func() {
 							move := func(icon *ui.SVG, label string, end bool, by int) {
@@ -684,7 +693,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 							move(iconChevron, "Move "+m.name+" down", m.last, 1)
 						})
 						if m.custom {
-							ui.Text("Custom").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+							ui.Text("Custom").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 							iconButton(iconX, "Remove "+m.name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, m.slug) }))
 							return
 						}
@@ -698,9 +707,9 @@ func (a *App) providerModels(e *Env, id, driver string) {
 			ui.For(pending, func(cm state.CustomModel) string { return cm.Slug }, func(cm state.CustomModel) {
 				name := firstNonEmpty(cm.Name, cm.Slug)
 				ui.Show(func() bool { return strings.Contains(strings.ToLower(name+" "+cm.Slug), search()) }, func() {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(34)).Children(func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), tall(32)).Children(func() {
 						ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
-						ui.Text("Custom").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+						ui.Text("Custom").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 						iconButton(iconX, "Remove "+name).Disabled(cmOff).OnClick(a.do(func() { a.removeCustomModel(e, id, driver, cm.Slug) }))
 					})
 				})
@@ -708,7 +717,7 @@ func (a *App) providerModels(e *Env, id, driver string) {
 		})
 		more := func() int { return len(matches()) - mostModels }
 		ui.Show(func() bool { return more() > 0 }, func() {
-			ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(func() string { return fmt.Sprintf("%d more. Search to find them.", more()) }).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 		})
 		a.providerCustomModelEditor(e, id, driver)
 	})

@@ -145,7 +145,7 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 	card().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(12), s.Align(s.Center)).Children(func() {
 			a.projectIcon(e, id)
-			segmented(i.kind, "Automatic", "Emoji", "Letters", "Image").Label("Project icon").Disabled(off).OnChange(a.do(func() {
+			joined("Project icon", i.kind, "Automatic", "Emoji", "Letters", "Image").Disabled(off).OnChange(a.do(func() {
 				i.err = ""
 				switch kind := i.kind.Peek(); {
 				case kind == pickImage:
@@ -172,8 +172,8 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 					a.setProjectIcon(e, id, map[string]any{"kind": "emoji", "emoji": emoji}, nil)
 				})
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.TextInput(i.emoji).Placeholder("🚀").OnSubmit(save).Label("Emoji to show").Disabled(off).Style(s.Grow(1), s.Basis(100), s.MinWidth(0))
-					ui.Button("Use emoji").Disabled(off).OnClick(save)
+					textField(i.emoji).Placeholder("🚀").OnSubmit(save).Label("Emoji to show").Disabled(off).Style(s.Grow(1), s.Basis(100), s.MinWidth(0)).Invalid(live(a, func() bool { return i.err != "" }))
+					normalButton("Use emoji").Disabled(off).OnClick(save)
 				})
 			case pickLetters:
 				save := a.do(func() {
@@ -185,8 +185,8 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 					a.setProjectIcon(e, id, map[string]any{"kind": "monogram", "text": text, "color": i.color.Peek()}, nil)
 				})
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.TextInput(i.letters).Placeholder("AB").OnSubmit(save).Label("Letters to show").Disabled(off).Style(s.Grow(1), s.Basis(100), s.MinWidth(0))
-					ui.Button("Use letters").Disabled(off).OnClick(save)
+					textField(i.letters).Placeholder("AB").OnSubmit(save).Label("Letters to show").Disabled(off).Style(s.Grow(1), s.Basis(100), s.MinWidth(0)).Invalid(live(a, func() bool { return i.err != "" }))
+					normalButton("Use letters").Disabled(off).OnClick(save)
 				})
 				a.iconColors(i, off)
 			case pickImage:
@@ -194,36 +194,24 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 			default:
 				// An icon picked on another app may be of a kind this one cannot make.
 				ui.Show(func() bool { p := project(); return p.Icon != nil && iconKind(p) == pickAutomatic }, func() {
-					ui.Text("This project has an icon picked in another app.").Style(fontSize(12), muted)
+					ui.Text("This project has an icon picked in another app.").Style(textSmall, muted)
 					ui.Row().Children(func() {
-						ui.Button("Use the automatic icon").Disabled(off).OnClick(a.do(func() { a.setProjectIcon(e, id, nil, nil) }))
+						normalButton("Use the automatic icon").Disabled(off).OnClick(a.do(func() { a.setProjectIcon(e, id, nil, nil) }))
 					})
 				}, func() {
-					ui.Text("The favicon found in the project, or a folder.").Style(fontSize(12), muted)
+					ui.Text("The favicon found in the project, or a folder.").Style(textSmall, muted)
 				})
 			}
 		})
 		failed := live(a, func() string { return i.err })
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(failed).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failed).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 		})
 	})
 }
 
 func (a *App) iconColors(i *iconPicker, off func() bool) {
-	ui.Row().Style(s.Wrap(true), s.Gap(4)).Children(func() {
-		for _, name := range iconColorOrder {
-			color := projectColors[name]
-			ui.ButtonBase().Label("Color "+name).Tooltip(name).Disabled(off).
-				Style(s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(color)).
-				Children(func() {
-					ui.Show(func() bool { return i.color.Get() == name }, func() {
-						ui.Icon(iconCheck).Style(fontSize(13), s.TextColor(s.Hex("#ffffff")))
-					})
-				}).
-				OnClick(a.do(func() { i.color.Set(name) }))
-		}
-	})
+	a.colorSwatches(iconColorOrder, i.color, off)
 }
 
 func (a *App) iconImageList(e *Env, id string, off func() bool) {
@@ -236,9 +224,9 @@ func (a *App) iconImageList(e *Env, id string, off func() bool) {
 		return ""
 	})
 	ui.Show(func() bool { return current() != "" }, func() {
-		ui.Text(func() string { return "Now: " + current() }).Style(fontSize(12), muted, s.SingleLine(true))
+		ui.Text(func() string { return "Now: " + current() }).Style(textSmall, muted, s.SingleLine(true))
 	})
-	field := ui.SearchField(i.query).Placeholder("Find an image in the project")
+	field := searchField(i.query).Placeholder("Find an image in the project")
 	field.Label("Find an image").OnChange(a.do(func() { a.searchIconImages(e, id) }))
 	images := live(a, func() []string { return slices.Clone(i.images) })
 	ui.Show(live(a, func() bool { return len(i.images) == 0 }), func() {
@@ -250,12 +238,12 @@ func (a *App) iconImageList(e *Env, id string, off func() bool) {
 				return "Type to find an image."
 			}
 			return "No image found."
-		})).Style(fontSize(12), muted)
+		})).Style(textSmall, muted)
 	})
 	ui.For(images, func(path string) string { return path }, func(path string) {
-		menuRow(path, "Use "+path).Disabled(off).Children(func() {
-			ui.Text(path).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true))
-			ui.Show(func() bool { return current() == path }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+		listRow("Use "+path, func() bool { return current() == path }).Key(path).Disabled(off).Children(func() {
+			ui.Text(path).Style(s.Font(monoFont), textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true))
+			ui.Show(func() bool { return current() == path }, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 		}).OnClick(a.do(func() { a.setProjectIcon(e, id, nil, path) }))
 	})
 }

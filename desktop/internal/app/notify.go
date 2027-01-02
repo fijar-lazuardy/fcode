@@ -252,8 +252,7 @@ func (a *App) OpenNotification(id string) {
 func (a *App) dismissOverlays() {
 	a.commands.Open.Set(false)
 	a.viewing.Set(imageRef{})
-	a.deleting.Set(false)
-	a.confirmDelete = nil
+	a.closeQuestions()
 	a.snoozing.open.Set(false)
 	a.picker.open.Set(false)
 	a.permissions.Set(false)
@@ -289,7 +288,7 @@ func (a *App) openThreadTarget(envID, threadID string) {
 	a.dismissOverlays()
 	e := a.env(envID)
 	if e == nil {
-		a.toast = "That thread is on a server this computer is not paired with."
+		a.fail("That thread is on a server this computer is not paired with.")
 		return
 	}
 	e.lock()
@@ -301,7 +300,7 @@ func (a *App) openThreadTarget(envID, threadID string) {
 	}
 	e.unlock()
 	if hasSnap && !ok {
-		a.toast = "That thread is no longer available."
+		a.fail("That thread is no longer available.")
 		return
 	}
 	if !hasSnap {
@@ -337,7 +336,7 @@ func (a *App) shellChanged(envID string, notes []notice) {
 			}
 			if !still {
 				if fromLink {
-					a.toast = "That thread is no longer available."
+					a.fail("That thread is no longer available.")
 				}
 				a.leavePage()
 				a.page, a.selected = pageNone, ""

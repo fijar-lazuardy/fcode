@@ -146,12 +146,12 @@ func (a *App) stashButton(key string) {
 			}
 			return "Stash this message"
 		}
-		b := ui.ButtonBase().Label(label).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
-			Style(s.Padding(6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(a.stashOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+		b := chipButton(label, a.stashOpen.Get).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
+			Style(s.Gap(4), s.Padding(0, 4)).
 			Children(func() {
-				ui.Icon(iconInbox).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconInbox).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprint(count()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return fmt.Sprint(count()) }).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				})
 			}).
 			OnClick(a.do(func() {
@@ -162,25 +162,31 @@ func (a *App) stashButton(key string) {
 				a.stashOpen.Set(!a.stashOpen.Peek())
 			}))
 		ui.PopoverBase(b, a.stashOpen, func(panel ui.Element) {
-			panel.Style(panelLook, s.Width(fitWindow(420)))
-			ui.Column().Style(s.Gap(4), s.Padding(8)).Children(func() {
+			panel.Style(popupLook, s.Width(fitWindow(420)))
+			ui.Column().Style(s.Gap(4), s.Padding(4)).Children(func() {
 				ui.Show(func() bool { return a.draft(key).Get() != "" || written() }, func() {
-					textMenuRow("stash-this", "Stash this message").OnClick(a.do(func() { a.stashOpen.Set(false); a.stashHere() }))
+					textRow("Stash this message").Key("stash-this").OnClick(a.do(func() { a.stashOpen.Set(false); a.stashHere() }))
 				})
 				ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
-					ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.Column().Style(s.Gap(listGap)).Children(func() {
 						ui.For(live(a, a.stashed), func(k string) string { return k }, func(k string) {
 							title, note := a.stashSummary(k) // a stashed message does not change
-							ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-								ui.ButtonBase().Label("Bring back "+title).
-									Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								listRow("Bring back "+title).
+									Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(4, 8)).
 									Children(func() {
 										ui.Text(title).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
 										if note != "" {
-											ui.Text(note).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+											ui.Text(note).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 										}
 									}).OnClick(a.do(func() { a.unstash(k) }))
-								iconButton(iconX, "Delete "+title).OnClick(a.do(func() { a.dropStashed(k) }))
+								iconButton(iconX, "Delete "+title+"…").OnClick(a.do(func() {
+									a.askDelete("Delete saved draft?", "Delete "+titleList([]string{title})+"? The message and anything attached to it are gone. This can't be undone.",
+										"Delete", nil, func() { a.dropStashed(k) }).closeWhen(func() bool {
+										_, ok := a.drafts[k]
+										return !ok
+									})
+								}))
 							})
 						})
 					})

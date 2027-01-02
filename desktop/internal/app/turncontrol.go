@@ -155,21 +155,27 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 		a.linkCard(e, p, busy)
 		return
 	}
-	requestCard(p, 10, func() {
+	requestCard(p, 12, func() {
 		if p.prompt != "" {
-			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font("monospace"), fontSize(12.5), style.MaxLines(8),
-				style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.SurfaceHover))
+			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font(monoFont), textControl, style.MaxLines(8),
+				style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover))
 		}
-		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+		buttonRow(func() {
 			if p.kind == "user_input" {
 				ui.Text("No questions to show.").Style(style.TextColor(style.Palette.TextMuted), style.Grow(1))
 				a.dismissButton(e, p, busy)
 				return
 			}
-			for _, o := range p.options {
-				btn := ui.Button[string]
-				if o.Decision == "accept" {
-					btn = ui.PrimaryButton[string]
+			// Quiet, normal, main.
+			options := slices.Clone(p.options)
+			slices.SortStableFunc(options, func(a, b approvalOption) int { return decisionRank(a.Decision) - decisionRank(b.Decision) })
+			for _, o := range options {
+				btn := normalButton[string]
+				switch decisionRank(o.Decision) {
+				case 0:
+					btn = quietButton[string]
+				case 2:
+					btn = mainButton[string]
 				}
 				btn(o.Label).Disabled(busy).OnClick(a.do(func() {
 					a.respond(e, p.id, map[string]any{
@@ -181,10 +187,22 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 		})
 		for _, o := range p.options {
 			if o.Warning != "" {
-				ui.Text(o.Label+": "+o.Warning).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text(o.Label+": "+o.Warning).Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			}
 		}
 	})
+}
+
+// decisionRank places an approval's answer in its row of buttons: declining
+// first, allowing once last.
+func decisionRank(decision string) int {
+	switch decision {
+	case "decline", "cancel":
+		return 0
+	case "accept":
+		return 2
+	}
+	return 1
 }
 
 func requestCard(p pendingRequest, gap float32, children func()) {
@@ -192,14 +210,11 @@ func requestCard(p pendingRequest, gap float32, children func()) {
 }
 
 func titledCard(p pendingRequest, heading string, gap float32, children func()) {
-	card().Style(style.Gap(gap), style.Padding(12, 14), style.Margin(0, 0, 8, 0)).Children(func() {
+	chatCard().Style(style.Gap(gap), style.Margin(0, 0, 8, 0)).Children(func() {
 		if p.from != "" {
-			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), fontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), textSmall, style.TextColor(style.Palette.TextMuted))
 		}
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
-			ui.Text(heading).Style(style.FontWeight(600))
-		})
+		cardTitle(style.Palette.Warning, heading)
 		children()
 	})
 }
@@ -229,7 +244,7 @@ func (a *App) cardScroll(e *Env, rest, gap float32, children func()) {
 }
 
 func (a *App) dismissButton(e *Env, p pendingRequest, busy func() bool) {
-	ui.Button("Dismiss").Disabled(busy).OnClick(a.do(func() {
+	quietButton("Dismiss").Disabled(busy).OnClick(a.do(func() {
 		a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id})
 	}))
 }
@@ -249,12 +264,11 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 		})
 		a.uploadRow(questionKey(p.id, ""))
 		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.PrimaryButton("Submit").Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
+		buttonRow(func() {
+			a.dismissButton(e, p, busy)
+			mainButton("Submit", busyWhile(busy)).Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
 				a.answerQuestions(e, p, a.questionAnswers(p, draft))
 			}))
-			a.dismissButton(e, p, busy)
-			ui.Show(busy, func() { ui.Spinner() })
 		})
 	})
 }

@@ -112,10 +112,10 @@ func parseQuestions(it state.TurnItem) []question {
 
 func (a *App) questionCard(requestID string, q question, draft *questionAnswer) {
 	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(q.Header).Style(fontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(q.Header).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Text(q.Question).Style(breakLong(func() string { return q.Question }), s.FontWeight(500))
+		ui.Text(q.Question).Style(breakLong(func() string { return q.Question }), semibold)
 		for _, o := range q.Options {
 			v := o.resolvedValue()
 			optionRow(o, func() bool { return draft.selected.Has(v) }, q.MultiSelect, func() { draft.toggle(q, v) })
@@ -125,9 +125,9 @@ func (a *App) questionCard(requestID string, q question, draft *questionAnswer) 
 		}
 		key := questionKey(requestID, q.ID)
 		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
-			ui.Text("Other:").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Other:").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			ui.Row().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.TextInput(draft.custom).Placeholder("Type a custom answer…").Style(fontSize(13), s.Grow(1), s.MinWidth(0)).
+				textField(draft.custom).Placeholder("Type a custom answer…").Style(textControl, s.Grow(1), s.MinWidth(0)).
 					OnChange(func() {
 						if draft.custom.Peek() != "" {
 							draft.selected.Clear()
@@ -145,26 +145,26 @@ func optionRow(o questionOption, selected func() bool, multi bool, onClick func(
 	if multi {
 		off, on = "☐", "☑"
 	}
-	ui.ButtonBase().Label(o.Label).
-		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Start), s.Justify(s.Start), s.BorderWidth(1),
+	listRow(o.Label, selected).
+		Style(s.Padding(8, 12), s.Align(s.Start), s.BorderWidth(1),
 			s.BorderColor(func() s.Color {
 				if selected() {
 					return s.Palette.Accent
 				}
 				return s.Palette.Border
-			}), lit(selected, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
+			})).
 		Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 				ui.Text(func() string {
 					if selected() {
 						return on
 					}
 					return off
-				}).Style(fontSize(14), s.TextColor(s.Palette.Accent), s.MinWidth(18))
-				ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
-					ui.Text(o.Label).Style(s.FontWeight(500))
+				}).Style(textBody, s.TextColor(s.Palette.Accent), s.MinWidth(18))
+				ui.Column().Style(s.Gap(4), s.Grow(1)).Children(func() {
+					ui.Text(o.Label).Style(semibold)
 					if o.Description != "" {
-						ui.Text(o.Description).Style(fontSize(12), s.TextColor(pal.subtle))
+						ui.Text(o.Description).Style(textSmall, s.TextColor(pal.textFaint))
 					}
 				})
 			})

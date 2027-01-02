@@ -58,7 +58,7 @@ func (a *App) changeMode(e *Env, threadID, typ, field string, value any, failed 
 			if a.page == pageThread && a.draftKey(e) == key {
 				a.sendErr = failed + friendly(err)
 			} else {
-				a.toast = failed + friendly(err)
+				a.fail(failed + friendly(err))
 			}
 			err = errors.New("the thread's settings did not change. " + friendly(err))
 		} else {
@@ -145,12 +145,12 @@ func (a *App) permissionButton(e *Env) {
 		label := func() string { return "Permissions: " + permission(mode()).label }
 		b := ui.ButtonBase().Label(label).Tooltip(label).
 			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), lit(a.permissions.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), lit(a.permissions.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
 			Children(func() {
 				ui.Show(live(a, func() bool { return a.changingMode(e, a.loaded(e)) }), func() {
-					ui.Spinner().Style(s.Width(14), s.Height(14))
+					ui.Spinner().Style(s.Width(16), s.Height(16))
 				}, func() {
-					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
+					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(iconSize(16), fg)
 				})
 				ui.Text(func() string { return permission(mode()).label }).Style(fg, s.NoWrap(true))
 			}).
@@ -170,8 +170,8 @@ func permissionColor(mode string) s.Color {
 func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 	stops := live(a, func() bool { th := a.loaded(e); return th != nil && th.RuntimeModeChangeStopsTurn() })
 	ui.PopoverBase(anchor, a.permissions, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(320), s.Padding(8))
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		panel.Style(popupLook, s.Width(fitWindow(320)), s.Padding(4))
+		ui.Column().Style(s.Gap(listGap)).Children(func() {
 			ui.For(live(a, func() []string {
 				_, p, _ := a.currentModes(e, a.loaded(e))
 				return slices.Clone(p.RuntimeModes())
@@ -190,7 +190,7 @@ func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 					return "Applies to this thread only."
 				}
 				return "Applies from the next turn, to queued messages too."
-			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
+			})).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
 		})
 	}, ui.Placement{Offset: 6})
 }
@@ -206,14 +206,14 @@ func (a *App) permissionRow(e *Env, mode string, off, chosen func() bool) ui.Ele
 		}
 		return m.description
 	})
-	return menuRow("permission-"+mode, m.label).Description(description).Disabled(func() bool { return denied() || off() }).
+	return listRow(m.label, chosen).Key("permission-" + mode).Description(description).Disabled(func() bool { return denied() || off() }).
 		Children(func() {
-			ui.Icon(m.icon).Style(fontSize(16), s.TextColor(permissionColor(mode)))
+			ui.Icon(m.icon).Style(iconSize(16), s.TextColor(permissionColor(mode)))
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				ui.Text(m.label)
-				ui.Text(description).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(description).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Show(chosen, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+			ui.Show(chosen, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 		})
 }
 

@@ -144,7 +144,9 @@ func TestProviderBannerOnANewThread(t *testing.T) {
 func TestBannersGiveWayToTheConnection(t *testing.T) {
 	h := failedThread(t, state.ThreadSummary{LastError: "Overloaded."})
 	h.config(claudeIs(signedOut))
-	h.shows("Claude is signed out", "The last run failed")
+	// One message at a time: a provider that cannot run is the one to say.
+	h.shows("Claude is signed out")
+	h.hides("The last run failed")
 	h.snapshot("banner-both")
 	h.resize(480, 760)
 	h.withinWindow(480)

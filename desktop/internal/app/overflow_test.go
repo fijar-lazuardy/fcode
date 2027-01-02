@@ -80,7 +80,7 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 		}, [][]string{{longName, "New thread"}}},
 		{"file-change", func(t *testing.T) *harness {
 			return thread(t, map[string]any{"id": "f1", "type": "file_change", "status": "running", "fileName": longPath, "additions": 21, "deletions": 12})
-		}, [][]string{{"Edited files: " + longPath, "+21", "-12", "· running"}}},
+		}, [][]string{{"Edited files: " + longPath, "+21", "-12", "· Running"}}},
 		{"attachment", func(t *testing.T) *harness {
 			h := thread(t)
 			h.a.attachments[envID+"/t1"] = []attachment{{id: 1, name: longFile}}
@@ -125,7 +125,7 @@ func TestLongNamesFitTheirRows(t *testing.T) {
 			}})
 			h.settle()
 			return h
-		}, [][]string{{longFile, "Revoke"}}},
+		}, [][]string{{longFile, "Revoke…"}}},
 		{"check", func(t *testing.T) *harness {
 			h := thread(t)
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")

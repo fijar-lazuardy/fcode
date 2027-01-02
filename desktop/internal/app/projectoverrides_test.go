@@ -74,7 +74,7 @@ func fullProjectHarness(t *testing.T, settings, keybindings, more string) *harne
 		return all, nil
 	}
 	h.resize(900, 1500)
-	h.menu("App", "Project Settings…")
+	h.menu("App", "Project settings…")
 	return h
 }
 

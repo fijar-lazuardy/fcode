@@ -82,11 +82,11 @@ func (a *App) pairView() {
 			a.startPairing()
 		}
 	})
-	ui.Column().Style(s.Width(420), s.Gap(14), s.Padding(24)).Children(func() {
-		ui.Text("Pair with a Lokal server").Style(fontSize(20), s.FontWeight(s.Bold))
+	ui.Column().Style(s.Width(420), s.Gap(16), s.Padding(24)).Children(func() {
+		ui.Text("Pair with a Lokal server").Style(textPage)
 		ui.Text("On the server, run `lokal pair` and paste the link it prints. Codes expire after 5 minutes.").
 			Style(s.TextColor(s.Palette.TextMuted))
-		ui.TextInput(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(submit).
+		textField(f.link).Placeholder("http://100.64.0.1:3773/pair#token=…").OnSubmit(submit).
 			Label("Pairing link").Disabled(busy).Ref(&link)
 		// A link can carry a name the request never goes to.
 		ui.Show(func() bool { return linkServer(f.link.Get()) != "" }, func() {
@@ -94,22 +94,21 @@ func (a *App) pairView() {
 		})
 		ui.Text("Or enter the server's address and the code.").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.TextInput(f.host).Placeholder("100.64.0.1:3773").Label("Server address").Disabled(busy).Style(s.Grow(1))
-			ui.TextInput(f.code).Placeholder("ABCD1234EFGH").OnSubmit(submit).
+			textField(f.host).Placeholder("100.64.0.1:3773").Label("Server address").Disabled(busy).Style(s.Grow(1))
+			textField(f.code).Placeholder("ABCD1234EFGH").OnSubmit(submit).
 				Label("Code").Disabled(busy).Ref(&code).Style(s.Width(scaled(140)))
 		})
 		ui.Show(func() bool { return failure() != "" }, func() {
 			ui.Text(failure).Style(s.TextColor(s.Palette.Danger))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.PrimaryButton("Pair").Disabled(busy).OnClick(submit).Ref(&pair)
+		buttonRow(func() {
 			ui.Show(live(a, func() bool { return len(a.envs) > 0 }), func() {
-				ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() {
+				quietButton("Cancel").Disabled(busy).OnClick(a.do(func() {
 					f.clear()
 					a.page = pageNone
 				}))
 			})
-			ui.Show(busy, func() { ui.Spinner() })
+			pair = mainButton("Pair", busyWhile(busy)).Disabled(busy).OnClick(submit)
 		})
 		hold = keepFocus(busy, link, code, pair)
 	})

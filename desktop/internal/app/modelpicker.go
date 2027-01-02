@@ -107,7 +107,7 @@ func (a *App) setFavorite(e *Env, m state.ModelFavorite, on bool) {
 		return e.backend.Call(ctx, "server.updateSettings", map[string]any{"patch": map[string]any{"setModelFavorites": []any{change}}})
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
-			a.toast = "Favorite models not changed: " + friendly(err)
+			a.fail("Favorite models not changed: " + friendly(err))
 		}
 	})
 }
@@ -153,10 +153,6 @@ func (a *App) setModel(e *Env, sel state.ModelSelection) {
 	})
 }
 
-// panelLook is that of the composer's menus.
-var panelLook = s.Of(s.Radius(12), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.3)}), s.Overflow(s.Clip))
-
 // pageModel is currentModel with its provider and model. Called with e.mu held.
 func (a *App) pageModel(e *Env) (state.ModelSelection, state.Provider, state.Model) {
 	sel, _ := a.currentModel(e, a.loaded(e))
@@ -182,14 +178,14 @@ func (a *App) openPicker(e *Env) {
 func (a *App) modelButton(e *Env) {
 	// While no model is known there is nothing honest to show.
 	ui.Show(live(a, func() bool { _, ok := a.currentModel(e, a.loaded(e)); return ok }), func() {
-		b := ui.ButtonBase().Label("Model").
-			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Shrink(1), lit(a.picker.open.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+		b := chipButton("Model", a.picker.open.Get).
+			Style(s.Shrink(1)).
 			Children(func() {
 				ui.DynamicOn(live(a, func() pickerProvider {
 					_, p, _ := a.pageModel(e)
 					return pickerProvider{p.InstanceID, p.Driver, p.Name()}
-				}), func(p pickerProvider) { providerIcon(p.driver, p.name, 15) })
-				ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+				}), func(p pickerProvider) { providerIcon(p.driver, p.name, 16) })
+				ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).Style(semibold, s.SingleLine(true))
 				effort := live(a, func() string {
 					sel, _, m := a.pageModel(e)
 					if d := m.Reasoning(); d != nil {
@@ -201,7 +197,7 @@ func (a *App) modelButton(e *Env) {
 					ui.Text(effort).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(12), s.Shrink(100))
 				})
 				ui.Show(live(a, func() bool { sel, _, m := a.pageModel(e); return sel.Fast(m) }), func() {
-					ui.Icon(iconZap).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconZap).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 				})
 			}).
 			OnClick(a.do(func() {
@@ -273,15 +269,15 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 			}))
 		}
 
-		panel.Style(panelLook, s.MaxWidth(width))
+		panel.Style(popupLook, s.MaxWidth(width))
 		ui.Column().Children(func() {
 			ui.Row().Style(s.Align(s.Stretch)).Children(func() {
 				var search ui.Element
 				ui.Column().Style(s.Gap(4), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
 					tab := func(id, name string, icon func()) {
 						on := func() bool { return shown() == id && a.picker.query.Get() == "" }
-						ui.ButtonBase().Label(name).Tooltip(name).
-							Style(s.Width(36), s.Height(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), lit(on, s.Palette.SurfaceHover, s.Palette.SurfaceHover)).
+						plainIconButton(name).
+							Style(s.Width(scaled(32)), s.Height(scaled(32)), lit(on, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 							Children(icon).
 							OnClick(a.do(func() {
 								a.picker.provider = id
@@ -289,18 +285,15 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 								search.Focus()
 							}))
 					}
-					tab(favoritesTab, "Favorites", func() { ui.Icon(iconStar).Style(fontSize(17), s.TextColor(s.Palette.TextMuted)) })
+					tab(favoritesTab, "Favorites", func() { ui.Icon(iconStar).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) })
 					ui.For(providers, func(p pickerProvider) string { return p.instance }, func(p pickerProvider) {
-						tab(p.instance, p.name, func() { providerIcon(p.driver, p.name, 18) })
+						tab(p.instance, p.name, func() { providerIcon(p.driver, p.name, 16) })
 					})
 				})
-				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.Padding(8)).Children(func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-						ui.Icon(iconSearch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-						search = ui.TextInputBase(a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, s.Grow(1))
-					})
+				ui.Column().Style(s.Width(300), s.MinWidth(0), s.Shrink(1), s.Gap(8), s.Padding(8)).Children(func() {
+					search = findField(a.picker.query).Placeholder("Search models…").Label("Search models").AutoFocus()
 					ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-						ui.Column().Style(s.Gap(2)).Children(func() {
+						ui.Column().Style(s.Gap(listGap)).Children(func() {
 							ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
 								ui.Text(func() string {
 									if shown() == favoritesTab && a.picker.query.Get() == "" {
@@ -310,7 +303,7 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 								}).Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
 							})
 							ui.For(models, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
-								ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 									modelRow(m, func() bool { return current() == [2]string{m.provider.instance, m.slug} }).
 										Style(s.Grow(1), s.MinWidth(0)).
 										OnClick(a.do(func() { pick(m) }))
@@ -324,15 +317,15 @@ func (a *App) modelPopover(e *Env, anchor ui.Element) {
 									}
 									return "Show more"
 								})
-								ui.ButtonBase().Label(label).
-									Style(s.Padding(6, 8), s.Radius(8), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover))).
-									Children(func() { ui.Text(label).Style(fontSize(12)) }).
+								listRow(label).
+									Style(s.TextColor(s.Palette.TextMuted)).
+									Children(func() { ui.Text(label).Style(textSmall) }).
 									OnClick(a.do(func() { a.picker.older = !a.picker.older }))
 							})
 						})
 					})
 				})
-				ui.Column().Style(s.Width(scaled(190)), s.Gap(2), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() { a.modelOptions(e) })
+				ui.Column().Style(s.Width(scaled(190)), s.Gap(listGap), s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() { a.modelOptions(e) })
 			})
 			ui.Show(live(a, func() bool { _, _, m := a.pageModel(e); return m.Boolean(fastMode) != nil }), func() {
 				ui.Row().Style(s.Padding(8), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.speedPicker(e) })
@@ -350,13 +343,12 @@ func (a *App) favoriteButton(e *Env, m pickerModel) {
 		}
 		return "Add " + m.name + " to favorites"
 	}
-	ui.ButtonBase().Label(label).Tooltip(label).
-		Style(s.Padding(6), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	plainIconButton(label).
 		Children(func() {
 			ui.Show(starred, func() {
-				ui.Icon(iconStarFilled).Style(fontSize(14), s.TextColor(s.Palette.Warning))
+				ui.Icon(iconStarFilled).Style(iconSize(16), s.TextColor(s.Palette.Warning))
 			}, func() {
-				ui.Icon(iconStar).Style(fontSize(14), s.TextColor(pal.subtle))
+				ui.Icon(iconStar).Style(iconSize(16), s.TextColor(pal.textFaint))
 			})
 		}).
 		OnClick(a.do(func() { a.setFavorite(e, id, !starred()) }))
@@ -374,7 +366,7 @@ func (a *App) speedPicker(e *Env) {
 			speed.Set(0)
 		}
 	})
-	segmented(speed, "Standard", "Fast").Label("Speed").OnChange(a.do(func() { a.setOption(e, fastMode, speed.Peek() == 1) }))
+	joined("Speed", speed, "Standard", "Fast").OnChange(a.do(func() { a.setOption(e, fastMode, speed.Peek() == 1) }))
 }
 
 // setOption picks a setting of the model in use.
@@ -388,11 +380,11 @@ func (a *App) setOption(e *Env, id string, value any) {
 // modelOptions lists the settings of the model in use: its reasoning, then
 // other selects like contextWindow.
 func (a *App) modelOptions(e *Env) {
-	ui.Row().Style(s.Padding(6, 8), s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Padding(8, 8), s.Gap(8)).Children(func() {
 		ui.Text("Reasoning").Style(s.TextColor(s.Palette.TextMuted))
 		ui.Spacer()
 		ui.Text(live(a, func() string { _, _, m := a.pageModel(e); return m.DisplayName() })).
-			Style(s.TextColor(s.Palette.TextMuted), fontSize(12), s.SingleLine(true))
+			Style(s.TextColor(s.Palette.TextMuted), textSmall, s.SingleLine(true))
 	})
 	ui.DynamicOn(live(a, func() string {
 		if _, _, m := a.pageModel(e); m.Reasoning() != nil {
@@ -401,7 +393,7 @@ func (a *App) modelOptions(e *Env) {
 		return ""
 	}), func(id string) {
 		if id == "" {
-			ui.Text("This model has no reasoning levels.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
+			ui.Text("This model has no reasoning levels.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8, 8))
 			return
 		}
 		a.optionRows(e, id)
@@ -415,8 +407,8 @@ func (a *App) modelOptions(e *Env) {
 		}
 		return out
 	}), func(o section) string { return o.id }, func(o section) {
-		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Row().Style(s.Padding(6, 8), s.Gap(8), s.Margin(8, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Column().Style(s.Gap(listGap)).Children(func() {
+			ui.Row().Style(s.Padding(8, 8), s.Gap(8), s.Margin(8, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 				ui.Text(o.label).Style(s.TextColor(s.Palette.TextMuted))
 			})
 			a.optionRows(e, o.id)
@@ -443,13 +435,13 @@ func (a *App) optionRows(e *Env, id string) {
 	ui.For(live(a, func() []state.OptionChoice { d, _ := setting(); return slices.Clone(d.Options) }),
 		func(o state.OptionChoice) string { return o.ID },
 		func(o state.OptionChoice) {
-			menuRow(id+"-"+o.ID, o.Label).Children(func() {
+			listRow(o.Label, func() bool { return chosen() == o.ID }).Key(id + "-" + o.ID).Children(func() {
 				ui.Text(o.Label).Style(s.NoWrap(true))
 				ui.Spacer()
 				if o.IsDefault {
-					ui.Text("Default").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text("Default").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				}
-				ui.Show(func() bool { return chosen() == o.ID }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+				ui.Show(func() bool { return chosen() == o.ID }, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 			}).OnClick(a.do(func() {
 				if chosen() != o.ID {
 					a.setOption(e, id, o.ID)
@@ -458,27 +450,14 @@ func (a *App) optionRows(e *Env, id string) {
 		})
 }
 
-// menuRow is an empty row; the caller draws its content.
-func menuRow(key, label string) ui.Element {
-	return ui.ButtonBase().Key(key).Label(label).
-		Style(s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)))
-}
-
-// textMenuRow is a menuRow that shows only its label.
-func textMenuRow(key, label string) ui.Element {
-	r := menuRow(key, label)
-	r.Children(func() { ui.Text(label).Style(s.SingleLine(true), s.Grow(1)) })
-	return r
-}
-
 func modelRow(m pickerModel, current func() bool) ui.Element {
-	return menuRow("model-"+m.provider.instance+"/"+m.slug, m.name).Children(func() {
+	return listRow(m.name, current).Key("model-" + m.provider.instance + "/" + m.slug).Children(func() {
 		providerIcon(m.provider.driver, m.provider.name, 16)
 		ui.Text(m.name).Style(s.SingleLine(true), s.Shrink(1))
-		ui.Show(current, func() { ui.Icon(iconCheck).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)) })
+		ui.Show(current, func() { ui.Icon(iconCheck).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) })
 		ui.Spacer()
 		if m.index < 9 {
-			ui.Text(fmt.Sprintf("%s%d", shortcutPrefix(), m.index+1)).Style(fontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 6), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			ui.Text(fmt.Sprintf("%s%d", shortcutPrefix(), m.index+1)).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(4, 8), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 		}
 	})
 }

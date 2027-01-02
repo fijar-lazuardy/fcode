@@ -30,6 +30,7 @@ add "Pele diagram renderer" scripts/pele-license.txt # written by mermaid.sh
 add "MathJax" scripts/mathjax-license.txt # written by mathjax.sh
 add "PDFium" scripts/pdfium-license.txt
 add "Host Grotesk" scripts/host-grotesk-license.txt
+add "Geist Mono" scripts/geist-mono-license.txt
 
 cat >"$out/Lucide_icons.txt" <<'TEXT'
 ISC License

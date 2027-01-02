@@ -269,11 +269,11 @@ func (a *App) findBar() {
 	ui.Show(live(a, func() bool { return a.find.open }), func() {
 		none := live(a, func() bool { return a.find.total == 0 })
 		bar := ui.Row().Role(ui.RoleToolbar).Label("Find in thread").
-			Style(style.Wrap(true), style.GapX(8), style.GapY(4), style.Align(style.Center), style.Justify(style.End), style.Padding(6, 12), style.NoShrink(true),
+			Style(style.Wrap(true), style.GapX(8), style.GapY(4), style.Align(style.Center), style.Justify(style.End), style.Padding(4, 12), style.NoShrink(true),
 				style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0))
 		bar.Children(func() {
-			field := ui.TextInput(a.find.query)
-			field.Placeholder("Find in thread").Search().
+			field := findField(a.find.query)
+			field.Placeholder("Find in thread").
 				OnChange(a.do(a.findTerm)).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Key != ui.KeyEnter || k.Mods&^ui.Shift != 0 {
@@ -288,7 +288,7 @@ func (a *App) findBar() {
 				}).
 				Label("Find").AutoFocus().Style(style.Grow(1), style.MinWidth(120), style.MaxWidth(360))
 			a.refs.find = field
-			ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				ui.Text(live(a, func() string {
 					switch f := &a.find; {
 					case f.term == "":
@@ -298,7 +298,7 @@ func (a *App) findBar() {
 					default:
 						return fmt.Sprintf("%d of %d", f.index+1, f.total)
 					}
-				})).Role(ui.RoleStatus).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.MinWidth(76))
+				})).Role(ui.RoleStatus).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.MinWidth(76))
 				iconButton(iconChevronUp, "Previous match").Disabled(none).OnClick(a.do(func() { a.stepFind(-1) }))
 				iconButton(iconChevron, "Next match").Disabled(none).OnClick(a.do(func() { a.stepFind(1) }))
 				iconButton(iconX, "Close find").OnClick(a.do(a.closeFindBar))

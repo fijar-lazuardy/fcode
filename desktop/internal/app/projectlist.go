@@ -28,7 +28,7 @@ const (
 )
 
 var projectSorts = []struct{ id, label string }{
-	{byName, "Name"}, {byActivity, "Latest Activity"}, {byHand, "Manual Order"},
+	{byName, "Name"}, {byActivity, "Latest activity"}, {byHand, "Manual order"},
 }
 
 // previewThreads is how many threads of a list show before "Show more".
@@ -179,20 +179,20 @@ func (a *App) showMore(key string) {
 		}
 		return "Show less"
 	})
-	ui.ButtonBase().Label(label).
-		Style(style.Padding(4, 10, 4, 36), style.Radius(6), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
-		Children(func() { ui.Text(label).Style(fontSize(12), style.TextColor(style.Palette.TextMuted)) }).
+	listRow(label).
+		Style(style.Padding(4, rowPad, 4, indent(rowPad, rowIcon, rowGap))).
+		Children(func() { ui.Text(label).Style(textSmall, style.TextColor(style.Palette.TextMuted)) }).
 		OnClick(a.do(func() { a.toggleGroup(key, true) }))
 }
 
 // projectOrderMenu fills the part of a project's menu that arranges projects.
-func (a *App) projectOrderMenu(m *ui.Menu, key string) {
+func (a *App) projectOrderMenu(m *menu, key string) {
 	shown := a.projectKeys()
-	m.Item("Move Up").Disabled(len(shown) == 0 || shown[0] == key).OnClick(a.do(func() { a.moveProject(key, -1) }))
-	m.Item("Move Down").Disabled(len(shown) == 0 || shown[len(shown)-1] == key).OnClick(a.do(func() { a.moveProject(key, 1) }))
-	m.Submenu("Sort Projects By", func(m *ui.Menu) {
+	m.item(iconArrowUp, "Move up").disabled(len(shown) == 0 || shown[0] == key).onClick(a.do(func() { a.moveProject(key, -1) }))
+	m.item(iconArrowDown, "Move down").disabled(len(shown) == 0 || shown[len(shown)-1] == key).onClick(a.do(func() { a.moveProject(key, 1) }))
+	m.submenu(iconListTodo, "Sort projects by", func(m *menu) {
 		for _, by := range projectSorts {
-			m.Item(by.label).Radio(a.prefs.Sidebar.Sort == by.id).OnClick(a.do(func() { a.sortProjects(by.id) }))
+			m.item(nil, by.label).chosen(a.prefs.Sidebar.Sort == by.id).onClick(a.do(func() { a.sortProjects(by.id) }))
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
@@ -29,6 +30,11 @@ func newCommandPalette() *command.State {
 
 func (a *App) commandPalette() {
 	a.watchMessageSearch()
+	ui.Watch(a.commands.Open.Get, func(open, _ bool) {
+		if !open {
+			a.groupFind = nil
+		}
+	})
 	command.Palette(a.commands, live(a, func() []command.Item {
 		entries := a.paletteEntries()
 		items := make([]command.Item, len(entries))
@@ -154,13 +160,8 @@ func (a *App) buildPaletteThreads() (threads, projects []paletteEntry) {
 			number := fmt.Sprintf("#%d", pr.Number)
 			detail, keywords = append(detail, number), append(keywords, number)
 		}
-		switch {
-		case r.th.NeedsUser():
-			detail = append(detail, "needs you")
-		case r.th.ActiveRunID != nil:
-			detail = append(detail, "running")
-		case r.th.IsArchived():
-			detail = append(detail, "archived")
+		if st := statusOf(*r.th, r.th.IsUnread(), time.Now()); st.word != "" {
+			detail = append(detail, st.word)
 		}
 		threads = append(threads, paletteEntry{command.Item{
 			ID: id, Title: threadTitle(*r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
@@ -197,6 +198,9 @@ func (a *App) paletteCommands() []paletteEntry {
 	}
 
 	a.palettePicks(add)
+	if a.groupFind != nil {
+		a.paletteGroups(a.groupFind, "this thread", add)
+	}
 	cmd(CmdNewThread, "New thread", "create chat")
 	if ids := a.waiting(); len(dropKeys(ids, []string{a.openRow})) > 0 {
 		cmd(CmdNextWaiting, "Next thread that needs you", "attention waiting approval question")
@@ -275,7 +279,10 @@ func (a *App) paletteCommands() []paletteEntry {
 		if a.showArchived {
 			title = "Hide archived threads"
 		}
-		add("archived", title, "In the sidebar", "", func() { a.showArchived = !a.showArchived })
+		add("archived", title, "In the sidebar", "", func() {
+			a.showArchived = !a.showArchived
+			a.showSidebar()
+		})
 	}
 	return out
 }
@@ -318,7 +325,9 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	}
 	cmd(CmdPinThread, pin, "")
 	cmd(CmdArchiveThread, archive, "")
-	a.paletteGroups([]string{itemID("thread", e.ID(), th.ID)}, "this thread", add)
+	if a.groupFind == nil {
+		a.paletteGroups([]string{itemID("thread", e.ID(), th.ID)}, "this thread", add)
+	}
 	if th.IsSnoozed(time.Now()) {
 		add("unsnooze", "Unsnooze thread", "", "wake", func() {
 			a.threadAction(e, "thread.unsnooze", th.ID, map[string]any{"reason": "user"})

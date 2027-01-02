@@ -133,7 +133,7 @@ func (a *App) saveDrafts() {
 	}, func(_ struct{}, err error) {
 		a.draftsSaving = false
 		if err != nil && !a.draftsFailed {
-			a.toast = "Drafts are not being saved: " + err.Error()
+			a.fail("Drafts are not being saved: " + err.Error())
 		}
 		a.draftsFailed = err != nil
 	})
@@ -161,7 +161,7 @@ func (a *App) restoreDrafts() {
 	}
 	drafts, err := readDrafts(a.opts.DraftsDir)
 	if err != nil {
-		a.toast = "Your saved drafts could not be read: " + err.Error()
+		a.fail("Your saved drafts could not be read: " + err.Error())
 	}
 	for key, d := range drafts {
 		a.draft(key).Set(d.Text) // even without text, as the stash lists the keys

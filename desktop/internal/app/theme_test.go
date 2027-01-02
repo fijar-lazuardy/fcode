@@ -36,52 +36,164 @@ func TestColorPaletteContrast(t *testing.T) {
 	for _, p := range colorPalettes {
 		for _, mode := range []struct {
 			name   string
+			dark   bool
 			base   *ui.Theme
 			scheme colorScheme
 		}{
-			{"light", ui.LightTheme(), p.light},
-			{"dark", ui.DarkTheme(), p.dark},
+			{"light", false, ui.LightTheme(), p.light},
+			{"dark", true, ui.DarkTheme(), p.dark},
 		} {
 			t.Run(p.id+"/"+mode.name, func(t *testing.T) {
-				th := lokalTheme(mode.base, p)
+				s := mode.scheme
 				check := func(what string, fg, bg style.Color, minRatio float64) {
 					t.Helper()
 					if got := contrastRatio(fg, bg); got < minRatio {
 						t.Errorf("%s contrast %.2f < %.2f (fg=%+v bg=%+v)", what, got, minRatio, fg.SRGB(), bg.SRGB())
 					}
 				}
-				// The accent's tints, under rows, bubbles and pills.
-				pick := p.tinted(th.Dark, sidebarSurface)
-				bubble := p.tinted(th.Dark, pageSurface)
-				check("text/selected row", th.Text, pick, 4.5)
-				check("textMuted/selected row", th.TextMuted, pick, 4.5)
-				check("text/message", th.Text, bubble, 4.5)
-				for name, c := range map[string]style.Color{"running": style.Palette.Accent, "needs you": style.Palette.Warning, "archived": style.Palette.TextMuted} {
-					fg, bg := pillColors(th, c)
-					for _, under := range []style.Color{mode.scheme.sidebar, pick} {
-						check(name+" pill", fg, bg.Over(under), 3)
-					}
+				textFloor := 7.0
+				if p.id == defaultPaletteID || (p.id == "dracula" && mode.dark) {
+					textFloor = 4.5
 				}
-				if p.id == defaultPaletteID {
-					return // the rest of Default preserves the stock zinc look verbatim
+				for name, c := range map[string]style.Color{"background": s.background, "sidebar": s.sidebar, "popup": s.popup, "surface": s.surface} {
+					check("text/"+name, s.text, c, textFloor)
 				}
-
-				check("text/background", th.Text, th.Background, 7.0)
-				check("text/card", th.Text, mode.scheme.card, 7.0)
-				check("text/sidebar", th.Text, mode.scheme.sidebar, 7.0)
-				check("textMuted/background", th.TextMuted, th.Background, 4.5)
-				check("textMuted/card", th.TextMuted, mode.scheme.card, 4.5)
-				check("textMuted/sidebar", th.TextMuted, mode.scheme.sidebar, 4.5)
-				check("accentText/accent", th.AccentText, th.Accent, 4.5)
+				for name, c := range map[string]style.Color{"hover": s.surfaceHover, "pressed": s.surfacePressed, "message": s.message} {
+					check("text/"+name, s.text, c, 4.5)
+				}
+				for name, c := range map[string]style.Color{
+					"background": s.background, "sidebar": s.sidebar, "popup": s.popup, "surface": s.surface,
+					"hover": s.surfaceHover, "pressed": s.surfacePressed, "message": s.message,
+				} {
+					check("muted/"+name, s.textMuted, c, 4.5)
+				}
+				for name, c := range map[string]style.Color{"background": s.background, "sidebar": s.sidebar, "popup": s.popup} {
+					check("faint/"+name, s.textFaint, c, 4.5)
+				}
+				check("faint/surface", s.textFaint, s.surface, 4.2)
+				for name, c := range map[string]style.Color{"hover": s.surfaceHover, "pressed": s.surfacePressed} {
+					check("faint/"+name, s.textFaint, c, 3)
+				}
+				check("onAccent/accent", s.onAccent, s.accent, 4.5)
+				check("background/danger", s.background, s.danger, 4.5)
+				for name, c := range map[string]style.Color{"accent": s.accent, "success": s.success, "warning": s.warning, "danger": s.danger} {
+					check(name+"/surface", c, s.surface, 3.5)
+				}
+				for name, c := range map[string]style.Color{"background": s.background, "sidebar": s.sidebar, "popup": s.popup, "surface": s.surface} {
+					check("hover/"+name, s.surfaceHover, c, 1.04)
+				}
+				check("pressed/hover", s.surfacePressed, s.surfaceHover, 1.04)
 
 				if p.id == "high-contrast" {
-					check("subtle/card", mode.scheme.subtle, mode.scheme.card, 7.0)
-					check("textMuted/card AAA", th.TextMuted, mode.scheme.card, 7.0)
-					check("border/background", th.Border, th.Background, 2.5)
-					check("input/card", mode.scheme.input, mode.scheme.card, 3.0)
+					check("faint/surface AAA", s.textFaint, s.surface, 7.0)
+					check("muted/surface AAA", s.textMuted, s.surface, 7.0)
+					check("border/background", s.border, s.background, 2.5)
+					check("fieldBorder/surface", s.fieldBorder, s.surface, 3.0)
 				}
 			})
 		}
+	}
+}
+
+func schemeColours(s colorScheme) map[string]style.Color {
+	return map[string]style.Color{
+		"background": s.background, "sidebar": s.sidebar, "popup": s.popup,
+		"surface": s.surface, "surface-hover": s.surfaceHover, "surface-pressed": s.surfacePressed,
+		"message": s.message, "border": s.border, "field-border": s.fieldBorder,
+		"text": s.text, "text-muted": s.textMuted, "text-faint": s.textFaint,
+		"accent": s.accent, "on-accent": s.onAccent,
+		"success": s.success, "warning": s.warning, "danger": s.danger,
+	}
+}
+
+// TestDesignedColours checks the 51 values the designer gave: Default light,
+// Default dark and Dracula dark.
+func TestDesignedColours(t *testing.T) {
+	defaultLight := map[string]string{
+		"background": "#fcfcfc", "sidebar": "#fafafa", "popup": "#ffffff",
+		"surface": "#ffffff", "surface-hover": "#f4f4f5", "surface-pressed": "#e4e4e7",
+		"message": "#ebebed", "border": "#e4e4e7", "field-border": "#d4d4d8",
+		"text": "#18181b", "text-muted": "#62626b", "text-faint": "#71717a",
+		"accent": "#1d4ed8", "on-accent": "#ffffff",
+		"success": "#059669", "warning": "#b45309", "danger": "#dc2626",
+	}
+	defaultDark := map[string]string{
+		"background": "#000000", "sidebar": "#111111", "popup": "#111111",
+		"surface": "#141414", "surface-hover": "#1f1f1f", "surface-pressed": "#2a2a2a",
+		"message": "#1e1e1e", "border": "#292929", "field-border": "#383838",
+		"text": "#f5f5f5", "text-muted": "#a3a3a3", "text-faint": "#808080",
+		"accent": "#2f66f0", "on-accent": "#ffffff",
+		"success": "#34d399", "warning": "#fbbf24", "danger": "#f87171",
+	}
+	draculaDark := map[string]string{
+		"background": "#282a36", "sidebar": "#21222c", "popup": "#21222c",
+		"surface": "#30323f", "surface-hover": "#343746", "surface-pressed": "#44475a",
+		"message": "#484260", "border": "#44475a", "field-border": "#6272a4",
+		"text": "#f8f8f2", "text-muted": "#b6b9cf", "text-faint": "#8e94b3",
+		"accent": "#bd93f9", "on-accent": "#1e1f29",
+		"success": "#50fa7b", "warning": "#ffb86c", "danger": "#ff5555",
+	}
+	for _, tc := range []struct {
+		id   string
+		dark bool
+		want map[string]string
+	}{
+		{defaultPaletteID, false, defaultLight},
+		{defaultPaletteID, true, defaultDark},
+		{"dracula", true, draculaDark},
+	} {
+		p := paletteByID(tc.id)
+		s := p.light
+		if tc.dark {
+			s = p.dark
+		}
+		got := schemeColours(s)
+		if len(tc.want) != 17 {
+			t.Fatalf("%s has %d designed values, want 17", tc.id, len(tc.want))
+		}
+		for name, wantHex := range tc.want {
+			want := style.Hex(wantHex).SRGB()
+			if g := got[name].SRGB(); g != want {
+				t.Errorf("%s %v %s = %+v, want %+v (%s)", tc.id, tc.dark, name, g, want, wantHex)
+			}
+		}
+	}
+}
+
+// TestColourPairsFit keeps the LightDark pairs within MyGo's 224-pair budget.
+func TestColourPairsFit(t *testing.T) {
+	type key [8]uint8
+	pairs := map[key]bool{}
+	add := func(l, d style.Color) {
+		l, d = l.SRGB(), d.SRGB()
+		if l == d {
+			return
+		}
+		pairs[key{l.R, l.G, l.B, l.A, d.R, d.G, d.B, d.A}] = true
+	}
+	// The five names ui.Theme lacks, for every palette and appearance.
+	for _, p := range colorPalettes {
+		add(p.light.sidebar, p.dark.sidebar)
+		add(p.light.popup, p.dark.popup)
+		add(p.light.message, p.dark.message)
+		add(p.light.fieldBorder, p.dark.fieldBorder)
+		add(p.light.textFaint, p.dark.textFaint)
+	}
+	// Palette preview swatches in Settings.
+	for _, p := range colorPalettes {
+		add(p.light.border, p.dark.border)
+		add(p.light.background, p.dark.background)
+		add(p.light.accent, p.dark.accent)
+		add(p.light.text, p.dark.text)
+	}
+	// Project colors and any other LightDark pairs registered by the package.
+	for _, c := range projectColors {
+		if l, d, ok := c.Pair(); ok {
+			add(l, d)
+		}
+	}
+	if len(pairs) > 150 {
+		t.Fatalf("%d distinct LightDark pairs, want at most 150", len(pairs))
 	}
 }
 
@@ -114,8 +226,8 @@ func TestColorPaletteAppliesAndSurvivesARelaunch(t *testing.T) {
 	if got := h.a.refs.window.Theme().Background.SRGB(); got != hc.dark.background.SRGB() {
 		t.Fatalf("dark background %+v, want %+v", got, hc.dark.background.SRGB())
 	}
-	if got := h.a.refs.window.Theme().Resolve(pal.card()).SRGB(); got != hc.dark.card.SRGB() {
-		t.Fatalf("dark card %+v, want %+v", got, hc.dark.card.SRGB())
+	if got := h.a.refs.window.Theme().Resolve(pal.popup()).SRGB(); got != hc.dark.popup.SRGB() {
+		t.Fatalf("dark popup %+v, want %+v", got, hc.dark.popup.SRGB())
 	}
 	h.tt.SetDark(false)
 	h.tt.Frame()
@@ -200,7 +312,7 @@ func TestColorPaletteRethemesMermaidDiagram(t *testing.T) {
 	if after.svg == beforeSVG || after.palette != "high-contrast" {
 		t.Fatal("diagram style did not update after palette change")
 	}
-	hcCard := paletteByID("high-contrast").light.card.SRGB()
+	hcCard := paletteByID("high-contrast").light.surface.SRGB()
 	wantBg := "--pele-bg:#" + hex2(hcCard.R) + hex2(hcCard.G) + hex2(hcCard.B)
 	if !strings.Contains(themedDiagramFor(after.raw, paletteByID(after.palette)), wantBg) {
 		t.Fatalf("diagram missing %q", wantBg)
@@ -271,7 +383,7 @@ func TestFilterDropdownChooses(t *testing.T) {
 	options, at := []string{"Open", "Closed"}, ui.NewSignal(0)
 	tt := ui.NewTester(func() {
 		ui.Row().Children(func() {
-			filterDropdown("State", func() []string { return options }, at.Get, at.Set)
+			dropdown("State", func() []string { return options }, at.Get, at.Set)
 		})
 	}, 600, 400)
 	if err := tt.Click("State: Open"); err != nil {

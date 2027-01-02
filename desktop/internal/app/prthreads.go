@@ -166,7 +166,7 @@ func (a *App) prThreads(e *Env, pp *prPanel, projectID string, d func() *prDetai
 		return n
 	})
 	ui.Show(func() bool { return len(ids()) > 0 }, func() {
-		ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.DynamicOn(open, func(n int) {
 					if n == 0 {
@@ -210,16 +210,16 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 	folded := is(func(t *prThread) bool { return t.IsResolved && !pp.unfolded[id] })
 	writing := live(a, func() bool { return pp.writing })
 
-	ui.Column().Style(style.Gap(6), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		tags := is(func(t *prThread) bool { return t.IsResolved || t.IsOutdated })
 		ui.Show(func() bool { return !inDiff || tags() }, func() {
-			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !inDiff {
 					where := live(a, func() string { return t().where() })
-					place := ui.ButtonBase().Label(func() string { return "Show " + where() + " in the diff" }).
-						Style(style.Shrink(1), style.MinWidth(0), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed)))
+					place := linkButton(func() string { return "Show " + where() + " in the diff" }).
+						Style(style.Shrink(1), style.AlignSelf(style.Center))
 					place.Children(func() {
-						ui.Text(where).Style(fontSize(12), style.FontWeight(500), style.SingleLine(true))
+						ui.Text(where).Style(textSmall, semibold, style.SingleLine(true))
 					}).Disabled(live(a, func() bool { return t().Path == "" || !d().Capabilities.Diff })).
 						OnClick(a.do(func() { a.showInPRDiff(e, projectID, t()) }))
 				}
@@ -246,28 +246,28 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 				return lines
 			})
 			ui.For(comments, func(cm commentLine) string { return cm.id }, func(cm commentLine) {
-				ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
 					if cm.author != "" {
-						ui.Text(cm.author).Style(fontSize(12), style.FontWeight(600))
+						ui.Text(cm.author).Style(textSmall, style.FontWeight(600))
 					}
 					a.markdownView(func() string { return cm.body }, &a.md, nil)
 				})
 			})
 			ui.Show(is(func(t *prThread) bool { return t.Next != "" }), func() {
-				ui.Row().Style(style.Margin(0, -7)).Children(func() {
+				ui.Row().Children(func() {
 					prTextButton("Show more replies", "Show more replies").OnClick(a.do(func() { a.loadPRReplies(e, projectID, id) }))
 				})
 			})
 			ui.Show(live(a, func() bool { return pp.replying == id && d().canReply() }), func() {
 				draft := pp.draft.reply(id)
-				ui.TextAreaBase(draft).Placeholder("Write a reply…").Lines(2, 8).Label("Reply").AutoFocus().Disabled(writing)
-				ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-					ui.Button("Cancel").Disabled(writing).OnClick(a.do(func() { pp.replying = "" }))
-					ui.PrimaryButton("Send reply").Disabled(func() bool { return writing() || blank(draft.Get()) }).
+				areaField(draft).Placeholder("Write a reply…").Lines(2, 8).Label("Reply").AutoFocus().Disabled(writing)
+				buttonRow(func() {
+					quietButton("Cancel").Disabled(writing).OnClick(a.do(func() { pp.replying = "" }))
+					mainButton("Send reply").Disabled(func() bool { return writing() || blank(draft.Get()) }).
 						OnClick(a.do(func() { a.replyToPRThread(e, projectID, id) }))
 				})
 			}, func() {
-				ui.Row().Style(style.Gap(2), style.Align(style.Center), style.Margin(0, -7)).Children(func() {
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					ui.Show(live(a, func() bool { return d().canReply() }), func() {
 						prTextButton("Reply", "Reply").OnClick(a.do(func() { pp.replying = id }))
 					})

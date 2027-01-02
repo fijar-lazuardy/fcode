@@ -107,7 +107,10 @@ type App struct {
 	sidebarWidth      *ui.Signal[float32]
 	sidebarShown      float32 // the width last seen, to tell a drag from our own
 	sidebarUnsaved    bool
-	textStep          *ui.Signal[int] // index in textSizes
+	sidebarOpen       *ui.Signal[bool] // the folded sidebar shows over the page
+	focusRow          string           // the thread row that takes the focus as the sidebar opens
+	sidebarSaid       string           // the sidebarErr last seen, to say it once
+	textStep          *ui.Signal[int]  // index in textSizes
 	md                markdown.Options
 	replyMD           markdown.Options // md, with the pictures of an agent\'s reply
 	previewMD         markdown.Options // md, for the file in the panel, whose links start at its folder
@@ -185,6 +188,7 @@ type App struct {
 	sidebarErr        string
 	sides             sideChats
 	commands          *command.State
+	groupFind         []string // the threads "Find group…" opened the command box for
 	messages          messageSearch
 	picker            pickerState
 	mention           mentionState
@@ -213,7 +217,10 @@ type App struct {
 	projectPage *projectSettings // of the project last opened
 	settings    settingsForm
 	usage       usagePage
-	toast       string // message waiting for c.Toast in View
+	shorts      shortQueue
+	toast       string // short message waiting to show
+	toastKind   string // its kind, see say and fail
+	asking      deleteQuestion
 
 	openWorkRev      uint64
 	groupCollapseRev uint64
@@ -246,7 +253,8 @@ func New(opts Options) *App {
 	}
 	a := &App{
 		opts:            opts,
-		sidebarWidth:    ui.NewSignal[float32](sidebarNarrowW),
+		sidebarWidth:    ui.NewSignal[float32](sidebarW),
+		sidebarOpen:     ui.NewSignal(false),
 		rightPanelW:     ui.NewSignal[float32](panelDefaultW),
 		rev:             ui.NewSignal(0),
 		find:            findState{query: ui.NewSignal("")},
@@ -304,7 +312,8 @@ func New(opts Options) *App {
 		rightPanelOpen:  map[string]bool{},
 		rename:          threadEdit{title: ui.NewSignal("")},
 		deleting:        ui.NewSignal(false),
-		grouping:        groupForm{open: ui.NewSignal(false), name: ui.NewSignal("")},
+		asking:          deleteQuestion{open: ui.NewSignal(false)},
+		grouping:        groupForm{open: ui.NewSignal(false), name: ui.NewSignal(""), color: ui.NewSignal("")},
 		lotUndos:        map[string]string{},
 		snoozing:        newSnoozeForm(),
 		pair:            newPairForm(),
@@ -316,16 +325,16 @@ func New(opts Options) *App {
 	a.textStep = ui.NewSignal(sizeIndex(textSizes, a.prefs.TextSize))
 	textScale.Set(textSizes[a.textStep.Peek()].scale)
 	threadSize.Set(sizeIndex(threadSizes, a.prefs.ThreadSize))
-	if w := a.prefs.SidebarWidth; w > 0 {
-		a.sidebarWidth.Set(w)
-	}
+	a.sidebarWidth.Set(savedSidebarWidth(a.prefs.SidebarWidth))
 	a.sidebarShown = a.sidebarWidth.Peek()
 	activePalette.Set(a.prefs.Palette)
 	activeCodePalette.Set(a.prefs.CodePalette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
 	for _, md := range []*markdown.Options{&a.md, &a.replyMD, &a.previewMD} {
 		md.Extensions = parser.Default | parser.ExtDollarMath
-		md.Theme = &markdown.Theme{}
+		// A code block is a card like the others in the chat.
+		md.Theme = &markdown.Theme{CodeFont: monoFont, CodeBlockBackground: style.Palette.Surface,
+			CodeBlockBorder: style.Palette.Border, CodeBlockRadius: 12, CodeBlockPadding: 1.15}
 		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}
 		md.OnLink, md.CodeLink = a.openLink, a.codeLink
@@ -413,20 +422,24 @@ func (a *App) View() {
 	registerFonts()
 	c := ui.Current()
 	a.refs.window = c
+	a.refs.box = ui.NewSignal(messageBox{})
 	ui.Effect(func() {
 		p := c.Preferences() // the desktop's text scale
 		pal := paletteByID(a.palette.Get())
 		size := textSizes[a.textStep.Get()].scale
 		theme := func(t *ui.Theme) *ui.Theme {
+			t.FontSize = 14 // the design's body size, on every system
 			t = t.WithPreferences(p)
 			t.FontSize *= size
 			return lokalTheme(t, pal)
 		}
 		c.SetThemes(theme(ui.LightTheme()), theme(ui.DarkTheme()))
 	})
+	ui.Effect(func() { c.SetTooltipStyle(tooltipLook()) })
 	a.display(c)
 	a.followTextScale(c)
-	a.keepSidebarWidth(c)
+	a.keepSidebarWidth()
+	a.followFold()
 	var tick func()
 	tick = a.do(func() { c.After(30*time.Second, tick) }) // keeps "3m ago" current
 	c.After(30*time.Second, tick)
@@ -436,17 +449,21 @@ func (a *App) View() {
 	}, func() {
 		// No line between: the page's panel stands apart by itself, and the
 		// divider still drags.
+		// One Split at every width, so that the page is not made anew by a resize.
 		ui.Split(a.sidebarWidth, func() {
-			ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
-		}, a.content).Gap(0).Handle(8).Reset(sidebarAutoMark).LimitsFunc(sidebarLimits).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar), caret).
+			ui.Show(live(a, func() bool { return !a.folded() }), a.nav)
+		}, a.content).Collapsed(live(a, a.folded)).Gap(0).Handle(8).Reset(sidebarW).Limits(sidebarLimits).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar), caret).
 			OnFileDragOver(a.filesOver.Set).OnFileDrop(func(files []string) { a.do(func() { a.dropFiles(files) })() })
 	})
+	a.sidebarOverlay()
 	a.deleteDialog()
+	a.askDialog()
 	a.detailsDialog()
 	a.snoozeDialog()
 	a.groupDialog()
 	a.imageViewer()
 	a.commandPalette()
+	a.shortMessages()
 }
 
 // place is what the content shows. A change of it makes the page anew, so
@@ -461,31 +478,38 @@ func (a *App) place() place {
 	return place{a.page, a.env(a.envID), a.threadID, a.projectID}
 }
 
-// content is the page, in a panel set into the sidebar-colored window.
+// content is the page, in a panel set into the sidebar-colored window. Folded,
+// the page is the window.
 func (a *App) content() {
 	size := ui.Current().Size()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
 		m := panelMargin(size.Get().Width)
 		return style.Padding(m, m, m, 0)
 	})).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(12), style.Overflow(style.Clip), style.BorderWidth(1),
-			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background)).Children(a.pageContent)
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip),
+			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background),
+			style.Dynamic(func() style.Attr {
+				if size.Get().Width < foldBelow {
+					return style.Of(style.Radius(0), style.BorderWidth(0))
+				}
+				return style.Of(style.Radius(12), style.BorderWidth(1))
+			})).Children(a.pageContent)
 	})
-}
-
-// panelMargin is the room around the page's panel in a window this wide.
-func panelMargin(window float32) float32 {
-	if window <= 600 {
-		return 4
-	}
-	return 8
 }
 
 func (a *App) pageContent() {
 	ui.DynamicOn(live(a, a.place), func(p place) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			if p.env != nil {
-				a.banner(p.env)
+			// A page without the top bar needs its own way to the folded sidebar.
+			if p.env == nil || p.page != pageThread && p.page != pageNewThread {
+				ui.Show(live(a, a.folded), func() {
+					ui.Row().Style(tall(topBarH), style.Padding(0, 12), style.Align(style.Center), style.NoShrink(true)).
+						Children(func() { a.sidebarButton() })
+				})
+			}
+			// A page with a message box has its message below the top bar.
+			if p.env != nil && p.page != pageThread && p.page != pageNewThread {
+				a.pageNotices(p.env, false, style.PaddingX(24))
 			}
 			switch p.page {
 			case pagePair:
@@ -513,10 +537,15 @@ func (a *App) pageContent() {
 	})
 }
 
+// emptyView is the window with no thread open.
 func (a *App) emptyView() {
-	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-		ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
-		ui.Text("Pick a thread, or start one under a project.").Style(style.TextColor(style.Palette.TextMuted))
+	projects := live(a, func() bool { return len(a.projects()) > 0 })
+	emptyPage(iconMessage, "No thread open", "Pick a thread, or start one under a project.", func() {
+		ui.Show(projects, func() {
+			normalButton("New thread").OnClick(a.do(a.newThreadHere))
+		}, func() {
+			normalButton("Add project").OnClick(a.do(a.openAddProject))
+		})
 	})
 }
 
@@ -657,7 +686,9 @@ func (a *App) leavePage() {
 	for id := range a.requestInputs {
 		a.forgetRequestInputs(id)
 	}
+	a.closeQuestions()
 	a.closeCommentBox()
+	a.closeSidebar()
 	a.rename.id = ""
 	a.sendErr = ""
 }

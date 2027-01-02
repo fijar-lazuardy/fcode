@@ -46,11 +46,11 @@ func TestMCPServersAreListedSwitchedAndRemoved(t *testing.T) {
 	want := []any{jsonMap{"mcpServers": jsonMap{"github": jsonMap{"enabled": false, "transport": transportOf(savedToken, modeRead)}}}}
 	h.wantPatches(want...)
 
-	h.click("Remove docs")
+	h.click("Remove docs…")
 	h.shows("Its saved secrets are deleted too.")
 	h.click("Keep it")
 	h.wantPatches(want...)
-	h.click("Remove docs")
+	h.click("Remove docs…")
 	h.click("Remove docs for good")
 	h.wantPatches(append(want, jsonMap{"mcpServers": jsonMap{"docs": nil}})...)
 }

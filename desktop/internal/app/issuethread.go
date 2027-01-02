@@ -89,7 +89,7 @@ func (a *App) linkIssues(e *Env, threadID, text string, issues []draftIssue) {
 			"source": "manual",
 		}, "", func(err error) {
 			if err != nil {
-				a.toast = "The thread started, but was not linked to " + issue.DisplayKey + ": " + friendly(err)
+				a.fail("The thread started, but was not linked to " + issue.DisplayKey + ": " + friendly(err))
 			}
 		})
 	}

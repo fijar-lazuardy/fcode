@@ -45,6 +45,9 @@ func licenses() []license {
 // kind is a license's name, as its text tells.
 func (l license) kind() string {
 	switch {
+	// Before MIT, whose grant the font licence begins with.
+	case strings.Contains(l.text, "SIL Open Font License, Version 1.1"):
+		return "OFL 1.1"
 	case strings.Contains(l.text, "Permission is hereby granted, free of charge"):
 		return "MIT"
 	case strings.Contains(l.text, "Apache License"):
@@ -84,7 +87,7 @@ func buildName(version string) string {
 }
 
 func (a *App) aboutSettings() {
-	muted := style.Of(style.TextColor(style.Palette.TextMuted), fontSize(12))
+	muted := style.Of(style.TextColor(style.Palette.TextMuted), textSmall)
 	build := buildName(a.opts.Version)
 	card().Children(func() {
 		row := func(first bool, label string, value func() string) {
@@ -113,7 +116,7 @@ func (a *App) aboutSettings() {
 	})
 	ui.Text("Lokal is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.").
 		Style(muted, style.Padding(8, 4, 0, 4))
-	sectionLabel("Open-source licenses").Style(style.Padding(14, 0, 0, 4))
+	sectionLabel("Open-source licenses").Style(style.Padding(16, 0, 0, 4))
 	ui.Text("Lokal's desktop client is built with these.").Style(muted, style.Padding(0, 0, 4, 4))
 	card().Children(func() {
 		for i, l := range licenses() {
@@ -123,17 +126,17 @@ func (a *App) aboutSettings() {
 				item.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
 			}
 			item.Children(func() {
-				ui.ButtonBase().Label(l.name).Expanded(open.Get).
-					Style(style.Padding(10, 16), style.Gap(8), style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover))).
+				listRow(l.name).Expanded(open.Get).
+					Style(style.Padding(8, 16)).
 					Children(func() {
 						ui.Text(l.name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 						ui.Spacer()
 						ui.Text(l.kind()).Style(muted, style.NoWrap(true))
-						ui.Icon(iconChevron).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
+						ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(!open.Get()) }))
 					}).
 					OnClick(func() { open.Set(!open.Peek()) })
 				ui.Show(open.Get, func() {
-					ui.Text(l.text).Selectable().Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 14, 16))
+					ui.Text(l.text).Selectable().Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 16, 16))
 				})
 			})
 		}
