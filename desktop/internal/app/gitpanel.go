@@ -169,10 +169,11 @@ type vcsStatusResult struct {
 		Name string `json:"name"`
 	} `json:"sourceControlProvider"`
 	Pr *struct {
-		Number int    `json:"number"`
-		URL    string `json:"url"`
-		Title  string `json:"title"`
-		State  string `json:"state"`
+		Number  int    `json:"number"`
+		URL     string `json:"url"`
+		Title   string `json:"title"`
+		State   string `json:"state"`
+		IsDraft bool   `json:"isDraft"`
 	} `json:"pr"`
 }
 

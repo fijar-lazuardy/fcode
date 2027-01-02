@@ -156,6 +156,8 @@ Cmd/Ctrl+S stashes the message you are writing, with its images and quotes, and 
 
 ## Start work without following it
 
+On the **New thread** screen, the strip along the bottom of the message box shows which **Server**, **Folder** (**Project folder** or **New worktree**), and **Branch** (or **from `<branch>`** for a new worktree) the thread will use, plus a link to an open pull request on the right when one exists. You can switch servers (keeping what you typed), switch or create a branch before starting the thread, or pick a base branch for a new worktree.
+
 In a new thread, Cmd/Ctrl+Enter starts it in the background and leaves you with an empty new thread for the next task. In an open thread, Cmd/Ctrl+Alt+Enter sends your message and then opens a new thread. Right-clicking the send button offers the same. If a message is not sent, you stay with it.
 
 ## Favorite models

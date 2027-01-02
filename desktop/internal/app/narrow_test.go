@@ -22,6 +22,9 @@ func repoThread(t *testing.T) *harness {
 		return json.RawMessage(`{"isRepo":true,"refName":"feature/a-long-branch-name-for-the-settlement-work","hasWorkingTreeChanges":true,"hasUpstream":true,"aheadCount":2,"sourceControlProvider":{"kind":"github"},
 			"workingTree":{"insertions":21,"deletions":12,"files":[{"path":"internal/app/thread.go","insertions":21,"deletions":12}]}}`), nil
 	}
+	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"isRepo":true,"refs":[{"name":"main","isDefault":true},{"name":"feature/a-long-branch-name-for-the-settlement-work","current":true}],"nextCursor":null}`), nil
+	}
 	h.b.reply["pullRequests.list"] = func(map[string]any) (any, error) {
 		return map[string]any{"entries": []any{map[string]any{"projectId": "p1", "number": 7, "title": longName, "state": "open"}}}, nil
 	}
@@ -97,12 +100,8 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"new-thread", func(h *harness) {
 			h.openSidebar()
 			h.click("New thread")
-			// Narrow, the two choices are a dropdown.
-			if _, ok := h.tt.Find("Run in: Project folder"); ok {
-				h.choose("Run in: Project folder", "New worktree")
-			} else {
-				h.click("New worktree")
-			}
+			h.click("Project folder")
+			h.click("New worktree")
 		}},
 		{"palette", sidebar("Search")},
 		{"find", func(h *harness) {

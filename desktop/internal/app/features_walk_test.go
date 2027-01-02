@@ -349,8 +349,17 @@ func walkScreens(w *walk) {
 	h.thread("t1", threadSnap{runs: running})
 	w.controls(h, "running thread")
 	h.openSidebar()
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "refName": "main", "hasWorkingTreeChanges": false}, nil
+	}
+	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "refs": []any{map[string]any{"name": "main", "current": true, "isDefault": true}}, "nextCursor": nil}, nil
+	}
 	h.click("New thread")
 	w.controls(h, "new thread")
+	h.click("Project folder")
+	w.controls(h, "new thread folder menu")
+	h.keys(0, ui.KeyEscape)
 	h.openSidebar()
 	h.click("Usage")
 	w.controls(h, "usage")

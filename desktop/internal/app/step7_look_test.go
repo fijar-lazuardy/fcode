@@ -237,6 +237,12 @@ func TestStep7LookSnapshots(t *testing.T) {
 	t.Run("screens", func(t *testing.T) {
 		h := newHarness(t, true, nil)
 		h.config(json.RawMessage(twoModels))
+		h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+			return json.RawMessage(`{"isRepo":true,"refName":"chore/redesign-desktop","hasWorkingTreeChanges":true,"pr":{"number":80,"title":"Redesign desktop app","url":"https://github.com/org/lokal/pull/80","state":"open"}}`), nil
+		}
+		h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
+			return json.RawMessage(`{"isRepo":true,"refs":[{"name":"main","isDefault":true},{"name":"chore/redesign-desktop","current":true}],"nextCursor":null}`), nil
+		}
 		h.shell([]state.Project{project}, nil, 1)
 		h.click("New thread")
 		h.resize(1240, 800)

@@ -152,7 +152,7 @@ var rawControlNames = map[string]bool{
 
 var allowedGaps = map[float64]bool{0: true, 4: true, 8: true, 12: true, 16: true, 24: true, 40: true}
 var allowedCorners = map[float64]bool{0: true, 4: true, 8: true, 12: true, 999: true}
-var allowedHeights = map[float64]bool{12: true, 16: true, 20: true, 24: true, 28: true, 32: true, 40: true, 48: true}
+var allowedHeights = map[float64]bool{12: true, 16: true, 20: true, 24: true, 28: true, 32: true, 36: true, 40: true, 48: true}
 
 // designScan knows the package's constants and which of its helpers hand a
 // number argument on to a style.

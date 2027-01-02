@@ -18,6 +18,7 @@ type branch struct {
 	Name         string `json:"name"`
 	IsRemote     bool   `json:"isRemote"`
 	Current      bool   `json:"current"`
+	IsDefault    bool   `json:"isDefault"`
 	WorktreePath string `json:"worktreePath"` // where it is checked out
 }
 

@@ -391,7 +391,7 @@ func (a *App) prFileView(e *Env, pp *prPanel, projectID string, d func() *prDeta
 		}
 		return ""
 	})
-	panelBackRow(back, func() {
+	panelBackRow(nil, func() {
 		backButton("Back to files").OnClick(back)
 		ui.Text(live(a, func() string { return df.file })).Selectable().Style(style.Font(monoFont), textSmall, style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true))
 		ui.Show(func() bool { return place() != "" }, func() {

@@ -527,7 +527,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			return
 		}
 		back := a.do(func() { a.selectDiff(gp, "") })
-		panelBackRow(back, func() {
+		panelBackRow(nil, func() {
 			backButton("Back to files").OnClick(back)
 			ui.Text(changeLabel(fd.ChangeType())).Style(textSmall, s.FontWeight(600), s.TextColor(func() s.Color {
 				return changeColor(ui.Current().Theme(), fd.ChangeType())

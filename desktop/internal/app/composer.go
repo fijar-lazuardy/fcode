@@ -64,18 +64,19 @@ func (a *App) composer(e *Env) {
 		return "Ask anything"
 	})
 
-	ui.Column().Style(style.Gap(8), style.Padding(4, 0, 16, 0)).Children(func() {
+	outerPad := style.Padding(4, 0, 16, 0)
+	if !inThread {
+		outerPad = style.Padding(0)
+	}
+	ui.Column().Style(style.Gap(8), outerPad).Children(func() {
 		a.sendError()
 		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(style.TextColor(style.Palette.Danger)) })
-		if !inThread {
-			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() { a.workspacePicker(e) })
-		}
 		note := live(a, func() string { return a.modeNote(e) })
 		ui.Show(func() bool { return note() != "" }, func() {
 			ui.Text(note).Style(textSmall, style.TextColor(style.Palette.Warning))
 		})
 		focused := ui.NewSignal(false)
-		box := card().Style(style.Position(style.Relative), style.Gap(12), style.Padding(12, 16), style.Radius(12), style.BorderColor(func() style.Color {
+		box := card().Style(style.Position(style.Relative), style.Gap(0), style.Padding(0), style.Radius(12), style.Overflow(style.Clip), style.BorderColor(func() style.Color {
 			if a.filesOver.Get() || focused.Get() {
 				return style.Palette.Accent
 			}
@@ -95,68 +96,73 @@ func (a *App) composer(e *Env) {
 		})
 		var area *ui.TextAreaElement
 		box.Children(func() {
-			a.draftQuotes(key)
-			a.draftComments(e, key)
-			a.activeModeChips(e)
-			a.attachmentChips(key)
-			a.uploadRow(key)
-			a.codeFrame(draft, func() *ui.TextAreaElement {
-				area = composerArea(draft)
-				area.Style(breakLong(draft.Get))
-				area.Placeholder(placeholder).Lines(2, 10).
-					OnChange(a.autosaveDrafts).
-					OnPaste(func(text string) bool {
-						defer a.changed()
-						return a.pasteFiles(key, text)
-					}).
-					OnTextKey(func(k ui.TextKey) bool {
-						took := a.mentionKey(e, key, area, k)
-						if !took {
-							took = editMarkdown(area, draft.Peek(), k)
-						}
-						if !took && k.Key == ui.KeyEnter {
-							switch {
-							case k.Mods == 0:
-								submit(false)
-								took = true
-							case k.Mods == ui.Cmd|ui.Alt, k.Mods == ui.Cmd && !inThread:
-								submit(true)
-								took = true
+			ui.Column().Style(style.Gap(12), style.Padding(12, 16)).Children(func() {
+				a.draftQuotes(key)
+				a.draftComments(e, key)
+				a.activeModeChips(e)
+				a.attachmentChips(key)
+				a.uploadRow(key)
+				a.codeFrame(draft, func() *ui.TextAreaElement {
+					area = composerArea(draft)
+					area.Style(breakLong(draft.Get))
+					area.Placeholder(placeholder).Lines(2, 10).
+						OnChange(a.autosaveDrafts).
+						OnPaste(func(text string) bool {
+							defer a.changed()
+							return a.pasteFiles(key, text)
+						}).
+						OnTextKey(func(k ui.TextKey) bool {
+							took := a.mentionKey(e, key, area, k)
+							if !took {
+								took = editMarkdown(area, draft.Peek(), k)
 							}
-						}
-						if took {
-							a.changed()
-						}
-						return took
-					}).
-					Label("Message").AutoFocus().Ref(&a.refs.composer)
-				area.OnFocus(func(on bool) { focused.Set(on) })
-				return area
-			})
-			a.refs.message = area
-			a.mentionMenu(e, key, area)
+							if !took && k.Key == ui.KeyEnter {
+								switch {
+								case k.Mods == 0:
+									submit(false)
+									took = true
+								case k.Mods == ui.Cmd|ui.Alt, k.Mods == ui.Cmd && !inThread:
+									submit(true)
+									took = true
+								}
+							}
+							if took {
+								a.changed()
+							}
+							return took
+						}).
+						Label("Message").AutoFocus().Ref(&a.refs.composer)
+					area.OnFocus(func(on bool) { focused.Set(on) })
+					return area
+				})
+				a.refs.message = area
+				a.mentionMenu(e, key, area)
 
-			preview := live(a, func() bool { return a.showPreview })
-			ui.Show(func() bool { return preview() && typed() }, func() { a.draftPreview(draft) })
-			ui.Row().Style(style.Wrap(false), style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-				a.plusButton(e, key, area)
-				a.permissionButton(e, boxNarrow)
-				ui.Spacer()
-				a.modelButton(e, boxNarrow)
-				ui.DynamicOn(activeRun, func(runID string) {
-					if runID == "" {
-						send := roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
-							OnClick(a.do(func() { submit(false) }))
-						contextMenu(send, func(m *menu) {
-							m.item(iconNewThread, awayLabel(inThread)).disabled(!canSend()).onClick(a.do(func() { submit(true) }))
-						})
-						return
-					}
-					stopping := live(a, func() bool { return a.stopping[runID] })
-					roundButton(iconStop, "Stop", style.Palette.Text, style.Palette.Background, func() bool { return ready() && !stopping() }, stopping).
-						OnClick(a.do(func() { a.stop(e, a.threadID, runID) }))
+				preview := live(a, func() bool { return a.showPreview })
+				ui.Show(func() bool { return preview() && typed() }, func() { a.draftPreview(draft) })
+				ui.Row().Style(style.Wrap(false), style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+					a.plusButton(e, key, area)
+					a.permissionButton(e, boxNarrow)
+					ui.Spacer()
+					a.modelButton(e, boxNarrow)
+					ui.DynamicOn(activeRun, func(runID string) {
+						if runID == "" {
+							send := roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
+								OnClick(a.do(func() { submit(false) }))
+							contextMenu(send, func(m *menu) {
+								m.item(iconNewThread, awayLabel(inThread)).disabled(!canSend()).onClick(a.do(func() { submit(true) }))
+							})
+							return
+						}
+						stopping := live(a, func() bool { return a.stopping[runID] })
+						roundButton(iconStop, "Stop", style.Palette.Text, style.Palette.Background, func() bool { return ready() && !stopping() }, stopping).
+							OnClick(a.do(func() { a.stop(e, a.threadID, runID) }))
+					})
 				})
 			})
+			if !inThread {
+				a.whereStrip(e, boxNarrow)
+			}
 			a.dropMark()
 		})
 	})

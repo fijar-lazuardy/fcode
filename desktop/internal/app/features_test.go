@@ -253,6 +253,8 @@ var featureRenames = map[string]string{
 	"button usage: Close usage":                        "key usage: Escape",
 	// Step 10: Files search switched from dropdown to joined buttons.
 	"button panel Files: Search by: Names": "button panel Files: File names",
+	// Phase B: New thread folder choice moved into the "where it runs" strip's Folder menu.
+	"button new thread: New worktree": "button new thread folder menu: New worktree",
 }
 
 type featureList map[string][]string

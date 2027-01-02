@@ -101,6 +101,18 @@ func (a *App) threadView(e *Env) {
 		barNarrow := func() bool { return a.slim() || mainW() < 480*max(1, textScale.Get()) }
 		a.topBar(e, at, inThread, barNarrow, panelOpen)
 		a.pageNotices(e, true, pad)
+		if !inThread {
+			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinHeight(style.Fill), style.Justify(style.Center), pad, style.PaddingY(24)).Children(func() {
+					centered(func() {
+						a.newThreadHeading(e)
+						a.composer(e)
+						a.newThreadNote(e)
+					})
+				})
+			})
+			return
+		}
 		covered := func() bool { return panelOpen() && tight() }
 		a.refs.panelCovers = covered
 		chat := func() {
@@ -136,6 +148,23 @@ func (a *App) threadView(e *Env) {
 	})
 }
 
+// newThreadHeading centers the project prompt above the New thread message box.
+func (a *App) newThreadHeading(e *Env) {
+	name := live(a, func() string {
+		if p := a.pageProject(e); p != nil {
+			return p.Title
+		}
+		return "this project"
+	})
+	ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 24, 0)).Children(func() {
+		ui.RichText(func() {
+			ui.Text("What should the agent do in ").Style(textBig, style.FontWeight(400), style.TextColor(style.Palette.TextMuted))
+			ui.Text(name).Style(textBig, semibold, style.TextColor(style.Palette.Text))
+			ui.Text("?").Style(textBig, style.FontWeight(400), style.TextColor(style.Palette.TextMuted))
+		}).Style(textBig, style.FontWeight(400), style.TextAlign(style.Center), style.MinWidth(0), style.Shrink(1))
+	})
+}
+
 // threadHeading is the page's title. Called with e locked.
 func (a *App) threadHeading(e *Env) string {
 	if a.page == pageThread {
@@ -156,10 +185,6 @@ func (a *App) threadHeading(e *Env) string {
 
 // timeline is what the thread did so far.
 func (a *App) timeline(e *Env) {
-	if a.page == pageNewThread {
-		emptyPage(iconMessage, "What should the agent do?", "Your first message starts the thread.", nil)
-		return
-	}
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.

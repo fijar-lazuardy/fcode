@@ -137,7 +137,25 @@ func (s *Shell) Apply(raw json.RawMessage) error {
 			return fmt.Errorf("%w: shell snapshot without body", ErrResnapshot)
 		}
 		if it.ResolvedRoots != nil && s.HasSnapshot {
-			return nil // we keep no repository identities
+			byID := make(map[string]Project, len(it.Snapshot.Projects))
+			for _, p := range it.Snapshot.Projects {
+				byID[p.ID] = p
+			}
+			resolved := make(map[string]bool, len(*it.ResolvedRoots))
+			for _, r := range *it.ResolvedRoots {
+				resolved[r] = true
+			}
+			changed := false
+			for i := range s.Projects {
+				if p, ok := byID[s.Projects[i].ID]; ok && (p.RepositoryIdentity != nil || resolved[s.Projects[i].WorkspaceRoot]) {
+					s.Projects[i].RepositoryIdentity = p.RepositoryIdentity
+					changed = true
+				}
+			}
+			if changed {
+				s.Rev++
+			}
+			return nil
 		}
 		var prevAll []ThreadSummary
 		if s.HasSnapshot {

@@ -676,6 +676,9 @@ func (a *App) closeComposerPopovers() {
 	a.permissions.Set(false)
 	a.teamMenu.Set(false)
 	a.stashOpen.Set(false)
+	for _, w := range a.workspaces {
+		w.closePopovers()
+	}
 }
 
 // leavePage ends the live streams only the current page needed.

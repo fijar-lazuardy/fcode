@@ -247,7 +247,13 @@ func newThreadPage(t *testing.T) *harness {
 
 func TestWorktreeLaunchBranchesFromTheDefaultBranch(t *testing.T) {
 	h := newThreadPage(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "refName": "main"}, nil
+	}
 	h.b.reply["vcs.listRefs"] = refs("main", "feature")
+	h.a.refreshRefs()
+	h.settle()
+	h.click("Project folder")
 	h.click("New worktree")
 	if p := h.b.last("vcs.listRefs"); p["cwd"] != "/home/u/app" {
 		t.Fatalf("listRefs %v", p)
@@ -275,10 +281,20 @@ func TestProjectFolderLaunchIsTheDefault(t *testing.T) {
 
 func TestWorktreeOutsideGitIsRefused(t *testing.T) {
 	h := newThreadPage(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": false}, nil
+	}
 	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
 		return map[string]any{"isRepo": false, "hasPrimaryRemote": false, "refs": []any{}, "nextCursor": nil, "totalCount": 0}, nil
 	}
-	h.click("New worktree")
+	h.a.refreshRefs()
+	h.settle()
+	if !h.tt.HasText("No git in this folder") {
+		t.Fatalf("expected non-git message, got %q", h.tt.Texts())
+	}
+	// Even if New worktree was remembered from before the repo lost .git, launch refuses it.
+	h.a.workspace(h.a.draftKey(h.a.env(envID))).where.Set(1)
+	h.settle()
 	h.tt.Type("Try it")
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
