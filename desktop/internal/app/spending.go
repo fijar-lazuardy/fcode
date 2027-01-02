@@ -453,28 +453,26 @@ func (a *App) spendingView(metric int) {
 	muted := s.TextColor(s.Palette.TextMuted)
 
 	ui.Show(func() bool { return status.Get().errors != "" }, func() {
-		ui.Text(func() string { return status.Get().errors }).Style(s.TextColor(s.Palette.Danger))
+		ui.Text(func() string { return status.Get().errors }).Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(16, 0, 0, 0))
 	})
 	ui.Show(func() bool { return !status.Get().answered }, func() {
 		ui.Show(func() bool { return status.Get().loading }, func() {
-			ui.Text("Reading your providers' history. The first time can take a while.").Style(muted)
+			ui.Text("Reading your providers' history. The first time can take a while.").Style(textBody, muted, s.Margin(24, 0, 0, 0))
 		})
 	}, func() {
 		ui.Dynamic(func() {
 			d := report.Get()
 			r := d.SpendReport
 			for _, note := range r.Notes {
-				ui.Text(note).Style(muted, textSmall)
-			}
-			if r.Tokens == 0 && r.Cost == 0 {
-				ui.Text("No usage in this time.").Style(muted)
-				return
+				ui.Text(note).Style(muted, textSmall, s.Margin(16, 0, 0, 0))
 			}
 			v := spendView{a: a, r: r, data: d, metric: metric}
-			ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(24), s.Align(s.Start)).Children(func() {
-				v.summary()
-				v.chart()
-			})
+			if r.Tokens == 0 && r.Cost == 0 {
+				v.emptyChart()
+				return
+			}
+			v.chartCard()
+			v.providers()
 			v.totals()
 			v.split()
 			v.breakdown(a.usage.breakdown)
@@ -536,46 +534,97 @@ func cost(text string, x state.SpendAmount) ui.Element {
 
 func sessionCount(n int) string { return fmt.Sprintf("%d session%s", n, plural(n)) }
 
-func (v spendView) summary() {
-	muted := s.TextColor(s.Palette.TextMuted)
-	ui.Column().Style(s.Basis(260), s.Grow(1), s.MinWidth(0), s.MaxWidth(320), s.Gap(16)).Children(func() {
-		ui.Column().Style(s.Gap(4)).Children(func() {
-			head := ui.Text(v.text(v.r.SpendAmount)).Style(textBig, s.FontWeight(600))
-			if v.metric == usageCost && v.r.Partial() {
-				head.Tooltip(partialTip)
-			}
-			sub := sessionCount(v.r.Sessions)
-			if v.metric == usageCost && !v.r.NoPrice() {
-				sub += " · API estimate"
-			}
-			ui.Text(sub).Style(textSmall, muted)
+func (v spendView) windowSwitch() {
+	joined("Time", v.a.usage.window, "24 hours", "7 days", "30 days").OnChange(v.a.do(v.a.showUsage))
+}
+
+// spendSeries assigns stacked-bar theme colours (accent, text-muted, text-faint)
+// to providers that have measurable usage in the current view. Providers with
+// no price on the Cost view get no bar and no legend square.
+func (v spendView) series() (order []string, colors map[string]func() s.Color) {
+	ranked := slices.Clone(v.r.Providers)
+	slices.SortStableFunc(ranked, func(a, b state.SpendRow) int {
+		return cmp.Compare(v.of(b.SpendAmount), v.of(a.SpendAmount))
+	})
+	colors = map[string]func() s.Color{}
+	for _, p := range ranked {
+		if v.metric == usageCost && p.NoPrice() {
+			continue
+		}
+		if v.of(p.SpendAmount) <= 0 {
+			continue
+		}
+		idx := len(order)
+		order = append(order, p.Provider)
+		colors[p.Provider] = seriesColor(idx)
+	}
+	return order, colors
+}
+
+func seriesColor(rank int) func() s.Color {
+	switch rank {
+	case 0:
+		return func() s.Color { return s.Palette.Accent }
+	case 1:
+		return func() s.Color { return s.Palette.TextMuted }
+	}
+	return pal.textFaint
+}
+
+func (v spendView) emptyChart() {
+	card().Style(s.Margin(24, 0, 0, 0), s.Padding(16), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			ui.Text("No usage in this time.").Style(textBody, s.TextColor(s.Palette.TextMuted), s.Grow(1), s.Basis(140), s.MinWidth(0))
+			v.windowSwitch()
 		})
-		for _, p := range v.r.Providers {
+	})
+}
+
+func (v spendView) providers() {
+	muted := s.TextColor(s.Palette.TextMuted)
+	_, colors := v.series()
+	sectionHeading("Providers", nil)
+	settingsCard(func() {
+		for i, p := range v.r.Providers {
+			if i > 0 {
+				ui.Box().Style(s.Height(1), s.Background(s.Palette.Border))
+			}
 			driver, name := spendDriver(p.Provider), spendName(p.Provider)
 			value := v.text(p.SpendAmount)
-			detail := v.share(p.SpendAmount) + " of cost · " + state.FormatTokens(float64(p.Tokens)) + " tokens"
-			if v.metric == usageTokens {
-				detail = v.share(p.SpendAmount) + " of tokens · " + p.CostText()
+			detail := sessionCount(p.Sessions) + " · " + v.share(p.SpendAmount) + " of cost · " + state.FormatTokens(float64(p.Tokens)) + " tokens"
+			if v.metric == usageCost && p.NoPrice() {
+				detail = sessionCount(p.Sessions) + " · " + state.FormatTokens(float64(p.Tokens)) + " tokens"
 			}
-			ui.Column().Style(s.Gap(4)).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(usageColor(driver)))
-					providerIcon(driver, name, 16)
-					ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-					if v.metric == usageCost {
-						cost(value, p.SpendAmount).Style(s.NoWrap(true))
+			if v.metric == usageTokens {
+				detail = sessionCount(p.Sessions) + " · " + v.share(p.SpendAmount) + " of tokens · " + p.CostText()
+			}
+			color, hasBar := colors[p.Provider]
+			ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(4), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					if hasBar {
+						ui.Box().Style(s.Width(8), s.Height(8), s.Background(color))
 					} else {
-						ui.Text(value).Style(s.NoWrap(true))
+						ui.Box().Style(s.Width(8), s.Height(8))
 					}
+					providerIcon(driver, name, 16)
 				})
-				ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
-					ui.Text(sessionCount(p.Sessions)).Style(textSmall, muted, s.NoWrap(true))
+				ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+					ui.Text(name).Style(textBody, semibold, s.SingleLine(true))
 					if v.metric == usageTokens {
 						cost(detail, p.SpendAmount).Style(textSmall, muted)
 					} else {
 						ui.Text(detail).Style(textSmall, muted)
 					}
 				})
+				valColor := s.TextColor(s.Palette.Text)
+				if v.metric == usageCost && p.NoPrice() {
+					valColor = muted
+				}
+				if v.metric == usageCost {
+					cost(value, p.SpendAmount).Style(textBody, semibold, valColor, s.NoWrap(true))
+				} else {
+					ui.Text(value).Style(textBody, semibold, valColor, s.NoWrap(true))
+				}
 			})
 		}
 	})
@@ -588,7 +637,19 @@ func (v spendView) pointLabel(at time.Time) string {
 	return at.Format("Jan 2")
 }
 
-func (v spendView) chart() {
+func (v spendView) chartTopLabel(hi float64) string {
+	if v.metric == usageCost && hi < 0.1 {
+		return fmt.Sprintf("$%.4g", hi)
+	}
+	if v.metric == usageCost && hi >= 1 && hi == float64(int(hi)) {
+		return fmt.Sprintf("$%d", int(hi))
+	}
+	return v.format(hi)
+}
+
+func (v spendView) chartCard() {
+	muted := s.TextColor(s.Palette.TextMuted)
+	faint := s.TextColor(pal.textFaint)
 	per, what := "Daily ", "cost"
 	if v.r.Window.Hourly {
 		per = "Hourly "
@@ -597,103 +658,128 @@ func (v spendView) chart() {
 		what = "processed tokens"
 	}
 	points := v.r.Points
+	order, colors := v.series()
 	xs := make([]float32, len(points))
 	hi := 0.0
 	for i, p := range points {
-		xs[i] = float32(i) / float32(len(points)-1)
-		for _, by := range p.By {
-			hi = max(hi, v.of(by))
+		xs[i] = (float32(i) + 0.5) / float32(len(points))
+		sum := 0.0
+		for _, prov := range order {
+			sum += v.of(p.By[prov])
 		}
+		hi = max(hi, sum)
 	}
 	if hi <= 0 {
 		hi = 1
 	}
-	y := chart.NewLinear(0, hi).Nice(3)
-	y.Format = func(n float64) string {
-		if n == 0 {
-			return "0"
-		}
-		if v.metric == usageCost && y.Hi < 0.1 {
-			return fmt.Sprintf("$%.4g", n)
-		}
-		return v.format(n)
+	y := chart.NewLinear(0, hi).Nice(2)
+	top := y.Hi
+	if top <= 0 {
+		top = hi
 	}
-	type line struct {
-		provider string
-		color    s.Color
-		ys       []float32
-	}
-	var lines []line
-	for _, p := range v.r.Providers {
-		l := line{p.Provider, usageColor(spendDriver(p.Provider)), make([]float32, len(points))}
-		for i := range points {
-			l.ys[i] = y.At(v.of(points[i].By[p.Provider]))
-		}
-		if slices.Max(l.ys) > 0 {
-			lines = append(lines, l)
-		}
-	}
-	yt := y.Ticks(3)
 	last := len(points) - 1
-	var xt []chart.Tick
-	for _, i := range []int{0, len(points) / 2, last} {
-		xt = append(xt, chart.Tick{At: xs[i], Label: v.pointLabel(points[i].At)})
+	timeIndices := []int{0}
+	if len(points) > 4 {
+		timeIndices = []int{0, len(points) / 4, len(points) / 2, (3 * len(points)) / 4, last}
+	} else if last > 0 {
+		timeIndices = []int{0, last}
 	}
 	describe := func(i int) string {
 		parts := []string{v.pointLabel(points[i].At) + ": " + v.text(points[i].SpendAmount)}
-		for _, p := range v.r.Providers {
-			if by := points[i].By[p.Provider]; v.has(by) {
-				parts = append(parts, spendName(p.Provider)+" "+v.text(by))
+		for _, prov := range order {
+			if by := points[i].By[prov]; v.has(by) {
+				parts = append(parts, spendName(prov)+" "+v.text(by))
 			}
 		}
 		return strings.Join(parts, ", ")
 	}
 
-	ui.Column().Style(s.Basis(420), s.Grow(2), s.MinWidth(0), s.Gap(16)).Children(func() {
-		ui.Text(per + what).Style(semibold)
+	card().Style(s.Margin(24, 0, 0, 0), s.Padding(16), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4)).Children(func() {
+				head := ui.Text(v.text(v.r.SpendAmount)).Style(textBig, semibold)
+				if v.metric == usageCost && v.r.Partial() {
+					head.Tooltip(partialTip)
+				}
+				sub := sessionCount(v.r.Sessions)
+				if v.metric == usageCost && !v.r.NoPrice() {
+					sub += " · API estimate"
+				}
+				ui.Text(sub).Style(textSmall, muted)
+			})
+			v.windowSwitch()
+		})
 		if v.metric == usageCost && v.r.NoPrice() {
+			ui.Text(per+what).Style(textSmall, faint)
 			// An axis of prices would be made up.
-			ui.Text("No price is known for this usage, so there is no cost to chart. Tokens shows it.").Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text("No price is known for this usage, so there is no cost to chart. Tokens shows it.").Style(textBody, muted)
 			return
 		}
-		axis := func(_ chart.Side, t chart.Tick) {
-			ui.Text(t.Label).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-		}
-		chart.Plot(chart.Axes{Left: yt, Bottom: xt, Label: axis, Gap: 8}, func(area ui.Element) {
-			area.Draw(func(p *ui.Painter, r ui.Rect) {
-				t := p.Theme()
-				for _, tick := range yt {
-					p.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), 1, t.Border)
-				}
-				for _, l := range lines {
-					color := t.Resolve(l.color)
-					p.FillPath(chart.Area(r, xs, nil, l.ys, chart.CurveMonotone), color.Alpha(0.14))
-					p.StrokePath(chart.Line(r, xs, l.ys, chart.CurveMonotone), 2, color)
-				}
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Align(s.Center)).Children(func() {
+				ui.Text(per+what).Style(textSmall, faint, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				ui.Text(v.chartTopLabel(top)).Style(textSmall, faint, s.NoWrap(true))
 			})
 			selected := ui.NewSignal(-1)
-			chart.Select(area, chart.Selection{Index: selected, Xs: func() []float32 { return xs }, Label: per + what, Describe: describe})
-			ui.DynamicOn(selected.Get, func(i int) {
-				if i < 0 || i > last {
-					return
-				}
-				chart.RuleX(xs[i], 1).Style(s.Background(s.Palette.TextMuted))
-				for _, l := range lines {
-					chart.Point(xs[i], l.ys[i], 7, 7).Style(s.Radius(4), s.Background(l.color))
-				}
-				side := s.Start
-				if i > last/2 {
-					side = s.End
-				}
-				chart.Anchor(xs[i], 1, side, s.Start, func() { v.pointCard(points[i]) })
+			ui.Box().Style(s.Height(200), s.Position(s.Relative), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+				area := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+				area.Draw(func(p *ui.Painter, r ui.Rect) {
+					if len(points) == 0 {
+						return
+					}
+					t := p.Theme()
+					slotW := r.W / float32(len(points))
+					barW := min(max(slotW*0.62, 2), 28)
+					sel := selected.Peek()
+					for i, pt := range points {
+						cx := r.X + (float32(i)+0.5)*slotW
+						if i == sel {
+							p.Fill(ui.Rect{X: cx - slotW/2, Y: r.Y, W: slotW, H: r.H}, t.Resolve(t.SurfaceHover), 0)
+						}
+						yBottom := r.Y + r.H
+						for _, prov := range order {
+							val := v.of(pt.By[prov])
+							if val <= 0 {
+								continue
+							}
+							h := float32(val/top) * r.H
+							if h < 1 {
+								h = 1
+							}
+							if yBottom-h < r.Y {
+								h = yBottom - r.Y
+							}
+							col := t.Resolve(colors[prov]())
+							p.Fill(ui.Rect{X: cx - barW/2, Y: yBottom - h, W: barW, H: h}, col, 0)
+							yBottom -= h
+						}
+					}
+				})
+				ui.Effect(func() { selected.Get(); area.Repaint() })
+				chart.Select(area, chart.Selection{Index: selected, Xs: func() []float32 { return xs }, Label: per + what, Describe: describe})
+				ui.DynamicOn(selected.Get, func(i int) {
+					if i < 0 || i > last {
+						return
+					}
+					side := s.Start
+					if i > last/2 {
+						side = s.End
+					}
+					chart.Anchor(xs[i], 1, side, s.Start, func() { v.pointCard(points[i], order, colors) })
+				})
 			})
-		}).Style(s.Height(240), s.Padding(0, 24, 0, 0)) // half of the last label
+			ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+				for _, idx := range timeIndices {
+					ui.Text(v.pointLabel(points[idx].At)).Style(textSmall, faint, s.NoWrap(true))
+				}
+			})
+		})
 	})
 }
 
 // pointCard is what the chart says about the hour or day under the pointer.
-func (v spendView) pointCard(p state.SpendPoint) {
-	card().Style(s.Margin(0, 8), s.Padding(8, 12), s.Gap(4), s.Radius(8)).Children(func() {
+func (v spendView) pointCard(p state.SpendPoint, order []string, colors map[string]func() s.Color) {
+	popupCard().Style(s.Margin(0, 8), s.Padding(8, 12), s.Gap(4)).Children(func() {
 		row := func(name, value string, dot func()) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				dot()
@@ -706,22 +792,21 @@ func (v spendView) pointCard(p state.SpendPoint) {
 			at = state.DateClock(p.At)
 		}
 		row(at, v.text(p.SpendAmount), func() {})
-		for _, r := range v.r.Providers {
-			if by := p.By[r.Provider]; v.has(by) {
-				row(spendName(r.Provider), v.text(by), func() {
-					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(usageColor(spendDriver(r.Provider))))
+		for _, prov := range order {
+			if by := p.By[prov]; v.has(by) {
+				c := colors[prov]
+				row(spendName(prov), v.text(by), func() {
+					ui.Box().Style(s.Width(8), s.Height(8), s.Background(c))
 				})
 			}
 		}
 	})
 }
 
-func spendHeading(text string) { ui.Text(text).Style(semibold) }
-
 func (v spendView) totals() {
-	ui.Column().Style(s.Gap(16)).Children(func() {
-		spendHeading("Totals")
-		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(16)).Children(func() {
+	sectionHeading("Totals", nil)
+	card().Style(s.Padding(16)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12)).Children(func() {
 			savings := v.r.SpendAmount
 			savings.Cost = v.r.Savings
 			for _, t := range []struct {
@@ -734,9 +819,9 @@ func (v spendView) totals() {
 				{label: "Output", value: state.FormatTokens(v.r.TokenSplit.Output)},
 				{label: "Cache savings", value: savings.CostText(), priced: savings},
 			} {
-				ui.Column().Style(s.Basis(130), s.Grow(1), s.Gap(4)).Children(func() {
+				ui.Column().Style(s.Basis(100), s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+					cost(t.value, t.priced).Style(textBody, semibold, s.NoWrap(true))
 					ui.Text(t.label).Style(textSmall, s.TextColor(s.Palette.TextMuted))
-					cost(t.value, t.priced).Style(textSection, semibold)
 				})
 			}
 		})
@@ -768,8 +853,8 @@ func (v spendView) split() {
 	for _, p := range parts {
 		total += p.value
 	}
-	ui.Column().Style(s.Gap(12), s.MaxWidth(464)).Children(func() {
-		spendHeading(title)
+	sectionHeading(title, nil)
+	card().Style(s.Padding(16), s.Gap(12)).Children(func() {
 		ui.Box().Style(s.Height(8)).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, 4, func() {
 				x := r.X
@@ -783,7 +868,7 @@ func (v spendView) split() {
 		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8)).Children(func() {
 			for _, part := range parts {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(part.color))
+					ui.Box().Style(s.Width(8), s.Height(8), s.Background(part.color))
 					ui.Text(part.label).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 					amount, text := v.r.SpendAmount, v.format(part.value)
 					if v.metric == usageCost {
@@ -804,11 +889,10 @@ func (v spendView) breakdown(selected *ui.Signal[int]) {
 	if v.r.Window.Hourly {
 		unit = "Hour"
 	}
-	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			spendHeading("Breakdown")
-			joined("Breakdown by", selected, "Model", "Project", "Thread", unit).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)))
-		})
+	sectionHeading("Breakdown", func() {
+		joined("Breakdown by", selected, "Model", "Project", "Thread", unit).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)))
+	})
+	settingsCard(func() {
 		ui.DynamicOn(selected.Get, func(by int) {
 			switch by {
 			case breakModel:
@@ -828,7 +912,7 @@ func (v spendView) breakdown(selected *ui.Signal[int]) {
 func (v spendView) itemRows(kind string, items []spendItem) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	if len(v.r.NotSplit) > 0 {
-		ui.Text("Usage from "+strings.Join(v.r.NotSplit, " and ")+" is not split by thread.").Style(textSmall, muted)
+		ui.Text("Usage from "+strings.Join(v.r.NotSplit, " and ")+" is not split by thread.").Style(textSmall, muted, s.Padding(8, 0))
 	}
 	if v.metric == usageTokens {
 		items = slices.Clone(items)
@@ -851,11 +935,11 @@ func (v spendView) itemRows(kind string, items []spendItem) {
 			}
 			spendRow(fmt.Sprint(i+1), func() {
 				ui.Column().Style(s.Gap(4)).Children(func() {
-					ui.Text(item.title).Style(s.SingleLine(true), s.MinWidth(0)).Tooltip(item.title)
+					ui.Text(item.title).Style(textControl, s.SingleLine(true), s.MinWidth(0)).Tooltip(item.title)
 					if item.sub != "" {
 						ui.Text(item.sub).Style(s.SingleLine(true), s.MinWidth(0), textSmall, muted)
 					}
-					v.bar(item.amount, top, s.Palette.TextMuted)
+					v.bar(item.amount, top, s.Palette.Accent)
 				})
 			}, v.cells(item.amount), spendOpen{open, "Open thread " + item.title})
 		}
@@ -865,7 +949,7 @@ func (v spendView) itemRows(kind string, items []spendItem) {
 				rest.Add(item.amount)
 			}
 			spendRow(" ", func() {
-				ui.Text(fmt.Sprintf("%d more %ss", len(hidden), strings.ToLower(kind))).Style(muted)
+				ui.Text(fmt.Sprintf("%d more %ss", len(hidden), strings.ToLower(kind))).Style(textControl, muted)
 			}, v.cells(rest))
 		}
 		if len(items) > spendTopRows+1 {
@@ -873,9 +957,11 @@ func (v spendView) itemRows(kind string, items []spendItem) {
 			if all {
 				label = "Show fewer"
 			}
-			linkButton(label).
-				Children(func() { ui.Text(label).Style(textSmall, s.TextColor(s.Palette.Accent)) }).
-				OnClick(v.a.do(func() { v.a.usage.all.Set(!all) }))
+			ui.Row().Style(s.Padding(8, 0)).Children(func() {
+				linkButton(label).
+					Children(func() { ui.Text(label).Style(textSmall, s.TextColor(s.Palette.Accent)) }).
+					OnClick(v.a.do(func() { v.a.usage.all.Set(!all) }))
+			})
 		}
 	})
 }
@@ -885,7 +971,7 @@ func (v spendView) bar(x state.SpendAmount, top float64, color s.Color) {
 	if w := v.of(x); w > 0 && top > 0 {
 		// Parts of at most 192, not a fixed width, which a narrow window could not hold.
 		ui.Row().Style(s.MaxWidth(192), s.MinWidth(0)).Children(func() {
-			ui.Box().Style(s.Width(s.Percent(float32(w/top)*100)), s.MinWidth(2), s.Height(2), s.Radius(4), s.Background(color))
+			ui.Box().Style(s.Width(s.Percent(float32(w/top)*100)), s.MinWidth(2), s.Height(4), s.Radius(4), s.Background(color))
 		})
 	}
 }
@@ -901,12 +987,12 @@ func (v spendView) modelRows() {
 	for i, m := range models {
 		driver := spendDriver(m.Provider)
 		spendRow(fmt.Sprint(i+1), func() {
-			ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Gap(4)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					providerIcon(driver, spendName(m.Provider), 16)
-					ui.Text(m.Model).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(m.Model)
+					ui.Text(m.Model).Style(textControl, s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(m.Model)
 				})
-				v.bar(m.SpendAmount, top, usageColor(driver))
+				v.bar(m.SpendAmount, top, s.Palette.Accent)
 			})
 		}, v.cells(m.SpendAmount))
 	}
@@ -923,7 +1009,7 @@ func (v spendView) pointRows(unit string) {
 		if v.r.Window.Hourly {
 			label = state.DateClock(p.At)
 		}
-		spendRow("", func() { ui.Text(label).Style(s.SingleLine(true)) }, v.cells(p.SpendAmount))
+		spendRow("", func() { ui.Text(label).Style(textControl, s.SingleLine(true)) }, v.cells(p.SpendAmount))
 	}
 }
 
@@ -948,7 +1034,14 @@ type spendOpen struct {
 // window is narrow.
 func spendRow(number string, name func(), c spendCells, open ...spendOpen) {
 	muted := s.TextColor(s.Palette.TextMuted)
-	look := s.Of(s.Wrap(true), s.GapX(8), s.GapY(8), s.Padding(8, 0), s.Align(s.Center), s.Justify(s.Start), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0))
+	border := s.BorderWidth(0, 0, 1, 0)
+	if c.head {
+		border = s.BorderWidth(0, 0, 1, 0)
+	}
+	look := s.Of(s.Wrap(true), s.GapX(8), s.GapY(8), s.Padding(12, 0), s.Align(s.Center), s.Justify(s.Start), s.BorderColor(s.Palette.Border), border)
+	if c.head {
+		look = s.Of(s.Wrap(true), s.GapX(8), s.GapY(4), s.Padding(8, 0), s.Align(s.Center), s.Justify(s.Start), s.BorderColor(s.Palette.Border), border)
+	}
 	var row ui.Element
 	if len(open) > 0 && open[0].do != nil {
 		row = listRow(open[0].label).Style(look, s.Shrink(1), s.MinWidth(0))
@@ -959,7 +1052,7 @@ func spendRow(number string, name func(), c spendCells, open ...spendOpen) {
 	row.Children(func() {
 		ui.Row().Style(s.Grow(1), s.Basis(150), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 			if number != "" {
-				ui.Text(number).Style(s.Width(scaled(16)), s.Shrink(0), textSmall, muted)
+				ui.Text(number).Style(s.Width(scaled(16)), s.Shrink(0), textSmall, s.TextColor(pal.textFaint))
 			}
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(name)
 		})

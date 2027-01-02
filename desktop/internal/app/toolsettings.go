@@ -244,12 +244,14 @@ func (a *App) mcpServers(e *Env) {
 }
 
 func (a *App) mcpFormDialog() {
+	c := ui.Current()
 	open := ui.NewSignal(false)
 	active := live(a, func() *mcpForm { return a.settings.mcp })
 	ui.Watch(func() bool { return active() != nil }, func(now, _ bool) { open.Set(now) })
 	ui.Watch(open.Get, func(now, was bool) {
 		if was && !now && a.settings.mcp != nil {
 			a.settings.mcp = nil
+			c.Post(a.changed)
 		}
 	})
 	title := live(a, func() string {
@@ -580,21 +582,16 @@ func (a *App) projectTools(e *Env, id string, off func() bool) {
 		return e.config.ProjectMCPNames(id)
 	})
 	ui.Show(func() bool { return len(names()) > 0 }, func() {
-		sectionLabel("MCP servers").Style(s.Margin(12, 0, 0, 0))
-		card().Children(func() {
+		sectionHeading("MCP servers", nil)
+		settingsCard(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				first := func() bool { all := names(); return len(all) > 0 && all[0] == name }
-				ui.Column().Style(s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
-					if first() {
-						return s.Attr{}
-					}
-					return s.BorderWidth(1, 0, 0, 0)
-				})).Children(func() { a.projectMCPRow(e, id, name, off) })
+				dividedUnlessFirst(first, func() { a.projectMCPRow(e, id, name, off) })
 			})
 		})
 		text := live(a, func() string { return pg.toolsErr })
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
+			ui.Text(text).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(8, 0, 0, 0))
 		})
 	})
 }
@@ -602,14 +599,15 @@ func (a *App) projectTools(e *Env, id string, off func() bool) {
 func (a *App) projectMCPRow(e *Env, id, name string, off func() bool) {
 	pg := a.projectPage
 	locked := live(a, func() bool { return e.config.Policy.Locks(mcpKey) })
+	disabled := func() bool { return off() || locked() }
 	// A server only this project has can't follow the server.
 	shared := ui.Untrack(live(a, func() bool { _, ok := e.config.MCPServers[name]; return ok }))
-	labels := []string{"Follow server", "On", "Off"}
+	labels := []string{sameAsServerLabel, "On", "Off"}
 	if !shared {
 		labels = labels[1:]
 	}
 	first := 3 - len(labels)
-	choice := live(a, func() int {
+	choiceIdx := live(a, func() int {
 		switch own := e.config.ProjectMCP(id, name); {
 		case own == nil:
 			return 0
@@ -618,49 +616,62 @@ func (a *App) projectMCPRow(e *Env, id, name string, off func() bool) {
 		}
 		return 2
 	})
-	idx := ui.NewSignal(0)
-	ui.Watch(choice, func(now, _ int) { idx.Set(max(0, now-first)) })
+	open := pg.cleanupMenus["mcp/"+name]
+	if open == nil {
+		open = ui.NewSignal(false)
+		pg.cleanupMenus["mcp/"+name] = open
+	}
 	detail := live(a, func() string {
-		if own := e.config.ProjectMCP(id, name); own != nil {
-			switch {
-			case !shared && own.Enabled:
-				return "This project's own · on"
-			case !shared:
-				return "This project's own · off"
-			case own.Enabled:
-				return "On for this project"
-			}
-			return "Off for this project"
+		if e.config.ProjectMCP(id, name) != nil {
+			return "Only for this project."
 		}
 		if e.config.MCPServers[name].Enabled {
-			return "Following server · on"
+			return "Same as the server: on."
 		}
-		return "Following server · off"
+		return "Same as the server: off."
 	})
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+	shown := func() string {
+		idx := max(0, choiceIdx()-first)
+		if idx >= len(labels) {
+			return labels[0]
+		}
+		return labels[idx]
+	}
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(name).Style(s.SingleLine(true))
+			ui.Text(name).Style(textBody, s.SingleLine(true))
 			ui.Text(detail).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, mcpKey)
 		})
-		joined("Project MCP server: "+name, idx, labels...).Disabled(func() bool { return off() || locked() }).OnChange(a.do(func() {
-			want := idx.Peek() + first
-			if want == ui.Untrack(choice) {
-				return
+		b := projectDropdownTrigger(func() string { return "Project MCP server: " + name + ": " + shown() }, open, disabled, func() {
+			ui.Text(shown).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		})
+		choicePanel(b, open, projectDropdownWidth, ui.Placement{Align: s.End, Offset: 6}, "", func() []choice {
+			var out []choice
+			for i, label := range labels {
+				want := i + first
+				out = append(out, choice{
+					key:    "mcp-override-" + label,
+					label:  label,
+					chosen: func() bool { return choiceIdx() == want },
+					pick: a.do(func() {
+						open.Set(false)
+						if want == ui.Untrack(choiceIdx) {
+							return
+						}
+						var enabled *bool
+						if want > 0 {
+							on := want == 1
+							enabled = &on
+						}
+						e.lock()
+						patch := e.config.ProjectMCPPatch(id, name, enabled)
+						e.unlock()
+						a.updateProjectSetting(e, id, patch, &pg.toolsErr, nil)
+					}),
+				})
 			}
-			var enabled *bool
-			if want > 0 {
-				on := want == 1
-				enabled = &on
-			}
-			e.lock()
-			patch := e.config.ProjectMCPPatch(id, name, enabled)
-			e.unlock()
-			a.updateProjectSetting(e, id, patch, &pg.toolsErr, func(err error) {
-				if err != nil {
-					idx.Set(max(0, ui.Untrack(choice)-first))
-				}
-			})
-		}))
+			return out
+		})
 	})
 }

@@ -36,7 +36,6 @@ var designExceptions = []designException{
 	{"colour", "pullrequests.go", "parseHexColor", "forge label colours"},
 	{"colour", "mermaid.go", "textOn", "ink on coloured diagram nodes"},
 	{"colour", "pdfpreview.go", "pdfPageView", "PDF paper"},
-	{"colour", "usage.go", "usageColor", "provider colours for chart lines and icons"},
 	{"colour", "settings.go", "paletteSwatch", "palette preview swatches"},
 	// Miniature previews in Settings.
 	{"gap", "settings.go", "paletteSwatch", "palette preview swatch"},
@@ -110,7 +109,6 @@ var designExceptions = []designException{
 	{"rawcontrol", "controls.go", "*", "the shared controls"},
 	{"rawcontrol", "menus.go", "*", "the shared menus and rows"},
 	{"rawcontrol", "gitpanel.go", "diffBlock", "a line of a diff rather than a row of a list, rebuilt in step 10"},
-	{"rawcontrol", "scriptform.go", "scriptEditorFor", "a page's own control, rebuilt in step 9"},
 	{"rawcontrol", "issues.go", "issueStateControl", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "filesearch.go", "fileSearchField", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "teamprogress.go", "verdictButton", "a panel's own control, rebuilt in step 10"},
@@ -125,9 +123,6 @@ var designExceptions = []designException{
 	{"rawcontrol", "basepicker.go", "branchCompareRow", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "issues.go", "issueCheckPicker", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "prpicker.go", "prPickerHead", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "projectoverrides.go", "projectModelButton", "a page's own control, rebuilt in step 9"},
-	{"rawcontrol", "projectoverrides.go", "projectModeRow", "a page's own control, rebuilt in step 9"},
-	{"rawcontrol", "teampicker.go", "projectTeamRow", "a page's own control, rebuilt in step 9"},
 	{"gap", "controls.go", "joined", "the joined buttons' padding 2 and gap 2"},
 	{"corner", "controls.go", "joined", "the joined buttons' inner corner 6"},
 }

@@ -540,7 +540,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {
 		return auth.Credential{}, gotErr
 	})
-	if !h.tt.HasText("Pair with a Lokal server") {
+	if !h.tt.HasText("Connect to a Lokal server") {
 		t.Fatalf("no pairing screen: %q", h.tt.Texts())
 	}
 	h.a.pair.host.Set("box:3773")
@@ -554,7 +554,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 		{rpc.ErrVersionMismatch, "different protocol versions"},
 	} {
 		gotErr = tc.err
-		h.click("Pair")
+		h.click("Connect")
 		if !h.tt.HasText(tc.want) {
 			t.Errorf("after %v: want %q in %q", tc.err, tc.want, h.tt.Texts())
 		}
@@ -568,7 +568,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	}
 
 	gotErr = nil
-	h.click("Pair")
+	h.click("Connect")
 	if len(h.a.envs) != 1 || h.a.page != pageNone {
 		t.Fatalf("paired: envs %d, page %d", len(h.a.envs), h.a.page)
 	}
@@ -726,11 +726,23 @@ func TestAddProjectReportsAMissingFolder(t *testing.T) {
 		return nil, &rpc.FailError{Tag: "FilesystemBrowseError", Message: "Failed to read", Raw: json.RawMessage(`{"_tag":"FilesystemBrowseError","pathMissing":true}`)}
 	}
 	h.tt.Type("nope")
-	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if h.b.last("projects.mutate") != nil || !h.tt.HasText("does not exist on the server") {
+	if h.b.last("projects.mutate") != nil || !h.tt.HasText("This folder is not on box") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
+	foundMain := false
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == "Add project" && info.Bounds.X > h.a.sidebarWidth.Peek() {
+			foundMain = true
+			if !info.Disabled {
+				t.Fatal("Add project button in form should be disabled when folder is missing")
+			}
+		}
+	}
+	if !foundMain {
+		t.Fatal("missing Add project main button in form")
+	}
+	h.snapshot("add-project-not-found")
 }
 
 func TestAddProjectSelectsItOnceTheShellHasIt(t *testing.T) {
@@ -774,8 +786,95 @@ func TestSuggestionsKeepTheTypedForm(t *testing.T) {
 	if got := strings.Join(h.a.project.suggestions, ","); got != "~/code/,~/configs/" {
 		t.Fatalf("suggestions %q", got)
 	}
-	if !h.tt.HasText("~/code/") {
+	if !h.tt.HasText("code") || !h.tt.HasText("configs") {
 		t.Fatalf("suggestions not shown: %q", h.tt.Texts())
 	}
+	if !h.tt.HasText("Press Enter to open code") {
+		t.Fatalf("expected highlight hint for code, got %q", h.tt.Texts())
+	}
 	h.snapshot("add-project-suggestions")
+	h.tt.Key(0, ui.KeyDown)
+	h.settle()
+	if !h.tt.HasText("Press Enter to open configs") {
+		t.Fatalf("expected Down to highlight configs, got %q", h.tt.Texts())
+	}
+	h.tt.Key(0, ui.KeyUp)
+	h.settle()
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if got := h.a.project.path.Peek(); got != "~/code/" {
+		t.Fatalf("Enter opened %q, want ~/code/", got)
+	}
+}
+
+func TestAddProjectOpenExistingAndHomeSubtitle(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		switch p["partialPath"] {
+		case "~/":
+			return map[string]any{"parentPath": "/home/u", "entries": []any{map[string]any{"name": "app"}}}, nil
+		case "~/app/":
+			return map[string]any{"parentPath": "/home/u/app", "entries": []any{}}, nil
+		default:
+			return map[string]any{"parentPath": "/home/u", "entries": []any{}}, nil
+		}
+	}
+	h.click("Add project")
+	h.settle()
+	tildeCount := 0
+	for _, txt := range h.tt.Texts() {
+		if txt == "~" {
+			tildeCount++
+		}
+	}
+	if tildeCount > 1 {
+		t.Fatalf("duplicate ~ in footer: %q", h.tt.Texts())
+	}
+	if !h.tt.HasText("/home/u") {
+		t.Fatalf("expected resolved home path /home/u in footer, got %q", h.tt.Texts())
+	}
+	h.click("Open folder app")
+	h.shows("Already added as the project App", "Open App")
+	h.click("Open App")
+	if h.a.page != pageNewThread || h.a.projectID != project.ID {
+		t.Fatalf("page %d project %q, want new thread for %q", h.a.page, h.a.projectID, project.ID)
+	}
+}
+
+func TestAddProjectKeepFocusOnNamedButton(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		return map[string]any{"parentPath": "/home/u/code", "entries": []any{}}, nil
+	}
+	h.b.reply["projects.mutate"] = func(p map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "ProjectCreateError", Message: "boom"}
+	}
+	h.openAddProject("/home/u/code")
+	h.a.project.path.Set("~/code/")
+	h.a.browse()
+	h.settle()
+	h.shows("Add code")
+	// Tab to "Add code" so it has keyboard focus before submitting.
+	for range 12 {
+		if h.tt.Focused("Add code") {
+			break
+		}
+		h.tt.Key(0, ui.KeyTab)
+		h.tt.Frame()
+	}
+	if !h.tt.Focused("Add code") {
+		t.Fatal("could not focus Add code with Tab")
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if !h.a.project.busy {
+		t.Fatal("expected submit to enter busy state")
+	}
+	h.flush()
+	h.settle()
+	if !h.tt.Focused("Add code") {
+		t.Fatal("focus did not return to Add code after submit failed")
+	}
 }

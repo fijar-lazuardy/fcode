@@ -81,19 +81,17 @@ func fullProjectHarness(t *testing.T, settings, keybindings, more string) *harne
 func TestProjectDefaultsOverrideAndFollowServer(t *testing.T) {
 	const base = `"projectSettingsFolded":true,"defaultModelSelection":{"instanceId":"claude","model":"opus"},"defaultRuntimeMode":"full-access","projectSettingsOverrides":{"p1":{"unknownKey":"keep"}}`
 	h := fullProjectHarness(t, base, "", "")
-	h.shows("Following server · Claude", "Following server · Never asks.")
-	if _, ok := h.tt.AccessNamed("Follow server: Default model"); ok {
-		t.Fatal("reset button shown while already following server")
-	}
+	h.shows("Same as the server: Opus.", "Same as the server: Full access.")
+	h.wantControl("Default model: Same as server")
 
-	h.click("Default model: Opus")
+	h.click("Default model: Same as server")
 	h.click("GPT-6")
 	patch := asMap(h.b.last("server.updateSettings")["patch"])
 	p1 := asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	if p1["unknownKey"] != "keep" || !reflect.DeepEqual(asMap(p1["defaultModelSelection"]), map[string]any{"instanceId": "codex", "model": "gpt"}) {
 		t.Fatalf("model override patch = %v", patch)
 	}
-	h.shows("Custom for this project · Codex")
+	h.shows("Only for this project.")
 	h.wantControl("Default model: GPT-6")
 
 	h.click("Default model: GPT-6")
@@ -103,26 +101,28 @@ func TestProjectDefaultsOverrideAndFollowServer(t *testing.T) {
 	if val, present := p1["defaultModelSelection"]; !present || val != nil {
 		t.Fatalf("picking Automatic should store explicit null, got %v (present=%v)", val, present)
 	}
-	h.shows("Custom for this project · The first available provider's own default.")
+	h.shows("Only for this project.")
 
-	h.click("Follow server: Default model")
+	h.click("Default model: Automatic")
+	h.click("Same as server")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	if _, present := p1["defaultModelSelection"]; present || p1["unknownKey"] != "keep" {
 		t.Fatalf("resetting model should omit key and keep siblings: %v", patch)
 	}
-	h.shows("Following server · Claude")
+	h.shows("Same as the server: Opus.")
 
-	h.click("Default permissions: Full access")
+	h.click("Default permissions: Same as server")
 	h.click("Supervised")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	if p1["defaultRuntimeMode"] != "approval-required" {
 		t.Fatalf("runtime mode patch = %v", patch)
 	}
-	h.shows("Custom for this project")
+	h.shows("Only for this project.")
 
-	h.click("Follow server: Permissions")
+	h.click("Default permissions: Supervised")
+	h.click("Same as server")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	if _, present := p1["defaultRuntimeMode"]; present {
@@ -133,7 +133,8 @@ func TestProjectDefaultsOverrideAndFollowServer(t *testing.T) {
 func TestProjectDefaultResetRemovesEmptyOverrideEntry(t *testing.T) {
 	const base = `"projectSettingsFolded":true,"defaultRuntimeMode":"full-access","projectSettingsOverrides":{"p1":{"defaultRuntimeMode":"auto"}}`
 	h := fullProjectHarness(t, base, "", "")
-	h.click("Follow server: Permissions")
+	h.click("Default permissions: Auto")
+	h.click("Same as server")
 	patch := asMap(h.b.last("server.updateSettings")["patch"])
 	byProject := asMap(patch["projectSettingsOverrides"])
 	if val, ok := byProject["p1"]; !ok || val != nil {
@@ -148,10 +149,7 @@ func TestProjectDefaultsRespectManagedPolicy(t *testing.T) {
 	if info := h.control("Default model: GPT-6"); !info.Disabled {
 		t.Fatal("locked default model can be changed")
 	}
-	if _, ok := h.tt.AccessNamed("Follow server: Default model"); ok {
-		t.Fatal("locked default model shows reset button")
-	}
-	if info := h.control("Off"); !info.Disabled {
+	if info := h.control("Worktree cleanup policy: Same as server"); !info.Disabled {
 		t.Fatal("locked worktree cleanup can be changed")
 	}
 }
@@ -159,16 +157,16 @@ func TestProjectDefaultsRespectManagedPolicy(t *testing.T) {
 func TestProjectWorktreeCleanupPoliciesAndRules(t *testing.T) {
 	const base = `"projectSettingsFolded":true,"storageCleanup":{"worktreeKeepWhen":"any-local-files","worktreeAfterDays":14,"worktreeSettledAfterDays":null,"worktreeOnMerge":true,"worktreeOnDelete":false,"worktreeUnchanged":false},"projectSettingsOverrides":{}`
 	h := fullProjectHarness(t, base, "", "")
-	h.shows("Following server · deletes worktrees of a thread that")
+	h.shows("Same as the server: deletes worktrees of a thread that")
 
-	h.click("Off")
+	h.choose("Worktree cleanup policy: Same as server", "Off")
 	p1 := asMap(asMap(asMap(h.b.last("server.updateSettings")["patch"])["projectSettingsOverrides"])["p1"])
 	if !reflect.DeepEqual(p1["worktreeCleanup"], map[string]any{"mode": "off"}) {
 		t.Fatalf("off patch = %v", p1)
 	}
-	h.shows("Worktrees of this project are never deleted automatically.")
+	h.shows("Only for this project.")
 
-	h.click("Custom")
+	h.choose("Worktree cleanup policy: Off", "Custom")
 	p1 = asMap(asMap(asMap(h.b.last("server.updateSettings")["patch"])["projectSettingsOverrides"])["p1"])
 	wc := asMap(p1["worktreeCleanup"])
 	rules := asMap(wc["rules"])
@@ -202,7 +200,7 @@ func TestProjectWorktreeCleanupPoliciesAndRules(t *testing.T) {
 	h.withinWindow(480)
 	h.resize(900, 1500)
 
-	h.click("Follow server")
+	h.choose("Worktree cleanup policy: Custom", "Same as server")
 	byProject := asMap(asMap(h.b.last("server.updateSettings")["patch"])["projectSettingsOverrides"])
 	if val, ok := byProject["p1"]; !ok || val != nil {
 		t.Fatalf("resetting cleanup should remove empty p1 override, got %v (present=%v)", val, ok)
@@ -230,7 +228,7 @@ func TestScriptFormIconPreviewAndShortcut(t *testing.T) {
 	h.shows("1 conditional shortcut not used here.")
 	h.click("Edit Dev")
 	h.shows("Inactive here · when terminalFocus")
-	h.click("Icon: Test")
+	h.choose("Icon: Debug", "Test")
 	h.a.projectPage.form.previewURL.Set("http://localhost:4173")
 	h.a.projectPage.form.opensPreview.Set(true)
 	h.a.projectPage.form.shortcut.Set(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyY})
@@ -453,21 +451,19 @@ func TestProjectSettingsErrorShowsOnOfflineSaveFailure(t *testing.T) {
 	h.b.reply["server.updateSettings"] = func(map[string]any) (any, error) {
 		return nil, errors.New("boom")
 	}
-	h.click("Default model: Opus")
+	h.click("Default model: Same as server")
 	h.click("GPT-6")
 	h.shows("Not saved: boom")
-	if strings.Contains(strings.Join(h.tt.Texts(), " "), "Custom for this project") {
+	if strings.Contains(strings.Join(h.tt.Texts(), " "), "Only for this project.") {
 		t.Fatal("failed override showed as applied")
 	}
 }
 
 func TestProjectChoosesItsTeam(t *testing.T) {
 	h := fullProjectHarness(t, `"projectSettingsFolded":true,"projectSettingsOverrides":{"p1":{"unknownKey":"keep"}},`+strings.Replace(teamsNow, "null", `"m"`, 1), "", "")
-	h.wantControl("Default team: Mixed")
-	if _, ok := h.tt.AccessNamed("Follow server: Team"); ok {
-		t.Fatal("reset button shown while already following server")
-	}
-	h.click("Default team: Mixed")
+	h.wantControl("Default team: Same as server")
+	h.shows("Same as the server: Mixed.")
+	h.click("Default team: Same as server")
 	h.click("No team")
 	patch := asMap(h.b.last("server.updateSettings")["patch"])
 	p1 := asMap(asMap(patch["projectSettingsOverrides"])["p1"])
@@ -475,12 +471,14 @@ func TestProjectChoosesItsTeam(t *testing.T) {
 		t.Fatalf("opting out must be stored as null beside the rest, got %v", p1)
 	}
 	h.wantControl("Default team: No team")
+	h.shows("Only for this project.")
 	h.snapshot("project-team")
 
-	h.click("Follow server: Team")
+	h.click("Default team: No team")
+	h.click("Same as server")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	if _, own := asMap(asMap(patch["projectSettingsOverrides"])["p1"])["defaultAgentTeamId"]; own {
 		t.Fatalf("still its own: %v", patch)
 	}
-	h.wantControl("Default team: Mixed")
+	h.wantControl("Default team: Same as server")
 }

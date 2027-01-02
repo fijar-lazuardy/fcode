@@ -125,7 +125,7 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {
 		t.Fatalf("after remove: creds %v envs %d page %d", creds, len(h.a.envs), h.a.page)
 	}
-	if !h.tt.HasText("Pair with a Lokal server") {
+	if !h.tt.HasText("Connect to a Lokal server") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -170,7 +170,7 @@ func TestPairingLinkOpensTheFilledForm(t *testing.T) {
 	if h.a.page != pagePair || h.a.pair.link.Peek() != link || len(got) != 0 {
 		t.Fatalf("page %d link %q, paired %v before the user confirmed", h.a.page, h.a.pair.link.Peek(), got)
 	}
-	h.click("Pair")
+	h.click("Connect")
 	if len(got) != 1 || got[0].HTTPBase != "http://box2:3773/" || got[0].Credential != "tok" {
 		t.Fatalf("paired %+v", got)
 	}

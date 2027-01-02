@@ -245,6 +245,12 @@ var featureRenames = map[string]string{
 	"button-label composer.go: Attach files":            "button-label composer.go: Attach file",
 	"button-label composer.go: Toggle Markdown preview": "button-label composer.go: Preview",
 	"button-label turncontrol.go: Submit":               "button-label turncontrol.go: Answer",
+	// Step 9b: Connect, Same as server dropdowns, and Remove… button labels.
+	"button-label pair.go: Pair":                       "button-label pair.go: Connect",
+	"button-label projectoverrides.go: Follow server":  "button-label projectoverrides.go: Same as server",
+	"button-label projectsettings.go: Remove project…": "button-label projectsettings.go: Remove…",
+	"button-label teampicker.go: Follow server":        "button-label teampicker.go: Same as server",
+	"button usage: Close usage":                        "key usage: Escape",
 }
 
 type featureList map[string][]string

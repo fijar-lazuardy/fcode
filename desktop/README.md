@@ -63,14 +63,14 @@ After changing `go.mod`, run `scripts/licenses.sh`. It copies the licenses of wh
 ## Pair with your server over Tailscale
 
 1. On the server, run `lokal pair`. It prints a pairing URL with the server's Tailscale address and a one-time code, plus a `Desktop link` (`lokal://pair?…`). Codes expire after 5 minutes.
-2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up the client with the form filled in, then press **Pair**. It opens only in an installed build, because the package registers `lokal://`. Or paste the pairing URL into the client, or type the address (`100.x.y.z:13780`) and the code. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
+2. Open the desktop link (in most terminals, Ctrl+click it, or Cmd+click on macOS) to bring up **Connect to a Lokal server** with the form filled in, then press **Connect**. It opens only in an installed build, because the package registers `lokal://`. Or copy `lokal pair` from the dialog, paste the pairing URL into **Pairing link**, or type **Server address** (`100.x.y.z:13780`) and **Code**. A bare address uses `http://`, because the server binds its Tailscale IP directly, with no TLS.
 3. To add another server, or to pair again after the session expires (30 days), open **Settings** (Cmd/Ctrl+,) → **Servers**.
 
 Each device pairs on its own, and several can stay connected at once. Under **Settings → Paired devices**, you can see each server's devices and revoke them. Removing a server under **Servers** only forgets it on this device.
 
 ## Window
 
-The window has no separate title bar. Drag the top of the sidebar or of the page to move it, and double-click there to maximize it. On Linux the window buttons are always at the top right; on macOS they are the system's, at the top left.
+The window has a 40-high top bar on every page with a hairline border across the sidebar. Drag the empty space in the top bar to move the window, and double-click there to maximize it. On Linux the minimize, maximize/restore, and close buttons sit flush at the top right; on macOS the system buttons sit at the top left.
 
 The window reopens at the size it had when you closed it, maximized or in full screen if it was. It also returns to its place on the screen, except under Wayland, where the compositor places windows. To start over, delete `window-state.json` next to the client's `settings.json` while the client is closed.
 
@@ -110,7 +110,7 @@ In the **Changes** tab of the changes panel, **Filter files** narrows the list o
 
 A team is a lead, which you talk to, and the models it hands work to: research, planning, implementation, review, and an advisor for hard decisions. Each can be any model of any provider your server has signed in, so Claude can lead while Gemini writes the code. Only implementation can change files.
 
-Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. **Add backup** gives a role a model to move on to when the first one fails or reaches its limit. To change the order, drag a model's number, select the number and press Up or Down, or use the menu beside the model, which can also remove it. Picking a model the role already has swaps the two. Each model has its reasoning and **Fast** settings beside it. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project Settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
+Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. **Add backup** gives a role a model to move on to when the first one fails or reaches its limit. To change the order, drag a model's number, select the number and press Up or Down, or use the menu beside the model, which can also remove it. Picking a model the role already has swaps the two. Each model has its reasoning and **Fast** settings beside it. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
 
 A team whose **Flow** is **Fixed** follows its steps in order, and the thread shows where it stands above the message box: click a step that is not done to skip it, and again to take that back. **Fix rounds after a failed review** says how often the lead may try to fix things before it waits for your reply. Each subagent in the list shows its role and model, and a finished review its verdict: click it for the reviewer's answer to each check.
 
@@ -122,7 +122,7 @@ When an agent hands work to subagents, their threads are listed above the messag
 
 ## Side chats
 
-A side chat lets you ask about a thread without adding to it, also while the thread is working. Choose **Start Side Chat** in the thread's menu or in Cmd/Ctrl+K, or select text in a reply and press **Ask in a side chat** to ask about that text.
+A side chat lets you ask about a thread without adding to it, also while the thread is working. Choose **Start side chat** in the thread's menu or in Cmd/Ctrl+K, or select text in a reply and press **Ask in a side chat** to ask about that text.
 
 The agent in a side chat knows the thread up to your first message there, and works in the same folder with the same model and permissions, which you can change. Nothing you ask goes back to the thread. Side chats are not in the sidebar: like subagents, they are listed above the message box of their thread, and the button at the start of the header leads back. A side chat you leave without writing anything is deleted, or the next time you start the app if you quit in it. Side chats and subagents cannot start side chats.
 
@@ -208,13 +208,15 @@ If the server doesn't allow it, the client says so. Opening pages needs a server
 
 Click a project in the sidebar to fold it away; it stays so after a restart. A folded project still shows the thread you have open, and says **needs you** or **running** when a hidden thread does. Of a project with many threads you see the most recent ones first, then **Show more**.
 
-Projects are sorted by name. **Sort Projects By** in a project's menu, also in Cmd/Ctrl+K, changes that to the project you last wrote in or to your own order. **Move Up** and **Move Down** make the order shown your own and change it. This arrangement belongs to this computer, not to the server, so your other devices keep theirs.
+Click **Add project** at the bottom of the sidebar to open the folder browser card. Type a path or prefix to filter the list, use the Up/Down arrow keys and Enter (or click a row) to open a folder, and use the up-arrow button to go up one folder. If the folder is already added, the button changes to **Open <Name>**.
+
+Projects are sorted by name. **Sort projects by** in a project's menu, also in Cmd/Ctrl+K, changes that to the project you last wrote in or to your own order. **Move up** and **Move down** make the order shown your own and change it. This arrangement belongs to this computer, not to the server, so your other devices keep theirs.
 
 A project shows the icon picked for it on another client, or the favicon the server finds in its folder.
 
 ## Filter and act on several threads
 
-To keep related threads together, right-click a thread and choose **Group → New Group…**; this works on several selected threads and from Cmd/Ctrl+K too. A group shows inside its project under a colored heading that folds, with the number of threads and whether one needs you or is running. Right-click the heading to rename it, change its color or ungroup its threads, which includes archived ones. Pinned, snoozed, settled and archived threads stay where they are until they are active again. Groups are saved on the server, so your other devices see them; folding is kept on this device. A server without groups needs an update.
+To keep related threads together, right-click a thread and choose **Group → New group…**; this works on several selected threads and from Cmd/Ctrl+K too. A group shows inside its project under a colored heading that folds, with the number of threads and whether one needs you or is running. Right-click the heading to rename it, change its color or ungroup its threads, which includes archived ones. Pinned, snoozed, settled and archived threads stay where they are until they are active again. Groups are saved on the server, so your other devices see them; folding is kept on this device. A server without groups needs an update.
 
 The sidebar can narrow all projects and servers to threads that need you, are running, are unread, or have a pull request (also from Cmd/Ctrl+K). A thread you open stays visible even after reading it clears the filter, and archived threads stay excluded. Cmd/Ctrl+Shift+J jumps to the next thread that needs you.
 
@@ -222,15 +224,15 @@ Hold Cmd/Ctrl or Shift and click threads—or start with **Select threads** from
 
 ## Project settings
 
-Right-click a project in the sidebar and choose **Project Settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permissions, worktree cleanup rules, and which provider instances are on or off for it (or follow the server again), and remove it from the server.
+Right-click a project in the sidebar and choose **Project settings…**, or find it in Cmd/Ctrl+K. There you can rename the project, edit its scripts, override its default model, permission mode, team, worktree cleanup rules, provider instances, and MCP servers, and remove it from the server. Each setting that can follow the server is a single dropdown starting with **Same as server**, showing either what the server uses now (**Same as the server: …**) or **Only for this project.**.
 
-A script has an icon, an optional preview URL (and auto-open option saved for desktop clients with an embedded preview), and a server-synced keyboard shortcut. Shortcuts with a condition that does not match this client are listed as inactive and left alone unless you remove them. A script can also run by itself when a worktree is created or a thread settles; only one script of a project can do each. Saving a script never runs it. **Import from t3.json** copies scripts from the repository's `t3.json` into the project without overwriting scripts of the same name or existing setup hooks. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut works here too, in the threads of its project, unless you gave those keys to something else.
+Adding or editing a script opens a dialog with its name, command, icon, optional page to open (and auto-open option saved for desktop builds with an embedded preview), **Start it** mode (when pressed, when a worktree is created, or when a worktree is created and wait for it), **Stop when the thread settles**, **Run when a thread settles**, and a server-synced keyboard shortcut. Shortcuts with a condition that does not match this client are listed as inactive and left alone unless you remove them. Only one script of a project can run when a worktree is created or when a thread settles. Saving a script never runs it. **Import from t3.json** copies scripts from the repository's `t3.json` into the project without overwriting scripts of the same name or existing setup hooks. A project without scripts of its own uses the server's; the first change you make gives it its own copy, and **Use server scripts…** goes back to the server's. A script's shortcut works here too, in the threads of its project, unless you gave those keys to something else.
 
-Removing a project deletes its threads for good, archived ones included, but not the files in its folder. The app says what stays before you confirm.
+Removing a project opens a confirmation dialog listing what is **Deleted**, **Stopped**, and **Kept**: its threads (archived ones included) are deleted for good, while the files in its folder stay.
 
 ## Change the keyboard shortcuts
 
-**Settings → Keybindings** lists the shortcuts. Click one and press the keys you want; they work at once, in the menus too. You can also give keys to commands that have none, such as renaming or pinning a thread. Keys that another command, a text box or the window needs are refused. Your shortcuts stay on this computer, so another device keeps its own.
+**Settings → Keyboard shortcuts** lists the shortcuts. Click one and press the keys you want; they work at once, in the menus too. You can also give keys to commands that have none, such as renaming or pinning a thread. Keys that another command, a text box or the window needs are refused. Your shortcuts stay on this computer, so another device keeps its own.
 
 ## Pictures in a thread
 
@@ -256,13 +258,13 @@ A chart, report or mockup an agent makes shows as a card in the thread. **Open**
 
 Cmd/Ctrl+[ and Cmd/Ctrl+] go back and forward through the threads and pages you opened, as do the side buttons of a mouse.
 
-**Pin** in a thread's menu puts it in a **Pinned** section at the top of the sidebar, together with the pinned threads of your other projects and servers. A pinned thread shows there instead of under its project, except while it is snoozed. **Move Up** and **Move Down** in its menu change the order, which all your devices share. They are off while a server whose threads would have to change is unreachable.
+**Pin** in a thread's menu puts it in a **Pinned** section at the top of the sidebar, together with the pinned threads of your other projects and servers. A pinned thread shows there instead of under its project, except while it is snoozed. **Move up** and **Move down** in its menu change the order, which all your devices share. They are off while a server whose threads would have to change is unreachable.
 
-**Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a Time…** takes any date and time. Change the presets under **Settings → Threads**.
+**Snooze** in a thread's menu, or in the command palette for the open thread, marks it as snoozed until a time. The choices are the server's snooze presets, the same on all your devices; **Pick a time…** takes any date and time. Change the presets under **Settings → Threads**.
 
 After you archive, settle, snooze or unpin a thread, **Undo** shows for a few seconds and reverses it. Deleting cannot be undone.
 
-**Copy Thread Link** in a thread's menu copies a link you can paste into a message to point an agent at that thread. A thread with a pull request has **Copy PR Link** instead.
+**Copy thread link** in a thread's menu copies a link you can paste into a message to point an agent at that thread. A thread with a pull request has **Copy PR link** instead.
 
 ## Scheduled tasks
 
@@ -320,9 +322,9 @@ Under **Settings → Notifications**, choose which of these events notify you. A
 
 ## Usage
 
-**Usage**, in the sidebar, Settings and the command palette, has three views. **Cost** and **Tokens** show what your agents used over the past 24 hours, 7 days or 30 days, by provider, model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside Lokal**. A model without a known price shows **No price**, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
+**Usage**, in the sidebar, Settings and the command palette, has three views (press Escape to leave). **Cost** and **Tokens** show stacked bar charts over **24 hours**, **7 days** or **30 days** (using the accent, muted, and faint theme colors in order of share, with matching squares under **Providers**), plus breakdowns by model, project, thread and time, read from the providers' history on each server. Costs are estimates at API prices, not what a subscription charges. Choosing a thread opens it; history no thread accounts for shows as **Outside Lokal**. A provider or model without a known price shows **No price** with no bar or square, and a sum that includes some such usage is marked **≥**, a minimum; give the model a price under `usagePriceOverrides` in the server's `settings.json`.
 
-**Limits** shows how much of each provider subscription is used and when it refills. The white line on a bar marks where even spending would be: a bar that ends past it is ahead of pace. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
+**Limits** shows one card per provider with meters for how much of each subscription window is used and when it resets. Each row says **Will last until the reset** or **May run out early**. Meters turn warning from 80% and danger from 95%. An account used by several servers shows once. A limit 90% used or more is marked **Nearly used up**, then **Used up**.
 
 ## Measure memory
 

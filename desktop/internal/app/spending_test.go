@@ -101,6 +101,7 @@ func TestUsageShowsCostAndTokens(t *testing.T) {
 		t.Errorf("%d reads for one window, want 1", n)
 	}
 
+	h.resize(1100, 1400)
 	h.click("Cost")
 	h.click("7 days")
 	h.wantTexts("$100.00", "Daily cost")
@@ -113,7 +114,7 @@ func TestUsageShowsCostAndTokens(t *testing.T) {
 	h.click("30 days")
 	h.wantTexts("$100.00")
 
-	h.click("Past 24h")
+	h.click("24 hours")
 	h.a.usage.provider.Set("Antigravity")
 	h.settle()
 	h.wantTexts("$17.10", "9 sessions · API estimate")
@@ -131,6 +132,21 @@ func TestUsageShowsCostAndTokens(t *testing.T) {
 		}
 	}
 	h.snapshot("usage-cost-narrow")
+}
+
+func TestUsageNoPriceProviderHasNoBarOrSquare(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.b.reply["server.getUsageSummary"] = spendingReply
+	h.click("Usage")
+	h.click("Cost")
+	v := spendView{a: h.a, r: h.a.spendReport(allProviders), metric: usageCost}
+	order, colors := v.series()
+	if len(order) != 2 || order[0] != "antigravity" || order[1] != "claude" {
+		t.Fatalf("series order = %v, want [antigravity claude]", order)
+	}
+	if _, has := colors["opencode"]; has {
+		t.Fatalf("unpriced opencode provider should have no bar or square: %v", colors)
+	}
 }
 
 func TestUsageBucketsStayInTheirHour(t *testing.T) {

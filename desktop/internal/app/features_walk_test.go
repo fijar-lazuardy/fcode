@@ -354,6 +354,10 @@ func walkScreens(w *walk) {
 	h.openSidebar()
 	h.click("Usage")
 	w.controls(h, "usage")
+	h.keys(0, ui.KeyEscape)
+	if h.a.page != pageUsage {
+		w.found["key usage: Escape"] = true
+	}
 	h.openSettings()
 	w.foldedSidebar(h, "settings "+settingsGroups[0].pages[0].title)
 	for _, group := range settingsGroups {

@@ -151,61 +151,75 @@ func (a *App) projectTeamRow(e *Env, id string, off func() bool) {
 		}
 		return "No team"
 	})
+	serverTeam := live(a, func() string {
+		if t, ok := e.config.AgentTeam(e.config.ProjectTeam("")); ok {
+			return t.Name
+		}
+		return "no team"
+	})
+	triggerLabel := func() string {
+		if !own() {
+			return sameAsServerLabel
+		}
+		return name()
+	}
 	open := pg.teamOpen
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(8), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text("Team")
+			ui.Text("Team").Style(textBody)
 			ui.Text(live(a, func() string {
-				prefix := "Following server"
 				if e.config.HasOwn(id, defaultTeamKey) {
-					prefix = "Custom for this project"
+					return "Only for this project."
 				}
-				if t, ok := e.config.AgentTeam(e.config.ProjectTeam(id)); ok {
-					return prefix + " · " + teamSummary(&e.config, t)
-				}
-				return prefix
+				return "Same as the server: " + serverTeam() + "."
 			})).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, defaultTeamKey)
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return own() && !locked() }, func() {
-				normalButton("Follow server").Label("Follow server: Team").Disabled(disabled).OnClick(a.do(func() {
-					e.lock()
-					patch := e.config.ProjectReset(id, defaultTeamKey)
-					e.unlock()
-					a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-				}))
-			})
-			b := chooserButton(func() string { return "Default team: " + name() }, open.Get).Disabled(disabled).
-				Style(s.MaxWidth(280)).
-				Children(func() {
-					ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
-					ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
-				}).
-				OnClick(a.do(func() { open.Set(!open.Peek()) }))
-			width := fitWindow(320)
-			ui.PopoverBase(b, open, func(panel ui.Element) {
-				panel.Style(popupLook, s.Width(width))
-				ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-					ui.Column().Style(s.Gap(listGap), s.Padding(4)).Children(func() {
-						a.teamRows(e, func(team string) bool { return current() == team }, func(team string) {
-							open.Set(false)
-							if ui.Untrack(own) && ui.Untrack(current) == team {
-								return
-							}
-							var value any
-							if team != "" {
-								value = team
-							}
+		b := chooserButton(func() string { return "Default team: " + triggerLabel() }, open.Get).Disabled(disabled).
+			Style(s.Width(scaled(projectDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
+			Children(func() {
+				ui.Show(own, func() {
+					ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				})
+				ui.Text(triggerLabel).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Spacer()
+				dropdownArrow()
+			}).
+			OnClick(a.do(func() { open.Set(!open.Peek()) }))
+		framedPopover(b, open, 320, s.Of(s.Padding(4), s.Gap(listGap)), ui.Placement{Align: s.End, Offset: 6}, func() {
+			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+				ui.Column().Style(s.Gap(listGap)).Children(func() {
+					listRow("Same as server", func() bool { return !own() }).Key("team-same-as-server").
+						Style(tall(32), s.Padding(0, 8)).
+						Children(func() {
+							ui.Icon(iconServer).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+							ui.Text("Same as server").Style(textControl, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+							checkMark(func() bool { return !own() })
+						}).OnClick(a.do(func() {
+						open.Set(false)
+						if ui.Untrack(own) {
 							e.lock()
-							patch := e.config.ProjectPatch(id, defaultTeamKey, value)
+							patch := e.config.ProjectReset(id, defaultTeamKey)
 							e.unlock()
 							a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-						})
+						}
+					}))
+					a.teamRows(e, func(team string) bool { return own() && current() == team }, func(team string) {
+						open.Set(false)
+						if ui.Untrack(own) && ui.Untrack(current) == team {
+							return
+						}
+						var value any
+						if team != "" {
+							value = team
+						}
+						e.lock()
+						patch := e.config.ProjectPatch(id, defaultTeamKey, value)
+						e.unlock()
+						a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
 					})
 				})
-			}, ui.Placement{Align: s.End, Offset: 6})
+			})
 		})
 	})
 }

@@ -42,13 +42,14 @@ func (a *App) pageColumn(width float32, children func()) {
 
 // pageHeader is part 1 of a page: the 20/600 title, one 14 muted line under it,
 // and optional right-aligned controls that wrap cleanly below when narrow.
-func pageHeader(title, line string, controls func()) {
+func pageHeader[V ui.StringValue](title string, line V, controls func()) {
+	subtitle := stringValue(line)
 	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(180), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Text(title).Style(textPage, s.MinWidth(0))
-			if line != "" {
-				ui.Text(line).Style(textBody, s.TextColor(s.Palette.TextMuted))
-			}
+			ui.Show(func() bool { return subtitle() != "" }, func() {
+				ui.Text(subtitle).Style(textBody, s.TextColor(s.Palette.TextMuted))
+			})
 		})
 		if controls != nil {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0), s.MaxWidth(s.Percent(100))).Children(controls)

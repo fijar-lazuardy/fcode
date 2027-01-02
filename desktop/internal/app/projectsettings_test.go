@@ -112,8 +112,7 @@ func TestOnlyOneScriptRunsOnWorktreeCreation(t *testing.T) {
 	h.shows("Enter a name and a command.")
 	h.click("Command")
 	h.tt.Type("make")
-	h.click("Run when a worktree is created")
-	h.click("Wait for it")
+	h.choose("Start it: Only when I press it", "When a worktree is created (wait for it)")
 	h.click("Save script")
 	list := h.savedScripts()
 	if len(list) != 3 {
@@ -181,7 +180,7 @@ func TestAFailedSaveKeepsTheForm(t *testing.T) {
 	h.shows("disk is full", "Save script")
 
 	// Looking something up in a thread does not lose it either.
-	h.click("Fix the bug")
+	h.a.choose(itemID("thread", envID, "t1"))
 	h.thread("t1", threadSnap{})
 	h.menu("App", "Project settings…")
 	if f := h.a.projectPage.form; f == nil || f.command.Peek() != "make dev" {
@@ -191,11 +190,15 @@ func TestAFailedSaveKeepsTheForm(t *testing.T) {
 
 func TestLockedScriptsCannotBeChanged(t *testing.T) {
 	h := projectHarness(t, ownScripts, `,"managedPolicy":{"organization":"Acme","lockedSettings":["defaultProjectScripts"]}`)
-	h.shows("Acme manages the scripts on this server", "Dev", "Rename")
+	h.shows("Acme manages the scripts on this server", "Dev", "Project name")
 	h.hides("Add script", "Use server scripts…")
 	if _, ok := h.tt.AccessNamed("Edit Dev"); ok {
 		t.Fatal("a locked script can be edited")
 	}
+	h.click("Project name")
+	h.tt.Type(" 2")
+	h.settle()
+	h.shows("Rename")
 }
 
 func TestRenameProject(t *testing.T) {
@@ -221,7 +224,7 @@ func TestRemoveProjectSaysWhatStays(t *testing.T) {
 			h := projectHarness(t, tc.settings, "")
 			h.a.draft(envID + "/t1").Set("unsent")
 			h.resize(1100, 1300)
-			h.click("Remove project…")
+			h.click("Remove…")
 			h.shows("/home/u/app", tc.worktrees)
 			if h.b.last("projects.mutate") != nil {
 				t.Fatal("removed without asking")
@@ -269,7 +272,7 @@ func TestProjectSettingsFitASmallWindow(t *testing.T) {
 	h.snapshot("project-settings-small-edit")
 	h.withinWindow(480)
 	h.click("Cancel")
-	h.click("Remove project…")
+	h.click("Remove…")
 	h.snapshot("project-settings-small-remove")
 	h.withinWindow(480)
 }
@@ -294,10 +297,10 @@ func (h *harness) clickSegment(group, label string) {
 func TestProjectProviderOverrides(t *testing.T) {
 	const settings = `"projectSettingsFolded":true,"projectSettingsOverrides":{"p1":{"unknownKey":"keep","providerInstances":{"other":{"enabled":false}}}}`
 	h := fullProjectHarness(t, settings, "", "")
-	h.shows("Providers", "Following server · on")
+	h.shows("Providers", "Same as the server: on.")
 
 	// Override Claude off for this project while preserving unknown sibling keys and other instances.
-	h.clickSegment("Project provider: Claude", "Off")
+	h.choose("Project provider: Claude: Same as server", "Off")
 	patch := asMap(h.b.last("server.updateSettings")["patch"])
 	p1 := asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	if p1["unknownKey"] != "keep" {
@@ -310,27 +313,27 @@ func TestProjectProviderOverrides(t *testing.T) {
 	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
 		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
 	}
-	h.shows("Off for this project")
+	h.shows("Only for this project.")
 
 	// Override Claude on for this project.
-	h.clickSegment("Project provider: Claude", "On")
+	h.choose("Project provider: Claude: Off", "On")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	want["claude"] = map[string]any{"enabled": true}
 	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
 		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
 	}
-	h.shows("On for this project")
+	h.shows("Only for this project.")
 
-	// Reset Claude to Follow server; other stays.
-	h.clickSegment("Project provider: Claude", "Follow server")
+	// Reset Claude to Same as server; other stays.
+	h.choose("Project provider: Claude: On", "Same as server")
 	patch = asMap(h.b.last("server.updateSettings")["patch"])
 	p1 = asMap(asMap(patch["projectSettingsOverrides"])["p1"])
 	want = map[string]any{"other": map[string]any{"enabled": false}}
 	if !reflect.DeepEqual(asMap(p1["providerInstances"]), want) {
 		t.Fatalf("providerInstances = %v, want %v", p1["providerInstances"], want)
 	}
-	h.shows("Following server · on")
+	h.shows("Same as the server: on.")
 
 	// When the last provider override is cleared, providerInstances is omitted entirely.
 	var c state.Config
@@ -341,9 +344,35 @@ func TestProjectProviderOverrides(t *testing.T) {
 		t.Fatalf("clearing last provider override should omit providerInstances: %v", reset)
 	}
 
-	// Managed policy locking providerInstances disables the segmented control.
+	// Managed policy locking providerInstances disables the dropdown control.
 	hl := fullProjectHarness(t, settings, "", `,"managedPolicy":{"organization":"Acme","lockedSettings":["providerInstances"]}`)
-	if !hl.control("Project provider: Claude").Disabled {
+	if !hl.control("Project provider: Claude: Same as server").Disabled {
 		t.Fatal("locked providerInstances control should be disabled")
+	}
+}
+
+func TestScriptFormEscapeDismissesAndReopens(t *testing.T) {
+	h := projectHarness(t, ownScripts, "")
+	h.click("Add script")
+	h.shows("Save script")
+	if h.a.projectPage.form == nil {
+		t.Fatal("script form should be set while the dialog is open")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.flush()
+	if h.a.projectPage.form != nil {
+		t.Fatal("script form stayed set after Escape")
+	}
+	if h.control("Add script").Disabled {
+		t.Fatal("Add script stayed disabled after Escape")
+	}
+	if h.tt.HasText("Save script") {
+		t.Fatal("script dialog stayed open after Escape")
+	}
+	h.click("Add script")
+	h.shows("Save script")
+	if h.a.projectPage.form == nil {
+		t.Fatal("script dialog did not reopen on second click")
 	}
 }

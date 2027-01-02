@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
@@ -306,9 +308,9 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 		t.Fatalf("page %d, returning to %q", h.a.page, h.a.settings.returnTo)
 	}
 	h.click("Back")
-	// From the sidebar it goes back to the thread, as before.
+	// From the sidebar it leaves with Escape, as there is no close button.
 	h.click("Usage")
-	h.click("Close usage")
+	h.keys(0, ui.KeyEscape)
 	if h.a.page != pageThread || h.a.threadID != "t1" {
 		t.Fatalf("page %d, thread %q", h.a.page, h.a.threadID)
 	}

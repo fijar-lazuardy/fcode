@@ -104,9 +104,9 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 		}
 		return n
 	}
-	h.click("Close usage")
+	h.keys(0, ui.KeyEscape)
 	if h.a.page != pageThread || h.a.threadID != "t1" {
-		t.Fatalf("closing went to page %d, thread %q", h.a.page, h.a.threadID)
+		t.Fatalf("Escape went to page %d, thread %q", h.a.page, h.a.threadID)
 	}
 	h.click("Usage")
 	if n := calls(); n != 1 {

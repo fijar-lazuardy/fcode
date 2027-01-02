@@ -29,6 +29,7 @@ type projectSettings struct {
 	modeOpen     *ui.Signal[bool]
 	teamOpen     *ui.Signal[bool]
 	cleanupMenus map[string]*ui.Signal[bool]
+	removeOpen   *ui.Signal[bool]
 	busy         bool        // a change is on its way; one at a time, as each builds on the last
 	form         *scriptForm // the script being edited or added
 	confirm      string      // what waits for a second click
@@ -53,6 +54,7 @@ type scriptForm struct {
 	initialKey                     ui.KeyShortcut
 	initialRule                    *state.ScriptKey
 	create, wait, settle, stopping *ui.Signal[bool]
+	iconOpen, startOpen            *ui.Signal[bool]
 	err                            string
 }
 
@@ -80,6 +82,7 @@ func (a *App) openProjectSettings(e *Env, id string) {
 			env: e.ID(), id: id, title: ui.NewSignal(p.Title),
 			modelOpen: ui.NewSignal(false), modelQuery: ui.NewSignal(""), modeOpen: ui.NewSignal(false), teamOpen: ui.NewSignal(false),
 			cleanupMenus: map[string]*ui.Signal[bool]{},
+			removeOpen:   ui.NewSignal(false),
 			icon:         newIconPicker(p),
 		}
 	}
@@ -239,28 +242,38 @@ func (a *App) projectView(e *Env, id string) {
 	failure := func(msg *string) {
 		text := live(a, func() string { return *msg })
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
+			ui.Text(text).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(8, 0, 0, 0))
 		})
 	}
-	a.settingsColumn(func() {
+	a.pageColumn(settingsWidth, func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			iconButton(iconArrowLeft, "Back").OnClick(a.do(a.closeProjectSettings))
-			ui.Text("Project settings").Style(textPage, s.Grow(1), s.Basis(0), s.MinWidth(0))
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(func() string { return project().Title }).Style(textPage, s.SingleLine(true))
+				ui.Text(live(a, func() string { p, _ := e.project(id); return a.onServer(e, p.WorkspaceRoot) })).
+					Selectable().Style(s.Font(monoFont), textSmall, muted, s.SingleLine(true))
+			})
 			ui.Show(live(a, func() bool { return pg.busy }), func() { ui.Spinner() })
 		})
-		ui.Text(live(a, func() string { p, _ := e.project(id); return a.onServer(e, p.WorkspaceRoot) })).Selectable().Style(s.Font(monoFont), textSmall, muted, s.Margin(0, 0, 8, 0))
 
-		sectionLabel("Name")
-		card().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
+		sectionHeading("Project", nil)
+		settingsCard(func() {
 			rename := a.do(func() { a.renameProject(e, id) })
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				textField(pg.title).OnSubmit(rename).Label("Project name").Style(s.Grow(1), s.Basis(120), s.MinWidth(0)).Invalid(live(a, func() bool { return pg.nameErr != "" }))
-				normalButton("Rename").Disabled(func() bool {
-					t := strings.TrimSpace(pg.title.Get())
-					return off() || t == "" || t == project().Title
-				}).OnClick(rename)
+			settingRow("Name", nil, func() {
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.MaxWidth(s.Percent(100))).Children(func() {
+					textField(pg.title).OnSubmit(rename).Label("Project name").
+						Style(s.Width(scaled(settingsDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
+						Invalid(live(a, func() bool { return pg.nameErr != "" }))
+					ui.Show(func() bool {
+						t := strings.TrimSpace(pg.title.Get())
+						return t != "" && t != project().Title
+					}, func() {
+						normalButton("Rename").Disabled(off).OnClick(rename)
+					})
+				})
 			})
 			failure(&pg.nameErr)
+			divided(func() { a.projectIconRow(e, id, off) })
 		})
 		ui.Watch(func() string { return project().Title }, func(now, was string) {
 			if pg.title.Peek() == was {
@@ -268,55 +281,74 @@ func (a *App) projectView(e *Env, id string) {
 			}
 		})
 
-		a.projectIconSection(e, id, off)
-
 		ui.Show(live(a, func() bool { return e.config.SettingsSeq > 0 }), func() {
-			sectionLabel("Scripts").Style(s.Margin(12, 0, 0, 0))
-			failure(&pg.scriptErr)
-			note := live(a, func() string { return pg.scriptNote })
-			ui.Show(func() bool { return note() != "" }, func() {
-				ui.Text(note).Style(textSmall, muted)
-			})
 			a.projectScripts(e, id, off)
 			a.projectOverridesSection(e, id, off)
 			a.projectTools(e, id, off)
 		}, func() {
-			sectionLabel("Scripts").Style(s.Margin(12, 0, 0, 0))
+			sectionHeading("Scripts", nil)
+			settingsCard(func() {
+				ui.Text("They show once the server is connected.").Style(textControl, muted, s.Padding(12, 0))
+			})
 			failure(&pg.scriptErr)
-			ui.Text("They show once the server is connected.").Style(muted)
 		})
 
-		sectionLabel("Remove project").Style(s.Margin(12, 0, 0, 0))
-		card().Style(s.Gap(12), s.Padding(12, 16)).Children(func() {
-			failure(&pg.removeErr)
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("Deletes the project's threads. The files in its folder stay.").Style(muted, s.Grow(1), s.Basis(160), s.MinWidth(0))
-				deleteButton("Remove project…").Disabled(off).OnClick(a.do(func() { a.askRemoveProject(e, id, off) }))
+		sectionHeading("Remove", nil)
+		settingsCard(func() {
+			settingRow("Remove this project", plain("Deletes its threads. The files in its folder stay."), func() {
+				deleteButton("Remove…").Disabled(off).OnClick(a.do(func() { a.askRemoveProject(e, id, off) }))
 			})
 		})
+		failure(&pg.removeErr)
 	})
+	a.removeProjectDialog(e, id, off)
+	h := a.projectScriptHost(e, id)
+	a.scriptFormDialog(h, off)
 }
 
-// askRemoveProject says what goes with a project and what is kept.
-func (a *App) askRemoveProject(e *Env, id string, off func() bool) {
-	e.lock()
-	p, _ := e.project(id)
-	kept := "Kept: the folder " + p.WorkspaceRoot + " and everything in it, and the threads' own worktrees."
-	if e.config.DeletesWorktrees(id) {
-		kept = "Kept: the folder " + p.WorkspaceRoot + " and everything in it. The threads' own worktrees are cleared away, as this server is set to do for deleted threads."
+// askRemoveProject opens the confirmation dialog saying what goes and what stays.
+func (a *App) askRemoveProject(_ *Env, _ string, _ func() bool) {
+	if a.projectPage != nil {
+		a.projectPage.removeOpen.Set(true)
 	}
-	e.unlock()
-	a.askDelete("Remove project?", "Remove “"+p.Title+"” from "+e.Label()+"? This can't be undone.\n\n"+
-		"Deleted: all its threads, also archived ones, with their messages and attachments. Agents at work in them stop. Its scripts and other settings go too.\n\n"+
-		kept+"\n\n"+
-		"Scheduled tasks that post to one of these threads are deleted. The project's other scheduled tasks stay listed, but can no longer run. Delete them under Settings.",
-		"Remove project", off, func() { a.removeProject(e, id) }).closeWhen(func() bool {
-		// An unpaired server is not locked, so nothing of it is read.
-		if a.unpaired(e) {
-			return true
+}
+
+func (a *App) removeProjectDialog(e *Env, id string, off func() bool) {
+	pg := a.projectPage
+	open := pg.removeOpen
+	title := live(a, func() string {
+		p, _ := e.project(id)
+		return "Remove " + p.Title + " from " + e.Label() + "?"
+	})
+	kept := live(a, func() string {
+		p, _ := e.project(id)
+		if e.config.DeletesWorktrees(id) {
+			return "Kept: the folder " + p.WorkspaceRoot + " and everything in it. The threads' own worktrees are cleared away, as this server is set to do for deleted threads."
 		}
-		_, ok := e.project(id)
-		return e.shell.HasSnapshot && !ok
+		return "Kept: the folder " + p.WorkspaceRoot + " and the threads' own worktrees."
+	})
+	muted := s.TextColor(s.Palette.TextMuted)
+	infoRow := func(icon *ui.SVG, text func() string) {
+		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.AlignSelf(s.Start), s.NoShrink(true)).Children(func() {
+				ui.Icon(icon).Style(iconSize(16), muted)
+			})
+			ui.Text(text).Style(textBody, muted, s.Grow(1), s.Basis(0), s.MinWidth(0))
+		})
+	}
+	dialog(open, title, func() {
+		ui.Text("This cannot be undone.").Style(textBody, semibold)
+		ui.Column().Style(s.Gap(12)).Children(func() {
+			infoRow(iconTrash, plain("Deleted: all its threads, messages, attachments, scripts and settings."))
+			infoRow(iconClock, plain("Stopped: agents at work in it, and its scheduled tasks."))
+			infoRow(iconFolder, kept)
+		})
+	}, func() {
+		quietButton("Cancel").AutoFocus().OnClick(func() { open.Set(false) })
+		finalDeleteButton("Remove project").Disabled(off).OnClick(a.do(func() {
+			open.Set(false)
+			a.removeProject(e, id)
+		}))
 	})
 }
 
@@ -324,23 +356,44 @@ func (a *App) projectScripts(e *Env, id string, off func() bool) {
 	pg := a.projectPage
 	h := a.projectScriptHost(e, id)
 	muted := s.TextColor(s.Palette.TextMuted)
-	small := textSmall
 	own := live(a, func() bool { p, _ := e.project(id); return e.config.OwnScripts(p) })
 	locked := h.locked
+	editing := live(a, func() bool { return pg.form != nil })
 
+	sectionHeading("Scripts", func() {
+		ui.Show(func() bool { return !locked() }, func() {
+			normalButton("Import from t3.json").Disabled(func() bool { return off() || editing() }).
+				OnClick(a.do(func() { h.importFile() }))
+			normalButton("Add script", withIcon(iconPlus)).Disabled(func() bool { return off() || editing() }).
+				OnClick(a.do(func() {
+					e.lock()
+					form := newScriptFormFor(&e.config, state.Script{})
+					e.unlock()
+					pg.form, pg.confirm, pg.scriptNote = form, "", ""
+				}))
+		})
+	})
 	ui.Text(live(a, func() string {
 		p, _ := e.project(id)
 		switch {
 		case e.config.Policy.Locks(projectScriptsKey):
 			return e.config.Policy.Organization + " manages the scripts on this server, so they can't be changed here."
 		case e.config.OwnScripts(p):
-			return "Commands to run in a thread's folder. These belong to this project alone."
+			return "Commands you can start from the top bar of a thread. These belong to this project alone."
 		}
-		return "Commands to run in a thread's folder. This project uses the server's scripts. Once you change them here, it has its own copy, and the server's stay as they are."
-	})).Style(muted)
+		return "Commands you can start from the top bar of a thread. This project uses the server's scripts. Once you change them here, it has its own copy, and the server's stay as they are."
+	})).Style(textSmall, muted, s.Margin(0, 0, 8, 0))
+	failure := live(a, func() string { return pg.scriptErr })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(0, 0, 8, 0))
+	})
+	note := live(a, func() string { return pg.scriptNote })
+	ui.Show(func() bool { return note() != "" }, func() {
+		ui.Text(note).Style(textSmall, muted, s.Margin(0, 0, 8, 0))
+	})
 	a.scriptListCard(h, off)
 	ui.Show(live(a, func() bool { return pg.confirm == confirmServerScripts }), func() {
-		card().Style(s.Gap(12), s.Padding(12, 16)).Children(func() {
+		card().Style(s.Margin(8, 0, 0, 0), s.Gap(12), s.Padding(12, 16)).Children(func() {
 			ui.Text(live(a, func() string {
 				var names []string
 				for _, sc := range e.config.ServerScripts() {
@@ -351,7 +404,7 @@ func (a *App) projectScripts(e *Env, id string, off func() bool) {
 					has = "Those are now: " + strings.Join(names, ", ") + "."
 				}
 				return "Delete this project's own scripts and use the server's? " + has
-			}))
+			})).Style(textControl)
 			buttonRow(func() {
 				quietButton("Keep them").OnClick(a.do(func() { pg.confirm = "" }))
 				finalDeleteButton("Use server scripts").Disabled(off).OnClick(a.do(func() {
@@ -360,26 +413,14 @@ func (a *App) projectScripts(e *Env, id string, off func() bool) {
 			})
 		})
 	}, func() {
-		ui.Show(func() bool { return !locked() }, func() {
-			editing := live(a, func() bool { return pg.form != nil })
-			buttonRow(func() {
-				normalButton("Add script").Disabled(func() bool { return off() || editing() }).
-					OnClick(a.do(func() {
-						e.lock()
-						form := newScriptFormFor(&e.config, state.Script{})
-						e.unlock()
-						pg.form, pg.confirm, pg.scriptNote = form, "", ""
-					}))
-				normalButton("Import from t3.json").Disabled(func() bool { return off() || editing() }).
-					OnClick(a.do(func() { h.importFile() }))
-				ui.Show(own, func() {
-					normalButton("Use server scripts…").Disabled(func() bool { return off() || editing() }).
-						OnClick(a.do(func() { pg.confirm = confirmServerScripts }))
-				})
+		ui.Show(func() bool { return !locked() && own() }, func() {
+			ui.Row().Style(s.Margin(8, 0, 0, 0)).Children(func() {
+				normalButton("Use server scripts…").Disabled(func() bool { return off() || editing() }).
+					OnClick(a.do(func() { pg.confirm = confirmServerScripts }))
 			})
 		})
 	})
-	ui.Text("Import from t3.json copies its scripts into this project; edit t3.json to change the repository's own.").Style(muted, small)
+	footNote("Import from t3.json copies its scripts into this project; edit t3.json to change the repository's own.")
 }
 
 // scriptOccasions says when the server runs or stops a script by itself.

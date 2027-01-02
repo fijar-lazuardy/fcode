@@ -455,7 +455,9 @@ func (a *App) View() {
 	ui.Show(live(a, func() bool { return a.page == pagePair && len(a.envs) == 0 }), func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), caret).Children(func() {
 			a.plainBar()
-			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinHeight(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+			})
 		})
 	}, func() {
 		// One Split at every width, so that the page is not made anew by a resize.
@@ -511,7 +513,9 @@ func (a *App) pageContent() {
 			}
 			switch p.page {
 			case pagePair:
-				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+				ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinHeight(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+				})
 			case pageAddProject:
 				a.addProjectView()
 			case pageSettings:

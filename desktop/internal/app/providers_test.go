@@ -188,6 +188,29 @@ func TestProviderIsAddedAndRemoved(t *testing.T) {
 	h.wantInstance(`{"operation":"create","instanceId":"codex_2","instance":{"driver":"codex","enabled":true,"displayName":"Codex 2","config":{"setupMode":"existing"}}}`)
 }
 
+func TestProviderAddEscapeDismissesAndReopens(t *testing.T) {
+	h := openProviders(t, providersNow)
+	h.click("Add provider to box")
+	h.shows("Add")
+	if h.a.settings.providers.add == nil {
+		t.Fatal("provider add form should be set while the dialog is open")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.flush()
+	if h.a.settings.providers.add != nil {
+		t.Fatal("provider add form stayed set after Escape")
+	}
+	if h.control("Add provider to box").Disabled {
+		t.Fatal("Add provider button stayed disabled after Escape")
+	}
+	h.click("Add provider to box")
+	h.shows("Add")
+	if h.a.settings.providers.add == nil {
+		t.Fatal("provider add dialog did not reopen on second click")
+	}
+}
+
 func TestModelsAreHiddenAndOrderedOneByOne(t *testing.T) {
 	h := openProviders(t, providersNow)
 	h.openProvider("Codex")

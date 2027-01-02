@@ -128,7 +128,7 @@ func (a *App) searchIconImages(e *Env, id string) {
 	})
 }
 
-func (a *App) projectIconSection(e *Env, id string, off func() bool) {
+func (a *App) projectIconRow(e *Env, id string, off func() bool) {
 	pg := a.projectPage
 	i := pg.icon
 	muted := s.TextColor(s.Palette.TextMuted)
@@ -141,24 +141,29 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 		}
 	})
 
-	sectionLabel("Icon").Style(s.Margin(12, 0, 0, 0))
-	card().Style(s.Gap(8), s.Padding(12, 16)).Children(func() {
-		ui.Row().Style(s.Wrap(true), s.Gap(12), s.Align(s.Center)).Children(func() {
-			a.projectIcon(e, id)
-			joined("Project icon", i.kind, "Automatic", "Emoji", "Letters", "Image").Disabled(off).OnChange(a.do(func() {
-				i.err = ""
-				switch kind := i.kind.Peek(); {
-				case kind == pickImage:
-					a.searchIconImages(e, id)
-				case kind == pickAutomatic:
-					e.lock()
-					p, _ := e.project(id)
-					e.unlock()
-					if p.Icon != nil || p.FaviconPath != nil {
-						a.setProjectIcon(e, id, nil, nil)
+	ui.Column().Style(s.Padding(12, 0), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text("Icon").Style(textBody)
+				ui.Text("The icon found in the project, or a folder.").Style(textSmall, muted)
+			})
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MaxWidth(s.Percent(100)), s.Shrink(1)).Children(func() {
+				a.projectIcon(e, id)
+				joined("Project icon", i.kind, "Automatic", "Emoji", "Letters", "Image").Disabled(off).OnChange(a.do(func() {
+					i.err = ""
+					switch kind := i.kind.Peek(); {
+					case kind == pickImage:
+						a.searchIconImages(e, id)
+					case kind == pickAutomatic:
+						e.lock()
+						p, _ := e.project(id)
+						e.unlock()
+						if p.Icon != nil || p.FaviconPath != nil {
+							a.setProjectIcon(e, id, nil, nil)
+						}
 					}
-				}
-			}))
+				}))
+			})
 		})
 		ui.DynamicOn(i.kind.Get, func(kind int) {
 			switch kind {
@@ -198,8 +203,6 @@ func (a *App) projectIconSection(e *Env, id string, off func() bool) {
 					ui.Row().Children(func() {
 						normalButton("Use the automatic icon").Disabled(off).OnClick(a.do(func() { a.setProjectIcon(e, id, nil, nil) }))
 					})
-				}, func() {
-					ui.Text("The favicon found in the project, or a folder.").Style(textSmall, muted)
 				})
 			}
 		})

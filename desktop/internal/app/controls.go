@@ -210,16 +210,19 @@ func floatingPill(label string, icon *ui.SVG, onClick func()) {
 
 // keepFocus gives the focus back to one of els once busy ends, as disabling
 // takes it away. Call what it returns before busy begins.
-func keepFocus(busy func() bool, els ...ui.Element) func() {
+func keepFocus(busy func() bool, els ...*ui.Element) func() {
+	c := ui.Current()
 	held := -1
 	ui.Watch(busy, func(on, _ bool) {
 		if !on && held >= 0 {
-			els[held].Focus()
+			el := els[held]
 			held = -1
+			// Posted so dynamically swapped buttons clear Disabled before Focus runs.
+			c.Post(func() { el.Focus() })
 		}
 	})
 	return func() {
-		held = slices.IndexFunc(els, ui.Element.Focused)
+		held = slices.IndexFunc(els, func(el *ui.Element) bool { return el != nil && el.Focused() })
 	}
 }
 

@@ -279,12 +279,14 @@ func (a *App) providerSettings() {
 }
 
 func (a *App) providerAddDialog() {
+	c := ui.Current()
 	open := ui.NewSignal(false)
 	active := live(a, func() *providerForm { return a.settings.providers.add })
 	ui.Watch(func() bool { return active() != nil }, func(now, _ bool) { open.Set(now) })
 	ui.Watch(open.Get, func(now, was bool) {
 		if was && !now && a.settings.providers.add != nil {
 			a.settings.providers.add = nil
+			c.Post(a.changed)
 		}
 	})
 	title := live(a, func() string {
