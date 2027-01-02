@@ -545,16 +545,16 @@ func (a *App) previewBar(gp *gitPanel) {
 		ui.Column().Style(s.Gap(4), s.PaddingX(8), s.PaddingY(4), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true), s.MinHeight(scaled(28))).Children(func() {
 				ui.Show(both, func() {
-					filterDropdown("View as", func() []string { return []string{"Preview", "Source"} }, gp.previewIdx.Get, func(i int) {
+					dropdown("View as", func() []string { return []string{"Preview", "Source"} }, gp.previewIdx.Get, func(i int) {
 						a.do(func() { gp.previewIdx.Set(i) })()
 					})
 				})
 				ui.Show(func() bool { return info() != "" }, func() {
-					ui.Text(info).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text(info).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.Show(func() bool { return note() != "" }, func() {
-				ui.Text(note).Style(fontSize(12), s.PaddingX(8), s.TextColor(s.Palette.Warning))
+				ui.Text(note).Style(textSmall, s.PaddingX(8), s.TextColor(s.Palette.Warning))
 			})
 		})
 	})
@@ -576,16 +576,16 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 	switch kind {
 	case showsImage:
 		fill(ui.Column()).Style(s.Padding(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Image(func() ui.ImageSource { return p.Get().image }).Label("Preview of "+filepath.Base(path)).
+			picture := ui.Image(func() ui.ImageSource { return p.Get().image }).Label("Preview of "+filepath.Base(path)).
 				Style(s.Width(s.Fill), s.Height(s.Fill), s.Shrink(1), s.MinHeight(0),
-					s.MaxWidth(func() s.Length { return s.Length(p.Get().w) }), s.MaxHeight(func() s.Length { return s.Length(p.Get().h) })).
-				ContextMenu(func(m *ui.Menu) {
-					a.pictureMenu(m, pictureFile{filepath.Base(path), func(ctx context.Context) ([]byte, error) { return a.fetchAsset(ctx, e, src.resource()) }})
-				})
+					s.MaxWidth(func() s.Length { return s.Length(p.Get().w) }), s.MaxHeight(func() s.Length { return s.Length(p.Get().h) }))
+			a.pictureContext(picture, func() pictureFile {
+				return pictureFile{filepath.Base(path), func(ctx context.Context) ([]byte, error) { return a.fetchAsset(ctx, e, src.resource()) }}
+			})
 		})
 	case showsMarkdown:
 		fill(ui.ScrollView()).TrackScroll(gp.previewScroll).Children(func() {
-			ui.Column().Style(s.Padding(14, 16)).Children(func() {
+			ui.Column().Style(s.Padding(16, 16)).Children(func() {
 				a.markdownView(func() string { return p.Get().text }, &a.previewMD, nil)
 			})
 		})
@@ -598,7 +598,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 						names[i] = sh.name
 					}
 					filterRow(func() {
-						filterDropdown("Sheet", func() []string { return names }, func() int {
+						dropdown("Sheet", func() []string { return names }, func() int {
 							if cur.sheetIdx == nil {
 								return 0
 							}
@@ -626,7 +626,7 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 						return rows
 					}, func(r tableRow) int { return r.n }, ui.Untrack(cur.columns), func(r tableRow, col int) {
 						if col < len(r.cells) {
-							ui.Text(r.cells[col]).Style(fontSize(12), s.SingleLine(true))
+							ui.Text(r.cells[col]).Style(textSmall, s.SingleLine(true))
 						}
 					}).VirtualColumns().RowHeight(28 * textScale.Peek()).Label("Table")
 					table.Rows.TrackScroll(gp.previewScroll)
@@ -653,13 +653,13 @@ func (a *App) previewBody(e *Env, gp *gitPanel, src fileSource, kind previewKind
 				if !color.IsSet() {
 					color = s.Palette.TextMuted
 				}
-				ui.Icon(icon).Style(fontSize(32), s.TextColor(color))
+				ui.Icon(icon).Style(iconSize(20), s.TextColor(color))
 				ui.Text(filepath.Base(path)).Selectable().Style(s.FontWeight(600), s.SingleLine(true), s.MaxWidth(s.Fill))
-				ui.Text(func() string { return p.Get().info }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return p.Get().info }).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return p.Get().note != "" }, func() {
-					ui.Text(func() string { return p.Get().note }).Style(fontSize(12), s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
+					ui.Text(func() string { return p.Get().note }).Style(textSmall, s.TextColor(s.Palette.Warning), s.TextAlign(s.Center))
 				})
-				ui.Button("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
+				normalButton("Download").Tooltip("Download in the browser").OnClick(a.do(func() { a.download(e, src.resource()) }))
 			})
 		})
 	}
@@ -673,7 +673,7 @@ func (a *App) download(e *Env, resource map[string]any) {
 		return assetURL(ctx, e, resource)
 	}, func(url string, err error) {
 		if err != nil {
-			a.toast = "Could not download: " + friendly(err)
+			a.fail("Could not download: " + friendly(err))
 			return
 		}
 		a.refs.window.OpenURL(url)

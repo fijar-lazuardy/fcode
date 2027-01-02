@@ -103,22 +103,26 @@ func withQuotes(quotes []quote, text string) string {
 // thread's composer can take.
 func (a *App) quotePill(e *Env) {
 	ui.Show(live(a, func() bool { return a.selection.Get().Text != "" && !a.readOnly(e) }), func() {
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.Center), s.Margin(0, 0, 8, 0)).Children(func() {
-			ui.Show(func() bool { return a.selection.Get().Fits() }, func() {
-				pill("Quote in your message", iconQuote, a.do(func() {
-					if c := a.selection.Peek(); c.Text != "" {
-						a.addQuote(e, c)
-					}
-				}))
-				ui.Show(live(a, func() bool { th, _ := e.summary(a.threadID); return a.canSideChat(e, th) }), func() {
-					pill("Ask in a side chat", iconMessageCircle, a.do(func() {
+		// Over the end of the timeline without taking height, so selecting text
+		// never shifts the words under the cursor.
+		ui.Row().Style(s.Height(0), s.NoShrink(true), s.Justify(s.Center), s.Align(s.End)).Children(func() {
+			ui.Row().Style(s.NoShrink(true), s.Wrap(true), s.Gap(8), s.Justify(s.Center), s.Padding(0, 12, 8, 12)).Children(func() {
+				ui.Show(func() bool { return a.selection.Get().Fits() }, func() {
+					pill("Quote in your message", iconQuote, a.do(func() {
 						if c := a.selection.Peek(); c.Text != "" {
-							a.startSideChat(e, a.threadID, c)
+							a.addQuote(e, c)
 						}
 					}))
+					ui.Show(live(a, func() bool { th, _ := e.summary(a.threadID); return a.canSideChat(e, th) }), func() {
+						pill("Ask in a side chat", iconMessageCircle, a.do(func() {
+							if c := a.selection.Peek(); c.Text != "" {
+								a.startSideChat(e, a.threadID, c)
+							}
+						}))
+					})
+				}, func() {
+					floatingNote("Too long to quote. Select less.")
 				})
-			}, func() {
-				ui.Text("Too long to quote. Select less.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(5, 12))
 			})
 		})
 	})
@@ -132,12 +136,11 @@ func (a *App) draftQuotes(key string) {
 			ui.Column().Style(s.Gap(8)).Children(func() {
 				ui.For(list, func(q quote) int { return q.id }, func(q quote) {
 					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Padding(2, 0, 2, 10), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2)).Children(func() {
-							ui.Text(q.Text).Style(breakLong(func() string { return q.Text }), fontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
-							in := ui.TextInputBase(q.comment).OnSubmit(func() { a.refs.composer.Focus() })
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Padding(4, 0, 4, 12), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2)).Children(func() {
+							ui.Text(q.Text).Style(breakLong(func() string { return q.Text }), textSmall, s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+							in := textField(q.comment).OnSubmit(func() { a.refs.composer.Focus() })
 							in.Placeholder("Comment on this (optional)").Label("Comment on the quote")
 							in.OnChange(a.autosaveDrafts)
-							in.Style(caret, fontSize(13))
 							if a.quoteFocus == q.id {
 								a.quoteFocus = 0
 								in.AutoFocus()
@@ -168,8 +171,8 @@ func sentQuotes(quotes func() []state.Citation) {
 			return state.Citation{}
 		}
 		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text(func() string { return q().Text }).Selectable().Style(breakLong(func() string { return q().Text }), fontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(6),
-				s.Padding(2, 0, 2, 10), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2))
+			ui.Text(func() string { return q().Text }).Selectable().Style(breakLong(func() string { return q().Text }), textSmall, s.TextColor(s.Palette.TextMuted), s.MaxLines(6),
+				s.Padding(4, 0, 4, 12), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 0, 2))
 			ui.Show(func() bool { return q().Comment != "" }, func() { ui.Text(func() string { return q().Comment }).Selectable() })
 		})
 	})

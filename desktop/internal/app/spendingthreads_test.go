@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
@@ -125,7 +127,9 @@ func TestUsageByThreadAndProject(t *testing.T) {
 	h.snapshot("usage-projects")
 	h.resize(480, 1500)
 	h.snapshot("usage-projects-narrow")
-	h.click("Thread")
+	// Too narrow for the joined buttons, so a dropdown.
+	h.resize(240, 1500)
+	h.choose("Breakdown by: Project", "Thread")
 	h.withinWindow(480)
 	for _, text := range h.tt.Texts() {
 		if r, ok := h.tt.Find(text); ok && r.X+r.W > 480 {
@@ -280,7 +284,7 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 	h.shell(spendProjects, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Plan the harvest"}}, 1)
 	h.click("Plan the harvest")
 	h.click("Settings")
-	h.a.showSettingsPage("Keybindings")
+	h.a.showSettingsPage("Keyboard shortcuts")
 	h.settle()
 	h.snapshot("usage-settings-entry")
 	h.click("Usage")
@@ -288,7 +292,7 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 		t.Fatalf("page %d", h.a.page)
 	}
 	h.click("Close usage")
-	if h.a.page != pageSettings || h.a.settings.page != "Keybindings" {
+	if h.a.page != pageSettings || h.a.settings.page != "Keyboard shortcuts" {
 		t.Fatalf("page %d, settings %q", h.a.page, h.a.settings.page)
 	}
 	h.click("Back")
@@ -304,9 +308,9 @@ func TestUsageOpensFromSettingsAndReturns(t *testing.T) {
 		t.Fatalf("page %d, returning to %q", h.a.page, h.a.settings.returnTo)
 	}
 	h.click("Back")
-	// From the sidebar it goes back to the thread, as before.
+	// From the sidebar it leaves with Escape, as there is no close button.
 	h.click("Usage")
-	h.click("Close usage")
+	h.keys(0, ui.KeyEscape)
 	if h.a.page != pageThread || h.a.threadID != "t1" {
 		t.Fatalf("page %d, thread %q", h.a.page, h.a.threadID)
 	}

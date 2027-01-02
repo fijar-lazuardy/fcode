@@ -52,12 +52,12 @@ model for research. Leave **Ask me before changing files** on until you trust ho
 
 ## Choose the team for a project or thread
 
-- **A project:** in the desktop app, right-click the project, choose **Project Settings…** and set
+- **A project:** in the desktop app, right-click the project, choose **Project settings…** and set
   its team. On the phone, open **Settings**, pick the project in the filter at the top, then open
   **Threads**. A project can follow the server, use another team, or use none.
-- **A thread:** use the team button in the message box, or the thread's settings on the phone.
-  Choosing a team switches the thread to that team's lead model. **No team** goes back to one model
-  for everything.
+- **A thread:** in the desktop app, choose a team from the **+** menu in the message box (the active team
+  shows as a removable chip above the text), or use the thread's settings on the phone. Choosing a team
+  switches the thread to that team's lead model. **No team** goes back to one model for everything.
 
 ## Work with a team
 

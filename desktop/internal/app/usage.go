@@ -239,79 +239,74 @@ func (a *App) usageView() {
 		}
 		return a.spendStatus().loading
 	})
-
-	narrow := func() bool { return a.mainWidth() < 560 }
-	filters := func() {
-		ui.Show(func() bool { return len(servers()) > 2 }, func() {
-			ui.Select(u.server, servers).Label("Server").OnChange(a.changed)
-		})
-		ui.Show(func() bool { return len(names()) > 2 }, func() {
-			ui.Select(u.provider, names).Label("Provider").OnChange(a.changed)
-		})
-	}
-	switches := func() {
-		ui.Show(func() bool { return !limits() }, func() {
-			segmented(u.window, "Past 24h", "7 days", "30 days").Label("Time").OnChange(a.do(a.showUsage))
-		})
-		shown := u.view.Peek()
-		segmented(u.view, "Cost", "Tokens", "Limits").Label("View").OnChange(a.do(func() {
-			// Limits names providers its own way, so a pick does not carry over.
-			if v := u.view.Peek(); (v == usageLimits) != (shown == usageLimits) {
-				u.provider.Set(allProviders)
-			}
-			shown = u.view.Peek()
-			a.showUsage()
-		}))
-	}
-	actions := func() {
-		ui.Show(busy, func() { ui.Spinner() }, func() {
-			usageButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
-				for _, e := range a.envs {
-					if u.spending() {
-						a.loadSpending(e, true)
-					} else {
-						a.refreshUsage(e)
-					}
-				}
-			}))
-		})
-		usageButton(iconX, "Close usage").OnClick(a.do(a.closeUsage))
-	}
-
-	ui.DynamicOn(narrow, func(compact bool) {
-		if compact {
-			ui.Column().Style(s.Gap(8), s.Padding(10, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Grow(1))
-					actions()
-				})
-				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					filters()
-					switches()
-				})
-			})
-			return
+	subtitle := func() string {
+		switch u.view.Get() {
+		case usageCost:
+			return "What your agents cost, at API prices."
+		case usageTokens:
+			return "Tokens used by your agents."
+		default:
+			return "How much of each plan you have used."
 		}
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(10, 16), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("Usage").Style(fontSize(15), s.FontWeight(600), s.Margin(0, 6, 0, 0))
-			filters()
-			ui.Box().Style(s.Grow(1))
-			switches()
-			actions()
-		})
-	})
+	}
 
-	ui.ScrollView().Style(s.Grow(1)).Children(func() {
-		ui.Row().Style(s.Justify(s.Center), s.Padding(24, 12)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MaxWidth(976), s.Gap(28)).Children(func() {
-				ui.DynamicOn(u.view.Get, func(view int) {
-					if view == usageLimits {
-						a.limitsView()
-					} else {
-						a.spendingView(view)
-					}
+	ui.Shortcut(0, ui.KeyEscape, a.do(func() {
+		if a.page == pageUsage && !a.commands.Open.Peek() && !a.deleting.Peek() && !a.asking.open.Peek() && !a.sidebarOpen.Peek() {
+			a.closeUsage()
+		}
+	}))
+
+	a.pageColumn(usageWidth, func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.Basis(180), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Show(live(a, func() bool { return u.settings != nil }), func() {
+					iconButton(iconArrowLeft, "Close usage").OnClick(a.do(a.closeUsage))
+				})
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+					ui.Text("Usage").Style(textPage, s.MinWidth(0))
+					ui.Text(subtitle).Style(textBody, s.TextColor(s.Palette.TextMuted))
 				})
 			})
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0), s.MaxWidth(s.Percent(100))).Children(func() {
+				ui.Show(func() bool { return len(servers()) > 2 }, func() {
+					selectBox(u.server, servers).Label("Server").OnChange(a.changed)
+				})
+				ui.Show(func() bool { return len(names()) > 2 }, func() {
+					selectBox(u.provider, names).Label("Provider").OnChange(a.changed)
+				})
+				shown := u.view.Peek()
+				joined("View", u.view, "Cost", "Tokens", "Limits").OnChange(a.do(func() {
+					// Limits names providers its own way, so a pick does not carry over.
+					if v := u.view.Peek(); (v == usageLimits) != (shown == usageLimits) {
+						u.provider.Set(allProviders)
+					}
+					shown = u.view.Peek()
+					a.showUsage()
+				}))
+				ui.Show(busy, func() {
+					ui.Box().Style(s.Width(scaled(28)), high(28), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Spinner().Style(s.Width(scaled(16)), high(16))
+					})
+				}, func() {
+					iconButton(iconRefresh, "Refresh usage").OnClick(a.do(func() {
+						for _, e := range a.envs {
+							if u.spending() {
+								a.loadSpending(e, true)
+							} else {
+								a.refreshUsage(e)
+							}
+						}
+					}))
+				})
+			})
+		})
+
+		ui.DynamicOn(u.view.Get, func(view int) {
+			if view == usageLimits {
+				a.limitsView()
+			} else {
+				a.spendingView(view)
+			}
 		})
 	})
 }
@@ -323,20 +318,18 @@ func (a *App) limitsView() {
 	a.eachEnv(func(e *Env) {
 		failed := live(a, func() string { return u.failed[e.ID()] })
 		ui.Show(func() bool { return failed() != "" }, func() {
-			ui.Text(func() string { return "Could not refresh " + e.Label() + ": " + failed() }).Style(s.TextColor(s.Palette.Danger))
+			ui.Text(func() string { return "Could not refresh " + e.Label() + ": " + failed() }).
+				Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(16, 0, 0, 0))
 		})
 	})
 	ui.For(func() []int { return slices.Sorted(maps.Keys(sections.Get())) }, func(i int) int { return i }, func(i int) {
 		a.usageSection(func() usageSection { return sections.Get()[i] })
 	})
 	ui.Show(func() bool { return len(sections.Get()) == 0 }, func() {
-		ui.Text("No provider reports subscription limits yet.").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Column().Style(s.Margin(24, 0, 0, 0)).Children(func() {
+			emptyPage(iconGauge, "No provider reports subscription limits yet.", "", nil)
+		})
 	})
-}
-
-func usageButton(icon *ui.SVG, label string) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Padding(6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Icon(icon).Style(fontSize(15), s.TextColor(s.Palette.TextMuted)) })
 }
 
 func (a *App) usageSection(section func() usageSection) {
@@ -354,36 +347,44 @@ func (a *App) usageSection(section func() usageSection) {
 	key := func(w state.UsageWindow) string { return w.Kind + "|" + w.ID }
 	type heading struct{ driver, name, detail string }
 
-	ui.Column().Style(s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Margin(24, 0, 0, 0), s.Gap(8)).Children(func() {
 		ui.DynamicOn(func() heading {
 			sec := section()
 			return heading{sec.provider.Driver, sec.provider.Name(), sec.detail}
 		}, func(h heading) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				providerIcon(h.driver, h.name, 17)
-				ui.Text(h.name).Style(s.FontWeight(600))
+				providerIcon(h.driver, h.name, 20)
+				ui.Text(h.name).Style(textSection, semibold, s.MinWidth(0), s.Shrink(1))
 				if h.detail != "" {
-					ui.Text(h.detail).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1))
+					ui.Text(h.detail).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1))
 				}
 			})
 		})
 		ui.Show(func() bool { return limits().Notice() != "" }, func() {
-			ui.Text(func() string { return limits().Notice() }).Style(s.TextColor(s.Palette.TextMuted))
+			settingsCard(func() {
+				ui.Text(func() string { return limits().Notice() }).Style(textBody, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
+			})
 		}, func() {
-			ui.For(func() []string {
-				var keys []string
-				for _, w := range windows() {
-					keys = append(keys, key(w))
-				}
-				return keys
-			}, func(k string) string { return k }, func(k string) {
-				a.usageCard(func() usageReading {
+			settingsCard(func() {
+				keys := func() []string {
+					var out []string
 					for _, w := range windows() {
-						if key(w) == k {
-							return readUsage(w, section().provider.Driver, limits().Credits(), time.Now())
-						}
+						out = append(out, key(w))
 					}
-					return usageReading{}
+					return out
+				}
+				ui.For(keys, func(k string) string { return k }, func(k string) {
+					first := func() bool { all := keys(); return len(all) > 0 && all[0] == k }
+					dividedUnlessFirst(first, func() {
+						a.usageWindowRow(func() usageReading {
+							for _, w := range windows() {
+								if key(w) == k {
+									return readUsage(w, section().provider.Driver, limits().Credits(), time.Now())
+								}
+							}
+							return usageReading{}
+						})
+					})
 				})
 			})
 		})
@@ -403,8 +404,7 @@ func (a *App) usageSection(section func() usageSection) {
 // usageReading is a window as a card shows it at one moment.
 type usageReading struct {
 	label, driver string
-	used          float64 // percentage, 0 for a window past its reset
-	percent       int     // used, as last reported
+	percent       int     // used, 0 for a window past its reset
 	elapsed       float64 // percentage of the window gone by
 	timed         bool    // the window has a clock, so elapsed counts
 	pace, resets  string
@@ -412,13 +412,13 @@ type usageReading struct {
 }
 
 func readUsage(w state.UsageWindow, driver string, credits int, now time.Time) usageReading {
-	r := usageReading{label: w.Label, driver: driver, percent: w.Used(), pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
+	r := usageReading{label: w.Label, driver: driver, pace: w.Pace(now), resets: w.ResetsIn(now), credits: credits}
 	if left, ok := w.TimeLeft(now); ok {
 		r.elapsed, r.timed = 100-left, true
 	}
 	// A window that refilled since the server looked warns of nothing.
 	if at, err := time.Parse(time.RFC3339, w.ResetsAt); err != nil || at.After(now) {
-		r.used = w.UsedPercent
+		r.percent = w.Used()
 	}
 	return r
 }
@@ -426,19 +426,26 @@ func readUsage(w state.UsageWindow, driver string, credits int, now time.Time) u
 // warning says that a limit is nearly used up, "" otherwise.
 func (r usageReading) warning() string {
 	switch {
-	case r.used >= 100:
+	case r.percent >= 100:
 		return "Used up"
-	case r.used >= limitWarning:
+	case r.percent >= limitWarning:
 		return "Nearly used up"
 	}
 	return ""
 }
 
-func (r usageReading) warningColor() s.Color {
-	if r.used >= 100 {
-		return s.Palette.Danger
+func (r usageReading) warningColor() s.Color { return meterColor(r.percent) }
+
+// outlook says whether the allowance lasts, where its window has a clock.
+func (r usageReading) outlook() string {
+	switch {
+	case r.percent >= 100:
+	case r.pace == "ahead":
+		return "May run out early"
+	case r.pace != "":
+		return "Will last until the reset"
 	}
-	return s.Palette.Warning
+	return ""
 }
 
 func (r usageReading) creditText() string {
@@ -469,124 +476,66 @@ func (r usageReading) summary() string {
 	return out
 }
 
-func (a *App) usageCard(read func() usageReading) {
+func (a *App) usageWindowRow(read func() usageReading) {
 	r := ui.NewMemo(read)
-	// The bar drops below the numbers when the window is narrow.
-	border := s.Dynamic(func() s.Attr {
-		if r.Get().warning() != "" {
-			return s.BorderColor(r.Get().warningColor())
+	percentInk := s.Dynamic(func() s.Attr {
+		if r.Get().percent >= 100 {
+			return s.TextColor(s.Palette.Danger)
 		}
-		return s.BorderColor(s.Palette.Border)
+		return s.TextColor(s.Palette.Text)
 	})
-	ui.Row().Style(s.Wrap(true), s.GapX(24), s.GapY(12), s.Padding(14), s.Align(s.Center), s.Radius(10), s.BorderWidth(1), border).Children(func() {
-		ui.Column().Style(s.Width(scaled(164)), s.Gap(4)).Children(func() {
-			ui.Text(func() string { return r.Get().label }).Style(s.FontWeight(500))
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().percent) }).Style(fontSize(30), s.FontWeight(600))
-				ui.Text("used").Style(s.TextColor(s.Palette.TextMuted))
-				ui.DynamicOn(func() string { return r.Get().pace }, func(pace string) {
-					icon, tip := iconGauge, "On pace with the window"
-					switch pace {
-					case "":
-						return
-					case "ahead":
-						icon, tip = iconTrendingUp, "Ahead of pace: spending faster than the window elapses"
-					case "under":
-						icon, tip = iconTrendingDown, "Under pace: spending slower than the window elapses"
-					}
-					ui.Icon(icon).Style(fontSize(14), s.TextColor(s.Palette.TextMuted)).Label(tip).Tooltip(tip)
-				})
-			})
-			ui.DynamicOn(func() string { return r.Get().warning() }, func(text string) {
-				if text == "" {
-					return
-				}
+	ui.Column().Style(s.Gap(12), s.Padding(16, 0)).Children(func() {
+		// What resets the limit goes below where a narrow window has no room.
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { return fmt.Sprintf("%d%%", r.Get().percent) }).Style(textBig, semibold, percentInk, s.NoWrap(true))
+			ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(func() string { return r.Get().label }).Style(textBody, semibold)
 				color := s.Dynamic(func() s.Attr { return s.TextColor(r.Get().warningColor()) })
-				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconTriangleAlert).Style(fontSize(13), color)
-					ui.Text(text).Style(fontSize(12), s.FontWeight(600), color)
+				outlook := func() string { return r.Get().outlook() }
+				// Only the bad outlook takes the color of the limit.
+				ink := s.Dynamic(func() s.Attr {
+					if u := r.Get(); u.pace == "ahead" {
+						return s.TextColor(u.warningColor())
+					}
+					return s.TextColor(s.Palette.TextMuted)
+				})
+				ui.Show(func() bool { return outlook() != "" }, func() { ui.Text(outlook).Style(textSmall, ink) })
+				warning := func() string { return r.Get().warning() }
+				ui.Show(func() bool { return warning() != "" }, func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconTriangleAlert).Style(iconSize(16), color)
+						ui.Text(warning).Style(textSmall, semibold, color)
+					})
 				})
 			})
+			usageResets(r)
 		})
-		usageBar(r)
+		summary := func() string { return r.Get().summary() }
+		meter(func() int { return r.Get().percent }).Label(summary).Tooltip(summary)
 	})
 }
 
-// usageBar fills with what is used. The tick is where even spending would be,
-// and the hatched part comes back at the reset.
-func usageBar(reading *ui.Memo[usageReading]) {
-	summary := func() string { return reading.Get().summary() }
-	bar := ui.Row().Style(s.Grow(1), s.Basis(160), s.Height(32), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.End)).Label(summary).Tooltip(summary).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			u, t := reading.Peek(), p.Theme()
-			color := t.Resolve(usageColor(u.driver)) // Over blends a palette token as black
-			p.Clip(r, 6, func() {
-				p.Fill(r, t.SurfaceHover, 0)
-				fill := r
-				fill.W = r.W * float32(u.percent) / 100
-				p.Fill(fill, color.Alpha(0.35).Over(t.SurfaceHover), 6)
-				if u.resets != "" {
-					p.Clip(fill, 6, func() {
-						for x := fill.X - r.H; x < fill.X+fill.W; x += 7 {
-							p.StrokePolyline([][2]float32{{x, r.Y + r.H}, {x + r.H, r.Y}}, 1, color.Alpha(0.3))
-						}
-					})
-				}
-			})
-			if u.timed && r.W >= 6 {
-				at := r.X + min(max(r.W*float32(u.elapsed)/100, 3), r.W-3)
-				p.Fill(ui.Rect{X: at - 3, Y: r.Y, W: 6, H: r.H}, t.Background, 0)
-				p.Fill(ui.Rect{X: at - 1, Y: r.Y + 2, W: 2, H: r.H - 4}, t.Text, 1)
-			}
-		})
-	ui.Effect(func() {
-		reading.Get()
-		bar.Repaint()
-	})
-	type chip struct {
-		resets, creditText string
-		credits            int
+// usageResets says when the window starts over and what can reset it sooner.
+func usageResets(reading *ui.Memo[usageReading]) {
+	muted := s.TextColor(s.Palette.TextMuted)
+	faint := s.TextColor(pal.textFaint)
+	resets := func() string {
+		switch in := reading.Get().resets; in {
+		case "":
+			return ""
+		case "now":
+			return "Resets now"
+		default:
+			return "Resets in " + in
+		}
 	}
-	bar.Children(func() {
-		ui.DynamicOn(func() chip {
-			r := reading.Get()
-			return chip{r.resets, r.creditText(), r.credits}
-		}, func(r chip) {
-			if r.resets == "" && r.credits == 0 {
-				return
-			}
-			ui.Row().Style(s.Gap(5), s.Padding(3, 7), s.Radius(4), s.Align(s.Center), s.Background(s.Palette.Background.Alpha(0.85))).Children(func() {
-				if r.resets != "" {
-					ui.Icon(iconRefresh).Style(fontSize(10), s.TextColor(s.Palette.Text))
-					ui.Text(r.resets).Style(fontSize(11), s.NoWrap(true))
-				}
-				if r.credits > 0 {
-					if r.resets != "" {
-						ui.Text("·").Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
-					}
-					ui.Icon(iconTicket).Style(fontSize(12), s.TextColor(s.Palette.Text)).Label(r.creditText)
-					ui.Text(fmt.Sprint(r.credits)).Style(fontSize(11), s.FontWeight(600))
-				}
+	ui.Column().Style(s.Gap(4), s.Align(s.End)).Children(func() {
+		ui.Show(func() bool { return resets() != "" }, func() { ui.Text(resets).Style(textSmall, faint, s.NoWrap(true)) })
+		ui.Show(func() bool { return reading.Get().credits > 0 }, func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconTicket).Style(iconSize(12), muted)
+				ui.Text(func() string { return reading.Get().creditText() }).Style(textSmall, muted, s.NoWrap(true))
 			})
 		})
 	})
-}
-
-// usageColor is the provider's color in T3's usage charts.
-func usageColor(driver string) s.Color {
-	switch driver {
-	case "claudeAgent":
-		return claudeOrange
-	case "antigravity":
-		return s.Hex("#8c7bd1")
-	case "cursor":
-		return s.Hex("#8b8b8b")
-	case "opencode":
-		return s.Hex("#5b9bbd")
-	case "pi":
-		return s.Hex("#4d9f8a")
-	case "muse":
-		return s.Hex("#0866ff")
-	}
-	return s.Palette.Text
 }

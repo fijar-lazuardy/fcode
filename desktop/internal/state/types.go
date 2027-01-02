@@ -16,14 +16,37 @@ import (
 var ErrResnapshot = errors.New("state: need a fresh snapshot")
 
 type Project struct {
-	ID                    string          `json:"id"`
-	Title                 string          `json:"title"`
-	WorkspaceRoot         string          `json:"workspaceRoot"`
-	DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
-	Scripts               []Script        `json:"scripts"`
-	UpdatedAt             string          `json:"updatedAt"`
-	FaviconPath           *string         `json:"faviconPath"` // picked by hand; nil has the server look for one
-	Icon                  *ProjectIcon    `json:"projectIcon"` // takes the favicon's place
+	ID                    string              `json:"id"`
+	Title                 string              `json:"title"`
+	WorkspaceRoot         string              `json:"workspaceRoot"`
+	RepositoryIdentity    *RepositoryIdentity `json:"repositoryIdentity,omitempty"`
+	DefaultModelSelection *ModelSelection     `json:"defaultModelSelection"`
+	Scripts               []Script            `json:"scripts"`
+	UpdatedAt             string              `json:"updatedAt"`
+	FaviconPath           *string             `json:"faviconPath"` // picked by hand; nil has the server look for one
+	Icon                  *ProjectIcon        `json:"projectIcon"` // takes the favicon's place
+}
+
+type RepositoryOrigin struct {
+	CanonicalKey string `json:"canonicalKey"`
+}
+
+type RepositoryIdentity struct {
+	CanonicalKey string            `json:"canonicalKey"`
+	DisplayName  string            `json:"displayName,omitempty"`
+	Origin       *RepositoryOrigin `json:"origin,omitempty"`
+}
+
+// RepoKey returns the canonical grouping key matching repositoryGroupingKeyOf
+// in packages/contracts/src/environment.ts.
+func (p Project) RepoKey() string {
+	if p.RepositoryIdentity == nil {
+		return ""
+	}
+	if p.RepositoryIdentity.Origin != nil && p.RepositoryIdentity.Origin.CanonicalKey != "" {
+		return p.RepositoryIdentity.Origin.CanonicalKey
+	}
+	return p.RepositoryIdentity.CanonicalKey
 }
 
 // ProjectIcon is ProjectIconOverride in packages/contracts/src/project.ts.

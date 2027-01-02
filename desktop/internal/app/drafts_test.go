@@ -59,7 +59,7 @@ func TestDraftSurvivesACrashAndCanBeSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.picked = []string{img}
-	h.click("Attach files")
+	h.plus("Attach file")
 
 	h.relaunch()
 	atts := h.a.attachments[envID+"/t1"]

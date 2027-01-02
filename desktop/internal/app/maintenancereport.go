@@ -17,7 +17,7 @@ func (a *App) copyReport(e *Env, u *upkeepPage) {
 			return
 		}
 		a.refs.window.WriteClipboard(a.serverReport(e, u))
-		a.toast = "Report copied. Read it through before you share it."
+		a.say("Report copied. Read it through before you share it.")
 	}
 	if u.failuresRead {
 		finish()

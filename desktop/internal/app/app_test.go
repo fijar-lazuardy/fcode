@@ -155,6 +155,7 @@ func asMap(v any) map[string]any {
 }
 
 type harness struct {
+	pressed       []string // window buttons
 	t             *testing.T
 	a             *App
 	b             *fakeBackend
@@ -203,6 +204,11 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 	h.a = New(Options{
 		Store:     h.store,
 		PrefsPath: h.prefs,
+		Controls: &WindowControls{
+			Minimize:       func() { h.pressed = append(h.pressed, "minimize") },
+			ToggleMaximize: func() { h.pressed = append(h.pressed, "maximize") },
+			Close:          func() { h.pressed = append(h.pressed, "close") },
+		},
 		DraftsDir: h.drafts,
 		SetTheme:  func(theme string) { h.themes = append(h.themes, theme) },
 		Pair:      pair,
@@ -314,7 +320,13 @@ func (h *harness) compareFresh() (got, want []string) {
 	h.t.Helper()
 	refs := h.a.refs
 	fresh := ui.NewTester(h.a.View, h.width, h.height)
-	fresh.Frame()
+	// Drawn again, and read, as what measures itself (joined) settles: the
+	// tester draws another frame only after a change, and swaps as it is read.
+	for range 3 {
+		h.a.changed()
+		fresh.Frame()
+		fresh.AccessAll()
+	}
 	want = describe(fresh)
 	fresh.Close()
 	h.a.refs = refs
@@ -333,6 +345,108 @@ func (h *harness) drawnMenu() []string {
 		}
 	}
 	return out
+}
+
+// menuEntry is an item of the menu that shows, whether the window draws it or
+// the system does.
+func (h *harness) menuEntry(label string, last bool) (found ui.AccessInfo, ok bool) {
+	for _, a := range h.tt.AccessAll() {
+		switch a.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			if a.Name == label {
+				found, ok = a, true
+				if !last {
+					return found, ok
+				}
+			}
+		}
+	}
+	return found, ok
+}
+
+// menuItems are the items of the menu that shows, nil while none does.
+func (h *harness) menuItems() []string {
+	if items := h.tt.Menu(); items != nil {
+		return items
+	}
+	return h.drawnMenu()
+}
+
+// chooseItem picks the item at path in the menu that shows, through its submenus.
+func (h *harness) chooseItem(path ...string) error {
+	h.t.Helper()
+	if h.tt.SystemMenu() != nil {
+		err := h.tt.ChooseMenuItem(path...)
+		h.settle()
+		return err
+	}
+	for i, label := range path {
+		item, ok := h.menuEntry(label, i > 0)
+		if !ok {
+			return fmt.Errorf("no menu item %q in %q", label, h.drawnMenu())
+		}
+		if item.Disabled {
+			return fmt.Errorf("menu item %q is disabled", label)
+		}
+		h.tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
+		h.settle()
+	}
+	return nil
+}
+
+// closeMenu leaves the menu that shows without a choice.
+func (h *harness) closeMenu() {
+	h.t.Helper()
+	if h.tt.SystemMenu() != nil {
+		h.tt.CloseMenu()
+	}
+	for range 3 {
+		if h.drawnMenu() != nil {
+			h.tt.Key(0, ui.KeyEscape)
+		}
+	}
+	h.settle()
+}
+
+// menu right-clicks row and picks the item at path.
+func (h *harness) menu(row string, path ...string) {
+	h.t.Helper()
+	h.rightClick(row)
+	if err := h.chooseItem(path...); err != nil {
+		h.t.Fatalf("menu %v on %q: %v", path, row, err)
+	}
+}
+
+func (h *harness) rightClick(on string) {
+	h.t.Helper()
+	if err := h.tt.RightClick(on); err != nil {
+		h.t.Fatalf("right-click %q: %v; texts %q", on, err, h.tt.Texts())
+	}
+	h.settle()
+}
+
+// openMenu presses the button that opens a menu.
+func (h *harness) openMenu(button string) {
+	h.t.Helper()
+	h.click(button)
+}
+
+// plus opens the message box's + menu and chooses item.
+func (h *harness) plus(item string) {
+	h.t.Helper()
+	h.openMenu("Add")
+	if err := h.chooseItem(item); err != nil {
+		h.t.Fatalf("plus menu %q: %v", item, err)
+	}
+}
+
+// queueMenu opens the actions menu for the nth (1-based) queued message and chooses item.
+func (h *harness) queueMenu(n int, item string) {
+	h.t.Helper()
+	h.openMenu(fmt.Sprintf("Actions for queued message %d", n))
+	if err := h.chooseItem(item); err != nil {
+		h.t.Fatalf("queue menu %d %q: %v", n, item, err)
+	}
 }
 
 // describe lists what the window shows and the state of its controls.
@@ -426,7 +540,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	h := newHarness(t, false, func(context.Context, auth.Target) (auth.Credential, error) {
 		return auth.Credential{}, gotErr
 	})
-	if !h.tt.HasText("Pair with a Lokal server") {
+	if !h.tt.HasText("Connect to a Lokal server") {
 		t.Fatalf("no pairing screen: %q", h.tt.Texts())
 	}
 	h.a.pair.host.Set("box:3773")
@@ -440,7 +554,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 		{rpc.ErrVersionMismatch, "different protocol versions"},
 	} {
 		gotErr = tc.err
-		h.click("Pair")
+		h.click("Connect")
 		if !h.tt.HasText(tc.want) {
 			t.Errorf("after %v: want %q in %q", tc.err, tc.want, h.tt.Texts())
 		}
@@ -454,7 +568,7 @@ func TestPairingShowsWhyItFailed(t *testing.T) {
 	}
 
 	gotErr = nil
-	h.click("Pair")
+	h.click("Connect")
 	if len(h.a.envs) != 1 || h.a.page != pageNone {
 		t.Fatalf("paired: envs %d, page %d", len(h.a.envs), h.a.page)
 	}
@@ -612,11 +726,23 @@ func TestAddProjectReportsAMissingFolder(t *testing.T) {
 		return nil, &rpc.FailError{Tag: "FilesystemBrowseError", Message: "Failed to read", Raw: json.RawMessage(`{"_tag":"FilesystemBrowseError","pathMissing":true}`)}
 	}
 	h.tt.Type("nope")
-	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
-	if h.b.last("projects.mutate") != nil || !h.tt.HasText("does not exist on the server") {
+	if h.b.last("projects.mutate") != nil || !h.tt.HasText("This folder is not on box") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
+	foundMain := false
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == "Add project" && info.Bounds.X > h.a.sidebarWidth.Peek() {
+			foundMain = true
+			if !info.Disabled {
+				t.Fatal("Add project button in form should be disabled when folder is missing")
+			}
+		}
+	}
+	if !foundMain {
+		t.Fatal("missing Add project main button in form")
+	}
+	h.snapshot("add-project-not-found")
 }
 
 func TestAddProjectSelectsItOnceTheShellHasIt(t *testing.T) {
@@ -660,8 +786,95 @@ func TestSuggestionsKeepTheTypedForm(t *testing.T) {
 	if got := strings.Join(h.a.project.suggestions, ","); got != "~/code/,~/configs/" {
 		t.Fatalf("suggestions %q", got)
 	}
-	if !h.tt.HasText("~/code/") {
+	if !h.tt.HasText("code") || !h.tt.HasText("configs") {
 		t.Fatalf("suggestions not shown: %q", h.tt.Texts())
 	}
+	if !h.tt.HasText("Press Enter to open code") {
+		t.Fatalf("expected highlight hint for code, got %q", h.tt.Texts())
+	}
 	h.snapshot("add-project-suggestions")
+	h.tt.Key(0, ui.KeyDown)
+	h.settle()
+	if !h.tt.HasText("Press Enter to open configs") {
+		t.Fatalf("expected Down to highlight configs, got %q", h.tt.Texts())
+	}
+	h.tt.Key(0, ui.KeyUp)
+	h.settle()
+	h.tt.Key(0, ui.KeyEnter)
+	h.settle()
+	if got := h.a.project.path.Peek(); got != "~/code/" {
+		t.Fatalf("Enter opened %q, want ~/code/", got)
+	}
+}
+
+func TestAddProjectOpenExistingAndHomeSubtitle(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		switch p["partialPath"] {
+		case "~/":
+			return map[string]any{"parentPath": "/home/u", "entries": []any{map[string]any{"name": "app"}}}, nil
+		case "~/app/":
+			return map[string]any{"parentPath": "/home/u/app", "entries": []any{}}, nil
+		default:
+			return map[string]any{"parentPath": "/home/u", "entries": []any{}}, nil
+		}
+	}
+	h.click("Add project")
+	h.settle()
+	tildeCount := 0
+	for _, txt := range h.tt.Texts() {
+		if txt == "~" {
+			tildeCount++
+		}
+	}
+	if tildeCount > 1 {
+		t.Fatalf("duplicate ~ in footer: %q", h.tt.Texts())
+	}
+	if !h.tt.HasText("/home/u") {
+		t.Fatalf("expected resolved home path /home/u in footer, got %q", h.tt.Texts())
+	}
+	h.click("Open folder app")
+	h.shows("Already added as the project App", "Open App")
+	h.click("Open App")
+	if h.a.page != pageNewThread || h.a.projectID != project.ID {
+		t.Fatalf("page %d project %q, want new thread for %q", h.a.page, h.a.projectID, project.ID)
+	}
+}
+
+func TestAddProjectKeepFocusOnNamedButton(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.shell([]state.Project{project}, nil, 1)
+	h.b.reply["filesystem.browse"] = func(p map[string]any) (any, error) {
+		return map[string]any{"parentPath": "/home/u/code", "entries": []any{}}, nil
+	}
+	h.b.reply["projects.mutate"] = func(p map[string]any) (any, error) {
+		return nil, &rpc.FailError{Tag: "ProjectCreateError", Message: "boom"}
+	}
+	h.openAddProject("/home/u/code")
+	h.a.project.path.Set("~/code/")
+	h.a.browse()
+	h.settle()
+	h.shows("Add code")
+	// Tab to "Add code" so it has keyboard focus before submitting.
+	for range 12 {
+		if h.tt.Focused("Add code") {
+			break
+		}
+		h.tt.Key(0, ui.KeyTab)
+		h.tt.Frame()
+	}
+	if !h.tt.Focused("Add code") {
+		t.Fatal("could not focus Add code with Tab")
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if !h.a.project.busy {
+		t.Fatal("expected submit to enter busy state")
+	}
+	h.flush()
+	h.settle()
+	if !h.tt.Focused("Add code") {
+		t.Fatal("focus did not return to Add code after submit failed")
+	}
 }

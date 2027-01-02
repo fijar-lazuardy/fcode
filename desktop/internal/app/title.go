@@ -1,5 +1,7 @@
 package app
 
+import "time"
+
 // windowSep separates the window's content from the app name.
 const windowSep = " — "
 
@@ -64,18 +66,12 @@ func (a *App) windowTitle() string {
 	return base
 }
 
-// titleStatus matches the sidebar pills: a pending request beats an active
-// run. Caller holds e.mu.
+// titleStatus uses the shared status word; an open thread has no Done or
+// Completed. Caller holds e.mu.
 func titleStatus(e *Env, id string) string {
 	s, ok := e.summary(id)
 	if !ok {
 		return ""
 	}
-	switch {
-	case s.NeedsUser():
-		return "needs you"
-	case s.ActiveRunID != nil:
-		return "running"
-	}
-	return ""
+	return statusOf(s, false, time.Now()).word
 }

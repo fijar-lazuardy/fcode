@@ -210,10 +210,13 @@ func TestPickerSetsReasoningAndSpeed(t *testing.T) {
 	h := openThread(t, threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "sonnet"}})
 	h.click("Model")
 	h.snapshot("model-picker")
-	if !h.tt.HasText("Default") || !h.tt.HasText("Standard") || !h.tt.HasText("Ctrl+2") {
+	if !h.tt.HasText("Thinking") || !h.tt.HasText("Standard") || !h.tt.HasText("Ctrl+2") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	h.click("Low")
+	h.openMenu("Thinking: High")
+	if err := h.chooseItem("Low"); err != nil {
+		t.Fatal(err)
+	}
 	if !h.a.picker.open.Peek() {
 		t.Fatal("a reasoning pick closes the picker")
 	}
@@ -234,14 +237,10 @@ func TestPickerSetsReasoningAndSpeed(t *testing.T) {
 func TestPickerSearchAndShortcuts(t *testing.T) {
 	h := openThread(t, threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "haiku"}})
 	h.click("Model")
-	if h.tt.HasText("GPT-6") {
-		t.Fatal("another provider's models show before a search")
+	if !h.tt.HasText("Claude Sonnet") || !h.tt.HasText("GPT-6") {
+		t.Fatalf("single-column list should show all providers: %q", h.tt.Texts())
 	}
-	h.click("Codex")
-	if !h.tt.HasText("GPT-6") || h.tt.HasText("Claude Sonnet") {
-		t.Fatalf("Codex rail: %q", h.tt.Texts())
-	}
-	h.click("Claude")
+	h.click("Search models")
 	h.tt.Type("gpt")
 	h.settle()
 	if !h.tt.HasText("GPT-6") || h.tt.HasText("Claude Sonnet") {

@@ -14,7 +14,7 @@ import (
 func keysHarness(t *testing.T) *harness {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}}, 1)
-	h.openSettingsPage("Keybindings")
+	h.openSettingsPage("Keyboard shortcuts")
 	h.resize(1100, 1400) // clicks reach only what is in view
 	return h
 }
@@ -167,7 +167,9 @@ func TestClearAndResetAShortcut(t *testing.T) {
 	h.settle()
 	h.record("Stop the running turn", ui.Alt, ui.KeyF5)
 	h.settle()
-	h.click("Reset all")
+	// The message about the shortcut in use lies over the page's top right.
+	h.click("Close message")
+	h.click("Reset all…")
 	h.snapshot("keybindings-reset")
 	h.click("Reset shortcuts")
 	if raw, _ := os.ReadFile(h.prefs); strings.Contains(string(raw), "shortcuts") {
@@ -178,7 +180,7 @@ func TestClearAndResetAShortcut(t *testing.T) {
 			t.Errorf("%s has %v", c.title, h.a.keys[c.cmd])
 		}
 	}
-	if h.usable("Reset all") {
+	if h.usable("Reset all…") {
 		t.Error("nothing is left to reset")
 	}
 }

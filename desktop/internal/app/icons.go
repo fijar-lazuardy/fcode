@@ -34,6 +34,9 @@ var (
 	iconSearch         = mustIcon("search")
 	iconCheck          = mustIcon("check")
 	iconX              = mustIcon("x")
+	iconMinus          = mustIcon("minus")
+	iconSquare         = mustIcon("square")
+	iconLokal          = mustIcon("lokal-mark")
 	iconZap            = mustIcon("zap")
 	iconImage          = mustIcon("image")
 	iconEye            = mustIcon("eye")
@@ -51,8 +54,10 @@ var (
 	iconSparkles       = mustIcon("sparkles")
 	iconFolder         = mustIcon("folder")
 	iconFolderAdd      = mustIcon("folder-plus")
+	iconFolderGit2     = mustIcon("folder-git-2")
 	iconSettings       = mustIcon("settings")
 	iconMessage        = mustIcon("message-square")
+	iconPanelLeft      = mustIcon("panel-left")
 	iconPanelRight     = mustIcon("panel-right")
 	iconChevron        = mustIcon("chevron-down")
 	iconChevronUp      = mustIcon("chevron-up")
@@ -60,6 +65,7 @@ var (
 	iconClaude         = mustIcon("claude")
 	iconOpenAI         = mustIcon("openai")
 	iconGitBranch      = mustIcon("git-branch")
+	iconGitBranchPlus  = mustIcon("git-branch-plus")
 	iconGitCommit      = mustIcon("git-commit")
 	iconGitPullRequest = mustIcon("git-pull-request")
 	iconCircleDot      = mustIcon("circle-dot")
@@ -82,14 +88,18 @@ var (
 	iconTrendingDown   = mustIcon("trending-down")
 	iconLock           = mustIcon("lock")
 	iconListTodo       = mustIcon("list-todo")
+	iconShield         = mustIcon("shield")
 	iconShieldCheck    = mustIcon("shield-check")
 	iconShieldOff      = mustIcon("shield-off")
 	iconArrowLeft      = mustIcon("arrow-left")
+	iconArrowRight     = mustIcon("arrow-right")
 	iconPalette        = mustIcon("palette")
 	iconKeyboard       = mustIcon("keyboard")
 	iconServer         = mustIcon("server")
+	iconMonitor        = mustIcon("monitor")
 	iconBell           = mustIcon("bell")
 	iconCircleAlert    = mustIcon("circle-alert")
+	iconCircleCheck    = mustIcon("circle-check")
 	iconTriangleAlert  = mustIcon("triangle-alert")
 	iconStar           = mustIcon("star")
 	iconStarFilled     = mustIcon("star-filled")
@@ -146,11 +156,11 @@ var (
 func providerIcon(driver, name string, size float32) ui.Element {
 	switch driver {
 	case "claudeAgent":
-		return ui.Icon(iconClaude).Style(fontSize(size), s.TextColor(claudeOrange))
+		return ui.Icon(iconClaude).Style(iconSize(size), s.TextColor(claudeOrange))
 	case "codex":
-		return ui.Icon(iconOpenAI).Style(fontSize(size))
+		return ui.Icon(iconOpenAI).Style(iconSize(size))
 	case "grok":
-		return ui.Icon(iconGrok).Style(fontSize(size))
+		return ui.Icon(iconGrok).Style(iconSize(size))
 	case "antigravity":
 		return ui.Image(antigravityLogo).Style(s.Width(scaled(size)), s.Height(scaled(size)))
 	}
@@ -166,5 +176,5 @@ func providerIcon(driver, name string, size float32) ui.Element {
 	if initials == "" {
 		initials = "?"
 	}
-	return ui.Text(initials).Style(fontSize(size*0.6), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+	return ui.Text(initials).Style(s.FontSize(scaled(size*0.6)), semibold, s.TextColor(s.Palette.TextMuted))
 }

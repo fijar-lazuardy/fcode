@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,17 +47,13 @@ func (h *harness) rowHeight(id string) float32 {
 	return h.a.refs.threads[itemID("thread", envID, id)].Bounds().H
 }
 
-// slide presses a key on the slider named label, after focusing it by a click.
-func (h *harness) slide(label string, key ui.Key) {
+// choose picks option in the chooser named label.
+func (h *harness) choose(label, option string) {
 	h.t.Helper()
-	slider, ok := h.tt.AccessByRole(ui.RoleSlider, label)
-	if !ok {
-		h.t.Fatalf("no slider %q", label)
-	}
-	b := slider.Bounds
-	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.click(label)
 	h.settle()
-	h.keys(0, key)
+	h.click(option)
+	h.settle()
 }
 
 func TestSizeSettingsRoundTripAndIgnoreBadValues(t *testing.T) {
@@ -71,8 +69,8 @@ func TestSizeSettingsRoundTripAndIgnoreBadValues(t *testing.T) {
 		`{}`: 0,
 		`{"textSize":"huge","threadSize":"tiny","sidebarWidth":-5}`: 0,
 		`{"textSize":2,"threadSize":true,"sidebarWidth":"wide"}`:    0,
-		`{"sidebarWidth":1}`:    sidebarMinW,
-		`{"sidebarWidth":1e30}`: sidebarMaxW,
+		`{"sidebarWidth":1}`:    1, // kept, and clamped where it is shown
+		`{"sidebarWidth":1e30}`: 1e30,
 	} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -97,7 +95,13 @@ func TestFontSizeScalesTheWholeViewAndIsKept(t *testing.T) {
 	before := measure()
 	h.openSettings()
 	label := h.textHeight("Time format")
-	h.slide("Font size", ui.KeyEnd)
+	h.resize(1100, 1200)
+	fontSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Font size")
+	if !ok {
+		t.Fatalf("no Font size slider in %q", h.tt.Texts())
+	}
+	h.tt.ClickAt(ui.Point{X: fontSlider.Bounds.X + fontSlider.Bounds.W/2, Y: fontSlider.Bounds.Y + fontSlider.Bounds.H/2})
+	h.keys(0, ui.KeyEnd)
 	if h.a.prefs.TextSize != "largest" || !h.tt.HasText("Largest") {
 		t.Fatalf("size %q: %q", h.a.prefs.TextSize, h.tt.Texts())
 	}
@@ -145,12 +149,23 @@ func TestTextSizeFromTheCommandPalette(t *testing.T) {
 func TestThreadSizeScalesTheRowsAlone(t *testing.T) {
 	h := sizedThread(t)
 	def, header := h.rowHeight("t1"), h.textHeight("Usage")
+	focusSlider := func(name string) {
+		t.Helper()
+		h.resize(1100, 1200)
+		s, ok := h.tt.AccessByRole(ui.RoleSlider, name)
+		if !ok {
+			t.Fatalf("no %s slider in %q", name, h.tt.Texts())
+		}
+		h.tt.ClickAt(ui.Point{X: s.Bounds.X + s.Bounds.W/2, Y: s.Bounds.Y + s.Bounds.H/2})
+	}
 	h.openSettings()
-	h.slide("Thread size", ui.KeyHome)
+	focusSlider("Thread size")
+	h.keys(0, ui.KeyHome)
 	h.click("Back")
 	compact := h.rowHeight("t1")
 	h.openSettings()
-	h.slide("Thread size", ui.KeyEnd)
+	focusSlider("Thread size")
+	h.keys(0, ui.KeyEnd)
 	h.click("Back")
 	large := h.rowHeight("t1")
 	if !(compact < def && def < large) {
@@ -170,7 +185,7 @@ func TestThreadSizeScalesTheRowsAlone(t *testing.T) {
 	}
 }
 
-func TestSidebarWidthFollowsTheWindowUntilDragged(t *testing.T) {
+func TestSidebarWidthKeepsWhatItIsDraggedTo(t *testing.T) {
 	h := sizedThread(t)
 	want := func(w float32) {
 		t.Helper()
@@ -185,39 +200,56 @@ func TestSidebarWidthFollowsTheWindowUntilDragged(t *testing.T) {
 		}
 	}
 	divider := func() ui.Point { return ui.Point{X: h.a.sidebarRoom() + 0.5, Y: 300} }
-	want(260)
+	want(sidebarW)
 	h.resize(1920, 1080)
-	want(340)
-	h.resize(1350, 900)
-	want(300)
+	want(sidebarW)
 	saved(0)
 
-	h.tt.Drag(divider(), ui.Point{X: 420.5, Y: 300})
+	h.tt.Drag(divider(), ui.Point{X: 320.5, Y: 300})
 	h.settle()
-	want(420)
-	saved(420)
-	h.resize(1920, 1080)
-	want(420)
-	h.resize(700, 760) // too small for it, which forgets nothing
-	want(340)
-	saved(420)
+	want(320)
+	saved(320)
+	h.resize(700, 760) // folded, which forgets nothing
+	want(0)
+	saved(320)
 	h.start(nil)
 	h.resize(1920, 1080)
-	want(420)
+	want(320)
 
 	h.tt.PressButton(divider(), 0, 2)
 	h.tt.ReleaseButton(divider(), 0)
 	h.settle()
-	want(340)
+	want(sidebarW)
 	saved(0)
-	h.resize(1100, 760)
-	want(260)
 
-	h.resize(1920, 1080)
-	h.tt.Drag(divider(), ui.Point{X: 1500, Y: 300}) // no further than a restart keeps
+	h.tt.Drag(divider(), ui.Point{X: 1500, Y: 300})
 	h.settle()
 	want(sidebarMaxW)
 	saved(sidebarMaxW)
+	h.tt.Drag(divider(), ui.Point{X: 10, Y: 300})
+	h.settle()
+	want(sidebarMinW)
+	saved(sidebarMinW)
+}
+
+// A width saved before the limits changed is shown within them and left in the
+// file, also when another setting is saved.
+func TestSidebarWidthOutsideTheLimitsIsNotWrittenBack(t *testing.T) {
+	for saved, shown := range map[float32]float32{40: sidebarMinW, 800: sidebarMaxW} {
+		h := sizedThread(t)
+		h.a.prefs.SidebarWidth = saved
+		h.a.savePrefs("The test")
+		h.start(nil)
+		h.resize(1100, 760)
+		if got := h.a.sidebarRoom(); got != shown {
+			t.Errorf("%v saved shows %v, want %v", saved, got, shown)
+		}
+		h.a.setTextSize(2)
+		h.settle()
+		if got := loadPrefs(h.prefs).SidebarWidth; got != saved {
+			t.Errorf("%v saved became %v", saved, got)
+		}
+	}
 }
 
 // It mounts the viewers alone: the harness shows the app twice to compare, and
@@ -263,24 +295,115 @@ func TestOpenFilesAndDiffsFollowTheFontSize(t *testing.T) {
 	}
 }
 
-func TestSizeSlidersFitTheSmallestWindow(t *testing.T) {
+func TestSizeControlsFitTheSmallestWindow(t *testing.T) {
 	h := sizedThread(t)
-	h.resize(minLayoutW, 1900)
+	h.resize(minLayoutW, 2400)
 	h.a.setTextSize(len(textSizes) - 1)
 	h.a.openSettings()
 	h.a.redraw()
 	h.settle()
-	for _, name := range []string{"Font size", "Thread size"} {
-		slider, ok := h.tt.AccessByRole(ui.RoleSlider, name)
+	fits := func(name string, a ui.AccessInfo, ok bool) {
+		t.Helper()
 		if !ok {
-			t.Fatalf("no slider %q", name)
+			t.Fatalf("no %q in %q", name, h.tt.Texts())
 		}
-		b := slider.Bounds
-		if b.X < h.a.sidebarRoom() || b.X+b.W > minLayoutW-12 || b.W < 50 {
-			t.Errorf("the %s slider is at %v in a window %d wide", name, b, minLayoutW)
+		if b := a.Bounds; b.X < h.a.sidebarRoom() || b.X+b.W > minLayoutW-12 {
+			t.Errorf("%q is at %v in a window %d wide", name, b, minLayoutW)
 		}
 	}
+	fontSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Font size")
+	fits("Font size", fontSlider, ok)
+	threadSlider, ok := h.tt.AccessByRole(ui.RoleSlider, "Thread size")
+	fits("Thread size", threadSlider, ok)
 	h.snapshot("sizes-settings-smallest-window")
+}
+
+// textFits reports every text that reaches above or below the button, row or
+// field it stands in.
+func (h *harness) textFits(at string) {
+	h.t.Helper()
+	var controls []ui.AccessInfo
+	for _, a := range h.tt.AccessAll() {
+		switch a.Role {
+		case ui.RoleButton, ui.RoleMenuButton, ui.RoleRow, ui.RoleListItem, ui.RoleTab, ui.RoleSwitch:
+			if a.Bounds.H > 0 {
+				controls = append(controls, a)
+			}
+		}
+	}
+	checked := 0
+	for _, text := range h.tt.Texts() {
+		box, ok := h.tt.Find(text)
+		if !ok || box.H <= 0 {
+			continue
+		}
+		// The smallest control around the middle of the text is the one it is in.
+		mid := box.Center()
+		var in *ui.AccessInfo
+		for i, c := range controls {
+			b := c.Bounds // what shows: a list's rows also run on behind the message box
+			if mid.X >= b.X && mid.X <= b.X+b.W && mid.Y >= b.Y && mid.Y <= b.Y+b.H && (in == nil || b.W*b.H < in.UnclippedBounds.W*in.UnclippedBounds.H) {
+				in = &controls[i]
+			}
+		}
+		if in == nil {
+			continue
+		}
+		checked++
+		// A control named as the words it shows is found in their place: it
+		// still has to be a line of the smallest text high.
+		if line := 16 * textScale.Peek(); box.H < line-0.5 {
+			h.t.Errorf("%s: %q is %v high, under a line of %v", at, text, box.H, line)
+		}
+		if b := in.UnclippedBounds; box.Y < b.Y-0.5 || box.Y+box.H > b.Y+b.H+0.5 {
+			h.t.Errorf("%s: %q at %v reaches out of %q at %v", at, text, box, in.Name, b)
+		}
+	}
+	if checked == 0 {
+		h.t.Errorf("%s: no text was checked", at)
+	}
+}
+
+// Nothing is cut off at any font size, also on top of a larger desktop scale.
+func TestTextIsNotClipped(t *testing.T) {
+	for _, size := range []struct {
+		name         string
+		text, thread int
+		desktop      float32
+	}{
+		{"small", 0, 0, 1},
+		{"default", defaultSizeStep, defaultSizeStep, 1},
+		{"largest", len(textSizes) - 1, len(threadSizes) - 1, 1},
+		{"largest on a large desktop", len(textSizes) - 1, len(threadSizes) - 1, 1.5},
+		{"largest, compact", len(textSizes) - 1, 0, 1.5},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			h := richThread(t)
+			h.tt.SetPreferences(ui.Preferences{TextScale: size.desktop})
+			h.a.setTextSize(size.text)
+			h.a.setThreadSize(size.thread)
+			h.a.redraw()
+			h.resize(1920, 2400)
+			h.textFits("the thread")
+			// What a row holds stays in it, and the rows stay apart.
+			var rows []ui.Rect
+			for _, r := range h.a.refs.threads {
+				rows = append(rows, r.Bounds())
+			}
+			slices.SortFunc(rows, func(a, b ui.Rect) int { return cmp.Compare(a.Y, b.Y) })
+			for i := 1; i < len(rows); i++ {
+				if rows[i-1].Y+rows[i-1].H > rows[i].Y+0.5 {
+					t.Errorf("rows overlap: %+v %+v", rows[i-1], rows[i])
+				}
+			}
+			branch, row := h.rect("feat/new-look"), h.a.refs.threads[itemID("thread", envID, "t1")].Bounds()
+			if branch.Y < row.Y || branch.Y+branch.H > row.Y+row.H {
+				t.Errorf("the branch at %v reaches out of its row at %v", branch, row)
+			}
+			h.openSettings()
+			h.textFits("Settings")
+		})
+	}
 }
 
 // Rows must keep their room at every size; the pictures are for looking at.
@@ -304,12 +427,15 @@ func TestSizesSnapshots(t *testing.T) {
 				h.tt.Advance(time.Second)                    // the timeline glides back to its end
 				name := "sizes-" + size.name + "-" + window.name
 				h.snapshot(name)
+				h.openSidebar()
 				h.inOrder(window.w, "Search", "Filter threads")
 				h.click("Fix the bug")
 				h.openSettings()
 				h.snapshot(name + "-settings")
+				h.openSidebar()
 				h.click("Back")
 			}
+			h.openSidebar()
 			if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), longTitle) {
 				t.Error("the long title is gone")
 			}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,10 +19,10 @@ func (a *App) sidebar() {
 	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
 	a.refs.threads = map[string]ui.Element{}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
-		ui.Column().Style(style.Padding(10, 8, 0, 8)).Children(func() {
-			ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
-				ghostRow(iconSearch, "Search", never).Tooltip(live(a, func() string { return a.withKeys("Search threads, projects and commands", CmdPalette) })).
-					Style(style.Grow(1)).OnClick(a.do(func() { a.run(CmdPalette) }))
+		a.sidebarHead()
+		ui.Column().Style(style.Padding(8, 8, 0, 8)).Children(func() {
+			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+				a.searchRow()
 				a.filterButton()
 			})
 			a.filterBar()
@@ -29,7 +30,7 @@ func (a *App) sidebar() {
 		// Only the rows in view are made: each asks its state at every change.
 		rows := ui.NewMemoFunc(live(a, a.sidebarRows), sameSlice)
 		list := ui.List(rows, func(r sideRow) string { return r.key }, func(r sideRow, _ ui.ListRow) { a.sideRow(r) }).KeepOffset(true).
-			Style(style.Grow(1), style.Gap(1), style.Padding(10, 8))
+			Style(style.Grow(1), style.Gap(listGap), style.Padding(8, 8))
 		renamed := live(a, func() int {
 			return slices.IndexFunc(rows.Get(), func(r sideRow) bool { return r.kind == threadItem && r.key == a.rename.id })
 		})
@@ -41,29 +42,44 @@ func (a *App) sidebar() {
 			}
 		})
 		list.Keep(func() []int { return kept }) // what was typed so far, as the user scrolls away
+		// The sidebar opening over the page starts at the row it focuses.
+		if a.focusRow != "" {
+			if i := slices.IndexFunc(ui.Untrack(rows.Get), func(r sideRow) bool { return r.key == a.focusRow }); i >= 0 {
+				list.ScrollTo(i, 0)
+			}
+		}
 		ui.Show(live(a, func() bool { return a.sidebarErr != "" }), func() {
-			ui.Text(live(a, func() string { return a.sidebarErr })).Style(fontSize(12), style.TextColor(style.Palette.Danger), style.Padding(6, 16))
+			ui.Text(live(a, func() string { return a.sidebarErr })).Style(textSmall, style.TextColor(style.Palette.Danger), style.Padding(8, 16))
 		})
 		a.pickBar()
-		ui.Column().Style(style.Gap(2), style.Padding(8)).Children(func() {
-			ghostRow(iconFolderAdd, "Add project", on(pageAddProject)).OnClick(a.do(a.openAddProject))
-			ui.Show(live(a, func() bool { return a.filter == nil && a.hasArchived() }), func() {
-				shown := live(a, func() bool { return a.showArchived })
-				ghostRow(iconArchive, func() string {
-					if shown() {
-						return "Hide archived"
-					}
-					return "Show archived"
-				}, shown).OnClick(a.do(func() { a.showArchived = !a.showArchived }))
-			})
-			ghostRow(iconGauge, "Usage", on(pageUsage)).OnClick(a.do(func() {
+		ui.Column().Style(style.Gap(listGap), style.Padding(8)).Children(func() {
+			sidebarRow(iconFolderAdd, "Add project", on(pageAddProject)).OnClick(a.do(a.openAddProject))
+			sidebarRow(iconGauge, "Usage", on(pageUsage)).OnClick(a.do(func() {
 				if a.page != pageUsage {
 					a.openUsage()
 				}
+				a.closeSidebar()
 			}))
-			ghostRow(iconSettings, "Settings", on(pageSettings)).OnClick(a.do(a.openSettings))
+			sidebarRow(iconSettings, "Settings", on(pageSettings)).OnClick(a.do(a.openSettings))
 		})
 	})
+}
+
+// searchRow opens the command box, whose keys it shows.
+func (a *App) searchRow() {
+	keys := live(a, func() string {
+		if k := a.keys[CmdPalette]; !k.IsZero() {
+			return keysText(k)
+		}
+		return ""
+	})
+	row := listRow("Search").Tooltip(live(a, func() string { return a.withKeys("Search threads, projects and commands", CmdPalette) })).
+		Style(style.Grow(1), style.MinWidth(0))
+	row.Children(func() {
+		ui.Icon(iconSearch).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
+		ui.Text("Search").Style(style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+		ui.Text(keys).Style(style.Font(monoFont), textSmall, style.NoWrap(true), style.TextColor(pal.textFaint))
+	}).OnClick(a.do(func() { a.run(CmdPalette) }))
 }
 
 func (a *App) hasArchived() bool {
@@ -134,6 +150,8 @@ type sideRow struct {
 	// of a threadGroupRow, whose group is its threadGroupKey; groupID also of
 	// the threads under one
 	groupID, color string
+
+	apart bool // more room above, as it starts a group
 }
 
 type rowKind int
@@ -184,6 +202,7 @@ type sidebarCache struct {
 	collapsed   []string
 	order       []string
 	closed      []string // thread groups
+	headings    map[string]bool
 	groupRev    uint64
 	nextWake    time.Time
 	rows        []sideRow
@@ -215,7 +234,7 @@ func (a *App) sidebarCacheMatches(now time.Time) bool {
 		c.sort != a.prefs.Sidebar.Sort || c.groupRev != a.groupCollapseRev {
 		return false
 	}
-	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) || !slices.Equal(c.closed, a.prefs.Sidebar.ClosedGroups) {
+	if !slices.Equal(c.picks, a.picks.ids) || !slices.Equal(c.collapsed, a.prefs.Sidebar.Collapsed) || !slices.Equal(c.order, a.prefs.Sidebar.Order) || !slices.Equal(c.closed, a.prefs.Sidebar.ClosedGroups) || !maps.Equal(c.headings, a.prefs.Sidebar.Headings) {
 		return false
 	}
 	for i, e := range a.envs {
@@ -277,7 +296,7 @@ func (a *App) buildSidebar(now time.Time) {
 	for _, p := range a.projects() {
 		e := p.env
 		pkey := p.key()
-		rows = append(rows, sideRow{kind: projectRow, key: "project|" + pkey, env: e, id: p.ID})
+		rows = append(rows, sideRow{kind: projectRow, key: "project|" + pkey, env: e, id: p.ID, apart: len(rows) > 0})
 		add := func(threads []*state.ThreadSummary) {
 			for _, th := range threads {
 				rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", e.ID(), th.ID), env: e, id: th.ID})
@@ -311,12 +330,15 @@ func (a *App) buildSidebar(now time.Time) {
 				return
 			}
 			ckey := pkey + "|" + key
-			unread := slices.ContainsFunc(threads, func(th *state.ThreadSummary) bool {
-				return th.IsUnread() && !a.staysShown(e, *th)
-			})
-			groups[ckey] = groupStats{count: len(threads), unread: unread}
+			var unseen threadShown
+			for _, th := range threads {
+				if th.IsUnread() && !a.staysShown(e, *th) {
+					unseen.addHidden(*th, true)
+				}
+			}
+			groups[ckey] = groupStats{count: len(threads), unread: unseen.unread, urgent: unseen}
 			rows = append(rows, sideRow{kind: groupRow, key: "grp|" + ckey, env: e, id: p.ID, group: ckey, label: label, defaultCollapsed: defaultCollapsed})
-			if a.groupIsCollapsed(ckey, defaultCollapsed) {
+			if a.headingIsCollapsed(ckey, defaultCollapsed) {
 				addStaying(threads)
 			} else {
 				show()
@@ -345,13 +367,9 @@ func (a *App) buildSidebar(now time.Time) {
 				if a.staysShown(e, *th) {
 					continue
 				}
-				st.ChildNeedsUser = st.ChildNeedsUser || th.NeedsUser()
-				st.unread = st.unread || th.IsUnread()
-				if th.ActiveRunID != nil {
-					st.ActiveRunID = th.ActiveRunID
-				}
+				st.addHidden(*th, th.IsUnread())
 			}
-			if st.ChildNeedsUser || st.unread || st.ActiveRunID != nil {
+			if st.ChildNeedsUser || st.unread || isRunning(st.ThreadSummary) {
 				hidden[pkey] = st
 			}
 			addStaying(slices.Concat(working, open, settled, archived))
@@ -374,13 +392,18 @@ func (a *App) buildSidebar(now time.Time) {
 				rows = append(rows, sideRow{kind: threadItem, key: itemID("thread", e.ID(), th.ID), env: e, id: th.ID, groupID: g.ID, color: g.Color()})
 			}
 		}
+		// The open threads have no heading, so room says where a group ends.
+		first := len(rows)
 		long("more", open)
+		if first < len(rows) && first > 0 && rows[first-1].kind != projectRow {
+			rows[first].apart = true
+		}
 		group("settled", settledHeading, settled, true, func() { long("more-settled", settled) })
 		add(archived)
 	}
 	for _, e := range a.envs {
 		if len(e.shell.Projects) == 0 {
-			rows = append(rows, sideRow{kind: projectRow, key: "project|" + e.ID() + "|", env: e}, sideRow{kind: emptyRow, key: "empty|" + e.ID(), env: e})
+			rows = append(rows, sideRow{kind: projectRow, key: "project|" + e.ID() + "|", env: e, apart: len(rows) > 0}, sideRow{kind: emptyRow, key: "empty|" + e.ID(), env: e})
 		}
 	}
 	a.sidebarCache = sidebarCache{
@@ -394,6 +417,7 @@ func (a *App) buildSidebar(now time.Time) {
 		collapsed:   slices.Clone(a.prefs.Sidebar.Collapsed),
 		order:       slices.Clone(a.prefs.Sidebar.Order),
 		closed:      slices.Clone(a.prefs.Sidebar.ClosedGroups),
+		headings:    maps.Clone(a.prefs.Sidebar.Headings),
 		groupRev:    a.groupCollapseRev,
 		nextWake:    nextWake,
 		rows:        rows,
@@ -404,6 +428,18 @@ func (a *App) buildSidebar(now time.Time) {
 }
 
 func (a *App) sideRow(r sideRow) {
+	if r.apart {
+		room := float32(4)
+		if r.kind == projectRow {
+			room = 16
+		}
+		ui.Column().Style(style.Padding(room, 0, 0, 0)).Children(func() { a.sideRowBody(r) })
+		return
+	}
+	a.sideRowBody(r)
+}
+
+func (a *App) sideRowBody(r sideRow) {
 	switch r.kind {
 	case pinnedRow:
 		pinnedHeader()
@@ -411,9 +447,9 @@ func (a *App) sideRow(r sideRow) {
 		a.projectHeader(r.env, r.id)
 	case emptyRow:
 		ui.Text(live(a, func() string { return connectionWord(r.env.conn) })).
-			Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 10, 4, 32))
+			Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(4, rowPad, 4, indent(rowPad, rowIcon, rowGap)))
 	case noMatchRow:
-		ui.Text(r.label).Style(style.TextColor(style.Palette.TextMuted), style.Padding(6, 10))
+		ui.Text(r.label).Style(style.TextColor(style.Palette.TextMuted), style.Padding(8, 8))
 	case groupRow:
 		a.threadGroup(r)
 	case moreRow:
@@ -426,28 +462,61 @@ func (a *App) sideRow(r sideRow) {
 			return
 		}
 		// A line in the group's color ties its threads to the heading.
-		ui.Column().Style(style.Margin(0, 0, 0, 15), style.Padding(0, 0, 0, 5), style.BorderWidth(0, 0, 0, 2), style.BorderColor(groupColor(r.color).Alpha(0.45))).
+		ui.Column().Style(style.Margin(0, 0, 0, rowIcon), style.Padding(0, 0, 0, 4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(groupColor(r.color).Alpha(0.45))).
 			Children(func() { a.threadRow(r.env, r.id) })
 	}
+}
+
+// headingRow is the heading of a group of threads, which folds it.
+func headingRow[V ui.StringValue](label V) ui.Element {
+	return listRow(label).Style(tall(24), style.Padding(0, rowPad))
 }
 
 // threadGroup is the heading of a collapsible group, with its count.
 func (a *App) threadGroup(r sideRow) {
 	count := live(a, func() string { return strconv.Itoa(a.sidebarData().groups[r.group].count) })
-	ui.ButtonBase().Label(r.label).
-		Style(style.Padding(3, 10, 3, 10), style.Margin(4, 0, 1, 0), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
+	headingRow(r.label).Expanded(live(a, func() bool { return !a.headingIsCollapsed(r.group, r.defaultCollapsed) })).
 		Children(func() {
-			ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(style.Palette.TextMuted),
-				style.Rotate(live(a, func() float32 { return chevronRotation(a.groupIsCollapsed(r.group, r.defaultCollapsed)) })))
-			ui.Text(r.label).Style(fontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
-			ui.Text(count).Style(fontSize(11), style.TextColor(pal.subtle))
+			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted),
+				style.Rotate(live(a, func() float32 { return chevronRotation(a.headingIsCollapsed(r.group, r.defaultCollapsed)) })))
+			ui.Text(r.label).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+			ui.Text(count).Style(textSmall, style.TextColor(pal.textFaint))
 			ui.Spacer()
-			unread := live(a, func() bool {
-				return a.groupIsCollapsed(r.group, r.defaultCollapsed) && a.sidebarData().groups[r.group].unread
+			unseen := live(a, func() threadStatus {
+				th := a.sidebarData().groups[r.group].urgent
+				if !th.unread || !a.headingIsCollapsed(r.group, r.defaultCollapsed) {
+					return threadStatus{}
+				}
+				return statusOf(th.ThreadSummary, th.unread, time.Now())
 			})
-			ui.Show(unread, func() { threadStatusMark(threadShown{unread: true}, headerPill) })
+			ui.DynamicOn(unseen, func(st threadStatus) {
+				if st.word != "" {
+					statusMark(st, never, textSmall, 1)
+				}
+			})
 		}).
-		OnClick(a.do(func() { a.toggleGroup(r.group, r.defaultCollapsed) }))
+		OnClick(a.do(func() { a.toggleHeading(r.group, r.defaultCollapsed) }))
+}
+
+func (a *App) headingIsCollapsed(key string, def bool) bool {
+	if v, ok := a.prefs.Sidebar.Headings[key]; ok {
+		return v
+	}
+	return def
+}
+
+func (a *App) toggleHeading(key string, def bool) {
+	next := !a.headingIsCollapsed(key, def)
+	if next == def {
+		delete(a.prefs.Sidebar.Headings, key)
+	} else {
+		if a.prefs.Sidebar.Headings == nil {
+			a.prefs.Sidebar.Headings = map[string]bool{}
+		}
+		a.prefs.Sidebar.Headings[key] = next
+	}
+	a.groupCollapseRev++
+	a.saveSidebar()
 }
 
 func (a *App) groupIsCollapsed(key string, def bool) bool {
@@ -481,11 +550,11 @@ func (a *App) projectHeader(e *Env, projectID string) {
 		}
 		return e.Label()
 	})
-	name := func() { ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1)) }
-	row := ui.Row().Style(style.Gap(2), style.Margin(8, 0, 2, 0), style.Align(style.Center))
+	name := func() { ui.Text(title).Style(semibold, style.SingleLine(true), style.Grow(1), style.MinWidth(0)) }
+	row := ui.Row().Style(style.Gap(4), style.Align(style.Center))
 	if projectID == "" {
-		row.Style(style.Gap(8), style.Padding(4, 4, 4, 10)).Children(func() {
-			ui.Icon(iconFolder).Style(fontSize(15), style.TextColor(style.Palette.TextMuted))
+		row.Style(style.Gap(8), tall(32), style.Padding(0, rowPad)).Children(func() {
+			ui.Icon(iconFolder).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 			name()
 		})
 		return
@@ -494,22 +563,31 @@ func (a *App) projectHeader(e *Env, projectID string) {
 	collapsed := live(a, func() bool { return a.projectIsCollapsed(key) })
 	status := ui.NewMemoFunc(live(a, func() threadShown { return a.hiddenStatus(e, projectID) }), sameThreadShown)
 	row.Children(func() {
-		ui.ButtonBase().Label(title).Expanded(func() bool { return !collapsed() }).
-			Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(4, 6, 4, 10), style.Radius(6), style.Align(style.Center), style.Justify(style.Start), hoverBg(pal.sidebarHover)).
-			Children(func() {
-				a.projectIcon(e, projectID)
-				name()
-				ui.Dynamic(func() { threadStatusMark(status.Get(), headerPill) })
-				ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(pal.subtle), style.Rotate(func() float32 { return chevronRotation(collapsed()) }))
-			}).
-			OnClick(a.do(func() { a.toggleProject(key) }))
+		hover := ui.NewSignal(false)
+		head := listRow(title).Expanded(func() bool { return !collapsed() }).Style(style.Grow(1), style.MinWidth(0))
+		head.OnHover(hover.Set)
+		head.Children(func() {
+			// The folder is the fold arrow under the pointer and the focus.
+			ui.Box().Style(style.Width(scaled(16)), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Show(func() bool { return hover.Get() || head.FocusVisible() }, func() {
+					ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 { return chevronRotation(collapsed()) }))
+				}, func() { a.projectIcon(e, projectID) })
+			})
+			name()
+			ui.Dynamic(func() {
+				th := status.Get()
+				st := sidebarStatus(statusOf(th.ThreadSummary, th.unread, time.Now()))
+				if st.word != "" {
+					statusMark(st, never, textSmall, 1)
+				}
+			})
+		}).OnClick(a.do(func() { a.toggleProject(key) }))
 		id := itemID("new", e.ID(), projectID)
-		ui.ButtonBase().Label("New thread").Tooltip(func() string { return "New thread in " + title() }).
-			Style(style.Padding(5), style.Margin(0, 4, 0, 0), style.Radius(6), lit(live(a, func() bool { return a.selected == id }), pal.sidebarPick, pal.sidebarHover)).
-			Children(func() { ui.Icon(iconNewThread).Style(fontSize(14), style.TextColor(style.Palette.TextMuted)) }).
+		toggleIconButton(iconNewThread, "New thread", live(a, func() bool { return a.selected == id })).
+			Tooltip(func() string { return "New thread in " + title() }).
 			OnClick(a.do(func() { a.choose(id) }))
 	})
-	row.ContextMenu(func(m *ui.Menu) { a.projectMenu(m, e, projectID) })
+	contextMenu(row, func(m *menu) { a.projectMenu(m, e, projectID) })
 }
 
 // threadShown is what a thread's row shows, besides its background.
@@ -540,28 +618,32 @@ func (a *App) threadRow(e *Env, threadID string) {
 	rows := a.refs.threads
 	picked := live(a, func() bool { return a.isPicked(id) })
 	ui.Show(live(a, func() bool { return a.rename.id == id }), a.renameRow, func() {
-		row := ui.ButtonBase().Label(func() string { return threadTitle(th.Get().ThreadSummary) }).
-			// The border is always there, so that picking a row does not move the others.
-			Style(threadRowRoom(), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Radius(10), style.Align(style.Center), style.Justify(style.Start),
-				lit(selected, pal.sidebarPick, pal.sidebarHover),
-				// Outlined, so that picked rows differ from the open one.
+		// A row of the Pinned section or a filtered list says its project here.
+		from := func() string { return th.Get().from }
+		row := listRow(func() string { return threadTitle(th.Get().ThreadSummary) }, selected).Tooltip(from).
+			Style(threadRowRoom(th.Get),
+				// Picked rows use the pressed fill, with a tick in place of the icon.
 				style.Dynamic(func() style.Attr {
 					if !picked() {
 						return style.Attr{}
 					}
-					return style.Of(style.BorderColor(style.Palette.Accent.Alpha(0.7)), style.Background(style.Palette.Accent.Alpha(0.08)), style.Hover(style.Background(style.Palette.Accent.Alpha(0.16))))
+					return style.Background(style.Palette.SurfacePressed)
 				})).
 			AccessSelected(picked).
 			Children(func() { ui.Dynamic(func() { a.threadRowContent(th.Get()) }) }).
-			ContextMenu(func(m *ui.Menu) {
-				if a.isPicked(id) {
-					a.pickMenu(m)
-					return
-				}
-				a.threadMenu(m, e, threadID)
-			}).
 			OnKey(func(k ui.KeyEvent) bool { return a.threadKey(id, k) }).
 			OnClick(a.do(func() { a.clickThread(id) }))
+		if a.focusRow == id {
+			row.AutoFocus()
+			a.focusRow = ""
+		}
+		contextMenu(row, func(m *menu) {
+			if a.isPicked(id) {
+				a.pickMenu(m)
+				return
+			}
+			a.threadMenu(m, e, threadID)
+		})
 		rows[id] = row
 		ui.OnCleanup(func() {
 			if rows[id] == row {
@@ -589,7 +671,7 @@ func ptrEqual(a, b *string) bool {
 }
 
 func sameThreadShown(x, y threadShown) bool {
-	if x.unread != y.unread || x.snoozed != y.snoozed || x.driver != y.driver || x.name != y.name || x.from != y.from || x.picked != y.picked {
+	if x.unread != y.unread || x.snoozed != y.snoozed || x.driver != y.driver || x.name != y.name || x.from != y.from || x.picked != y.picked || !ptrEqual(x.SnoozedUntil, y.SnoozedUntil) {
 		return false
 	}
 	if x.ID != y.ID || x.ProjectID != y.ProjectID || x.Title != y.Title || x.Status != y.Status ||
@@ -616,12 +698,35 @@ func threadTitle(th state.ThreadSummary) string {
 	return th.Title
 }
 
-// threadRowRoom is the padding of a thread's row and the room beside its icon.
-func threadRowRoom() style.Attr {
+// threadRowRoom is the height of a thread's row, its padding and the room beside its icon.
+func threadRowRoom(shown func() threadShown) style.Attr {
 	return style.Dynamic(func() style.Attr {
-		m := threadMetrics(threadSize.Get())
-		return style.Of(style.Padding(m.padY, m.padX), style.Gap(m.gap))
+		m, th := threadMetrics(threadSize.Get()), shown()
+		height := m.one
+		if th.secondLine() {
+			height = m.two
+		}
+		return style.Of(style.Padding(0, m.padX), style.Gap(m.gap), style.MinHeight(scaled(height)))
 	})
+}
+
+// rowStatus is the status a thread's row says. A settled thread says none.
+func (th threadShown) rowStatus() threadStatus {
+	if sidebarHeading(th.ThreadSummary) == settledHeading {
+		return threadStatus{}
+	}
+	return sidebarStatus(statusOf(th.ThreadSummary, th.unread, time.Now()))
+}
+
+// branchLine reports a branch or pull request to show on the row.
+func (th threadShown) branchLine() bool {
+	_, hasPR := th.LinkedPullRequest()
+	return th.Branch != nil && *th.Branch != "" || hasPR
+}
+
+// secondLine reports anything below the row's title.
+func (th threadShown) secondLine() bool {
+	return th.branchLine() || th.rowStatus().word != ""
 }
 
 func (a *App) threadRowContent(th threadShown) {
@@ -629,34 +734,36 @@ func (a *App) threadRowContent(th threadShown) {
 	// Provider glyph as a leading avatar, like the agent badge in T3.
 	slot := ui.Row().Style(style.Width(scaled(m.slot)), style.NoShrink(true), style.Justify(style.Center), style.Align(style.Center))
 	if m.tiled {
-		slot.Style(style.Height(scaled(m.slot)), style.Radius(8), style.Background(tileColor(th)))
+		slot.Style(style.Height(scaled(m.slot)), style.Radius(4), style.Background(tileColor(th)))
 	}
 	slot.Children(func() {
 		if th.picked {
-			ui.Icon(iconCheck).Style(fontSize(m.icon), style.TextColor(style.Palette.Accent))
+			ui.Icon(iconCheck).Style(m.iconText(1), style.TextColor(style.Palette.Text))
 		} else if th.name != "" {
 			providerIcon(th.driver, th.name, m.icon)
 		} else {
-			ui.Icon(iconMessageCircle).Style(fontSize(m.icon*0.85), style.TextColor(style.Palette.TextMuted))
+			ui.Icon(iconMessageCircle).Style(m.iconText(1), style.TextColor(style.Palette.TextMuted))
 		}
 	})
-	ui.Column().Style(style.Gap(m.line), style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			text := ui.Text(threadTitle(th.ThreadSummary)).Style(fontSize(m.title), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-			switch {
-			case th.unread:
-				text.Style(style.FontWeight(600))
-			case th.IsSettled() || th.IsArchived():
+	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			text := ui.Text(threadTitle(th.ThreadSummary)).Style(m.titleText(), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			if th.IsSettled() || th.IsArchived() {
 				text.Style(style.TextColor(style.Palette.TextMuted))
 			}
-			if th.IsPinned() && th.from == "" {
-				ui.Icon(iconPin).Style(fontSize(m.pill), style.TextColor(style.Palette.TextMuted)).Label("Pinned")
+			if th.unread {
+				text.Style(style.FontWeight(600))
 			}
-			if th.statusWord() == "" || th.statusOnTitle() {
-				threadStatusMark(th, m.pill)
+			if th.IsPinned() && th.from == "" {
+				ui.Icon(iconPin).Style(iconSize(12*m.scale), style.TextColor(style.Palette.TextMuted), style.NoShrink(true)).Label("Pinned")
+			}
+			if th.UpdatedAt != "" {
+				ui.Text(live(a, func() string { return relTime(th.UpdatedAt) })).Style(m.detailText(), style.TextColor(pal.textFaint), style.NoWrap(true), style.NoShrink(true))
 			}
 		})
-		a.threadMeta(th, m)
+		if th.secondLine() {
+			threadDetail(th, m)
+		}
 	})
 }
 
@@ -664,93 +771,37 @@ func (a *App) threadRowContent(th threadShown) {
 // icon without one.
 func tileColor(th threadShown) style.Color {
 	switch {
-	case th.picked:
-		return style.Palette.Accent.Alpha(0.18)
-	case th.driver == "claudeAgent":
+	case th.driver == "claudeAgent" && !th.picked:
 		return claudeOrange.Alpha(0.18)
 	}
 	return style.Palette.Text.Alpha(0.08)
 }
 
-// statusWord names the run state of a row, "" when it has none to say.
-func (th threadShown) statusWord() string {
-	switch {
-	case th.NeedsUser():
-		return "needs you"
-	case th.ActiveRunID != nil:
-		return "running"
-	case th.IsArchived():
-		return "archived"
-	case th.snoozed:
-		return "snoozed"
-	}
-	return ""
-}
-
-// statusOnTitle reports a row whose last line a branch and a pull request fill.
-// Else the pill stands there, leaving the title its room.
-func (th threadShown) statusOnTitle() bool {
-	_, hasPR := th.LinkedPullRequest()
-	return th.from == "" && hasPR && th.Branch != nil && *th.Branch != ""
-}
-
-// threadStatusMark is the run state shown on a row: a pill for live or waiting
-// work, or an unread dot.
-func threadStatusMark(th threadShown, size float32) {
-	switch word := th.statusWord(); {
-	case word == "needs you":
-		statusPill(word, style.Palette.Warning, size)
-	case word == "running":
-		statusPill(word, style.Palette.Accent, size)
-	case word != "":
-		statusPill(word, style.Palette.TextMuted, size)
-	case th.unread:
-		dot := scaled(7 * size / headerPill)
-		ui.Box().Style(style.Width(dot), style.Height(dot), style.Radius(999), style.Background(style.Palette.Accent), style.NoShrink(true)).Label("Unread")
-	}
-}
-
-// threadMeta is what stands below a thread's title: the branch, its pull
-// request, and when the thread last changed. A row outside its project says that first.
-func (a *App) threadMeta(th threadShown, m rowMetrics) {
+// threadDetail is what stands below a thread's title: its status, its branch
+// and its pull request.
+func threadDetail(th threadShown, m rowMetrics) {
 	branch := ""
 	if th.Branch != nil {
 		branch = *th.Branch
 	}
 	pr, hasPR := th.LinkedPullRequest()
-	// end is what closes the last line: the status and the age.
-	end := func() {
-		if th.statusWord() != "" && !th.statusOnTitle() {
-			threadStatusMark(th, m.pill)
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+		if st := th.rowStatus(); st.word != "" {
+			statusMark(st, never, m.detailText(), m.scale)
 		}
-		ui.Text(live(a, func() string { return relTime(th.UpdatedAt) })).Style(fontSize(m.detail), style.TextColor(pal.subtle), style.NoWrap(true), style.NoShrink(true))
-	}
-	if th.from != "" {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Icon(iconFolder).Style(fontSize(m.detail), style.TextColor(style.Palette.TextMuted))
-			ui.Text(th.from).Style(fontSize(m.detail), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
-			end()
-		})
-	}
-	if branch == "" && !hasPR && (th.from != "" || relTime(th.UpdatedAt) == "" && th.statusWord() == "") {
-		return
-	}
-	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		if branch != "" {
 			// With no room left the icon goes with the name.
-			ui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Overflow(style.Clip)).Children(func() {
-				ui.Icon(iconGitBranch).Style(fontSize(m.detail), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-				ui.Text(branch).Style(fontSize(m.detail), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(scaled(11.6*m.detail)))
+			ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Overflow(style.Clip)).Children(func() {
+				ui.Icon(iconGitBranch).Style(iconSize(12*m.scale), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+				ui.Text(branch).Style(m.detailText(), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 			})
 		}
 		if hasPR {
 			color := prStateColor(pr.State())
-			ui.Icon(iconGitPullRequest).Style(fontSize(m.detail), style.TextColor(color))
-			ui.Textf("#%d", pr.Number).Style(fontSize(m.detail), style.TextColor(color), style.NoWrap(true), style.NoShrink(true))
-		}
-		ui.Spacer()
-		if th.from == "" {
-			end()
+			ui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Icon(iconGitPullRequest).Style(iconSize(12*m.scale), style.TextColor(color))
+				ui.Textf("#%d", pr.Number).Style(m.detailText(), style.TextColor(color), style.NoWrap(true))
+			})
 		}
 	})
 }
@@ -792,18 +843,6 @@ func prStateColor(state string) style.Color {
 	return style.Palette.TextMuted
 }
 
-// headerPill is the size of a status on a heading, which thread size leaves be.
-const headerPill = 11
-
-// statusPill is a word on a tint of its color.
-func statusPill(text string, color style.Color, size float32) {
-	ui.Text(text).Style(fontSize(size), style.FontWeight(500), style.NoWrap(true), style.NoShrink(true), style.PaddingX(scaled(7*size/headerPill)), style.Radius(999),
-		style.Dynamic(func() style.Attr {
-			fg, bg := pillColors(ui.Current().Theme(), color)
-			return style.Of(style.TextColor(fg), style.Background(bg))
-		}))
-}
-
 func connectionWord(s session.State) string {
 	switch s.Kind {
 	case session.Ready:
@@ -816,44 +855,6 @@ func connectionWord(s session.State) string {
 		return "Version mismatch"
 	}
 	return "Connecting…"
-}
-
-// banner shows the connection when it is anything but ready.
-func (a *App) banner(e *Env) {
-	kind := live(a, func() session.Kind { return e.conn.Kind })
-	ui.DynamicOn(kind, func(kind session.Kind) {
-		var action string
-		switch kind {
-		case session.Ready, session.Stopped:
-			return
-		case session.Offline:
-			action = "Retry now"
-			c := ui.Current()
-			var tick, stop func()
-			tick = a.do(func() { stop = c.After(time.Second, tick) }) // keep the countdown current
-			stop = c.After(time.Second, tick)
-			ui.OnCleanup(func() { stop() })
-		case session.AuthRequired:
-			action = "Pair again"
-		case session.VersionMismatch:
-			action = "Retry"
-		}
-		ui.Row().Style(style.Gap(10), style.Padding(8, 16), style.Align(style.Center), style.Background(style.Palette.Surface),
-			style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(live(a, func() string { return connectionText(e) })).Label("Connection").Style(style.Grow(1))
-			if action == "" {
-				ui.Spinner()
-				return
-			}
-			ui.Button(action).OnClick(a.do(func() {
-				if kind == session.AuthRequired {
-					a.openPair(strings.TrimSuffix(e.cred.HTTPBase, "/"))
-					return
-				}
-				e.backend.Retry()
-			}))
-		})
-	})
 }
 
 // connectionText says how the connection is. Called with e locked.

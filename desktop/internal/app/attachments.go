@@ -398,7 +398,7 @@ func (a *App) attachmentChips(key string) {
 	})
 	ui.Show(func() bool { return len(chips()) > 0 }, func() {
 		ui.ScrollView().Style(style.MaxHeight(138)).Children(func() {
-			ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 				ui.For(chips, func(c chip) int { return c.id }, func(c chip) { a.attachmentChip(key, c) })
 			})
 		})
@@ -414,20 +414,20 @@ func (a *App) attachmentChip(key string, c chip) {
 		}
 		return nil
 	})
-	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Padding(4, 8, 4, 4), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Row().Style(high(28), style.Gap(4), style.Align(style.Center), style.Padding(0, 4, 0, 8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Show(func() bool { return thumb() != nil }, func() {
-			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(28), style.Height(28), style.Radius(6), style.Overflow(style.Clip))
+			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(scaled(20)), high(20), style.Radius(4), style.Overflow(style.Clip))
 		}, func() {
-			ui.Row().Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() { fileIcon(fileIconFor(c.name)).Style(fontSize(18)) })
+			fileIcon(fileIconFor(c.name)).Style(iconSize(16))
 		})
-		ui.Text(c.name).Style(style.SingleLine(true), style.MaxWidth(180))
+		ui.Text(c.name).Style(textControl, style.SingleLine(true), style.MaxWidth(180))
 		fileSize(c.size)
 		iconButton(iconX, "Remove "+c.name).OnClick(a.do(func() { a.dropSent(key, []attachment{{id: c.id}}) }))
 	})
 }
 
 func fileSize(n int64) {
-	ui.Text(byteSize(n)).Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+	ui.Text(byteSize(n)).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 }
 
 // resource is a sent file as an asset to download.
@@ -438,11 +438,10 @@ func (at chatAttachment) resource() map[string]any {
 // sentFile shows a file of a sent message. A click opens it in the panel.
 func (a *App) sentFile(e *Env, at chatAttachment) {
 	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-		ui.ButtonBase().Label("Open "+at.Name).
-			Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.MinWidth(0), style.Shrink(1),
-				style.Background(pal.card), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		tileButton("Open " + at.Name).
+			Style(style.Padding(4, 8)).
 			Children(func() {
-				fileIcon(fileIconFor(at.Name)).Style(fontSize(18))
+				fileIcon(fileIconFor(at.Name)).Style(iconSize(16))
 				ui.Text(at.Name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(320))
 				fileSize(at.SizeBytes)
 			}).
@@ -455,8 +454,8 @@ func (a *App) sentFile(e *Env, at chatAttachment) {
 func (a *App) dropMark() {
 	ui.Show(a.filesOver.Get, func() {
 		ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
-			style.Radius(15), style.Background(pal.card), style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(iconPaperclip).Style(fontSize(18), style.TextColor(style.Palette.Accent))
+			style.Radius(12), style.Background(style.Palette.Surface), style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(iconPaperclip).Style(iconSize(16), style.TextColor(style.Palette.Accent))
 			ui.Text("Drop to attach to your message").Style(style.FontWeight(600))
 		})
 	})

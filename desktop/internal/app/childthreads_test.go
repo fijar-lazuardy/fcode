@@ -93,11 +93,11 @@ func TestAWaitingChildReachesTheUserThroughItsParent(t *testing.T) {
 	h := newHarness(t, true, nil)
 	mid := childOf("t1", "c1", "Refactor", "running", nil)
 	h.children(1, mid, childOf("c1", "c2", "Write tests", "running", nil))
-	if h.tt.HasText("needs you") {
+	if h.tt.HasText("Needs you") {
 		t.Fatal("flagged before anything waits")
 	}
 	h.children(2, mid, childOf("c1", "c2", "Write tests", "waiting", approve))
-	if !h.tt.HasText("needs you") || !slices.Equal(h.badges, []int{1}) {
+	if !h.tt.HasText("Needs you") || !slices.Equal(h.badges, []int{1}) {
 		t.Fatalf("badges %v, texts %q", h.badges, h.tt.Texts())
 	}
 	if want := []string{"Fix the bug: “Write tests” needs your approval"}; !slices.Equal(h.notes, want) {
@@ -145,12 +145,12 @@ func TestOnlyQuestionsForTheUserNotify(t *testing.T) {
 func TestChildListOpensAChildAndTheWayBack(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Subagent: Write tests", "running", nil), childOf("t1", "c2", "/root/find_cause", "failed", nil),
 		childOf("t1", "c3", "Update docs", "completed", nil), childOf("t1", "c4", "Run migration", "waiting", approve))
-	if !h.tt.HasText("4 child threads · 1 needs you · 1 working · 1 failed · 1 done") {
+	if !h.tt.HasText("4 child threads · 1 needs you, 1 running, 1 failed, 1 done") {
 		t.Fatalf("no summary: %q", h.tt.Texts())
 	}
 	h.childStream("c4", approval("pending"))
 	h.snapshot("children")
-	h.click("Find Cause, failed")
+	h.click("Find Cause, Failed")
 	if h.a.threadID != "c2" || h.a.openRow != "thread|env-1|t1" {
 		t.Fatalf("thread %q, lit row %q", h.a.threadID, h.a.openRow)
 	}
@@ -168,7 +168,7 @@ func TestChildListOpensAChildAndTheWayBack(t *testing.T) {
 // Finished children stay within reach without taking the page's room.
 func TestChildListIsQuietOnceAllAreDone(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "running", nil))
-	if !h.tt.HasText("working") {
+	if !h.tt.HasText("Running") {
 		t.Fatalf("a working child is not named: %q", h.tt.Texts())
 	}
 	h.children(2, childOf("t1", "c1", "Write tests", "completed", nil))
@@ -206,7 +206,7 @@ func TestManyChildrenLeaveRoomForTheThread(t *testing.T) {
 		}
 	}
 	h.click(childSummary(h.a.childRows(h.a.env(envID))))
-	if _, ok := h.tt.AccessNamed(childTitle(children[0]) + ", needs you"); ok {
+	if _, ok := h.tt.AccessNamed(childTitle(children[0]) + ", Needs you"); ok {
 		t.Fatal("the list does not collapse")
 	}
 }
@@ -215,7 +215,7 @@ func TestManyChildrenLeaveRoomForTheThread(t *testing.T) {
 func TestAChildsApprovalIsAnsweredFromTheParent(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "waiting", approve))
 	h.childStream("c1", approval("pending"))
-	if !h.tt.HasText("From “Write tests”") || !h.tt.HasText("rm -rf build") {
+	if !h.tt.HasText("Asked by the child thread Write tests") || !h.tt.HasText("rm -rf build") {
 		t.Fatalf("does not say what is asked by whom: %q", h.tt.Texts())
 	}
 	fail := true
@@ -244,7 +244,7 @@ func TestAChildsQuestionIsAnsweredFromTheParent(t *testing.T) {
 			map[string]any{"id": "db", "header": "Database", "question": "Which one?", "options": []any{map[string]any{"label": "Postgres"}, map[string]any{"label": "SQLite"}}}}}}})
 	h.snapshot("child-question")
 	h.click("SQLite")
-	h.click("Submit")
+	h.click("Answer")
 	cmd := h.b.last("dispatch")
 	if cmd["threadId"] != "c1" || cmd["requestId"] != "q2" || cmd["answers"].(map[string]any)["db"] != "SQLite" {
 		t.Fatalf("respond %v", cmd)
@@ -280,7 +280,7 @@ func TestAProvidersOwnSubagentTakesNoMessages(t *testing.T) {
 	native.CreationSource = "provider"
 	h := withChildren(t, native)
 	h.thread("t1", threadSnap{runs: running, items: []any{map[string]any{"id": "i1", "type": "subagent", "title": "Explore", "status": "running", "childThreadId": "c1", "prompt": "Look around"}}})
-	if !h.tt.HasText("1 working") {
+	if !h.tt.HasText("1 running") {
 		t.Fatalf("its shell has no run, so the parent's item has to speak for it: %q", h.tt.Texts())
 	}
 	h.snapshot("subagent-row")
@@ -328,7 +328,7 @@ func TestAProvidersOwnSubagentHasNoBanners(t *testing.T) {
 func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "completed", nil))
 	h.click("1 child thread · 1 done")
-	h.click("Write tests, done")
+	h.click("Write tests, Done")
 	h.click("Thread actions")
 	if menu := strings.Join(h.drawnMenu(), "|"); strings.Contains(menu, "Pin") || strings.Contains(menu, "Archive") || strings.Contains(menu, "Rename") || !strings.Contains(menu, "Delete") {
 		t.Fatalf("menu %q", menu)
@@ -561,7 +561,7 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 			map[string]any{"id": "a", "header": "Plan", "question": long, "options": []any{map[string]any{"label": "Go ahead"}, map[string]any{"label": "Wait"}}}}}}})
 	inReach := func(what string) {
 		t.Helper()
-		for _, label := range []string{"Submit", "Dismiss", "Attach files"} {
+		for _, label := range []string{"Answer", "Skip", "Add"} {
 			if r := h.control(label).Bounds; r.Y < 48 || r.Y+r.H > h.height || r.X+r.W > h.width {
 				t.Errorf("%s: %q at %+v", what, label, r)
 			}
@@ -575,13 +575,38 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 	inReach("list open")
 	h.snapshot("question-long")
 
-	r := h.control("Submit").Bounds
-	h.tt.Wheel(ui.Point{X: r.X + 100, Y: r.Y - 40}, 0, 5000, true, 0)
+	r := h.control("Answer").Bounds
+	h.tt.Wheel(ui.Point{X: r.X - 300, Y: r.Y - 40}, 0, 5000, true, 0) // the buttons are at the right of the card
 	h.settle()
 	h.snapshot("question-long-end")
 	h.click("Go ahead")
-	h.click("Submit")
+	h.click("Answer")
 	if got := h.b.last("dispatch"); fmt.Sprint(got["answers"]) != "map[a:Go ahead]" {
 		t.Fatalf("answered %v", got)
+	}
+}
+
+func TestChildListToggleStaysUnderCursor(t *testing.T) {
+	var kids []state.ThreadSummary
+	for i := range 6 {
+		kids = append(kids, childOf("t1", fmt.Sprintf("c%d", i), fmt.Sprintf("Job %d", i), "completed", nil))
+	}
+	h := withChildren(t, kids...)
+	const toggleLabel = "6 child threads · 6 done"
+	before := h.control(toggleLabel).Bounds
+	pt := ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2}
+	h.tt.ClickAt(pt)
+	h.settle()
+	if !h.tt.HasText("Job 0") {
+		t.Fatalf("child list did not open: %q", h.tt.Texts())
+	}
+	after := h.control(toggleLabel).Bounds
+	if after.Y != before.Y || after.H != before.H {
+		t.Fatalf("toggle moved on open: before=%+v after=%+v", before, after)
+	}
+	h.tt.ClickAt(pt)
+	h.settle()
+	if h.tt.HasText("Job 0") {
+		t.Fatalf("second click at the same point did not close the list: %q", h.tt.Texts())
 	}
 }

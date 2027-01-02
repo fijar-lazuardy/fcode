@@ -20,7 +20,7 @@ type threadFilter struct {
 // The first two are what threadStatusMark says on a row.
 var threadFilters = []*threadFilter{
 	{"Needs you", "No thread needs you.", state.ThreadSummary.NeedsUser},
-	{"Running", "No thread is running.", func(t state.ThreadSummary) bool { return t.ActiveRunID != nil && !t.NeedsUser() }},
+	{"Running", "No thread is running.", func(t state.ThreadSummary) bool { return isRunning(t) && !t.NeedsUser() }},
 	{"Unread", "No thread is unread.", state.ThreadSummary.IsUnread},
 	{"Has a pull request", "No thread has a pull request.", func(t state.ThreadSummary) bool { _, ok := t.LinkedPullRequest(); return ok }},
 }
@@ -29,6 +29,7 @@ var threadFilters = []*threadFilter{
 func (a *App) setFilter(f *threadFilter) {
 	a.filter, a.filterKept = f, ""
 	a.clearPicks()
+	a.showSidebar()
 }
 
 // syncFilter keeps the open thread in the list it was opened from: reading an
@@ -71,14 +72,25 @@ func (a *App) filteredRows() []sideRow {
 }
 
 func (a *App) filterButton() {
-	toggleIconButton(iconFilter, "Filter threads", live(a, func() bool { return a.filter != nil })).
-		Menu(func(m *ui.Menu) {
-			m.Item("All Threads").Radio(a.filter == nil).OnClick(a.do(func() { a.setFilter(nil) }))
-			m.Separator()
-			for _, f := range threadFilters {
-				m.Item(f.label).Radio(a.filter == f).OnClick(a.do(func() { a.setFilter(f) }))
+	open := ui.NewSignal(false)
+	active := live(a, func() bool { return a.filter != nil })
+	button := toggleIconButton(iconFilter, "Filter threads", func() bool { return open.Get() || active() })
+	menuButton(button, style.Start, open, func(m *menu) {
+		m.item(nil, "All threads").chosen(a.filter == nil).onClick(a.do(func() { a.setFilter(nil) }))
+		m.separator()
+		for _, f := range threadFilters {
+			m.item(nil, f.label).chosen(a.filter == f).onClick(a.do(func() { a.setFilter(f) }))
+		}
+		// A filtered list holds no archived threads.
+		if a.filter == nil && live(a, a.hasArchived)() {
+			m.separator()
+			label := "Show archived"
+			if a.showArchived {
+				label = "Hide archived"
 			}
-		})
+			m.item(nil, label).onClick(a.do(func() { a.showArchived = !a.showArchived }))
+		}
+	})
 }
 
 // filterBar says that a filter is on. A click anywhere on it ends that.
@@ -90,13 +102,12 @@ func (a *App) filterBar() {
 			}
 			return a.filter.label
 		})
-		ui.ButtonBase().Label(func() string { return "Clear filter: " + label() }).Tooltip("Show all threads").
-			Style(style.Margin(6, 0, 0, 0), style.Padding(5, 10), style.Gap(8), style.Radius(themeRadius), style.Align(style.Center), style.Justify(style.Start),
-				style.Background(style.Palette.Accent.Alpha(0.14)), style.Hover(style.Background(style.Palette.Accent.Alpha(0.22)))).
+		listRow(func() string { return "Clear filter: " + label() }, func() bool { return true }).Tooltip("Show all threads").
+			Style(style.Margin(8, 0, 0, 0)).
 			Children(func() {
-				ui.Icon(iconFilter).Style(fontSize(14), style.TextColor(style.Palette.Accent))
-				ui.Text(label).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1))
-				ui.Icon(iconX).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconFilter).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
+				ui.Text(label).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				ui.Icon(iconX).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 			}).
 			OnClick(a.do(func() { a.setFilter(nil) }))
 	})

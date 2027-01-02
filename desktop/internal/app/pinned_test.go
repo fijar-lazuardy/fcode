@@ -53,14 +53,13 @@ func (h *harness) wantOrder(want ...string) {
 
 func (h *harness) menuRefuses(row, item string) bool {
 	h.t.Helper()
-	if err := h.tt.RightClick(row); err != nil {
-		h.t.Fatal(err)
+	h.rightClick(row)
+	if !slices.Contains(h.menuItems(), item) {
+		h.t.Fatalf("no %q in %q", item, h.menuItems())
 	}
-	h.settle()
-	if !slices.Contains(h.tt.Menu(), item) {
-		h.t.Fatalf("no %q in %q", item, h.tt.Menu())
-	}
-	return h.tt.ChooseMenuItem(item) != nil
+	refused := h.chooseItem(item) != nil
+	h.closeMenu()
+	return refused
 }
 
 // One list for all servers, and each thread in it once: a second row for it in
@@ -147,17 +146,17 @@ func TestANewPinGoesToTheTop(t *testing.T) {
 
 func TestMovePinnedThreads(t *testing.T) {
 	h, laptop := twoServers(t)
-	h.menu("Second", "Move Up")
+	h.menu("Second", "Move up")
 	if cmd := h.b.lastOfType("thread.pin.reorder"); cmd["threadId"] != "t2" || cmd["orderKey"] != state.PinKeyBetween("", "f") {
 		t.Fatalf("sent %v", cmd)
 	}
-	if !h.menuRefuses("First", "Move Up") || !h.menuRefuses("Third", "Move Down") {
+	if !h.menuRefuses("First", "Move up") || !h.menuRefuses("Third", "Move down") {
 		t.Error("a thread at an end can move past it")
 	}
 
 	// The thread without a key has to get one, and the others with it.
 	h.b.sent = nil
-	h.menu("Second", "Move Down")
+	h.menu("Second", "Move down")
 	keys := map[string]string{}
 	for _, s := range slices.Concat(h.b.sent, laptop.sent) {
 		if s.payload["type"] == "thread.pin.reorder" {
@@ -174,10 +173,10 @@ func TestNoMoveThatNeedsAServerThatIsAway(t *testing.T) {
 	h, laptop := twoServers(t)
 	laptop.opts.OnState(session.State{Kind: session.Offline, RetryAt: time.Now().Add(time.Hour)})
 	h.settle()
-	if !h.menuRefuses("Second", "Move Down") {
+	if !h.menuRefuses("Second", "Move down") {
 		t.Fatal("moved")
 	}
-	h.menu("Second", "Move Up") // only its own key
+	h.menu("Second", "Move up") // only its own key
 	if h.b.lastOfType("thread.pin.reorder") == nil {
 		t.Fatal("not moved")
 	}
@@ -186,7 +185,7 @@ func TestNoMoveThatNeedsAServerThatIsAway(t *testing.T) {
 func TestFailedMoveSaysWhy(t *testing.T) {
 	h, _ := twoServers(t)
 	h.b.reply["dispatch"] = func(map[string]any) (any, error) { return nil, errors.New("the thread is not pinned") }
-	h.menu("Second", "Move Up")
+	h.menu("Second", "Move up")
 	if !h.tt.HasText("the thread is not pinned") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}

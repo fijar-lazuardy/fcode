@@ -23,7 +23,7 @@ Cmd is for macOS, Ctrl for Linux.
 | Cmd/Ctrl+plus, minus, 0 | Zoom in, zoom out, actual size              |
 | Cmd/Ctrl+Comma          | Settings                                    |
 
-**Settings → Keybindings** lists them all. Click one and press the keys you want. You can also give keys to
+**Settings → Keyboard shortcuts** lists them all. Click one and press the keys you want. You can also give keys to
 commands that have none, such as renaming or pinning a thread. Keys that something else needs are refused.
 Your shortcuts stay on that computer.
 

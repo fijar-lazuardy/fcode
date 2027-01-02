@@ -117,12 +117,11 @@ func (a *App) replyImages(d *parser.Document, i int) bool {
 // itself: that would tell its site who reads the thread, and when.
 func remoteImage(n parser.Inline) {
 	label := firstNonEmpty(n.Text, "Image")
-	ui.ButtonBase().Label("Open "+label).Tooltip(n.Dest).
-		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	tileButton("Open " + label).Tooltip(n.Dest).
 		Children(func() {
-			ui.Icon(iconImage).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 			ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(300))
-			ui.Text("Opens in your browser").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text("Opens in your browser").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		}).
 		OnClick(func() {
 			if strings.HasPrefix(n.Dest, "http") {
@@ -194,17 +193,17 @@ func (a *App) picture(e *Env, r imageRef) {
 	ui.Show(func() bool { return st().src != nil }, func() {
 		now := ui.Untrack(st)
 		w, h := fitWithin(now.w, now.h, 360, 320)
-		ui.ButtonBase().Label("Open "+r.title()).Style(s.Radius(10), s.Cursor(s.CursorPointer)).
+		open := pictureButton("Open " + r.title()).Style(s.Radius(12)).
 			Children(func() {
-				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(10), s.Overflow(s.Clip))
+				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(12), s.Overflow(s.Clip))
 			}).
-			OnClick(a.do(func() { a.viewing.Set(r) })).
-			ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
+			OnClick(a.do(func() { a.viewing.Set(r) }))
+		a.pictureContext(open, func() pictureFile { return a.pictureFile(e, r) })
 	}, func() {
-		ui.Row().Style(s.Width(200), s.Height(120), s.Radius(10), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(200), tall(120), s.Radius(12), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return st().err != nil }, func() {
-				ui.Icon(iconImage).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
-				ui.Text("Image unavailable").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Image unavailable").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			}, func() { ui.Spinner() })
 		})
 	})
@@ -250,12 +249,10 @@ func (a *App) imageViewer() {
 			a.viewing.Set(imageRef{})
 		}
 	})
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.86)))
+	lightboxDialog(open, viewerBackdrop, func() string { return a.viewing.Peek().title() }, func(panel ui.Element, closeIt func()) {
 		r := a.viewing.Peek()
-		panel.Label(r.title())
 		if e := a.env(r.env); e != nil {
-			a.viewerContent(e, r, panel, func() { open.Set(false) })
+			a.viewerContent(e, r, panel, closeIt)
 		}
 	})
 }
@@ -279,8 +276,15 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	})
 
 	size := ui.Current().Size()
+	canvas := ui.NewSignal(ui.Size{})
+	area := func() ui.Size {
+		if stg := canvas.Get(); stg.Width > 0 && stg.Height > 0 {
+			return stg
+		}
+		return size.Get()
+	}
 	fit := func() float32 {
-		st, win := shown.Get(), size.Get()
+		st, win := shown.Get(), area()
 		w, _ := fitWithin(st.w, st.h, win.Width-32, win.Height-32)
 		if st.w <= 0 {
 			return 1
@@ -290,7 +294,7 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	at := ui.NewSignal(view{}) // the zero view follows the window's size
 	now := func() view {
 		if v := at.Get(); v.zoom > 0 {
-			st, win := shown.Get(), size.Get()
+			st, win := shown.Get(), area()
 			return v.within(st.w, st.h, win.Width, win.Height)
 		}
 		return view{zoom: fit()}
@@ -303,11 +307,47 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 	bind(0, ui.KeyMinus, out)
 	bind(0, ui.Key0, whole)
 
+	panel.Style(s.Direction(s.Vertical), s.Width(func() float32 { return size.Get().Width }), s.Height(func() float32 { return size.Get().Height }), s.Overflow(s.Clip))
+	narrow := func() bool { return size.Get().Width < 560 }
+	pct := func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }
+	ui.Row().Style(popupLook, s.Overflow(s.Clip), s.NoShrink(true), s.Margin(12, 12, 0, 12),
+		s.Gap(8), s.Padding(8, 8, 8, 16), s.Align(s.Center)).Children(func() {
+		ui.Text(r.title()).Style(textBody, semibold, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("−", "Zoom out").OnClick(out)
+		})
+		zoomOpen := ui.NewSignal(false)
+		zoomBtn := chooserButton(func() string { return "Zoom: " + pct() }, zoomOpen.Get).
+			Tooltip("Zoom options").
+			Children(func() {
+				ui.Text(pct).Style(textControl, s.NoWrap(true))
+				dropdownArrow()
+			})
+		menuButton(zoomBtn, s.End, zoomOpen, func(m *menu) {
+			m.item(nil, "Zoom in").onClick(in)
+			m.item(nil, "Zoom out").onClick(out)
+			m.item(nil, "Fit to window").onClick(whole)
+			m.item(nil, "Actual size (100%)").onClick(func() { zoom(1/ui.Untrack(now).zoom, 0, 0) })
+		})
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("+", "Zoom in").OnClick(in)
+		})
+		ui.Show(narrow, func() {
+			iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		}, func() {
+			quietButton("Copy").Label("Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			quietButton("Save…").Label("Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		})
+		iconButton(iconX, "Close").OnClick(closeIt)
+	})
+
 	var from view
 	var press ui.Point
 	dragging := false
-	panel.Style(s.Width(func() float32 { return size.Get().Width }), s.Height(func() float32 { return size.Get().Height }), s.Overflow(s.Clip))
-	stage := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip))
+	stage := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip))
+	stgSize := stage.Size()
+	ui.Watch(stgSize.Get, func(next, _ ui.Size) { canvas.Set(next) })
 	middle := func(x, y float32) (float32, float32) { b := stage.Bounds(); return x - b.W/2, y - b.H/2 }
 	stage.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Button != 0 {
@@ -338,12 +378,13 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 		x, y := middle(ev.X, ev.Y)
 		zoom(float32(math.Exp(float64(-ev.DY)/240)), x, y)
 		return true
-	}).ContextMenu(func(m *ui.Menu) { a.pictureMenu(m, a.pictureFile(e, r)) })
+	})
+	a.pictureContext(stage, func() pictureFile { return a.pictureFile(e, r) })
 	stage.Children(func() {
 		ui.Show(func() bool { return shown.Get().src != nil }, func() {
 			box := func(of func(v view, st imageState, w, h float32) float32) func() float32 {
 				return func() float32 {
-					win := size.Get()
+					win := area()
 					return of(now(), shown.Get(), win.Width, win.Height)
 				}
 			}
@@ -357,22 +398,9 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 			}
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(s.RGBA(255, 255, 255, 1))) })
+				ui.Show(func() bool { return failed.Get() == "" }, func() { ui.Spinner() }, func() { ui.Text(failed.Get).Style(s.TextColor(onViewer)) })
 			})
 		})
-	})
-	bar := s.Of(s.Gap(4), s.Padding(4, 6), s.Radius(10), s.Align(s.Center), s.Background(pal.card), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	ui.Row().Style(s.Position(s.Absolute), s.Top(12), s.Right(12), bar).Children(func() {
-		ui.Text(r.title()).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 6))
-		textIconButton("−", "Zoom out", out)
-		ui.ButtonBase().Label("Show all of it").Tooltip("Show all of it (0)").Style(s.Padding(4, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Style(fontSize(12), s.MinWidth(38), s.TextAlign(s.Center))
-			}).OnClick(whole)
-		textIconButton("+", "Zoom in", in)
-		iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
-		iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
-		iconButton(iconX, "Close").OnClick(closeIt)
 	})
 }
 
@@ -380,7 +408,6 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 // picture stays within some 60 MB of memory.
 const maxViewerSide = 4096
 
-func textIconButton(text, label string, onClick func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(scaled(28)), s.Height(scaled(28)), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Children(func() { ui.Text(text).Style(fontSize(16)) }).OnClick(onClick)
+func textIconButton(text, label string) ui.Element {
+	return plainIconButton(label).Children(func() { ui.Text(text).Style(textBody) })
 }

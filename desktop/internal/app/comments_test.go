@@ -260,7 +260,7 @@ func queueThread(t *testing.T) *harness {
 func TestEditingAQueuedMessageKeepsWhatIsNotAComment(t *testing.T) {
 	h := queueThread(t)
 	h.shows("Look at [main.go](t3-context://v1/mention/m1) and [notes](t3-context://v1/file/f1) [z](t3-context://v1/from-the-future/z1)")
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	edit := h.a.queueEdits[draftKeyT1]
 	if edit.text.Peek() != plainPhoneText {
 		t.Fatalf("shown %q", edit.text.Peek())
@@ -272,7 +272,7 @@ func TestEditingAQueuedMessageKeepsWhatIsNotAComment(t *testing.T) {
 		t.Fatal("an unchanged edit was sent")
 	}
 
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.a.queueEdits[draftKeyT1].text.Set(plainPhoneText + " Now.")
 	h.click("Save")
 	sent := h.b.lastOfType("queued-run.edit")
@@ -285,7 +285,7 @@ func TestEditingAQueuedMessageKeepsWhatIsNotAComment(t *testing.T) {
 	}
 
 	// Removing a comment takes its record and link away, and only them.
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.click("Remove the comment on src/main.go · +3")
 	h.click("Save")
 	sent = h.b.lastOfType("queued-run.edit")
@@ -298,7 +298,7 @@ func TestEditingAQueuedMessageKeepsWhatIsNotAComment(t *testing.T) {
 	}
 
 	// Removing the last one sends an empty list, which replaces the old.
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.click("Remove the comment on src/main.go · +3")
 	h.click("Remove the comment on util.go · -8")
 	h.click("Save")
@@ -318,7 +318,7 @@ func TestACommentOnlyMessageLosingItsLastCommentSendsAnEmptyList(t *testing.T) {
 			"context": map[string]any{"version": 1, "records": []any{phoneRecords[3]}},
 		}}},
 	})
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.click("Remove the comment on src/main.go · +3")
 	h.click("Save")
 	sent := h.b.lastOfType("queued-run.edit")
@@ -330,7 +330,7 @@ func TestACommentOnlyMessageLosingItsLastCommentSendsAnEmptyList(t *testing.T) {
 
 func TestAnEditRescuedFromTheQueueKeepsItsComments(t *testing.T) {
 	h := queueThread(t)
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.a.queueEdits[draftKeyT1].text.Set("Rewritten.")
 	h.thread("t1", threadSnap{runs: running})
 	if h.draftText(draftKeyT1) != "Rewritten." {
@@ -345,7 +345,7 @@ func TestAnEditRescuedFromTheQueueKeepsItsComments(t *testing.T) {
 // The records its links are to stay with the message, which left.
 func TestARescuedEditHasNoDeadLinks(t *testing.T) {
 	h := queueThread(t)
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.a.queueEdits[draftKeyT1].text.Set(plainPhoneText + " Now.")
 	h.thread("t1", threadSnap{runs: running})
 	if got, want := h.draftText(draftKeyT1), "Look at `src/main.go` and notes z\n\nAlso  here. Now."; got != want {

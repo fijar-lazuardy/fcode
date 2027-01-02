@@ -154,6 +154,19 @@ type searchResult struct {
 	Title, URL, Snippet string
 }
 
+// workStatusWord names an item's status with the shared thread status words.
+func workStatusWord(status string) string {
+	switch status {
+	case "idle", "pending", "queued", "preparing", "starting", "running", "waiting", "in_progress":
+		return wordRunning
+	case "failed":
+		return wordFailed
+	case "interrupted", "cancelled", "stopped":
+		return wordStopped
+	}
+	return status
+}
+
 // workRunning reports the status of an item still under way.
 func workRunning(status string) bool {
 	switch status {
@@ -166,7 +179,7 @@ func workRunning(status string) bool {
 func newWorkRow(it state.TurnItem) workRow {
 	var f workFields
 	_ = json.Unmarshal(it.Raw, &f) // a field of an unexpected type is only left empty
-	r := workRow{typ: it.Type, workHead: workHead{status: it.Status, failed: it.Status == "failed" || f.Outcome == "failed"}}
+	r := workRow{typ: it.Type, workHead: workHead{status: workStatusWord(it.Status), failed: it.Status == "failed" || f.Outcome == "failed"}}
 	if it.Status == "completed" {
 		r.status = ""
 	}
@@ -182,7 +195,7 @@ func newWorkRow(it state.TurnItem) workRow {
 		}
 	}
 	if r.failed && r.status == "" {
-		r.status = "failed"
+		r.status = wordFailed
 	}
 	r.revision = f.UpdatedAt
 	if r.running {
@@ -774,9 +787,7 @@ func (a *App) linkedWorkItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) 
 	ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() { a.workItem(e, typ, item) })
 		ui.Show(func() bool { return target() != "" }, func() {
-			ui.ButtonBase().Label("Open thread").Style(style.Padding(2, 8), style.Radius(6), style.Hover(style.Background(style.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Open").Style(fontSize(12), style.TextColor(style.Palette.TextMuted)) }).
-				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), target())) }))
+			quietButton("Open").Label("Open thread").OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), target())) }))
 		})
 	})
 }
@@ -789,12 +800,12 @@ func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 	head := func() workHead { return row.Get().workHead }
 	ui.Show(func() bool { return row.Get().expandable() }, func() {
 		opened := live(a, func() bool { return a.openWork[key] != nil })
-		el := ui.Column().Style(style.Gap(6)).Children(func() {
-			ui.ButtonBase().Label(func() string { return head().label }).Expanded(opened).
-				Style(style.Padding(2, 4), style.Radius(4), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		el := ui.Column().Style(style.Gap(8)).Children(func() {
+			listRow(func() string { return head().label }).Expanded(opened).
+				Style(tall(32), style.Padding(0, 8), style.Gap(8)).
 				Children(func() {
 					ui.DynamicOn(head, func(h workHead) { workLine(typ, h, style.MaxLines(1)) })
-					ui.Icon(iconChevron).Style(fontSize(11), style.TextColor(style.Palette.TextMuted),
+					ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true),
 						style.Rotate(func() float32 { return chevronRotation(!opened()) }))
 				}).
 				OnClick(a.do(func() {
@@ -837,7 +848,7 @@ func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 			made = true
 		})
 	}, func() {
-		ui.Row().Style(style.Padding(2, 4), style.Gap(6)).Children(func() {
+		ui.Row().Style(tall(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.DynamicOn(head, func(h workHead) { workLine(typ, h) })
 		})
 	})
@@ -861,10 +872,15 @@ func workLine(typ string, h workHead, label ...style.Attr) {
 	case h.running:
 		fg = style.Palette.Accent
 	}
-	ui.Icon(icon).Style(fontSize(12), style.TextColor(fg))
-	ui.Text(h.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), fontSize(12), style.Of(label...))
-	if h.status != "" {
-		ui.Text(h.status).Style(style.NoWrap(true), fontSize(11), style.TextColor(fg))
+	ui.Icon(icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+	ui.Text(h.label).Style(textControl, style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.Of(label...))
+	if h.running {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(999), style.Background(style.Palette.Accent))
+			ui.Text(wordRunning).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+		})
+	} else if h.status != "" {
+		ui.Text(h.status).Style(style.NoWrap(true), textSmall, style.TextColor(fg))
 	}
 }
 
@@ -905,10 +921,10 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 		}
 		return out
 	}
-	ui.Column().Style(style.Margin(0, 0, 0, 22), style.Padding(8, 10), style.Gap(8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Margin(0, 0, 0, 24), style.Padding(8, 12), style.Gap(8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.For(places, func(i int) int { return i }, func(i int) {
 			var last workSection // shown until a block that lost its section goes
-			ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Column().Style(style.Gap(listGap)).Children(func() {
 				a.workBlock(func() workSection {
 					if all := sections.Get(); i < len(all) {
 						last = all[i]
@@ -934,18 +950,18 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 		}, func(n workNote) {
 			switch {
 			case n.loading:
-				ui.Text("Loading details…").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text("Loading details…").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			case n.err != "":
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(n.err).Style(style.Shrink(1), style.MinWidth(0), fontSize(12), style.TextColor(style.Palette.Danger))
-					ui.Button("Retry").OnClick(a.do(func() {
+					ui.Text(n.err).Style(style.Shrink(1), style.MinWidth(0), textSmall, style.TextColor(style.Palette.Danger))
+					normalButton("Retry").OnClick(a.do(func() {
 						if o := a.openWork[key]; o != nil {
 							o.fetchedRev = ""
 						}
 					}))
 				})
 			case n.waiting:
-				ui.Text("Still running. The rest shows when it finishes.").Style(fontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text("Still running. The rest shows when it finishes.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 			}
 		})
 		ui.Show(func() bool { return row.Get().exitCode != nil }, func() {
@@ -959,43 +975,39 @@ func (a *App) workDetails(e *Env, key string, row *ui.Memo[*workRow]) {
 				if code != 0 {
 					fg = style.Palette.Danger
 				}
-				ui.Textf("Exit code %d", code).Style(fontSize(11), style.FontWeight(600), style.TextColor(fg))
+				ui.Textf("Exit code %d", code).Style(textSmall, style.FontWeight(600), style.TextColor(fg))
 			})
 		})
 	})
 }
 
 func (a *App) workBlock(s func() workSection) {
-	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Text(func() string { return s().title }).Style(fontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text(func() string { return s().title }).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 		ui.Spacer()
-		ui.ButtonBase().Label(func() string { return "Copy " + strings.ToLower(s().title) }).
-			Style(style.Padding(1, 6), style.Radius(4), style.Hover(style.Background(style.Palette.SurfacePressed))).
-			Children(func() { ui.Text("Copy").Style(fontSize(11), style.TextColor(style.Palette.TextMuted)) }).
-			OnClick(func() { copyText(s().text) })
+		quietButton("Copy").Label(func() string { return "Copy " + strings.ToLower(s().title) }).OnClick(func() { a.copyText(s().text) })
 	})
 	part := func(text func() string) {
 		ui.Show(func() bool { return s().prose }, func() { a.markdownView(text, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(text)) }) }, func() {
-			ui.Text(text).Style(breakLong(text), style.Font("monospace"), fontSize(11))
+			ui.Text(text).Style(breakLong(text), style.Font(monoFont), textSmall)
 		})
 	}
 	ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-		ui.Column().Style(style.Gap(6)).Selectable().Children(func() {
+		ui.Column().Style(style.Gap(8)).Selectable().Children(func() {
 			part(func() string { return s().head })
 			ui.Show(func() bool { return s().hidden != "" }, func() {
-				ui.Text(func() string { return "… " + s().hidden + ". Copy has all of it. …" }).Style(fontSize(11), style.TextColor(style.Palette.Warning))
+				ui.Text(func() string { return "… " + s().hidden + ". Copy has all of it. …" }).Style(textSmall, style.TextColor(style.Palette.Warning))
 				part(func() string { return s().tail })
 			})
 		})
 	})
 	ui.Show(func() bool { return s().cut }, func() {
-		ui.Text("The server cut this short; the rest is not available here.").Style(fontSize(11), style.TextColor(style.Palette.Warning))
+		ui.Text("The server cut this short; the rest is not available here.").Style(textSmall, style.TextColor(style.Palette.Warning))
 	})
 }
 
 // copyText puts text on the clipboard and says so. For handlers.
-func copyText(text string) {
-	c := ui.Current()
-	c.WriteClipboard(text)
-	c.Toast("Copied")
+func (a *App) copyText(text string) {
+	ui.Current().WriteClipboard(text)
+	a.showMessage(ui.Toast{ID: "Copied", Title: "Copied", Type: messageDone, Timeout: messageTime})
 }

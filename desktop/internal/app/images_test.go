@@ -89,13 +89,13 @@ func TestMarkdownPreviewRendersDraft(t *testing.T) {
 		t.Fatalf("preview shown before toggling: %q", h.tt.Texts())
 	}
 
-	h.click("Toggle Markdown preview")
+	h.plus("Preview")
 	if !h.a.showPreview || !h.tt.HasText("Preview") || !h.tt.HasText("answer") {
 		t.Fatalf("preview not rendered: show=%v texts=%q", h.a.showPreview, h.tt.Texts())
 	}
 	h.snapshot("composer-preview")
 
-	h.click("Toggle Markdown preview")
+	h.plus("Preview")
 	if h.a.showPreview || h.tt.HasText("Preview") {
 		t.Fatalf("preview not hidden: %q", h.tt.Texts())
 	}

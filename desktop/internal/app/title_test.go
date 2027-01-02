@@ -38,7 +38,7 @@ func TestTitleStatusMatchesTheSidebarPills(t *testing.T) {
 		{ID: "t1", ProjectID: "p1", Title: "Fix login", ActiveRunID: &run},
 	}, 1)
 	h.click("Fix login")
-	if got := h.titles[len(h.titles)-1]; got != "Fix login (running) — Lokal" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login (Running) — Lokal" {
 		t.Fatalf("active run: %q", got)
 	}
 	// A pending request arrives while the run is still active: it wins, as in
@@ -46,7 +46,7 @@ func TestTitleStatusMatchesTheSidebarPills(t *testing.T) {
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		{ID: "t1", ProjectID: "p1", Title: "Fix login", ActiveRunID: &run, PendingRuntimeRequest: &state.PendingRequest{ID: "q1", Kind: "approval"}},
 	}, 2)
-	if got := h.titles[len(h.titles)-1]; got != "Fix login (needs you) — Lokal" {
+	if got := h.titles[len(h.titles)-1]; got != "Fix login (Needs you) — Lokal" {
 		t.Fatalf("pending request: %q", got)
 	}
 	h.shell([]state.Project{project}, []state.ThreadSummary{

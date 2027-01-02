@@ -22,6 +22,9 @@ func repoThread(t *testing.T) *harness {
 		return json.RawMessage(`{"isRepo":true,"refName":"feature/a-long-branch-name-for-the-settlement-work","hasWorkingTreeChanges":true,"hasUpstream":true,"aheadCount":2,"sourceControlProvider":{"kind":"github"},
 			"workingTree":{"insertions":21,"deletions":12,"files":[{"path":"internal/app/thread.go","insertions":21,"deletions":12}]}}`), nil
 	}
+	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
+		return json.RawMessage(`{"isRepo":true,"refs":[{"name":"main","isDefault":true},{"name":"feature/a-long-branch-name-for-the-settlement-work","current":true}],"nextCursor":null}`), nil
+	}
 	h.b.reply["pullRequests.list"] = func(map[string]any) (any, error) {
 		return map[string]any{"entries": []any{map[string]any{"projectId": "p1", "number": 7, "title": longName, "state": "open"}}}, nil
 	}
@@ -34,9 +37,15 @@ func repoThread(t *testing.T) *harness {
 	return h
 }
 
-// The window may be as narrow as 480, with the sidebar beside the page.
+// The window may be as narrow as 480, with the sidebar folded away.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
+	sidebar := func(label string) func(*harness) {
+		return func(h *harness) {
+			h.openSidebar()
+			h.click(label)
+		}
+	}
 	preview := func(name string, data []byte) func(*harness) {
 		return func(h *harness) {
 			serveFiles(h, map[string][]byte{name: data})
@@ -88,8 +97,13 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				Checks: []prCheck{{Name: longFile, Status: "success", Required: true, URL: ptr("https://example.com")}}}
 			h.settle()
 		}},
-		{"new-thread", func(h *harness) { h.click("New thread"); h.click("New worktree") }},
-		{"palette", press("Search")},
+		{"new-thread", func(h *harness) {
+			h.openSidebar()
+			h.click("New thread")
+			h.click("Project folder")
+			h.click("New worktree")
+		}},
+		{"palette", sidebar("Search")},
 		{"find", func(h *harness) {
 			h.thread("t1", threadSnap{model: &state.ModelSelection{InstanceID: "claude", Model: "opus"}, items: []any{
 				map[string]any{"id": "u1", "type": "user_message", "text": "Why does the settlement fail?"},
@@ -100,8 +114,8 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 			h.settle()
 		}},
 		{"find-nothing", func(h *harness) { h.find("nowhere") }},
-		{"usage", press("Usage")},
-		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove") }},
+		{"usage", sidebar("Usage")},
+		{"remove-server", func(h *harness) { h.openSettingsPage("Servers"); h.click("Remove…") }},
 		{"settings-appearance", func(h *harness) { h.openSettings() }},
 		{"settings-notifications", func(h *harness) { h.openSettingsPage("Notifications"); h.click("Notify: Turn failed") }},
 		{"settings-new-threads", func(h *harness) {
@@ -112,15 +126,15 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"settings-new-threads-permissions", func(h *harness) {
 			h.b.opts.OnConfig(modeConfig(`"defaultRuntimeMode":"auto-accept-edits","defaultModelSelection":{"instanceId":"gone","model":"`+longFile+`"}`, acme))
 			h.openSettingsPage("New threads")
-			h.click("Default permissions: Auto-accept edits")
+			h.click("Default permissions: Edit files")
 		}},
-		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
+		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keyboard shortcuts") }},
 		{"settings-issues", func(h *harness) {
 			h.b.reply["issueTrackers.list"] = func(map[string]any) (any, error) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"account":"someone@example.com","credential":{"label":"API token"},"scopes":[]},
 					{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":false,"credential":{"label":"API key","helpUrl":"https://x"},"scopes":[]}]}`), nil
 			}
-			h.openSettingsPage("Source control & issues")
+			h.openSettingsPage("Source control and issues")
 		}},
 		{"settings-servers", func(h *harness) { h.openSettingsPage("Servers") }},
 		{"settings-devices", func(h *harness) {
@@ -143,7 +157,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				h.snapshot(name)
 				h.withinWindow(width)
 				if box, ok := h.tt.Find("Message"); ok {
-					h.inOrder(box.X+box.W+4, "Attach files", "Toggle Markdown preview", "Model", "Send")
+					h.inOrder(box.X+box.W+4, "Add", "Model", "Send")
 				}
 			})
 		}

@@ -40,7 +40,7 @@ func richThread(t *testing.T) *harness {
 // look puts the pointer out of the way and writes the frame.
 func (h *harness) look(name string) {
 	h.t.Helper()
-	h.tt.MoveTo(ui.Point{X: h.width - 2, Y: 2})
+	h.tt.MoveTo(ui.Point{X: h.width - 2, Y: h.height - 2})
 	h.tt.Advance(time.Second)
 	h.snapshot(name)
 }
@@ -51,7 +51,7 @@ func TestLookSnapshots(t *testing.T) {
 	for _, window := range []struct {
 		name string
 		w, h float32
-	}{{"full", 1920, 1080}, {"default", 1100, 760}, {"narrow", 600, 760}} {
+	}{{"full", 1920, 1080}, {"default", 1240, 800}, {"narrow", 600, 760}} {
 		h.resize(window.w, window.h)
 		h.look("look-" + window.name)
 	}

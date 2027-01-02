@@ -18,22 +18,26 @@ var noticeSettings = []struct {
 }
 
 func (a *App) notificationSettings() {
-	ui.Text("Notify me about these while the window is in the background.").Style(style.TextColor(style.Palette.TextMuted))
-	card().Children(func() {
-		for i, n := range noticeSettings {
-			on := ui.NewSignal(!slices.Contains(a.prefs.Muted, n.kind))
-			row := ui.Row().Style(style.Gap(12), style.Padding(12, 16), style.Align(style.Center))
-			if i > 0 {
-				row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
+	ui.Column().Style(style.Margin(24, 0, 0, 0)).Children(func() {
+		settingsCard(func() {
+			for i, n := range noticeSettings {
+				on := ui.NewSignal(!slices.Contains(a.prefs.Muted, n.kind))
+				row := func() {
+					ui.Row().Style(style.Gap(12), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(4)).Children(func() {
+							ui.Text(n.title).Style(textBody)
+							ui.Text(n.detail).Style(textSmall, style.TextColor(style.Palette.TextMuted))
+						})
+						toggle(on).Label("Notify: " + n.title).OnChange(a.do(func() { a.setNotify(n.kind, on.Peek()) }))
+					})
+				}
+				if i > 0 {
+					divided(row)
+				} else {
+					row()
+				}
 			}
-			row.Children(func() {
-				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text(n.title)
-					ui.Text(n.detail).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-				})
-				ui.Switch(on, "").Label("Notify: " + n.title).OnChange(a.do(func() { a.setNotify(n.kind, on.Peek()) }))
-			})
-		}
+		})
 	})
 }
 

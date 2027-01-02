@@ -46,11 +46,11 @@ func TestMCPServersAreListedSwitchedAndRemoved(t *testing.T) {
 	want := []any{jsonMap{"mcpServers": jsonMap{"github": jsonMap{"enabled": false, "transport": transportOf(savedToken, modeRead)}}}}
 	h.wantPatches(want...)
 
-	h.click("Remove docs")
+	h.click("Remove docs…")
 	h.shows("Its saved secrets are deleted too.")
-	h.click("Keep it")
+	h.click("Cancel")
 	h.wantPatches(want...)
-	h.click("Remove docs")
+	h.click("Remove docs…")
 	h.click("Remove docs for good")
 	h.wantPatches(append(want, jsonMap{"mcpServers": jsonMap{"docs": nil}})...)
 }
@@ -195,7 +195,7 @@ const projectMCPSettings = `"projectSettingsFolded":true,"mcpServers":{"github":
 
 func TestProjectSwitchesMCPServers(t *testing.T) {
 	h := projectHarness(t, projectMCPSettings, toolsCapable)
-	h.shows("Following server · on", "This project's own · on")
+	h.shows("Same as the server: on.", "Only for this project.")
 	var all map[string]any
 	_ = json.Unmarshal([]byte(`{`+projectMCPSettings+`}`), &all)
 	h.b.reply["server.updateSettings"] = func(p map[string]any) (any, error) {
@@ -206,10 +206,10 @@ func TestProjectSwitchesMCPServers(t *testing.T) {
 		return all, nil
 	}
 	h.snapshot("project-settings-mcp")
-	h.clickSegment("Project MCP server: github", "Off")
-	h.clickSegment("Project MCP server: mine", "Off")
-	h.shows("Off for this project", "This project's own · off")
-	h.clickSegment("Project MCP server: github", "Follow server")
+	h.choose("Project MCP server: github: Same as server", "Off")
+	h.choose("Project MCP server: mine: On", "Off")
+	h.shows("Only for this project.")
+	h.choose("Project MCP server: github: Off", "Same as server")
 	own := jsonMap{"enabled": true, "transport": jsonMap{"type": "http", "url": "https://example.com/mcp"}}
 	var got []any
 	for _, p := range h.patches() {
@@ -265,5 +265,25 @@ func TestSkillNamesMatchWithoutCase(t *testing.T) {
 	}
 	if got := c.DisabledSkillsPatch("deploy", false)["disabledSkills"]; !reflect.DeepEqual(got, []string{}) {
 		t.Errorf("patch %v", got)
+	}
+}
+
+func TestMCPFormEscapeDismissesAndReopens(t *testing.T) {
+	h := serverSettings(t, mcpPage, mcpSettingsNow, toolsCapable)
+	h.click("Add server to box")
+	h.shows("Save server")
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.flush()
+	if h.a.settings.mcp != nil {
+		t.Fatal("MCP form stayed set after Escape")
+	}
+	if h.tt.HasText("Save server") {
+		t.Fatal("MCP dialog stayed open after Escape")
+	}
+	h.click("Add server to box")
+	h.shows("Save server")
+	if h.a.settings.mcp == nil {
+		t.Fatal("MCP dialog did not reopen on second click")
 	}
 }

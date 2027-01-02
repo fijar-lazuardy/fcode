@@ -2,8 +2,6 @@ package app
 
 import (
 	"errors"
-	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -330,51 +328,20 @@ func TestHelperControlSizes(t *testing.T) {
 	}
 }
 
-// Beside a long title both keep a readable part, or the project goes with its gap.
-func TestProjectPrefixBesideALongTitle(t *testing.T) {
+// A long title gives way to the buttons beside it.
+func TestTopBarCutsALongTitle(t *testing.T) {
 	title := "Rework the whole of " + longName
-	shown := func(t *testing.T, name string, width float32) (*harness, bool) {
-		h := headerHarness(t, title, longBranch)
-		p := maps.Clone(map[string]state.Project{"p": project})["p"]
-		p.Title = name
-		h.shell([]state.Project{p}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Row", Status: "running"}}, 2)
-		h.a.sidebarWidth.Set(sidebarMinW)
+	h := headerHarness(t, title, longBranch)
+	for _, width := range []float32{minLayoutW, 368 + sidebarMaxW + 10, 1240} {
+		h.a.sidebarWidth.Set(sidebarMaxW)
 		h.resize(width, 760)
-		h.settle()
-		_, ok := h.prefix(name)
-		return h, ok
-	}
-	for _, name := range []string{"App", "the-very-long-project-name"} {
-		t.Run(name, func(t *testing.T) {
-			h, ok := shown(t, name, 800)
-			if !ok {
-				t.Fatalf("no prefix in %q", h.tt.Texts())
-			}
-			prefix, _ := h.prefix(name)
-			heading, _ := h.tt.Find(title)
-			if name == "App" && prefix.W < 30 || prefix.W < 40 && name != "App" {
-				t.Errorf("the project has %v", prefix.W)
-			}
-			if heading.W < 60 {
-				t.Errorf("the title has %v", heading.W)
-			}
-			h.look("topbar-sidebar-shut-long-title")
-		})
-	}
-	t.Run("no room", func(t *testing.T) {
-		h, ok := shown(t, "the-very-long-project-name", 368+sidebarMinW+4+2)
 		heading, _ := h.tt.Find(title)
 		branch := h.bounds("Switch branch")
-		if ok {
-			prefix, _ := h.prefix("the-very-long-project-name")
-			if prefix.W < 40 {
-				t.Errorf("the project has only %v", prefix.W)
-			}
+		if heading.W < 60 || heading.X+heading.W > branch.X {
+			t.Errorf("at %v the title at %v runs into the branch at %v", width, heading, branch)
 		}
-		if heading.X+heading.W > branch.X {
-			t.Error(fmt.Sprint("the title runs into the branch: ", heading, branch))
-		}
-	})
+	}
+	h.look("topbar-long-title")
 }
 
 // A source picked while an action runs is read, not left empty, and the working

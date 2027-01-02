@@ -44,3 +44,18 @@ func TestAboutPage(t *testing.T) {
 	h.click("Lucide icons")
 	h.shows("Lucide Contributors 2022")
 }
+
+func TestTheFontsAreUnderTheOpenFontLicense(t *testing.T) {
+	kinds := map[string]string{}
+	for _, l := range licenses() {
+		kinds[l.name] = l.kind()
+	}
+	for _, name := range []string{"Geist Mono", "Host Grotesk"} {
+		if kinds[name] != "OFL 1.1" {
+			t.Errorf("%s shows as %q", name, kinds[name])
+		}
+	}
+	if kinds["Lokal"] != "MIT" {
+		t.Errorf("Lokal shows as %q", kinds["Lokal"])
+	}
+}

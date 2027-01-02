@@ -147,7 +147,7 @@ func (a *App) providerSignInView(e *Env, id string) {
 		}
 		small := func(value func() string, color s.Color) {
 			ui.Show(func() bool { return value() != "" }, func() {
-				ui.Text(value).Style(fontSize(12), s.TextColor(color))
+				ui.Text(value).Style(textSmall, s.TextColor(color))
 			})
 		}
 		off := live(a, func() bool { return p.busy })
@@ -178,7 +178,7 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 	})
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Show(func() bool { return len(methods()) > 2 }, func() {
-			ui.SelectNamed(p.method, methods, func(id string) string {
+			selectBox(p.method, methods, func(id string) string {
 				return live(a, func() string {
 					for _, m := range p.state.Methods {
 						if m.ID == id && id != "" {
@@ -195,7 +195,7 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 			}
 			return "Sign in"
 		}
-		ui.Button(label).Label(func() string { return label() + ": " + name() }).Disabled(off).OnClick(a.do(func() {
+		normalButton(label).Label(func() string { return label() + ": " + name() }).Disabled(off).OnClick(a.do(func() {
 			payload := map[string]any{}
 			if m := p.method.Peek(); m != "" {
 				payload["methodId"] = m
@@ -207,13 +207,13 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 			return i.Status.Auth.Status == "authenticated" && (i.Status.Auth.CanLogout == nil || *i.Status.Auth.CanLogout)
 		})
 		ui.Show(canLeave, func() {
-			ui.Button("Sign out…").Label(func() string { return "Sign out: " + name() }).Disabled(off).
+			normalButton("Sign out…").Label(func() string { return "Sign out: " + name() }).Disabled(off).
 				OnClick(a.do(func() { a.settings.providers.confirm = confirmSignOut + key }))
 		})
 	})
 	stops := live(a, func() bool { return p.e.workingWith(p.id) > 0 })
 	ui.Show(stops, func() {
-		ui.Text("Signing in stops the threads working with it now.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Signing in stops the threads working with it now.").Style(textSmall, s.TextColor(s.Palette.TextMuted))
 	})
 	a.providerConfirm(confirmSignOut+key, func() string {
 		return "Sign out of " + name() + " on " + p.e.Label() + "? Threads working with this account stop. What they wrote stays."
@@ -221,7 +221,7 @@ func (a *App) signInStart(p *providerSignIn, off func() bool, key string) {
 }
 
 func (a *App) signInSteps(p *providerSignIn, off func() bool) {
-	muted := s.Of(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	muted := s.Of(textSmall, s.TextColor(s.Palette.TextMuted))
 	// What is asked changes only along with these.
 	type step struct{ phase, flow, typ, id, url string }
 	now := live(a, func() step {
@@ -243,13 +243,13 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 		}
 		cancel := func() {
 			if st.flow != "" {
-				ui.Button("Cancel sign-in").Disabled(off).OnClick(a.do(func() { a.signInCall(p, "cancel", map[string]any{"flowId": st.flow}, nil) }))
+				quietButton("Cancel sign-in").Disabled(off).OnClick(a.do(func() { a.signInCall(p, "cancel", map[string]any{"flowId": st.flow}, nil) }))
 			}
 		}
 		field := func(name, label string, secret bool, submit func()) *ui.Signal[string] {
 			text := p.draft(st.id + "/" + name)
 			ui.Text(label).Style(muted)
-			ui.TextInput(text).Password(secret).OnSubmit(submit).Label(label).Disabled(off)
+			textField(text).Password(secret).OnSubmit(submit).Label(label).Disabled(off)
 			return text
 		}
 		if st.typ == "" || st.typ == "terminal" {
@@ -267,8 +267,8 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 		if ask.UserCode != "" {
 			ui.Text("Enter this code on the sign-in page:").Style(muted)
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(ask.UserCode).Selectable().Style(s.Font("monospace"), fontSize(16), s.FontWeight(600))
-				iconButton(iconFile, "Copy code").OnClick(func() { copyText(ask.UserCode) })
+				ui.Text(ask.UserCode).Selectable().Style(s.Font(monoFont), textSection, s.FontWeight(600))
+				iconButton(iconFile, "Copy code").OnClick(func() { a.copyText(ask.UserCode) })
 			})
 		} else if link {
 			ui.Text("Finish signing in on the page this opens.").Style(muted)
@@ -284,11 +284,11 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 					}
 				}
 				window := ui.Current()
-				ui.PrimaryButton("Open sign-in page").Disabled(off).OnClick(a.do(func() { agreed(func() { window.OpenURL(st.url) }) }))
-				ui.Button("Copy link").Disabled(off).OnClick(a.do(func() {
-					copyText(st.url)
+				normalButton("Copy link").Disabled(off).OnClick(a.do(func() {
+					a.copyText(st.url)
 					agreed(func() {})
 				}))
+				mainButton("Open sign-in page").Disabled(off).OnClick(a.do(func() { agreed(func() { window.OpenURL(st.url) }) }))
 				cancel()
 			})
 		}
@@ -303,7 +303,7 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 			})
 			address = field("address", "If the last page does not load, paste its address here:", false, send)
 			ui.Row().Children(func() {
-				ui.Button("Continue").Disabled(func() bool { return off() || strings.TrimSpace(address.Get()) == "" }).OnClick(send)
+				normalButton("Continue").Disabled(func() bool { return off() || strings.TrimSpace(address.Get()) == "" }).OnClick(send)
 			})
 		}
 		if len(ask.Fields) > 0 {
@@ -322,8 +322,8 @@ func (a *App) signInSteps(p *providerSignIn, off func() bool) {
 			for _, f := range ask.Fields {
 				values[f.Name] = field(f.Name, f.Label, f.Secret, send)
 			}
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.Button("Continue").Disabled(off).OnClick(send)
+			buttonRow(func() {
+				normalButton("Continue").Disabled(off).OnClick(send)
 				if !link {
 					cancel()
 				}

@@ -18,13 +18,10 @@ import (
 
 func (h *harness) pictureItem(picture, item string) {
 	h.t.Helper()
-	if err := h.tt.RightClick(picture); err != nil {
+	h.rightClick(picture)
+	if err := h.chooseItem(item); err != nil {
 		h.t.Fatal(err)
 	}
-	if err := h.tt.ChooseMenuItem(item); err != nil {
-		h.t.Fatal(err)
-	}
-	h.settle()
 }
 
 func (h *harness) copiedPicture() image.Image {
@@ -46,7 +43,7 @@ func TestPictureIsCopiedAndSavedWhole(t *testing.T) {
 	h.stale = true // a toast is an event, not state
 	h.thread("t1", threadSnap{items: replyItems("![The plot](/w/out/my%20plot.png)")})
 	h.settle()
-	h.pictureItem("Open The plot", "Copy Image")
+	h.pictureItem("Open The plot", "Copy image")
 	if b := h.copiedPicture().Bounds(); b.Dx() != 1600 || b.Dy() != 900 {
 		t.Fatalf("copied %v", b)
 	}
@@ -54,7 +51,7 @@ func TestPictureIsCopiedAndSavedWhole(t *testing.T) {
 
 	to, offered := filepath.Join(t.TempDir(), "kept.png"), ""
 	h.a.opts.SaveFile = func(name string) (string, error) { offered = name; return to, nil }
-	h.pictureItem("Open The plot", "Save Image…")
+	h.pictureItem("Open The plot", "Save image…")
 	if got, err := os.ReadFile(to); err != nil || !bytes.Equal(got, data) || offered != "my plot.png" {
 		t.Fatalf("saved %d bytes, %v, offered as %q", len(got), err, offered)
 	}
@@ -76,7 +73,7 @@ func TestSaveThatIsCancelledSaysNothing(t *testing.T) {
 	h.thread("t1", threadSnap{items: replyItems("![The plot](/w/plot.png)")})
 	h.settle()
 	h.a.opts.SaveFile = func(string) (string, error) { return "", nil }
-	h.pictureItem("Open The plot", "Save Image…")
+	h.pictureItem("Open The plot", "Save image…")
 	if h.tt.HasText("Saved as") || h.tt.HasText("Could not save") {
 		t.Fatalf("%q", h.tt.Texts())
 	}
@@ -87,7 +84,7 @@ func TestDiagramIsCopied(t *testing.T) {
 	h.stale = true
 	h.thread("t1", threadSnap{items: replyItems(fencedDiagram(sampleDiagram(t, "flowchart")))})
 	h.settle()
-	h.pictureItem("Open diagram", "Copy Image")
+	h.pictureItem("Open diagram", "Copy image")
 	if b := h.copiedPicture().Bounds(); b.Dx() < 100 {
 		t.Fatalf("copied %v", b)
 	}

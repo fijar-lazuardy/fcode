@@ -62,7 +62,7 @@ func TestQueuedGiantWordDoesNotFreezeTheThread(t *testing.T) {
 	snap.extra["messages"] = []any{map[string]any{"id": "m-qa", "role": "user", "text": giant}}
 	h := openThread(t, threadSnap{})
 	h.quick("open", func() { h.thread("t1", snap) })
-	h.quick("edit", func() { h.click("Edit message 1") })
+	h.quick("edit", func() { h.queueMenu(1, "Edit") })
 	if edit := h.a.queueEdits[draftKeyT1]; edit == nil || edit.text.Peek() != giant {
 		t.Fatal("not editing it")
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,7 +13,12 @@ import (
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
-const worktreeCleanupKey = "worktreeCleanup"
+const (
+	worktreeCleanupKey   = "worktreeCleanup"
+	projectDropdownWidth = 180
+)
+
+const sameAsServerLabel = "Same as server"
 
 // updateProjectSetting saves a project-scoped ServerSettingsPatch on pg,
 // keeping changes serialized with scripts and other mutations on the page.
@@ -53,12 +59,12 @@ func (a *App) projectOverridesSection(e *Env, id string, off func() bool) {
 	failure := func(msg *string) {
 		text := live(a, func() string { return *msg })
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(text).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger), s.Margin(8, 0, 0, 0))
 		})
 	}
 
-	sectionLabel("Defaults").Style(s.Margin(12, 0, 0, 0))
-	card().Children(func() {
+	sectionHeading("New threads", nil)
+	settingsCard(func() {
 		a.projectModelRow(e, id, off)
 		divided(func() { a.projectModeRow(e, id, off) })
 		ui.Show(live(a, func() bool { return len(e.config.AgentTeams()) > 0 }), func() {
@@ -67,26 +73,34 @@ func (a *App) projectOverridesSection(e *Env, id string, off func() bool) {
 	})
 	failure(&pg.defaultsErr)
 
-	sectionLabel("Worktree cleanup").Style(s.Margin(12, 0, 0, 0))
-	card().Children(func() { a.projectCleanupRows(e, id, off) })
+	sectionHeading("Worktree cleanup", nil)
+	settingsCard(func() { a.projectCleanupRows(e, id, off) })
 	failure(&pg.cleanupErr)
 
 	ids := live(a, func() []string { return e.config.InstanceIDs() })
 	ui.Show(func() bool { return len(ids()) > 0 }, func() {
-		sectionLabel("Providers").Style(s.Margin(12, 0, 0, 0))
-		card().Children(func() {
+		sectionHeading("Providers", nil)
+		settingsCard(func() {
 			ui.For(ids, func(instanceID string) string { return instanceID }, func(instanceID string) {
 				first := func() bool { all := ids(); return len(all) > 0 && all[0] == instanceID }
-				ui.Column().Style(s.BorderColor(s.Palette.Border), s.Dynamic(func() s.Attr {
-					if first() {
-						return s.Attr{}
-					}
-					return s.BorderWidth(1, 0, 0, 0)
-				})).Children(func() { a.projectProviderRow(e, id, instanceID, off) })
+				dividedUnlessFirst(first, func() {
+					a.projectProviderRow(e, id, instanceID, off)
+				})
 			})
 		})
 		failure(&pg.providersErr)
 	})
+}
+
+func projectDropdownTrigger[V ui.StringValue](label V, open *ui.Signal[bool], off func() bool, body func()) ui.Element {
+	return chooserButton(label, open.Get).Disabled(off).
+		Style(s.Width(scaled(projectDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
+		Children(func() {
+			body()
+			ui.Spacer()
+			dropdownArrow()
+		}).
+		OnClick(func() { open.Set(!open.Peek()) })
 }
 
 func (a *App) projectProviderRow(e *Env, projectID, instanceID string, off func() bool) {
@@ -106,51 +120,62 @@ func (a *App) projectProviderRow(e *Env, projectID, instanceID string, off func(
 			return 2
 		}
 	})
-	idx := ui.NewSignal(0)
-	ui.Watch(overrideIdx, func(now, _ int) { idx.Set(now) })
+	labels := []string{"Same as server", "On", "Off"}
+	open := pg.cleanupMenus["provider/"+instanceID]
+	if open == nil {
+		open = ui.NewSignal(false)
+		pg.cleanupMenus["provider/"+instanceID] = open
+	}
 	detail := live(a, func() string {
-		if on := e.config.ProjectProviderOverride(projectID, instanceID); on != nil {
-			if *on {
-				return "On for this project"
-			}
-			return "Off for this project"
+		if e.config.ProjectProviderOverride(projectID, instanceID) != nil {
+			return "Only for this project."
 		}
 		if get().Enabled {
-			return "Following server · on"
+			return "Same as the server: on."
 		}
-		return "Following server · off"
+		return "Same as the server: off."
 	})
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				providerIcon(driver, driverName(driver), 16)
-				ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Text(name).Style(textBody, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			})
-			ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(detail).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, "providerInstances")
 		})
-		segmented(idx, "Follow server", "On", "Off").Label(func() string { return "Project provider: " + name() }).Disabled(disabled).OnChange(a.do(func() {
-			wantIdx := idx.Peek()
-			if wantIdx == ui.Untrack(overrideIdx) {
-				return
+		b := projectDropdownTrigger(func() string { return "Project provider: " + name() + ": " + labels[overrideIdx()] }, open, disabled, func() {
+			ui.Text(func() string { return labels[overrideIdx()] }).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		})
+		choicePanel(b, open, projectDropdownWidth, ui.Placement{Align: s.End, Offset: 6}, "", func() []choice {
+			var out []choice
+			for i, label := range labels {
+				out = append(out, choice{
+					key:    "provider-override-" + strconv.Itoa(i),
+					label:  label,
+					chosen: func() bool { return overrideIdx() == i },
+					pick: a.do(func() {
+						open.Set(false)
+						if i == ui.Untrack(overrideIdx) {
+							return
+						}
+						var want *bool
+						if i == 1 {
+							on := true
+							want = &on
+						} else if i == 2 {
+							offVal := false
+							want = &offVal
+						}
+						e.lock()
+						patch := e.config.ProjectProviderPatch(projectID, instanceID, want)
+						e.unlock()
+						a.updateProjectSetting(e, projectID, patch, &pg.providersErr, nil)
+					}),
+				})
 			}
-			var want *bool
-			if wantIdx == 1 {
-				on := true
-				want = &on
-			} else if wantIdx == 2 {
-				offVal := false
-				want = &offVal
-			}
-			e.lock()
-			patch := e.config.ProjectProviderPatch(projectID, instanceID, want)
-			e.unlock()
-			a.updateProjectSetting(e, projectID, patch, &pg.providersErr, func(err error) {
-				if err != nil {
-					idx.Set(ui.Untrack(overrideIdx))
-				}
-			})
-		}))
+			return out
+		})
 	})
 }
 
@@ -162,7 +187,7 @@ func (a *App) projectLockNote(e *Env, key string) {
 		return ""
 	})
 	ui.Show(func() bool { return text() != "" }, func() {
-		ui.Text(text).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -175,7 +200,7 @@ func (a *App) projectModelRow(e *Env, id string, off func() bool) {
 		key: defaultModelKey, label: "Default model", off: disabled,
 		selected:  func(c *state.Config) *state.ModelSelection { return c.ProjectModel(id) },
 		offers:    func(state.Provider) bool { return true },
-		automatic: "The first available provider's own default.",
+		automatic: "the first provider that works",
 		gone:      ", but new threads still use it",
 		save: func(value any) {
 			e.lock()
@@ -185,61 +210,68 @@ func (a *App) projectModelRow(e *Env, id string, off func() bool) {
 		},
 	}
 	shown := a.shownModel(e, m)
+	serverModel := a.shownModel(e, modelSetting{
+		key: defaultModelKey, label: "Default model",
+		selected:  func(c *state.Config) *state.ModelSelection { return c.DefaultModel },
+		offers:    func(state.Provider) bool { return true },
+		automatic: "the first provider that works",
+	})
 	detail := func() string {
-		prefix := "Following server"
 		if own() {
-			prefix = "Custom for this project"
+			if !shown().usable && shown().detail != "" {
+				return "Only for this project · " + shown().detail
+			}
+			return "Only for this project."
 		}
-		if d := shown().detail; d != "" {
-			return prefix + " · " + d
+		sm := serverModel()
+		if sm.instance == "" {
+			return "Same as the server: the first provider that works."
 		}
-		return prefix
+		return "Same as the server: " + sm.name + "."
 	}
 	detailColor := func() s.Color {
-		if shown().usable {
-			return s.Palette.TextMuted
+		if !shown().usable {
+			return s.Palette.Warning
 		}
-		return s.Palette.Warning
+		return s.Palette.TextMuted
 	}
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("Model")
-			ui.Text(detail).Style(fontSize(12), s.TextColor(detailColor))
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text("Model").Style(textBody)
+			ui.Text(detail).Style(textSmall, s.TextColor(detailColor))
 			a.projectLockNote(e, defaultModelKey)
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return own() && !locked() }, func() {
-				ui.Button("Follow server").Label("Follow server: Default model").Disabled(disabled).OnClick(a.do(func() {
-					e.lock()
-					patch := e.config.ProjectReset(id, defaultModelKey)
-					e.unlock()
-					a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-				}))
-			})
-			a.projectModelButton(e, id, m, shown, disabled, own)
-		})
+		a.projectModelButton(e, id, m, shown, disabled, own)
 	})
 }
 
 func (a *App) projectModelButton(e *Env, id string, m modelSetting, shown func() shownModel, off, own func() bool) {
 	pg := a.projectPage
 	open, query := pg.modelOpen, pg.modelQuery
-	b := ui.ButtonBase().Label(func() string { return "Default model: " + shown().name }).Disabled(off).
-		Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+	triggerLabel := func() string {
+		if !own() {
+			return sameAsServerLabel
+		}
+		return shown().name
+	}
+	b := chooserButton(func() string { return "Default model: " + triggerLabel() }, open.Get).Disabled(off).
+		Style(s.Width(scaled(projectDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
 		Children(func() {
-			ui.DynamicOn(func() pickerProvider {
-				cur := shown()
-				return pickerProvider{cur.instance, cur.driver, firstNonEmpty(cur.instance, cur.name)}
-			}, func(p pickerProvider) {
-				if p.instance == "" {
-					ui.Icon(iconSparkles).Style(fontSize(15), s.TextColor(s.Palette.TextMuted))
-					return
-				}
-				providerIcon(p.driver, p.name, 15)
+			ui.Show(own, func() {
+				ui.DynamicOn(func() pickerProvider {
+					cur := shown()
+					return pickerProvider{cur.instance, cur.driver, firstNonEmpty(cur.instance, cur.name)}
+				}, func(p pickerProvider) {
+					if p.instance == "" {
+						ui.Icon(iconSparkles).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+						return
+					}
+					providerIcon(p.driver, p.name, 16)
+				})
 			})
-			ui.Text(func() string { return shown().name }).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-			ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
+			ui.Text(triggerLabel).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			ui.Spacer()
+			dropdownArrow()
 		}).
 		OnClick(a.do(func() {
 			query.Set("")
@@ -261,39 +293,42 @@ func (a *App) projectModelButton(e *Env, id string, m modelSetting, shown func()
 	pick := func(key [2]string, value any) func() {
 		return a.do(func() {
 			open.Set(false)
-			if !own() || current() != key {
+			if !ui.Untrack(own) || ui.Untrack(current) != key {
 				m.save(value)
 			}
 		})
 	}
-	width := fitWindow(320)
-	ui.PopoverBase(b, open, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(width))
-		ui.Column().Style(s.Gap(6), s.Padding(8)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.BorderColor(s.Palette.Accent), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-				ui.TextInputBase(query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, s.Grow(1))
-			})
-			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Style(s.Gap(2)).Children(func() {
-					ui.Show(func() bool { return query.Get() == "" }, func() {
-						defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(fontSize(16), s.TextColor(s.Palette.TextMuted)) },
-							func() bool { return current() == [2]string{} }).OnClick(pick([2]string{}, nil))
-					}, func() {
-						ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
-							ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
-						})
+	framedPopover(b, open, 320, s.Of(s.Padding(8), s.Gap(8)), ui.Placement{Align: s.End, Offset: 6}, func() {
+		findField(query).Placeholder("Search models…").Label("Search models").AutoFocus()
+		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+			ui.Column().Style(s.Gap(listGap)).Children(func() {
+				ui.Show(func() bool { return query.Get() == "" }, func() {
+					defaultModelRow("same-as-server", "Same as server", "", func() { ui.Icon(iconServer).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) },
+						func() bool { return !own() }).OnClick(a.do(func() {
+						open.Set(false)
+						if ui.Untrack(own) {
+							e.lock()
+							patch := e.config.ProjectReset(id, defaultModelKey)
+							e.unlock()
+							a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
+						}
+					}))
+					defaultModelRow("", "Automatic", "", func() { ui.Icon(iconSparkles).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) },
+						func() bool { return own() && current() == [2]string{} }).OnClick(pick([2]string{}, nil))
+				}, func() {
+					ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
+						ui.Text("No models match.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8))
 					})
-					ui.For(models, func(pm pickerModel) string { return pm.provider.instance + "/" + pm.slug }, func(pm pickerModel) {
-						key := [2]string{pm.provider.instance, pm.slug}
-						defaultModelRow(key[0]+"/"+key[1], pm.name, pm.provider.name, func() { providerIcon(pm.provider.driver, pm.provider.name, 16) },
-							func() bool { return current() == key }).
-							OnClick(pick(key, state.ModelSelection{InstanceID: key[0], Model: key[1]}))
-					})
+				})
+				ui.For(models, func(pm pickerModel) string { return pm.provider.instance + "/" + pm.slug }, func(pm pickerModel) {
+					key := [2]string{pm.provider.instance, pm.slug}
+					defaultModelRow(key[0]+"/"+key[1], pm.name, pm.provider.name, func() { providerIcon(pm.provider.driver, pm.provider.name, 16) },
+						func() bool { return own() && current() == key }).
+						OnClick(pick(key, state.ModelSelection{InstanceID: key[0], Model: key[1]}))
 				})
 			})
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+	})
 }
 
 func (a *App) projectModeRow(e *Env, id string, off func() bool) {
@@ -302,112 +337,129 @@ func (a *App) projectModeRow(e *Env, id string, off func() bool) {
 	locked := live(a, func() bool { return e.config.Policy.Locks(defaultModeKey) })
 	disabled := func() bool { return off() || locked() }
 	mode := live(a, func() string { return e.config.NewThreadRuntimeMode("", id, state.Provider{}) })
+	serverMode := live(a, func() string { return e.config.NewThreadRuntimeMode("", "", state.Provider{}) })
 	open := pg.modeOpen
 	detail := func() string {
-		prefix := "Following server"
 		if own() {
-			prefix = "Custom for this project"
+			return "Only for this project."
 		}
-		return prefix + " · " + permission(mode()).description
+		return "Same as the server: " + permission(serverMode()).label + "."
 	}
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("Permissions")
-			ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+	triggerLabel := func() string {
+		if !own() {
+			return sameAsServerLabel
+		}
+		return permission(mode()).label
+	}
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text("Permission").Style(textBody)
+			ui.Text(detail).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, defaultModeKey)
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return own() && !locked() }, func() {
-				ui.Button("Follow server").Label("Follow server: Permissions").Disabled(disabled).OnClick(a.do(func() {
+		fg := s.TextColor(func() s.Color { return permissionColor(mode()) })
+		b := chooserButton(func() string { return "Default permissions: " + triggerLabel() }, open.Get).Disabled(disabled).
+			Style(s.Width(scaled(projectDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
+			Children(func() {
+				ui.Show(own, func() {
+					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(iconSize(16), fg, s.NoShrink(true))
+				})
+				ui.Text(triggerLabel).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Spacer()
+				dropdownArrow()
+			}).
+			OnClick(a.do(func() { open.Set(!open.Peek()) }))
+		popover(b, open, 320, ui.Placement{Align: s.End, Offset: 6}, func() {
+			listRow("Same as server", func() bool { return !own() }).Key("permission-same-as-server").
+				Style(tall(32), s.Padding(0, 8)).
+				Children(func() {
+					ui.Icon(iconServer).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+					ui.Text("Same as server").Style(textControl, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					checkMark(func() bool { return !own() })
+				}).OnClick(a.do(func() {
+				open.Set(false)
+				if ui.Untrack(own) {
 					e.lock()
 					patch := e.config.ProjectReset(id, defaultModeKey)
 					e.unlock()
 					a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-				}))
-			})
-			fg := s.TextColor(func() s.Color { return permissionColor(mode()) })
-			b := ui.ButtonBase().Label(func() string { return "Default permissions: " + permission(mode()).label }).Disabled(disabled).
-				Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-				Children(func() {
-					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
-					ui.Text(func() string { return permission(mode()).label }).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-				}).
-				OnClick(a.do(func() { open.Set(!open.Peek()) }))
-			width := fitWindow(320)
-			ui.PopoverBase(b, open, func(panel ui.Element) {
-				panel.Style(panelLook, s.Width(width))
-				ui.Column().Style(s.Gap(2), s.Padding(8)).Children(func() {
-					for _, m := range state.RuntimeModes {
-						a.permissionRow(e, m, disabled, func() bool { return mode() == m }).OnClick(a.do(func() {
-							open.Set(false)
-							if !own() || mode() != m {
-								e.lock()
-								patch := e.config.ProjectPatch(id, defaultModeKey, m)
-								e.unlock()
-								a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-							}
-						}))
+				}
+			}))
+			for _, m := range state.RuntimeModes {
+				a.permissionRow(e, m, disabled, func() bool { return own() && mode() == m }).OnClick(a.do(func() {
+					open.Set(false)
+					if !ui.Untrack(own) || ui.Untrack(mode) != m {
+						e.lock()
+						patch := e.config.ProjectPatch(id, defaultModeKey, m)
+						e.unlock()
+						a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
 					}
-				})
-			}, ui.Placement{Align: s.End, Offset: 6})
+				}))
+			}
 		})
 	})
 }
 
 var cleanupModes = []string{"", "off", "custom"}
+var cleanupLabels = []string{"Same as server", "Off", "Custom"}
 
 func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 	pg := a.projectPage
 	locked := live(a, func() bool { return e.config.Policy.Locks(worktreeCleanupKey) })
 	disabled := func() bool { return off() || locked() }
 	mode := live(a, func() string { return e.config.ProjectCleanup(id) })
-	idx := ui.NewSignal(0)
-	ui.Watch(mode, func(now, _ string) {
-		idx.Set(max(0, slices.Index(cleanupModes, now)))
-	})
+	idx := func() int { return max(0, slices.Index(cleanupModes, mode())) }
+	open := pg.cleanupMenus["policy"]
+	if open == nil {
+		open = ui.NewSignal(false)
+		pg.cleanupMenus["policy"] = open
+	}
 	muted := s.TextColor(s.Palette.TextMuted)
 
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("Cleanup policy")
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text("Delete old worktrees").Style(textBody)
 			ui.Text(live(a, func() string {
-				switch e.config.ProjectCleanup(id) {
-				case "off":
-					return "Worktrees of this project are never deleted automatically."
-				case "custom":
-					return "This project uses its own cleanup rules."
+				if e.config.ProjectCleanup(id) != "" {
+					return "Only for this project."
 				}
 				if rules := e.config.CleanupRulesFor(""); rules.Any() {
-					return "Following server · deletes worktrees of a thread that " + rulesText(rules)
+					return "Same as the server: deletes worktrees of a thread that " + strings.TrimSuffix(rulesText(rules), ".") + "."
 				}
-				return "Following server · off"
-			})).Style(fontSize(12), muted)
+				return "Same as the server: off."
+			})).Style(textSmall, muted)
 			a.projectLockNote(e, worktreeCleanupKey)
 		})
-		segmented(idx, "Follow server", "Off", "Custom").Label("Worktree cleanup policy").Disabled(disabled).OnChange(a.do(func() {
-			want := cleanupModes[idx.Peek()]
-			if want == ui.Untrack(mode) {
-				return
+		b := projectDropdownTrigger(func() string { return "Worktree cleanup policy: " + cleanupLabels[idx()] }, open, disabled, func() {
+			ui.Text(func() string { return cleanupLabels[idx()] }).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		})
+		choicePanel(b, open, projectDropdownWidth, ui.Placement{Align: s.End, Offset: 6}, "", func() []choice {
+			var out []choice
+			for i, label := range cleanupLabels {
+				want := cleanupModes[i]
+				out = append(out, choice{
+					key:    "cleanup-mode-" + label,
+					label:  label,
+					chosen: func() bool { return mode() == want },
+					pick: a.do(func() {
+						open.Set(false)
+						if want == ui.Untrack(mode) {
+							return
+						}
+						e.lock()
+						var patch map[string]any
+						if want == "" {
+							patch = e.config.ProjectReset(id, worktreeCleanupKey)
+						} else {
+							patch = e.config.ProjectCleanupPatch(id, want)
+						}
+						e.unlock()
+						a.updateProjectSetting(e, id, patch, &pg.cleanupErr, nil)
+					}),
+				})
 			}
-			e.lock()
-			var patch map[string]any
-			if want == "" {
-				patch = e.config.ProjectReset(id, worktreeCleanupKey)
-			} else {
-				patch = e.config.ProjectCleanupPatch(id, want)
-			}
-			e.unlock()
-			a.updateProjectSetting(e, id, patch, &pg.cleanupErr, func(err error) {
-				if err != nil {
-					e.lock()
-					cur := e.config.ProjectCleanup(id)
-					e.unlock()
-					idx.Set(max(0, slices.Index(cleanupModes, cur)))
-				}
-			})
-		}))
+			return out
+		})
 	})
 
 	ui.Show(func() bool { return mode() == "custom" }, func() {
@@ -417,7 +469,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 			e.unlock()
 			a.updateProjectSetting(e, id, patch, &pg.cleanupErr, nil)
 		}
-		choice := func(name, title string, detail func() string, options []settingOption, value func(state.CleanupRules) string) {
+		choiceRow := func(name, title string, detail func() string, options []settingOption, value func(state.CleanupRules) string) {
 			divided(func() {
 				open := pg.cleanupMenus[name]
 				if open == nil {
@@ -431,70 +483,53 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 					}
 					return current()
 				}
-				ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(title)
+				ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Text(title).Style(textBody)
 						if detail != nil {
-							ui.Text(detail).Style(fontSize(12), muted)
+							ui.Text(detail).Style(textSmall, muted)
 						}
 					})
-					b := ui.ButtonBase().Label(func() string { return title + ": " + label() }).Disabled(disabled).
-						Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-						Children(func() {
-							ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-							ui.Icon(iconChevron).Style(fontSize(14), muted)
-						}).
-						OnClick(a.do(func() { open.Set(!open.Peek()) }))
+					b := projectDropdownTrigger(func() string { return title + ": " + label() }, open, disabled, func() {
+						ui.Text(label).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					})
 					width := float32(320)
 					if options[0].detail == "" {
-						width = 180
+						width = projectDropdownWidth
 					}
-					fit := fitWindow(width)
-					ui.PopoverBase(b, open, func(panel ui.Element) {
-						panel.Style(panelLook, s.Width(fit))
-						ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-							ui.Column().Style(s.Gap(2), s.Padding(8)).Children(func() {
-								for _, o := range options {
-									menuRow("project-option-"+o.value, o.label).Description(o.detail).Children(func() {
-										ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-											ui.Text(o.label)
-											if o.detail != "" {
-												ui.Text(o.detail).Style(fontSize(12), muted)
-											}
-										})
-										ui.Show(func() bool { return current() == o.value }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
-									}).OnClick(a.do(func() {
-										open.Set(false)
-										if current() != o.value {
-											if name == "worktreeKeepWhen" {
-												rulePatch(name, o.value)
-											} else if d, err := strconv.ParseFloat(o.value, 64); err == nil {
-												rulePatch(name, d)
-											} else {
-												rulePatch(name, nil)
-											}
-										}
-									}))
+					choicePanel(b, open, width, ui.Placement{Align: s.End, Offset: 6}, "", func() []choice {
+						var out []choice
+						for _, o := range options {
+							out = append(out, choice{key: "project-option-" + o.value, label: o.label, note: o.detail, chosen: live(a, func() bool { return current() == o.value }), pick: a.do(func() {
+								open.Set(false)
+								if ui.Untrack(current) != o.value {
+									if name == "worktreeKeepWhen" {
+										rulePatch(name, o.value)
+									} else if d, err := strconv.ParseFloat(o.value, 64); err == nil {
+										rulePatch(name, d)
+									} else {
+										rulePatch(name, nil)
+									}
 								}
-							})
-						})
-					}, ui.Placement{Align: s.End, Offset: 6})
+							})})
+						}
+						return out
+					})
 				})
 			})
 		}
-		toggle := func(name, title, detail string, value func(state.CleanupRules) bool) {
+		toggleRow := func(name, title, detail string, value func(state.CleanupRules) bool) {
 			divided(func() {
 				on := ui.NewSignal(false)
 				ui.Watch(live(a, func() bool { return value(e.config.CleanupRulesFor(id)) }), func(now, _ bool) { on.Set(now) })
-				ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(title)
+				ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Basis(110), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Text(title).Style(textBody)
 						if detail != "" {
-							ui.Text(detail).Style(fontSize(12), muted)
+							ui.Text(detail).Style(textSmall, muted)
 						}
 					})
-					ui.Switch(on, "").Label("Project: " + title).Disabled(disabled).OnChange(a.do(func() {
+					toggle(on).Label("Project: " + title).Disabled(disabled).OnChange(a.do(func() {
 						val := on.Peek()
 						e.lock()
 						patch := e.config.ProjectCleanupRulePatch(id, name, val)
@@ -517,7 +552,7 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 			if detail != "" {
 				detailFn = plain(detail)
 			}
-			choice(name, title, detailFn, options, func(r state.CleanupRules) string {
+			choiceRow(name, title, detailFn, options, func(r state.CleanupRules) string {
 				d := value(r)
 				if d != nil && !slices.Contains(values, *d) {
 					return daysLabel(*d)
@@ -535,11 +570,11 @@ func (a *App) projectCleanupRows(e *Env, id string, off func() bool) {
 			}
 			return ""
 		})
-		choice("worktreeKeepWhen", "Never delete one with", keepDetail, keepOptions, func(r state.CleanupRules) string { return r.KeepWhen })
-		toggle("worktreeOnDelete", "When the thread is deleted", "", func(r state.CleanupRules) bool { return r.OnDelete })
-		toggle("worktreeOnMerge", "When the pull request is merged", "", func(r state.CleanupRules) bool { return r.OnMerge })
+		choiceRow("worktreeKeepWhen", "Never delete one with", keepDetail, keepOptions, func(r state.CleanupRules) string { return r.KeepWhen })
+		toggleRow("worktreeOnDelete", "When the thread is deleted", "", func(r state.CleanupRules) bool { return r.OnDelete })
+		toggleRow("worktreeOnMerge", "When the pull request is merged", "", func(r state.CleanupRules) bool { return r.OnMerge })
 		days("worktreeSettledAfterDays", "After the thread is settled", "", []float64{0, 1, 3, 7, 14, 30, 90}, func(r state.CleanupRules) *float64 { return r.SettledAfter })
 		days("worktreeAfterDays", "When inactive for", "Also of threads that are not settled.", []float64{1, 3, 7, 14, 30, 60, 90}, func(r state.CleanupRules) *float64 { return r.AfterDays })
-		toggle("worktreeUnchanged", "When it has no new commits", "Once the thread is settled or archived.", func(r state.CleanupRules) bool { return r.Unchanged })
+		toggleRow("worktreeUnchanged", "When it has no new commits", "Once the thread is settled or archived.", func(r state.CleanupRules) bool { return r.Unchanged })
 	})
 }

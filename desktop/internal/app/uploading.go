@@ -58,8 +58,8 @@ func (a *App) uploadRow(key string) {
 					return "Uploading 1 file…"
 				}
 				return fmt.Sprintf("Uploading %d of %d…", up().at, up().of)
-			}).Style(fontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
-			ui.Button("Cancel").Label("Cancel the upload").Style(fontSize(11), style.Padding(3, 8)).
+			}).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			quietButton("Cancel").Label("Cancel the upload").
 				OnClick(a.do(func() {
 					if stop := a.uploads[key].stop; stop != nil {
 						stop()

@@ -307,8 +307,8 @@ func (a *App) mathBlock(tex string) {
 	ui.Row().Style(s.Align(s.Start), s.Gap(8)).Role(ui.RoleGroup).Label("Math").Children(func() {
 		shown := func(d *mathDrawn) {
 			if d == nil {
-				ui.Column().Style(s.Padding(6, 10), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Overflow(s.ScrollX)).Children(func() {
-					ui.Text(tex).Style(s.Font("monospace"), fontSize(13), s.NoWrap(true))
+				ui.Column().Style(s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Overflow(s.ScrollX)).Children(func() {
+					ui.Text(tex).Style(s.Font(monoFont), textControl, s.NoWrap(true))
 				})
 				return
 			}
@@ -318,20 +318,18 @@ func (a *App) mathBlock(tex string) {
 			// Spacers center the scroller, which shrinks to scroll a wide one.
 			ui.Row().Children(func() {
 				ui.Spacer()
-				ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Padding(6, 10), s.Overflow(s.ScrollX)).Children(func() {
+				ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Padding(8, 12), s.Overflow(s.ScrollX)).Children(func() {
 					picture := ui.Box().Style(s.Width(w), s.Height(h), s.NoShrink(true), s.Overflow(s.Clip)).Role(ui.RoleImage).Label(trimmed)
 					picture.Draw(d.paint).Children(func() {
 						// Out of sight, for a selection across the block to copy.
-						ui.Text(tex).Style(fontSize(4), s.TextColor(s.Palette.Text.Alpha(0)), s.NoWrap(true))
+						ui.Text(tex).Style(s.FontSize(scaled(4)), s.TextColor(s.Palette.Text.Alpha(0)), s.NoWrap(true))
 					})
 				})
 				ui.Spacer()
 			})
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch)).Children(func() { ui.DynamicOn(drawn, shown) })
-		ui.ButtonBase().Label("Copy TeX").Style(s.NoShrink(true), s.Padding(3, 7), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).
-			Children(func() { ui.Text("Copy").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-			OnClick(func() { copyText(trimmed) })
+		quietButton("Copy").Label("Copy TeX").Style(s.NoShrink(true)).OnClick(func() { a.copyText(trimmed) })
 	})
 }
 

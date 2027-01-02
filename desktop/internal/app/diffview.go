@@ -68,11 +68,11 @@ func (a *App) fileChangeTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
 	line := ui.NewMemo(func() changeLine { return fileChangeLine(item.Get()) })
 	open := a.diffRow(e, "Edited files", iconFileDiff, line)
 	ui.Show(func() bool { return line.Get().status != "failed" }, func() {
-		ui.Button("Open diff").OnClick(open)
+		normalButton("Open diff").OnClick(open)
 	}, func() {
 		ui.DynamicOn(func() string { return line.Get().diff }, func(diff string) {
 			if diff != "" {
-				ui.Column().Style(s.Padding(4, 0, 0, 20)).Children(func() { a.diffBlock(diff) })
+				ui.Column().Style(s.Padding(4, 0, 0, indent(4, 12, 4))).Children(func() { a.diffBlock(diff) })
 			}
 		})
 	})
@@ -82,26 +82,26 @@ func (a *App) fileChangeTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
 // diff" button for its turn range, without an inline diff.
 func (a *App) checkpointTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
 	open := a.diffRow(e, "Checkpoint", iconGitCommit, ui.NewMemo(func() changeLine { return checkpointLine(item.Get()) }))
-	ui.Button("Open diff").OnClick(open)
+	normalButton("Open diff").OnClick(open)
 }
 
 // diffRow shows line as a button and returns what clicking it does.
 func (a *App) diffRow(e *Env, name string, icon *ui.SVG, line *ui.Memo[changeLine]) func() {
 	open := a.do(func() { a.openDiffFor(e, line.Peek().path) })
-	ui.ButtonBase().Label(name).
-		Style(s.Padding(2, 4), s.Radius(4), s.Gap(4), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	listRow(name).
+		Style(tall(32), s.Padding(0, 8), s.Gap(8)).
 		Children(func() {
-			ui.Icon(icon).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(icon).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.DynamicOn(line.Get, func(l changeLine) {
-				ui.Text(l.label).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted), fontSize(12))
+				ui.Text(l.label).Style(textControl, s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 				if l.additions > 0 {
-					ui.Textf("+%d", l.additions).Style(fontSize(10), s.TextColor(s.Palette.Success))
+					ui.Textf("+%d", l.additions).Style(textSmall, s.TextColor(s.Palette.Success))
 				}
 				if l.deletions > 0 {
-					ui.Textf("-%d", l.deletions).Style(fontSize(10), s.TextColor(s.Palette.Danger))
+					ui.Textf("-%d", l.deletions).Style(textSmall, s.TextColor(s.Palette.Danger))
 				}
 				if l.status != "" {
-					ui.Text("· "+l.status).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("· "+workStatusWord(l.status)).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				}
 			})
 		}).

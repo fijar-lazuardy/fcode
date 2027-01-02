@@ -42,10 +42,11 @@ type prefs struct {
 	TextSize   string `json:"textSize,omitempty"`
 	ThreadSize string `json:"threadSize,omitempty"`
 	// SidebarWidth is what the user dragged the sidebar to; 0 follows the window.
-	SidebarWidth float32      `json:"sidebarWidth,omitempty"`
-	NoWrap       bool         `json:"noWrap,omitempty"`
-	FoldWork     bool         `json:"foldWork,omitempty"`
-	Sidebar      sidebarPrefs `json:"sidebar,omitzero"`
+	SidebarWidth  float32      `json:"sidebarWidth,omitempty"`
+	SidebarHidden bool         `json:"sidebarHidden,omitempty"`
+	NoWrap        bool         `json:"noWrap,omitempty"`
+	FoldWork      bool         `json:"foldWork,omitempty"`
+	Sidebar       sidebarPrefs `json:"sidebar,omitzero"`
 
 	// Shortcuts are the keys the user gave commands, by shortcutCommand.id:
 	// an accelerator, or noKeys. The others have their defaults.
@@ -73,11 +74,7 @@ func loadPrefs(path string) prefs {
 	}
 	p.TextSize = textSizes[sizeIndex(textSizes, p.TextSize)].id
 	p.ThreadSize = threadSizes[sizeIndex(threadSizes, p.ThreadSize)].id
-	if p.SidebarWidth <= 0 {
-		p.SidebarWidth = 0
-	} else {
-		p.SidebarWidth = min(max(p.SidebarWidth, sidebarMinW), sidebarMaxW)
-	}
+	p.SidebarWidth = max(p.SidebarWidth, 0)
 	if p.Version == 0 {
 		p.Version = prefsVersion
 	}
@@ -135,6 +132,8 @@ func (a *App) openSettings() {
 
 func (a *App) showSettingsPage(title string) {
 	a.settings.page, a.settings.err, a.settings.confirmRemove = title, "", ""
+	a.closeSidebar()
+	a.closeQuestions()
 	a.settings.team = teamForm{}
 	clear(a.settings.failed)
 	for _, e := range a.envs {
@@ -199,9 +198,12 @@ func (a *App) savePrefs(what string) {
 }
 
 type settingsPage struct {
-	title string
-	icon  *ui.SVG
-	view  func(a *App)
+	title    string
+	line     string
+	keywords string
+	icon     *ui.SVG
+	controls func(a *App)
+	view     func(a *App)
 }
 
 type settingsGroup struct {
@@ -213,47 +215,48 @@ type settingsGroup struct {
 // (SettingsSidebarNav.tsx), with only the pages this client can fill.
 var settingsGroups = []settingsGroup{
 	{"", []settingsPage{
-		{"Appearance", iconPalette, (*App).appearanceSettings},
-		{"Notifications", iconBell, (*App).notificationSettings},
-		{newThreadsPage, iconNewThread, (*App).newThreadSettings},
-		{threadsPage, iconMessage, (*App).threadSettings},
-		{providersPage, iconSparkles, (*App).providerSettings},
-		{teamsPage, iconUsers, (*App).teamSettings},
-		{mcpPage, iconWrench, (*App).mcpSettings},
-		{skillsPage, iconZap, (*App).skillSettings},
-		{"Keybindings", iconKeyboard, (*App).keybindingSettings},
+		{"Appearance", "How Lokal looks on this computer.", "", iconPalette, nil, (*App).appearanceSettings},
+		{"Notifications", "Lokal tells you about these while its window is in the background.", "", iconBell, nil, (*App).notificationSettings},
+		{newThreadsPage, "What new threads start with. You can still choose something else for a single thread.", "", iconNewThread, nil, (*App).newThreadSettings},
+		{threadsPage, "How threads behave, for all your devices.", "", iconMessage, nil, (*App).threadSettings},
+		{providersPage, "The agents each server can run. They use the programs and accounts on that server.", "", iconSparkles, nil, (*App).providerSettings},
+		{teamsPage, "A team is a lead, which you talk to, and the models it hands work to.", "", iconUsers, nil, (*App).teamSettings},
+		{mcpPage, "Extra tools for agents, from MCP servers you name. New sessions get the ones switched on. Pi and Muse do not use them.", "", iconWrench, nil, (*App).mcpSettings},
+		{skillsPage, "A skill switched off is kept from new sessions of Claude, Codex and OpenCode. Other providers keep all of theirs.", "", iconZap, nil, (*App).skillSettings},
+		{shortcutsPage, "Click a shortcut, then press the new keys. Backspace removes it and Escape keeps it as it was. Changes apply to this computer only.", "keybindings keys", iconKeyboard, (*App).shortcutHeaderControls, (*App).keybindingSettings},
 	}},
 	{"Code", []settingsPage{
-		{scheduledTasksPage, iconClock, (*App).scheduledTaskSettings},
-		{worktreesPage, iconFolder, (*App).worktreeSettings},
-		{issueTrackerPage, iconGitBranch, (*App).issueTrackerSettings},
+		{scheduledTasksPage, "Prompts each server runs by itself. To add or change one, ask an agent in a thread, such as \"every weekday at 9, summarize new issues\".", "", iconClock, nil, (*App).scheduledTaskSettings},
+		{worktreesPage, "A worktree is a separate copy of the code for one thread. Each server makes them when threads need one.", "", iconFolder, nil, (*App).worktreeSettings},
+		{issueTrackerPage, "Connect an issue tracker to start threads from its issues.", "source control & issues jira linear", iconGitBranch, nil, (*App).issueTrackerSettings},
 	}},
 	{"Connections", []settingsPage{
-		{"Servers", iconServer, (*App).serverSettings},
-		{"Paired devices", iconShieldCheck, (*App).deviceSettings},
-		{maintenancePage, iconWrench, (*App).maintenanceSettings},
+		{"Servers", "The machines that run your agents.", "", iconServer, (*App).serverHeaderControls, (*App).serverSettings},
+		{"Paired devices", "Devices that can control each server. Revoke one to sign it out.", "", iconShieldCheck, nil, (*App).deviceSettings},
+		{maintenancePage, "What each server stores and runs, and what went wrong on it lately.", "", iconWrench, nil, (*App).maintenanceSettings},
 	}},
 	{"", []settingsPage{
-		{"About", iconInfo, (*App).aboutSettings},
+		{"About", "Lokal is an unofficial fork of T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.", "", iconInfo, nil, (*App).aboutSettings},
 	}},
 }
 
 // settingsNav stands in for the sidebar while settings are open.
 func (a *App) settingsNav() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
+		a.sidebarHead()
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(10, 8)).Children(func() {
-				ghostRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
+			ui.Column().Style(style.Gap(listGap), style.Padding(8, 8)).Children(func() {
+				sidebarRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))
 				for i, g := range settingsGroups {
 					gap := ui.Column().Style(style.Padding(12, 0, 0, 0))
 					if g.heading != "" {
-						gap.Children(func() { sectionLabel(g.heading).Style(fontSize(12), style.Padding(0, 10, 4, 10)) })
+						gap.Children(func() { sectionLabel(g.heading).Style(textSmall, style.Padding(0, 8, 4, 8)) })
 					}
 					if i == len(settingsGroups)-1 {
-						ghostRow(iconGauge, "Usage", never).OnClick(a.do(a.openUsage))
+						sidebarRow(iconGauge, "Usage", never).OnClick(a.do(a.openUsage))
 					}
 					for _, p := range g.pages {
-						ghostRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
+						sidebarRow(p.icon, p.title, live(a, func() bool { return a.settings.page == p.title })).OnClick(a.do(func() { a.showSettingsPage(p.title) }))
 					}
 				}
 			})
@@ -269,10 +272,14 @@ func (a *App) settingsView() {
 				if p.title != title {
 					continue
 				}
-				a.settingsColumn(func() {
-					ui.Text(p.title).Style(fontSize(20), style.FontWeight(600), style.Margin(0, 0, 8, 0))
+				a.pageColumn(settingsWidth, func() {
+					var controls func()
+					if p.controls != nil {
+						controls = func() { p.controls(a) }
+					}
+					pageHeader(p.title, p.line, controls)
 					ui.Show(func() bool { return failure() != "" }, func() {
-						ui.Text(failure).Style(style.TextColor(style.Palette.Danger))
+						ui.Text(failure).Style(textSmall, style.TextColor(style.Palette.Danger), style.Margin(12, 0, 0, 0))
 					})
 					p.view(a)
 				})
@@ -283,16 +290,23 @@ func (a *App) settingsView() {
 
 // settingsColumn is the scrolling body of a page of settings.
 func (a *App) settingsColumn(children func()) {
-	ui.ScrollView().Style(style.Grow(1)).Children(func() {
-		ui.Row().Style(style.Justify(style.Center), style.Dynamic(func() style.Attr {
-			if a.mainWidth() < 480 {
-				return style.Padding(32, 12)
-			}
-			return style.Padding(32, 24)
-		})).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(640), style.Gap(10)).Children(children)
-		})
-	})
+	a.pageColumn(settingsWidth, children)
+}
+
+func (a *App) paletteColumns() int {
+	pad := float32(24)
+	if a.mainWidth() < 480 {
+		pad = 12
+	}
+	inner := min(settingsWidth, a.mainWidth()-2*pad) - 34
+	scale := textScale.Get()
+	switch {
+	case inner < 340*scale:
+		return 1
+	case inner < 520*scale:
+		return 2
+	}
+	return 3
 }
 
 func (a *App) appearanceSettings() {
@@ -302,36 +316,33 @@ func (a *App) appearanceSettings() {
 			theme.Set(now)
 		}
 	})
-	card().Children(func() {
-		prefRow("Theme", func() string { return "Follow the system, or always use one." }, func() {
-			segmented(theme, "System", "Light", "Dark").Label("Theme").
+	sectionHeading("Colors", nil)
+	settingsCard(func() {
+		settingRow("Theme", func() string { return "Follow the system, or always use one." }, func() {
+			joined("Theme", theme, "System", "Light", "Dark").
 				OnChange(a.do(func() { a.setTheme(themes[theme.Peek()]) }))
 		})
 		divided(func() {
-			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
-					ui.Text("Color palette")
-					ui.Text("Colors and contrast for this window.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Column().Style(style.Gap(12), style.Padding(12, 0)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Text("Color palette").Style(textBody)
+					ui.Text("Colors and contrast for this window.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				})
-				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-					for _, p := range colorPalettes {
-						a.paletteOption(p, p.label, func() bool { return a.prefs.Palette == p.id },
-							func() { paletteSwatch(p) }, func() { a.setPalette(p.id) })
-					}
+				a.paletteGrid(func(p colorPalette) {
+					a.paletteOption(p, p.label, func() bool { return a.prefs.Palette == p.id },
+						func() { paletteSwatch(p) }, func() { a.setPalette(p.id) })
 				})
 			})
 		})
 		divided(func() {
-			ui.Column().Style(style.Gap(10), style.Padding(12, 16)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
-					ui.Text("Code colors")
-					ui.Text("Syntax colors in replies, drafts, files and diffs.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Column().Style(style.Gap(12), style.Padding(12, 0)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Text("Code colors").Style(textBody)
+					ui.Text("Syntax colors in replies, drafts, files and changes.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				})
-				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-					for _, p := range colorPalettes {
-						a.paletteOption(p, "Code colors: "+p.label, func() bool { return a.prefs.CodePalette == p.id },
-							func() { codeSwatch(p) }, func() { a.setCodePalette(p.id) })
-					}
+				a.paletteGrid(func(p colorPalette) {
+					a.paletteOption(p, "Code colors: "+p.label, func() bool { return a.prefs.CodePalette == p.id },
+						func() { codeSwatch(p) }, func() { a.setCodePalette(p.id) })
 				})
 			})
 		})
@@ -339,85 +350,79 @@ func (a *App) appearanceSettings() {
 	a.displaySettings()
 }
 
+func (a *App) paletteGrid(tile func(colorPalette)) {
+	ui.DynamicOn(a.paletteColumns, func(cols int) {
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			for i := 0; i < len(colorPalettes); i += cols {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					for j := range cols {
+						if i+j < len(colorPalettes) {
+							tile(colorPalettes[i+j])
+						} else {
+							ui.Box().Style(style.Grow(1), style.Basis(0))
+						}
+					}
+				})
+			}
+		})
+	})
+}
+
 // paletteOption is a choice of one of colorPalettes: label names it to a screen
 // reader, which hears no difference in the words shown.
 func (a *App) paletteOption(p colorPalette, label string, chosen func() bool, swatch, choose func()) {
 	selected := live(a, chosen)
-	ui.ButtonBase().Label(label).AccessSelected(selected).
-		Style(style.Padding(7, 10), style.Radius(10), style.Gap(8), style.Align(style.Center), style.BorderWidth(1),
-			style.Dynamic(func() style.Attr {
-				if selected() {
-					return style.Of(style.Background(style.Palette.Accent.Alpha(0.12)), style.BorderColor(style.Palette.Accent))
-				}
-				return style.Of(style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover)))
-			})).
-		Children(func() {
-			swatch()
-			ui.Text(p.label).Style(fontSize(13), style.SingleLine(true), style.Dynamic(func() style.Attr {
-				if selected() {
-					return style.FontWeight(600)
-				}
-				return style.Attr{}
-			}))
-			ui.Show(selected, func() {
-				ui.Icon(iconCheck).Style(fontSize(13), style.TextColor(style.Palette.Accent))
-			})
-		}).
-		OnClick(a.do(choose))
+	choiceTile(label, selected, func() {
+		swatch()
+		ui.Text(p.label).Style(textControl, style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+	}).Style(style.Grow(1), style.Basis(0)).OnClick(a.do(choose))
 }
 
-// paletteSwatch previews a palette's sidebar, canvas, border, text and accent
-// colors in the current light or dark appearance.
+// paletteSwatch previews a palette as three vertical colour bars.
 func paletteSwatch(p colorPalette) {
 	ld := func(pick func(colorScheme) style.Color) style.Color {
 		return style.LightDark(pick(p.light), pick(p.dark))
 	}
-	ui.Row().Style(style.Width(30), style.Height(20), style.Radius(5), style.Overflow(style.Clip),
-		style.BorderWidth(1), style.BorderColor(ld(func(s colorScheme) style.Color { return s.border }))).
-		Children(func() {
-			ui.Box().Style(style.Width(9), style.Height(style.Fill),
-				style.Background(ld(func(s colorScheme) style.Color { return s.sidebar })))
-			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Padding(4), style.Gap(3), style.Justify(style.Center),
-				style.Background(ld(func(s colorScheme) style.Color { return s.background }))).
-				Children(func() {
-					ui.Box().Style(style.Width(11), style.Height(3), style.Radius(2),
-						style.Background(ld(func(s colorScheme) style.Color { return s.accent })))
-					ui.Box().Style(style.Width(8), style.Height(2), style.Radius(1),
-						style.Background(ld(func(s colorScheme) style.Color { return s.text })))
-				})
-		})
+	bars := []func(colorScheme) style.Color{
+		func(s colorScheme) style.Color { return s.surfacePressed },
+		func(s colorScheme) style.Color { return s.accent },
+		func(s colorScheme) style.Color { return s.success },
+	}
+	ui.Row().Style(style.Gap(2), style.NoShrink(true)).Children(func() {
+		for _, pick := range bars {
+			ui.Box().Style(style.Width(6), style.Height(16), style.Radius(2), style.Background(ld(pick)))
+		}
+	})
 }
 
-// codeSwatch previews a code palette as a few short lines of its colors, on the
-// window's background.
+// codeSwatch previews a code palette as three vertical colour bars of its syntax colours.
 func codeSwatch(p colorPalette) {
 	c := ui.Current()
 	color := func(kind syntax.TokenKind) func() style.Color {
 		return func() style.Color { return codeThemes[codeLook{p.id, c.Theme().Dark}].markdown.Tokens[kind].Color }
 	}
-	ui.Column().Style(style.Width(30), style.Height(20), style.Radius(5), style.Padding(4), style.Gap(2), style.Justify(style.Center),
-		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background)).
-		Children(func() {
-			for _, line := range [][]syntax.TokenKind{
-				{syntax.TokenKeyword, syntax.TokenFunction},
-				{syntax.TokenString, syntax.TokenNumber},
-				{syntax.TokenComment, syntax.TokenType},
-			} {
-				ui.Row().Style(style.Gap(2)).Children(func() {
-					for i, kind := range line {
-						ui.Box().Style(style.Width(11-4*float32(i)), style.Height(2), style.Radius(1), style.Background(color(kind)))
-					}
-				})
-			}
-		})
+	kinds := []syntax.TokenKind{syntax.TokenKeyword, syntax.TokenString, syntax.TokenFunction}
+	ui.Row().Style(style.Gap(2), style.NoShrink(true)).Children(func() {
+		for _, kind := range kinds {
+			ui.Box().Style(style.Width(6), style.Height(16), style.Radius(2), style.Background(color(kind)))
+		}
+	})
+}
+
+func (a *App) serverHeaderControls() {
+	mainButton("Pair a server", withIcon(iconPlus)).OnClick(a.do(func() { a.openPair("") }))
 }
 
 func (a *App) serverSettings() {
-	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-		ui.Text("The machines that run your agents.").Style(style.Grow(1), style.Basis(120), style.TextColor(style.Palette.TextMuted))
-		ui.Button("Pair a server").OnClick(a.do(func() { a.openPair("") }))
+	sectionHeading("Paired servers", nil)
+	settingsCard(func() {
+		envs := live(a, func() []*Env { return slices.Clone(a.envs) })
+		ui.For(envs, func(e *Env) *Env { return e }, func(e *Env) {
+			dividedUnlessFirst(func() bool { all := envs(); return len(all) > 0 && all[0] == e }, func() {
+				a.envSettings(e)
+			})
+		})
 	})
-	a.eachEnv(a.envSettings)
 }
 
 // eachEnv makes a part of the page for every paired server.
@@ -427,50 +432,59 @@ func (a *App) eachEnv(view func(e *Env)) {
 
 // keycap shows a key combination as T3's <kbd>.
 func keycap(keys string) {
-	ui.Text(keys).Style(style.Font("monospace"), fontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Padding(2, 6), style.Radius(5),
+	ui.Text(keys).Style(style.Font(monoFont), textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(4, 8), style.Radius(4),
 		style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
 func (a *App) envSettings(e *Env) {
 	address := strings.TrimSuffix(e.cred.HTTPBase, "/")
-	confirming := live(a, func() bool { return a.settings.confirmRemove == e.ID() })
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
-		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Basis(120), style.Gap(2)).Children(func() {
-				ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
-				ui.Text(live(a, func() string { return address + " · " + connectionStatus(e.conn) })).
-					Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-			})
-			ui.Show(func() bool { return !confirming() }, func() {
-				ui.Button("Pair again").OnClick(a.do(func() { a.openPair(address) }))
-				ui.Button("Remove").OnClick(a.do(func() { a.settings.confirmRemove = e.ID() }))
+	ui.Row().Style(style.Wrap(true), style.GapX(16), style.GapY(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(140), style.MinWidth(0), style.Gap(4)).Children(func() {
+			ui.Text(e.Label()).Style(textBody, semibold)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				dotColor := live(a, func() style.Color {
+					switch e.conn.Kind {
+					case session.Ready:
+						return style.Palette.Success
+					case session.Offline, session.AuthRequired, session.VersionMismatch:
+						return style.Palette.Danger
+					}
+					return style.Palette.Warning
+				})
+				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(999), style.NoShrink(true), style.Background(dotColor))
+				ui.Text(live(a, func() string { return connectionStatus(e.conn) })).Style(textSmall, style.TextColor(style.Palette.TextMuted))
+				ui.Text(address).Style(textSmall, style.TextColor(pal.textFaint), style.MinWidth(0), style.Shrink(1))
 			})
 		})
-		ui.Show(confirming, func() {
-			ui.Text("Forget " + e.Label() + " on this computer? Its projects and threads stay on the server. " +
-				"The server keeps listing this device until another client revokes it.")
-			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				dangerButton("Remove " + e.Label()).OnClick(a.do(func() { a.removeEnv(e.ID()) }))
-				ui.Button("Keep it").OnClick(a.do(func() { a.settings.confirmRemove = "" }))
-			})
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Shrink(0)).Children(func() {
+			normalButton("Pair again").OnClick(a.do(func() { a.openPair(address) }))
+			deleteButton("Remove…").OnClick(a.do(func() {
+				a.askDelete("Remove "+e.Label()+"?",
+					"Forget "+e.Label()+" on this computer? Its projects and threads stay on the server. The server keeps listing this device until another client revokes it.",
+					"Remove "+e.Label(), nil, func() { a.removeEnv(e.ID()) }).closeWhen(func() bool { return a.unpaired(e) })
+			}))
 		})
 	})
 }
 
 func (a *App) deviceSettings() {
-	ui.Text("Devices that can control each server. Revoke one to sign it out.").Style(style.TextColor(style.Palette.TextMuted))
 	a.eachEnv(a.envDevices)
 }
 
 func (a *App) envDevices(e *Env) {
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
-		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
+	serverHeading(e, nil)
+	settingsCard(func() {
 		ui.Show(live(a, func() bool { return e.access.loaded }), func() {
-			ui.For(live(a, e.access.order), func(id string) string { return id }, func(id string) { a.deviceRow(e, id) })
+			ids := live(a, e.access.order)
+			ui.For(ids, func(id string) string { return id }, func(id string) {
+				dividedUnlessFirst(func() bool { all := ids(); return len(all) > 0 && all[0] == id }, func() {
+					a.deviceRow(e, id)
+				})
+			})
 		}, func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
 				ui.Spinner()
-				ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
+				ui.Text("Loading…").Style(textControl, style.TextColor(style.Palette.TextMuted))
 			})
 		})
 	})
@@ -478,18 +492,27 @@ func (a *App) envDevices(e *Env) {
 
 func (a *App) deviceRow(e *Env, id string) {
 	busy := live(a, func() bool { return a.settings.revoking[id] })
-	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-			ui.Text(live(a, func() string { return e.access.device(id).name() })).Style(style.SingleLine(true))
+	ui.Row().Style(style.Wrap(true), style.GapX(16), style.GapY(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(140), style.MinWidth(0), style.Gap(4)).Children(func() {
+			ui.Text(live(a, func() string { return e.access.device(id).name() })).Style(textBody, style.SingleLine(true))
 			ui.Text(live(a, func() string { return e.access.device(id).details() })).
-				Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				Style(textSmall, style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
 		ui.Show(live(a, func() bool { return e.access.device(id).Current }), func() {
-			ui.Badge("This device")
+			ui.Text("This device").Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 		}, func() {
-			ui.Button("Revoke").Disabled(live(a, func() bool { return a.settings.revoking[id] || e.conn.Kind != session.Ready })).
-				OnClick(a.do(func() { a.revoke(e, id) }))
-			ui.Show(busy, func() { ui.Spinner() })
+			off := live(a, func() bool { return a.settings.revoking[id] || e.conn.Kind != session.Ready })
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Shrink(0)).Children(func() {
+				deleteButton("Revoke…").Disabled(off).OnClick(a.do(func() {
+					e.lock()
+					name := e.access.device(id).name()
+					e.unlock()
+					a.askDelete("Revoke device?", "Revoke “"+name+"”? It is signed out of "+e.Label()+" and can no longer control it.", "Revoke", off, func() { a.revoke(e, id) }).closeWhen(func() bool {
+						return a.unpaired(e) || e.access.loaded && e.access.device(id).SessionID == ""
+					})
+				}))
+				ui.Show(busy, func() { ui.Spinner() })
+			})
 		})
 	})
 }

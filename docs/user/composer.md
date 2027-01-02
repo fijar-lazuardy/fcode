@@ -11,7 +11,7 @@ can read it without filling its context.
 Attach up to 100 files per message. PNG, JPEG, GIF and WebP images can be 10 MB each and 80 MB together;
 other files up to 50 MB each. The agent gets them on the server's machine.
 
-- **Desktop app:** drop files on the window, paste them, or use the paperclip.
+- **Desktop app:** drop files on the window, paste them, or choose **Attach file** from the **+** menu.
 - **Phone:** use the attachment button, or share files to Lokal from another app.
 
 Whether the model itself sees an image depends on the provider and model. Other files reach the agent as a

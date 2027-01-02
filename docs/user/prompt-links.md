@@ -54,7 +54,7 @@ malicious.
 
 ## Share a thread
 
-**Copy Thread Link** in a thread's menu, or **Copy thread** on the phone, copies a link such as `lokal://threads/<environment>/<thread>`. Paste it in your
+**Copy thread link** in a thread's menu, or **Copy thread** on the phone, copies a link such as `lokal://threads/<environment>/<thread>`. Paste it in your
 notes or in a message. On a desktop or phone with Lokal installed, it opens the thread in the app.
 Only a device paired with the machine that runs the thread can see it; a phone that isn't paired
 with it says so and stays where you were. A thread link in a message opens the thread in the app.

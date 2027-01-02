@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -50,7 +51,7 @@ func (a *App) composer(e *Env) {
 	placeholder := live(a, func() string {
 		th := a.loaded(e)
 		if th != nil && th.ActiveRun() != nil {
-			return "Queue a follow-up for after this turn"
+			return "Add a message for after this"
 		}
 		if modes, _, ok := a.currentModes(e, th); ok && modes.InteractionMode == state.PlanMode {
 			if th != nil {
@@ -63,81 +64,94 @@ func (a *App) composer(e *Env) {
 		return "Ask anything"
 	})
 
-	ui.Column().Style(style.Gap(8), style.Padding(4, 0, 16, 0)).Children(func() {
+	outerPad := style.Padding(4, 0, 16, 0)
+	if !inThread {
+		outerPad = style.Padding(0)
+	}
+	ui.Column().Style(style.Gap(8), outerPad).Children(func() {
 		a.sendError()
 		ui.Show(func() bool { return over() != "" }, func() { ui.Text(over).Style(style.TextColor(style.Palette.Danger)) })
-		if !inThread {
-			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() { a.workspacePicker(e) })
-		}
 		note := live(a, func() string { return a.modeNote(e) })
 		ui.Show(func() bool { return note() != "" }, func() {
-			ui.Text(note).Style(fontSize(12), style.TextColor(style.Palette.Warning))
+			ui.Text(note).Style(textSmall, style.TextColor(style.Palette.Warning))
 		})
-		card().Style(style.Position(style.Relative), style.Gap(10), style.Padding(12, 10, 8, 14), style.Radius(16), style.Shadow(style.BoxShadow{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.08)}), style.BorderColor(func() style.Color {
-			if a.filesOver.Get() {
+		focused := ui.NewSignal(false)
+		box := card().Style(style.Position(style.Relative), style.Gap(0), style.Padding(0), style.Radius(12), style.Overflow(style.Clip), style.BorderColor(func() style.Color {
+			if a.filesOver.Get() || focused.Get() {
 				return style.Palette.Accent
 			}
-			return pal.input()
-		})).Children(func() {
-			a.draftQuotes(key)
-			a.draftComments(e, key)
-			a.attachmentChips(key)
-			a.uploadRow(key)
-			var area *ui.TextAreaElement
-			a.codeFrame(draft, func() *ui.TextAreaElement {
-				area = ui.TextAreaBase(draft)
-				area.Style(breakLong(draft.Get))
-				area.Placeholder(placeholder).Lines(2, 10).
-					OnChange(a.autosaveDrafts).
-					OnPaste(func(text string) bool {
-						defer a.changed()
-						return a.pasteFiles(key, text)
-					}).
-					OnTextKey(func(k ui.TextKey) bool {
-						took := a.mentionKey(e, key, area, k)
-						if !took {
-							took = editMarkdown(area, draft.Peek(), k)
-						}
-						if !took && k.Key == ui.KeyEnter {
-							switch {
-							case k.Mods == 0:
-								submit(false)
-								took = true
-							case k.Mods == ui.Cmd|ui.Alt, k.Mods == ui.Cmd && !inThread:
-								submit(true)
-								took = true
+			return pal.fieldBorder()
+		}))
+		size, shared := box.Size(), a.refs.box
+		boxNarrow := func() bool {
+			w := size.Get().Width
+			return w > 0 && w < 480
+		}
+		ui.Watch(func() float32 { return size.Get().Height },
+			func(h, _ float32) { shared.Set(messageBox{size, h}) })
+		ui.OnCleanup(func() {
+			if shared.Peek().of == size {
+				shared.Set(messageBox{})
+			}
+		})
+		var area *ui.TextAreaElement
+		box.Children(func() {
+			ui.Column().Style(style.Gap(12), style.Padding(12, 16)).Children(func() {
+				a.draftQuotes(key)
+				a.draftComments(e, key)
+				a.activeModeChips(e)
+				a.attachmentChips(key)
+				a.uploadRow(key)
+				a.codeFrame(draft, func() *ui.TextAreaElement {
+					area = composerArea(draft)
+					area.Style(breakLong(draft.Get))
+					area.Placeholder(placeholder).Lines(2, 10).
+						OnChange(a.autosaveDrafts).
+						OnPaste(func(text string) bool {
+							defer a.changed()
+							return a.pasteFiles(key, text)
+						}).
+						OnTextKey(func(k ui.TextKey) bool {
+							took := a.mentionKey(e, key, area, k)
+							if !took {
+								took = editMarkdown(area, draft.Peek(), k)
 							}
-						}
-						if took {
-							a.changed()
-						}
-						return took
-					}).
-					Label("Message").AutoFocus().Ref(&a.refs.composer)
-				return area
-			})
-			a.refs.message = area
-			a.mentionMenu(e, key, area)
+							if !took && k.Key == ui.KeyEnter {
+								switch {
+								case k.Mods == 0:
+									submit(false)
+									took = true
+								case k.Mods == ui.Cmd|ui.Alt, k.Mods == ui.Cmd && !inThread:
+									submit(true)
+									took = true
+								}
+							}
+							if took {
+								a.changed()
+							}
+							return took
+						}).
+						Label("Message").AutoFocus().Ref(&a.refs.composer)
+					area.OnFocus(func(on bool) { focused.Set(on) })
+					return area
+				})
+				a.refs.message = area
+				a.mentionMenu(e, key, area)
 
-			preview := live(a, func() bool { return a.showPreview })
-			ui.Show(func() bool { return preview() && typed() }, func() { a.draftPreview(draft) })
-			ui.Row().Style(style.Wrap(true), style.GapX(6), style.GapY(4), style.Align(style.Center)).Children(func() {
-				iconButton(iconPaperclip, "Attach files").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
-				a.stashButton(key)
-				toggleIconButton(iconEye, "Toggle Markdown preview", preview).
-					OnClick(a.do(func() { a.showPreview = !a.showPreview }))
-				a.teamButton(e)
-				a.permissionButton(e)
-				a.planToggle(e)
-				ui.Row().Style(style.Gap(6), style.Grow(1), style.Justify(style.End), style.Align(style.Center)).Children(func() {
-					a.modelButton(e)
+				preview := live(a, func() bool { return a.showPreview })
+				ui.Show(func() bool { return preview() && typed() }, func() { a.draftPreview(draft) })
+				ui.Row().Style(style.Wrap(false), style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+					a.plusButton(e, key, area)
+					a.permissionButton(e, boxNarrow)
+					ui.Spacer()
+					a.modelButton(e, boxNarrow)
 					ui.DynamicOn(activeRun, func(runID string) {
 						if runID == "" {
-							roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
-								OnClick(a.do(func() { submit(false) })).
-								ContextMenu(func(m *ui.Menu) {
-									m.Item(awayLabel(inThread)).Disabled(!canSend()).OnClick(a.do(func() { submit(true) }))
-								})
+							send := roundButton(iconArrowUp, "Send", style.Palette.Accent, style.Palette.AccentText, canSend, sending).
+								OnClick(a.do(func() { submit(false) }))
+							contextMenu(send, func(m *menu) {
+								m.item(iconNewThread, awayLabel(inThread)).disabled(!canSend()).onClick(a.do(func() { submit(true) }))
+							})
 							return
 						}
 						stopping := live(a, func() bool { return a.stopping[runID] })
@@ -146,7 +160,85 @@ func (a *App) composer(e *Env) {
 					})
 				})
 			})
+			if !inThread {
+				a.whereStrip(e, boxNarrow)
+			}
 			a.dropMark()
+		})
+	})
+}
+
+// plusButton opens the menu of composer additions and anchors the Saved drafts
+// and Team popovers.
+func (a *App) plusButton(e *Env, key string, area *ui.TextAreaElement) {
+	var stashAnchor ui.Element
+	teamAnchor := ui.Box().Style(style.NoShrink(true)).Children(func() {
+		stashAnchor = ui.Box().Style(style.NoShrink(true)).Children(func() {
+			plus := toggleIconButton(iconPlus, "Add", a.plusOpen.Get)
+			menuButton(plus, style.Start, a.plusOpen, func(m *menu) {
+				e.lock()
+				modes, p, modesOK := a.currentModes(e, a.loaded(e))
+				offered := a.modesOffered(e)
+				offersTeams := a.offersTeams(e)
+				draftCount := len(a.stashed())
+				draftNotEmpty := !a.draftEmpty(key) || a.draft(key).Peek() != ""
+				e.unlock()
+				m.item(iconPaperclip, "Attach file").onClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
+				m.item(iconFile, "Mention a file").onClick(a.do(func() { a.insertMention(e, key, area) }))
+				m.item(iconEye, "Preview").chosen(a.showPreview).onClick(a.do(func() { a.showPreview = !a.showPreview }))
+				m.separator()
+				draftsLabel := "Saved drafts"
+				if draftCount > 0 {
+					draftsLabel = "Saved drafts (" + strconv.Itoa(draftCount) + ")"
+				}
+				m.item(iconInbox, draftsLabel).disabled(draftCount == 0).onClick(a.do(func() {
+					a.post(func() { a.stashOpen.Set(true) })
+				}))
+				if draftNotEmpty {
+					m.item(iconArchive, "Stash this message").onClick(a.do(a.stashHere))
+				}
+				if offersTeams || (modesOK && (modes.InteractionMode == state.PlanMode || p.OffersPlanMode())) {
+					m.separator()
+				}
+				if offersTeams {
+					m.item(iconUsers, "Team").disabled(!offered).onClick(a.do(func() {
+						a.post(func() { a.teamMenu.Set(true) })
+					}))
+				}
+				if modesOK && (modes.InteractionMode == state.PlanMode || p.OffersPlanMode()) {
+					planOn := modes.InteractionMode == state.PlanMode
+					m.item(iconListTodo, "Plan mode").chosen(planOn).disabled(!offered).onClick(a.do(func() {
+						next := state.PlanMode
+						if planOn {
+							next = state.BuildMode
+						}
+						a.setPlanMode(e, next)
+					}))
+				}
+			})
+		})
+		a.stashPopover(key, stashAnchor)
+	})
+	a.teamPopover(e, teamAnchor)
+}
+
+// activeModeChips shows Plan mode and Team as removable chips above the text
+// input when either is active.
+func (a *App) activeModeChips(e *Env) {
+	planOn := live(a, func() bool {
+		modes, _, ok := a.currentModes(e, a.loaded(e))
+		return ok && modes.InteractionMode == state.PlanMode
+	})
+	teamName := live(a, func() string {
+		if t, ok := a.currentTeam(e, a.loaded(e)); ok {
+			return t.Name
+		}
+		return ""
+	})
+	ui.Show(func() bool { return planOn() || teamName() != "" }, func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			ui.Show(planOn, func() { a.planChip(e) })
+			ui.Show(func() bool { return teamName() != "" }, func() { a.teamChip(e, teamName) })
 		})
 	})
 }
@@ -154,9 +246,9 @@ func (a *App) composer(e *Env) {
 // awayLabel names sending without following the thread.
 func awayLabel(inThread bool) string {
 	if inThread {
-		return "Send and Start New Thread"
+		return "Send and start new thread"
 	}
-	return "Start in Background"
+	return "Start in background"
 }
 
 func (a *App) sendError() {
@@ -182,7 +274,7 @@ func (a *App) putBack(key, text string) {
 // draftPreview renders the draft as Markdown below the input, so code fences
 // and other formatting show the way they will once sent.
 func (a *App) draftPreview(draft *ui.Signal[string]) {
-	ui.Column().Style(style.Gap(6), style.Padding(8, 2, 2, 2), style.Margin(2, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(8, 4, 4, 4), style.Margin(4, 0, 0, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		sectionLabel("Preview")
 		a.markdownView(draft.Get, &a.md, func(v *markdown.ViewElement) { v.Style(breakLong(draft.Get)) })
 	})

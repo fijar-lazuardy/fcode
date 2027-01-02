@@ -75,7 +75,8 @@ func TestRunAScript(t *testing.T) {
 	h.b.push(t, observeTerminalRPC, map[string]any{"type": "output", "data": "\x1b[32mready\x1b[0m 10%\rready 100%\r\nlistening on 5173\r\n"})
 	h.settle()
 	h.shows("Dev", "running", "vp run dev", "ready 100%", "listening on 5173")
-	h.hides("10%\r", "Run again", "Close")
+	h.hides("10%\r", "Run again")
+	h.noCloseButton()
 	h.snapshot("script-output")
 	h.click("Stop")
 	if p := h.b.last("terminal.write"); p["data"] != "\x03" || p["terminalId"] != "script-dev" {
@@ -137,9 +138,18 @@ func TestARunningScriptIsShownNotStartedAgain(t *testing.T) {
 func TestOtherTerminalsAreReadOnly(t *testing.T) {
 	h := scriptsHarness(t, nil)
 	h.terminal("term-1", true)
-	h.runMenuBusy("Show Output")
+	h.runMenuBusy("Show output")
 	h.shows("zsh")
-	h.hides("Stop", "Close")
+	h.hides("Stop")
+	h.noCloseButton()
+}
+
+// noCloseButton checks that the terminal cannot be closed, as the window can.
+func (h *harness) noCloseButton() {
+	h.t.Helper()
+	if _, ok := h.tt.AccessNamed("Close"); ok {
+		h.t.Error("the terminal can be closed")
+	}
 }
 
 func (h *harness) runMenuBusy(item string) {
@@ -177,7 +187,7 @@ func TestOutputStreamsOnlyWhileShown(t *testing.T) {
 	if open(observeTerminalRPC) != 0 {
 		t.Fatal("streams output nobody sees")
 	}
-	h.runMenu("Show Output")
+	h.runMenu("Show output")
 	if open(observeTerminalRPC) != 1 {
 		t.Fatal("does not stream the output shown")
 	}

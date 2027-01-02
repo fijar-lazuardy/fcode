@@ -77,7 +77,8 @@ func TestStreamedTokenTouchesOnlyItsRow(t *testing.T) {
 		items = append(items, workItemJSON(fmt.Sprintf("r%d", i), "reasoning", "completed", i, map[string]any{"text": fmt.Sprintf("Thought %d\n\nand **more** of it", i)}))
 	}
 	h := workHarness(t, append(items, reply("m1", 50, "Hello", true))...)
-	h.stale = true // streamed text comes in over time
+	h.resize(1100, 900) // twelve rows of 32 and an open thought
+	h.stale = true      // streamed text comes in over time
 	h.click("Thinking: Thought 3")
 	h.tt.Advance(time.Second)
 	text := "Hello"
@@ -150,15 +151,15 @@ func asks() threadSnap {
 func TestQuestionsAreAnswered(t *testing.T) {
 	h := openThread(t, asks())
 	h.snapshot("question")
-	if h.offered("Submit") {
-		t.Fatal("Submit offered with nothing answered")
+	if h.offered("Answer") {
+		t.Fatal("Answer offered with nothing answered")
 	}
 	h.click("SQLite")
 	h.click("Postgres") // one choice only
 	h.click("Redis")
 	h.click("Kafka")
 	h.snapshot("question-answered")
-	h.click("Submit")
+	h.click("Answer")
 	got := h.b.last("dispatch")
 	if got["type"] != "runtime-request.respond" || got["requestId"] != "q1" || fmt.Sprint(got["answers"]) != "map[a:Postgres b:[Redis Kafka]]" {
 		t.Fatalf("answered %v", got)
@@ -172,18 +173,18 @@ func TestTypedAnswerSurvives(t *testing.T) {
 	h.shell([]state.Project{project}, []state.ThreadSummary{{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}, {ID: "t2", ProjectID: "p1", Title: "Other"}}, 2)
 	h.click("Postgres")
 	h.click("Redis")
-	h.click("Type a custom answer…") // the first question's
+	h.click("Something else") // the first question's
 	h.tt.Type("My")
 	h.update(2, reply("m1", 2, "Meanwhile", false))
 	h.tt.Type("SQL") // the field kept the focus
 	h.settle()
-	if h.offered("Submit") != true {
+	if h.offered("Answer") != true {
 		t.Fatalf("not ready: %q", h.tt.Texts())
 	}
 	h.click("Other")
 	h.click("Fix the bug")
 	h.thread("t1", asks())
-	h.click("Submit")
+	h.click("Answer")
 	if got := h.b.last("dispatch")["answers"]; fmt.Sprint(got) != "map[a:MySQL b:[Redis]]" {
 		t.Fatalf("answered %v", got)
 	}

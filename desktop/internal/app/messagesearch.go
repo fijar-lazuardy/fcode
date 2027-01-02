@@ -157,20 +157,56 @@ func (a *App) paletteMessages() []paletteEntry {
 		if m.Source == "user" {
 			detail = "You: " + detail
 		}
+		snippet := detail
 		if len(a.envs) > 1 {
 			detail = m.env.Label() + " · " + detail
 		}
-		out = append(out, paletteEntry{command.Item{
-			ID: itemID("message", m.env.ID(), th.ID), Title: threadTitle(th), Detail: detail, Keywords: keywords,
-		}, func() { a.openMessage(m, terms) }})
+		var meta []string
+		for _, p := range m.env.shell.Projects {
+			if p.ID == th.ProjectID && p.Title != "" {
+				meta = append(meta, p.Title)
+				break
+			}
+		}
+		if th.UpdatedAt != "" {
+			if age := relTime(th.UpdatedAt); age != "" {
+				meta = append(meta, age)
+			}
+		}
+		right := strings.Join(meta, ", ")
+		if len(a.envs) > 1 {
+			if right == "" {
+				right = m.env.Label()
+			} else {
+				right = m.env.Label() + " · " + right
+			}
+		}
+		out = append(out, paletteEntry{
+			Item: command.Item{
+				ID: itemID("message", m.env.ID(), th.ID), Title: threadTitle(th), Detail: detail, Keywords: keywords,
+			},
+			icon:    iconMessage,
+			snippet: snippet,
+			right:   right,
+			isMsg:   true,
+			run:     func() { a.openMessage(m, terms) },
+		})
 	}
 	if s.waiting > 0 {
-		out = append(out, paletteEntry{command.Item{ID: "messages-waiting", Title: "Searching messages…", Keywords: keywords, Disabled: true}, func() {}})
+		out = append(out, paletteEntry{
+			Item: command.Item{ID: "messages-waiting", Title: "Searching messages…", Keywords: keywords, Disabled: true},
+			icon: iconSearch,
+			run:  func() {},
+		})
 	}
 	for _, e := range s.failed {
-		out = append(out, paletteEntry{command.Item{
-			ID: "messages-failed|" + e.ID(), Title: "Could not search messages on " + e.Label(), Keywords: keywords, Disabled: true,
-		}, func() {}})
+		out = append(out, paletteEntry{
+			Item: command.Item{
+				ID: "messages-failed|" + e.ID(), Title: "Could not search messages on " + e.Label(), Keywords: keywords, Disabled: true,
+			},
+			icon: iconCircleAlert,
+			run:  func() {},
+		})
 	}
 	return out
 }

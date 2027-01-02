@@ -16,7 +16,7 @@ func TestStashMovesAMessageBetweenThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.picked = []string{img}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.write("Try the other way")
 	h.key(ui.Cmd, ui.KeyS)
 	if !h.a.draftEmpty(draftKeyT1) || len(h.a.stashed()) != 1 {
@@ -27,7 +27,7 @@ func TestStashMovesAMessageBetweenThreads(t *testing.T) {
 	h.stale = true
 	h.click("New thread")
 	h.write("First this.")
-	h.click("Stashed messages (1)")
+	h.plus("Saved drafts (1)")
 	h.shows("Stash this message", "Try the other way", "1 image")
 	h.snapshot("stash")
 	h.click("Bring back Try the other way")
@@ -60,7 +60,11 @@ func TestStashShortcutListsWhenNothingIsWritten(t *testing.T) {
 	}
 	h.key(ui.Cmd, ui.KeyS)
 	h.shows("one", "two")
-	h.click("Delete two")
+	h.click("Delete two…")
+	if len(h.a.stashed()) != 2 {
+		t.Fatal("deleted without asking")
+	}
+	h.click("Delete")
 	h.click("Bring back one")
 	if h.a.draftText(draftKeyT1) != "one" || len(h.a.stashed()) != 0 {
 		t.Fatalf("draft %q, stashed %q", h.a.draftText(draftKeyT1), h.a.stashed())
@@ -76,11 +80,11 @@ func TestStashedFilesWithoutTextOutliveTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.picked = []string{file}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.key(ui.Cmd, ui.KeyS)
 	h.relaunch()
 	h.stale = true
-	h.click("Stashed messages (1)")
+	h.plus("Saved drafts (1)")
 	h.click("Bring back 1 file")
 	if atts := h.a.attachments[draftKeyT1]; len(atts) != 1 || atts[0].name != "table.csv" {
 		t.Fatalf("brought back %v", atts)

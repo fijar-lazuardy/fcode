@@ -66,57 +66,27 @@ func planPreview(body string) string {
 	}
 }
 
-// planToggle switches between planning and building.
-func (a *App) planToggle(e *Env) {
-	on := live(a, func() bool {
-		modes, _, _ := a.currentModes(e, a.loaded(e))
-		return modes.InteractionMode == state.PlanMode
+// planChip shows Plan mode as a removable chip above the text input. It stays
+// visible even if the provider no longer offers plan mode, so the user can turn
+// it off.
+func (a *App) planChip(e *Env) {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		ui.Icon(iconListTodo).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Plan mode").Style(textControl, s.NoWrap(true))
+		iconButton(iconX, "Turn plan mode off").Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			OnClick(a.do(func() { a.setPlanMode(e, state.BuildMode) }))
 	})
-	either := func(planning, building string) func() string {
-		return func() string {
-			if on() {
-				return planning
-			}
-			return building
-		}
+}
+
+func (a *App) setPlanMode(e *Env, next string) {
+	if a.page == pageNewThread {
+		key := a.draftKey(e)
+		pick := a.modes[key]
+		pick.InteractionMode = next
+		a.modes[key] = pick
+		return
 	}
-	// A thread left in plan mode keeps the way out, whatever it runs on now.
-	ui.Show(live(a, func() bool {
-		_, p, ok := a.currentModes(e, a.loaded(e))
-		return ok && (on() || p.OffersPlanMode())
-	}), func() {
-		fg := s.TextColor(func() s.Color {
-			if on() {
-				return s.Palette.Accent
-			}
-			return s.Palette.TextMuted
-		})
-		ui.ButtonBase().Label(either("Turn plan mode off", "Turn plan mode on")).
-			Tooltip(either("Plan mode is on. Turn it off to build. Applies from the next turn.",
-				"Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn.")).
-			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
-			Children(func() {
-				ui.Icon(iconListTodo).Style(fontSize(15), fg)
-				ui.Text("Plan").Style(fg, s.NoWrap(true), s.Dynamic(func() s.Attr {
-					if on() {
-						return s.FontWeight(600)
-					}
-					return s.Attr{}
-				}))
-			}).
-			OnClick(a.do(func() {
-				next := either(state.BuildMode, state.PlanMode)()
-				if a.page == pageNewThread {
-					key := a.draftKey(e)
-					pick := a.modes[key]
-					pick.InteractionMode = next
-					a.modes[key] = pick
-					return
-				}
-				a.setInteractionMode(e, a.threadID, next)
-			}))
-	})
+	a.setInteractionMode(e, a.threadID, next)
 }
 
 func (a *App) setInteractionMode(e *Env, threadID, mode string) {
@@ -180,25 +150,23 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 		}
 		return out
 	}))
-	card().Style(s.Gap(10), s.Padding(12, 14)).Children(func() {
+	chatCard().Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(iconListTodo).Style(fontSize(15), s.TextColor(s.Palette.Accent))
+			ui.Icon(iconListTodo).Style(iconSize(16), s.TextColor(s.Palette.Accent))
 			ui.Text(func() string { return parts.Get()[0] }).Style(s.SingleLine(true), s.FontWeight(600), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			ui.DynamicOn(func() string { return shown.Get().state }, func(state string) {
 				switch state {
 				case "":
 				case "Implemented":
 					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Icon(iconCheck).Style(fontSize(12), s.TextColor(s.Palette.Success))
-						ui.Text(state).Style(fontSize(12), s.TextColor(s.Palette.Success), s.NoWrap(true))
+						ui.Icon(iconCheck).Style(iconSize(12), s.TextColor(s.Palette.Success))
+						ui.Text(state).Style(textSmall, s.TextColor(s.Palette.Success), s.NoWrap(true))
 					})
 				default:
-					ui.Text(state).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+					ui.Text(state).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				}
 			})
-			ui.ButtonBase().Label("Copy plan").Style(s.Padding(2, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() { ui.Text("Copy").Style(fontSize(12), s.TextColor(s.Palette.TextMuted)) }).
-				OnClick(func() { copyText(strings.TrimRight(item.Peek().Markdown, " \t\r\n") + "\n") })
+			quietButton("Copy").Label("Copy plan").OnClick(func() { a.copyText(strings.TrimRight(item.Peek().Markdown, " \t\r\n") + "\n") })
 		})
 		ui.Show(func() bool { p := shown.Get(); return p.long && !p.open }, func() {
 			// A few very long lines pass the line count, so cap the height too.
@@ -211,9 +179,9 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 			})
 		})
 		ui.Show(func() bool { p := shown.Get(); return p.long || p.canImplement }, func() {
-			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return shown.Get().long }, func() {
-					ui.Button(func() string {
+					quietButton(func() string {
 						if shown.Get().open {
 							return "Show less"
 						}
@@ -225,7 +193,7 @@ func (a *App) planCard(e *Env, item *ui.Memo[state.TurnItem]) {
 				})
 				ui.Show(func() bool { return shown.Get().canImplement }, func() {
 					ui.Row().Style(s.Grow(1), s.Basis(110), s.Justify(s.End)).Children(func() {
-						ui.PrimaryButton("Implement").Tooltip("Leave plan mode and build this plan").
+						mainButton("Implement").Tooltip("Leave plan mode and build this plan").
 							Disabled(func() bool { return !shown.Get().enabled }).
 							OnClick(a.do(func() {
 								e.lock()

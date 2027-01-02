@@ -104,7 +104,7 @@ func (a *App) postPR(e *Env, projectID string, p prPost) {
 		case here:
 			pp.writeErr = "Not posted: " + friendly(failure)
 		default:
-			a.toast = fmt.Sprintf("Not posted on #%d: %s", opened.Number, friendly(failure))
+			a.fail(fmt.Sprintf("Not posted on #%d: %s", opened.Number, friendly(failure)))
 		}
 	}
 	later(a, func(ctx context.Context) (struct{}, error) {
@@ -220,20 +220,19 @@ func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 		if tab == 1 {
 			a.prChanges(e, pp, projectID, d)
 		} else {
-			a.prDetailBody(e, pp, projectID, d)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				a.prDetailBody(e, pp, projectID, d)
+				a.prBottomBar(e, pp, projectID, d)
+			})
 		}
 	})
 }
 
 func prNote[V ui.StringValue](text V) {
-	ui.Text(text).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+	ui.Text(text).Style(textSmall, style.TextColor(style.Palette.TextMuted))
 }
 
-// prTextButton is a quiet small button, for the actions on a comment.
+// prTextButton is a quiet button, for the actions on a comment.
 func prTextButton[V ui.StringValue](text V, label string) ui.Element {
-	return ui.ButtonBase().Label(label).
-		Style(style.Padding(4, 8), style.Radius(8), style.Hover(style.Background(style.Palette.SurfacePressed))).
-		Children(func() {
-			ui.Text(text).Style(fontSize(12), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
-		})
+	return quietButton(text).Label(label)
 }

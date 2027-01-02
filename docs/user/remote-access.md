@@ -40,7 +40,7 @@ expires after five minutes. Run it again for every device.
 
 - **Phone:** open the app, choose **Add environment** and scan the QR code, or enter the address and the
   code. Check the address, then connect.
-- **Desktop app:** open the app link and press **Pair**, or paste the pairing URL under
+- **Desktop app:** open the app link and press **Connect**, or paste the pairing URL under
   **Settings → Servers**.
 
 A device stays paired while you keep using it. One you haven't used for 30 days has to pair again.

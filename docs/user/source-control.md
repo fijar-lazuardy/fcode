@@ -83,8 +83,8 @@ issues**, open a pull request's **Guide** tab and choose **Write guide**. Claude
 comment, edit or close it. In the desktop app, the issue button at the top of a thread opens them in the
 **Issues** tab, and **Start thread** opens a new thread with the issue in the message.
 
-To add Linear issues, connect Linear with an API key under **Settings → Source control & issues** in the
-desktop app or on the phone, then pick the teams for each project.
+To add Linear issues, connect Linear with an API key under **Settings → Source control and issues** in the
+desktop app (or **Settings → Source control & issues** on the phone), then pick the teams for each project.
 
 ## Add a project
 

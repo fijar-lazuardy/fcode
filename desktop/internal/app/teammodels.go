@@ -177,17 +177,17 @@ func (a *App) teamSection(e *Env, id, part, title, does, unset string) {
 	}), slices.Equal)
 	p.order = memo.Get
 
-	ui.Column().Style(s.Gap(12), s.Padding(16)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(12, 0)).Children(func() {
 		// Instructions goes below the title when they can't share a line.
 		ui.Row().Style(s.Gap(12), s.Align(s.Start), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Basis(scaled(140)), s.MinWidth(0)).Children(func() {
-				ui.Text(title).Style(s.FontWeight(500))
+				ui.Text(title).Style(semibold)
 				ui.Text(func() string {
 					if unset != "" && !has() {
 						return does + " " + unset
 					}
 					return does
-				}).Style(fontSize(13), s.TextColor(s.Palette.TextMuted))
+				}).Style(textControl, s.TextColor(s.Palette.TextMuted))
 			})
 			if part != "lead" {
 				ui.Show(has, func() { p.instructionsButton() })
@@ -199,7 +199,7 @@ func (a *App) teamSection(e *Env, id, part, title, does, unset string) {
 		ui.Column().Style(s.Gap(8)).Children(func() {
 			ui.Column().Style(s.Dynamic(func() s.Attr {
 				if a.teamNarrow() {
-					return s.Gap(14)
+					return s.Gap(16)
 				}
 				return s.Gap(8)
 			})).Children(func() {
@@ -226,19 +226,17 @@ func (p *teamPart) instructionsButton() {
 		t, _ := e.config.AgentTeam(p.id)
 		return t.Roles[p.part].Instructions != ""
 	})
-	ui.ButtonBase().Label(func() string {
+	quietActionButton(func() string {
 		if open() {
 			return "Hide instructions: " + p.title
 		}
 		return "Instructions: " + p.title
 	}).Tooltip("Added to everything it is asked to do.").
-		Style(s.Height(scaled(28)), s.Padding(0, 8), s.Margin(-4, -8, 0, 0), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.MaxWidth(s.Percent(100)),
-			s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Children(func() {
-			ui.Icon(iconFileText).Style(fontSize(14))
-			ui.Text("Instructions").Style(fontSize(13), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			ui.Icon(iconFileText).Style(iconSize(16))
+			ui.Text("Instructions").Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			ui.Show(written, func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Accent))
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(4), s.Background(s.Palette.Accent))
 			})
 		}).
 		OnClick(a.do(func() { a.settings.team.notes[p.part] = !a.settings.team.notes[p.part] }))
@@ -275,17 +273,11 @@ func (p *teamPart) row(key string) {
 	drag := a.settings.teamDrag
 	el.Style(s.Radius(8), s.Dynamic(func() s.Attr {
 		if d := drag.Get(); d.moving && !d.placed && p.owns(d) && d.key == key {
-			return s.Of(s.Y(d.offset()), s.ZIndex(1), s.Background(pal.card()))
+			return s.Of(s.Y(d.offset()), s.ZIndex(1), s.Background(s.Palette.Surface))
 		}
 		return ui.Animate(teamSlide)
 	}))
-	// On a narrow card the lines below the model also use the room under More.
-	underMore := s.Dynamic(func() s.Attr {
-		if a.teamNarrow() && p.ranked() {
-			return s.Margin(0, -(teamColumnGap + teamMoreWidth*textScale.Get()), 0, 0)
-		}
-		return s.Attr{}
-	})
+	underMore := s.Attr{}
 	gone := func() bool { return shown().instance != "" && !shown().usable }
 	unenforced := func() bool {
 		return p.part != "lead" && p.part != "implementation" && shown().driver != "" && !slices.Contains(readOnlyDrivers, shown().driver)
@@ -293,26 +285,33 @@ func (p *teamPart) row(key string) {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(teamColumnGap), s.Align(s.Stretch)).Children(func() {
 			ui.Show(p.ranked, func() { p.rank(key, index, name, shown) })
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-				ui.Box().Style(s.Dynamic(func() s.Attr {
-					if a.teamNarrow() {
-						return s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(6))
-					}
-					return s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(teamColumnGap))
-				})).Children(func() {
-					p.modelField(key, rowKey, selected, name, shown)
-					p.modelSettings(rowKey, selected, name, underMore)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Gap(teamColumnGap), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr {
+						if a.teamNarrow() {
+							return s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8))
+						}
+						return s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(teamColumnGap))
+					})).Children(func() {
+						p.modelField(key, rowKey, selected, name, shown)
+						ui.Show(func() bool { return !a.teamNarrow() }, func() {
+							p.modelSettings(rowKey, selected, name, s.Attr{})
+						})
+					})
+					ui.Show(func() bool { return p.ranked() || !a.teamNarrow() }, func() {
+						ui.Column().Style(s.Width(scaled(teamMoreWidth)), s.NoShrink(true)).Children(func() {
+							ui.Show(func() bool { return p.ranked() && key != "" }, func() { p.more(key, rowKey, selected, index, name) })
+						})
+					})
+				})
+				ui.Show(a.teamNarrow, func() {
+					p.modelSettings(rowKey, selected, name, s.Attr{})
 				})
 				ui.Show(func() bool { return gone() || unenforced() }, func() {
-					ui.Column().Style(s.Gap(6), underMore).Children(func() {
+					ui.Column().Style(s.Gap(8), underMore).Children(func() {
 						ui.Show(gone, func() { teamWarning(goneNotice) })
 						ui.Show(unenforced, func() { teamWarning(readOnlyNotice) })
 					})
-				})
-			})
-			ui.Show(func() bool { return p.ranked() || !a.teamNarrow() }, func() {
-				ui.Column().Style(s.Width(scaled(teamMoreWidth)), s.NoShrink(true)).Children(func() {
-					ui.Show(func() bool { return p.ranked() && key != "" }, func() { p.more(key, rowKey, selected, index, name) })
 				})
 			})
 		})
@@ -320,9 +319,9 @@ func (p *teamPart) row(key string) {
 }
 
 func teamWarning(text string) {
-	ui.Row().Style(s.Gap(6), s.Align(s.Start), s.TextColor(s.Palette.Warning)).Children(func() {
-		ui.Icon(iconTriangleAlert).Style(fontSize(14), s.Margin(2, 0, 0, 0), s.NoShrink(true))
-		ui.Text(text).Style(fontSize(13), s.Shrink(1), s.MinWidth(0))
+	ui.Row().Style(s.Gap(8), s.Align(s.Start), s.TextColor(s.Palette.Warning)).Children(func() {
+		ui.Icon(iconTriangleAlert).Style(iconSize(16), s.NoShrink(true))
+		ui.Text(text).Style(textControl, s.Shrink(1), s.MinWidth(0))
 	})
 }
 
@@ -359,10 +358,9 @@ func (p *teamPart) rank(key string, index func() int, name func() string, shown 
 	}
 	look := s.Dynamic(func() s.Attr {
 		th := ui.Current().Theme()
-		gap := (teamControlHeight - teamRankWidth) / 2 * textScale.Get()
-		look := s.Of(s.Margin(gap, 0, 0, 0), s.BorderWidth(1), s.BorderColor(th.Border))
+		look := s.Of(s.Margin(4, 0, 0, 0), s.BorderWidth(1), s.BorderColor(th.Border))
 		if first() {
-			look = s.Of(s.Margin(gap, 0, 0, 0), s.BorderWidth(1), s.BorderColor(th.Accent), s.Background(th.Accent))
+			look = s.Of(s.Margin(4, 0, 0, 0), s.BorderWidth(1), s.BorderColor(th.Accent), s.Background(th.Accent))
 		}
 		if movable() {
 			cursor := s.CursorGrab
@@ -375,7 +373,7 @@ func (p *teamPart) rank(key string, index func() int, name func() string, shown 
 	})
 	circle := s.Of(s.Width(scaled(teamRankWidth)), s.Height(scaled(teamRankWidth)), s.NoShrink(true), s.Radius(999), s.Align(s.Center), s.Justify(s.Center))
 	number := func() {
-		ui.Text(func() string { return strconv.Itoa(index() + 1) }).Style(fontSize(12), s.FontWeight(600), s.TextColor(ink))
+		ui.Text(func() string { return strconv.Itoa(index() + 1) }).Style(textSmall, s.FontWeight(600), s.TextColor(ink))
 	}
 	ui.Column().Style(s.Width(scaled(teamRankWidth)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 		ui.Show(fixed, func() {
@@ -383,10 +381,10 @@ func (p *teamPart) rank(key string, index func() int, name func() string, shown 
 		}, func() {
 			// Off, it stays focusable: disabled would drop the focus that
 			// arrow keys move a model with.
-			h := ui.ButtonBase().Label(label).AccessDisabled(func() bool { return p.off() }).Style(circle, look)
+			h := rankButton(label, s.Of(circle, look), func() bool { return p.off() })
 			h.Children(func() {
 				ui.Show(grip, func() {
-					ui.Icon(iconGrip).Style(fontSize(14), s.TextColor(ink))
+					ui.Icon(iconGrip).Style(iconSize(16), s.TextColor(ink))
 				}, number)
 			})
 			h.OnHover(func(in bool) { hovered.Set(in) })
@@ -412,13 +410,7 @@ func (p *teamPart) rank(key string, index func() int, name func() string, shown 
 		})
 		// The line that joins the numbers.
 		ui.Show(func() bool { return index() < count()-1 }, func() {
-			ui.Box().Style(s.Width(1), s.Grow(1), s.Dynamic(func() s.Attr {
-				below := float32(-8)
-				if a.teamNarrow() {
-					below = -14
-				}
-				return s.Of(s.Margin(0, 0, below, 0), s.Background(ui.Current().Theme().TextMuted.Alpha(0.45)))
-			}))
+			ui.Box().Style(s.Width(1), s.Grow(1), s.Background(s.Palette.TextMuted.Alpha(0.45)))
 		})
 	})
 }
@@ -513,7 +505,7 @@ func (p *teamPart) modelField(key, rowKey string, selected func(c *state.Config)
 			return pickerProvider{m.instance, m.driver, firstNonEmpty(m.instance, m.name)}
 		}, func(v pickerProvider) {
 			if v.instance == "" {
-				ui.Icon(iconSparkles).Style(fontSize(16))
+				ui.Icon(iconSparkles).Style(iconSize(16))
 				return
 			}
 			providerIcon(v.driver, v.name, 16)
@@ -525,9 +517,9 @@ func (p *teamPart) modelField(key, rowKey string, selected func(c *state.Config)
 			return s.TextColor(s.Palette.Text)
 		}))
 		ui.Spacer()
-	}).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 10), s.Gap(8), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+	}).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 8), s.Gap(8), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 		if a.teamNarrow() {
-			return s.Attr{}
+			return s.Width(s.Fill)
 		}
 		return s.Of(s.Grow(1), s.Basis(0))
 	}))
@@ -646,38 +638,32 @@ func (p *teamPart) modelMenu(anchor ui.Element, open *ui.Signal[bool], menu team
 	}
 	width := menu.width
 	window := ui.Current().Size()
-	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(func() s.Length { return s.Length(min(width(), window.Get().Width-8)) }))
-		ui.Column().Style(s.Gap(6), s.Padding(6)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(6, 10), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-				ui.Icon(iconSearch).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
-				ui.TextInputBase(query).Placeholder("Search models…").Label("Search models").AutoFocus().Style(caret, s.Grow(1), s.MinWidth(0))
-			})
-			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Children(func() {
-					ui.Show(func() bool { return query.Get() == "" && menu.notSet() }, func() {
-						teamModelMenuRow("not-set", "Not set", "", func() int { return 0 }, func() { ui.Icon(iconSparkles).Style(fontSize(16), s.TextColor(s.Palette.TextMuted)) },
-							func() bool { return menu.current() == [2]string{} }).Disabled(p.off).OnClick(pick(nil))
+	framedPopover(anchor, open, teamModelMenuWidth, s.Of(s.Padding(4), s.Gap(8), s.Width(func() s.Length { return s.Length(min(width(), window.Get().Width-8)) })), ui.Placement{Align: s.Start, Offset: 6}, func() {
+		findField(query).Placeholder("Search models…").Label("Search models").AutoFocus()
+		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+			ui.Column().Children(func() {
+				ui.Show(func() bool { return query.Get() == "" && menu.notSet() }, func() {
+					teamModelMenuRow("not-set", "Not set", "", func() int { return 0 }, func() { ui.Icon(iconSparkles).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) },
+						func() bool { return menu.current() == [2]string{} }).Disabled(p.off).OnClick(pick(nil))
+				})
+				ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
+					ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8, 12))
+				})
+				ui.For(models.Get, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
+					id := [2]string{m.provider.instance, m.slug}
+					chosen := func() bool { return menu.current() == id }
+					rank := live(a, func() int {
+						if chosen() {
+							return 0
+						}
+						return menu.rank(m.provider.instance, m.slug)
 					})
-					ui.Show(func() bool { return len(models.Get()) == 0 }, func() {
-						ui.Text("No models match.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(8, 10))
-					})
-					ui.For(models.Get, func(m pickerModel) string { return m.provider.instance + "/" + m.slug }, func(m pickerModel) {
-						id := [2]string{m.provider.instance, m.slug}
-						chosen := func() bool { return menu.current() == id }
-						rank := live(a, func() int {
-							if chosen() {
-								return 0
-							}
-							return menu.rank(m.provider.instance, m.slug)
-						})
-						teamModelMenuRow(id[0]+"/"+id[1], m.name, m.provider.name, rank, func() { providerIcon(m.provider.driver, m.provider.name, 16) }, chosen).
-							Disabled(p.off).OnClick(pick(&state.ModelSelection{InstanceID: id[0], Model: id[1]}))
-					})
+					teamModelMenuRow(id[0]+"/"+id[1], m.name, m.provider.name, rank, func() { providerIcon(m.provider.driver, m.provider.name, 16) }, chosen).
+						Disabled(p.off).OnClick(pick(&state.ModelSelection{InstanceID: id[0], Model: id[1]}))
 				})
 			})
 		})
-	}, ui.Placement{Align: s.Start, Offset: 6})
+	})
 }
 
 func teamModelMenuRow(key, name, provider string, rank func() int, icon func(), chosen func() bool) ui.Element {
@@ -692,23 +678,23 @@ func teamModelMenuRow(key, name, provider string, rank func() int, icon func(), 
 		ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		ui.Spacer()
 		if provider != "" {
-			ui.Text(provider).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text(provider).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		}
 		// Kept for every row, so that the providers line up.
-		ui.Box().Style(s.Width(scaled(18)), s.Height(scaled(18)), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(scaled(20)), s.Height(scaled(20)), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Show(func() bool { return rank() > 0 }, func() {
-				ui.Box().Style(s.Width(scaled(18)), s.Height(scaled(18)), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text(func() string { return strconv.Itoa(rank()) }).Style(fontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Box().Style(s.Width(scaled(20)), s.Height(scaled(20)), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(func() string { return strconv.Itoa(rank()) }).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 				})
 			}, func() {
-				ui.Show(chosen, func() { ui.Icon(iconCheck).Style(fontSize(16)) })
+				ui.Show(chosen, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 			})
 		})
 	})
 }
 
 func teamMenuRow(key, label string) ui.Element {
-	return menuRow(key, label).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 10), s.NoShrink(true), s.Disabled(s.Opacity(0.4)))
+	return listRow(label).Key(key).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 8), s.NoShrink(true), s.Disabled(s.Opacity(0.4)))
 }
 
 // modelSettings are the Reasoning and Fast columns of a row.
@@ -742,7 +728,7 @@ func (p *teamPart) modelSettings(rowKey string, selected func(c *state.Config) *
 				switch {
 				case !v.model:
 				case !v.fast && v.first == "":
-					ui.Text(noExtraSettings).Style(fontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, 10), s.MinWidth(0), s.Shrink(1))
+					ui.Text(noExtraSettings).Style(textControl, s.TextColor(s.Palette.TextMuted), s.Padding(0, 8), s.MinWidth(0), s.Shrink(1))
 				default:
 					teamCell(teamReasoningWidth, func() {
 						if v.first == "" {
@@ -862,18 +848,16 @@ func (p *teamPart) reasoningButton(rowKey, first string, selected func(c *state.
 		// The label gives way to the value, which is cut only when very long.
 		ui.Text(value).Style(s.SingleLine(true), s.NoShrink(true), s.MaxWidth(s.Percent(70)))
 		ui.Spacer()
-	}).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 10), s.Gap(5), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip))
+	}).Style(s.Height(scaled(teamControlHeight)), s.Padding(0, 8), s.Gap(4), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip))
 
-	fit := fitWindow(teamReasoningWidth)
-	ui.PopoverBase(b, open, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(fit))
+	popover(b, open, teamReasoningWidth, ui.Placement{Align: s.Start, Offset: 6}, func() {
 		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-			ui.Column().Style(s.Padding(6)).Children(func() {
+			ui.Column().Children(func() {
 				ui.For(options, func(o option) string { return o.id + "/" + o.label }, func(o option) {
 					list, now := choices(o), chosen(o)
 					extra := live(a, func() bool { return o.id != main().id })
 					ui.Show(extra, func() {
-						ui.Text(o.label).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 10, 4, 10), s.Margin(4, 0, 0, 0),
+						ui.Text(o.label).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0),
 							s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
 					})
 					ui.For(list, func(c state.OptionChoice) string { return c.ID }, func(c state.OptionChoice) {
@@ -889,7 +873,7 @@ func (p *teamPart) reasoningButton(rowKey, first string, selected func(c *state.
 							})
 						row.Children(func() {
 							ui.Text(c.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-							ui.Show(on, func() { ui.Icon(iconCheck).Style(fontSize(16)) })
+							ui.Show(on, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 						}).OnClick(a.do(func() {
 							open.Set(false)
 							if ui.Untrack(now) == c.ID {
@@ -905,7 +889,7 @@ func (p *teamPart) reasoningButton(rowKey, first string, selected func(c *state.
 				})
 			})
 		})
-	}, ui.Placement{Align: s.Start, Offset: 6})
+	})
 }
 
 func (p *teamPart) fastButton(rowKey string, selected func(c *state.Config) *state.ModelSelection, name func() string) {
@@ -922,7 +906,6 @@ func (p *teamPart) fastButton(rowKey string, selected func(c *state.Config) *sta
 	ui.Watch(stored, func(now, _ bool) { on.Set(now) })
 	key := rowKey + "." + fastMode
 	saving := live(a, func() bool { return e.saving[key] })
-	tint := tintColor(func(c colorScheme) s.Color { return c.card })
 	ink := func() s.Color {
 		th := ui.Current().Theme()
 		if on.Get() {
@@ -930,24 +913,24 @@ func (p *teamPart) fastButton(rowKey string, selected func(c *state.Config) *sta
 		}
 		return th.TextMuted
 	}
-	ui.ToggleBase(on).Label(func() string { return name() + " fast mode" }).Disabled(func() bool { return saving() || p.off() }).
-		Style(s.Direction(s.Horizontal), s.Height(scaled(teamControlHeight)), s.Radius(8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center),
+	togglePill(on, func() string { return name() + " fast mode" },
+		s.Of(s.Direction(s.Horizontal), s.Height(scaled(teamControlHeight)), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
 			s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 				if on.Get() {
-					return s.Of(s.BorderColor(s.Palette.Accent), s.Background(tint()))
+					return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfacePressed))
 				}
 				return s.Of(s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)))
-			})).
+			}))).Disabled(func() bool { return saving() || p.off() }).
 		Children(func() {
 			ui.Show(saving, func() {
-				ui.Spinner().Style(s.Width(14), s.Height(14))
+				ui.Spinner().Style(s.Width(16), s.Height(16))
 			}, func() {
 				ui.Icon(func() *ui.SVG {
 					if on.Get() {
 						return iconZapFilled
 					}
 					return iconZap
-				}).Style(fontSize(14), s.TextColor(ink))
+				}).Style(iconSize(16), s.TextColor(ink))
 			})
 			ui.Text("Fast").Style(s.Dynamic(func() s.Attr {
 				if on.Get() {
@@ -968,41 +951,37 @@ func (p *teamPart) more(key, rowKey string, selected func(c *state.Config) *stat
 	a, e := p.a, p.e
 	menuKey := rowKey + ".more"
 	open := a.settingsMenu(e, menuKey)
-	b := ui.ButtonBase().Label(func() string { return "More: " + name() }).Disabled(p.off).
-		Style(s.Width(scaled(teamMoreWidth)), s.Height(scaled(teamControlHeight)), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+	b := plainIconButton(func() string { return "More: " + name() }).Disabled(p.off).
+		Style(s.Width(scaled(teamMoreWidth)), s.Height(scaled(teamControlHeight)),
 			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-		Children(func() { ui.Icon(iconEllipsis).Style(fontSize(16), s.TextColor(s.Palette.TextMuted)) }).
+		Children(func() { ui.Icon(iconEllipsis).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) }).
 		OnClick(a.do(func() { open.Set(!open.Peek()) }))
 	count := func() int { return len(p.order()) }
-	fit := fitWindow(teamMoreMenuWidth)
-	ui.PopoverBase(b, open, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(fit))
-		ui.Column().Style(s.Padding(6)).Children(func() {
-			item := func(text string, icon *ui.SVG, unable func() bool, change func(team map[string]any, at int)) {
-				teamMenuRow(menuKey+"-"+text, text).Label(func() string { return text + ": " + name() }).
-					Disabled(func() bool { return p.off() || unable != nil && unable() }).
-					Children(func() {
-						ui.Icon(icon).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
-						ui.Text(text).Style(s.SingleLine(true), s.Grow(1))
-					}).
-					OnClick(a.do(func() {
-						open.Set(false)
-						p.save(rowKey, func(team map[string]any) {
-							if at := state.TeamModelIndex(team, p.part, identitySelection(key)); at >= 0 {
-								change(team, at)
-							}
-						}, nil)
-					}))
-			}
-			first := func() bool { return index() == 0 }
-			ui.Show(func() bool { return count() > 1 }, func() {
-				item("Make first choice", iconArrowToTop, first, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, 0) })
-				item("Move up", iconArrowUp, first, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, at-1) })
-				item("Move down", iconArrowDown, func() bool { return index() >= count()-1 }, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, at+1) })
-			})
-			item("Remove", iconTrash, nil, func(team map[string]any, at int) { state.RemoveTeamModel(team, p.part, at) })
+	popover(b, open, teamMoreMenuWidth, ui.Placement{Align: s.End, Offset: 6}, func() {
+		item := func(text string, icon *ui.SVG, unable func() bool, change func(team map[string]any, at int)) {
+			teamMenuRow(menuKey+"-"+text, text).Label(func() string { return text + ": " + name() }).
+				Disabled(func() bool { return p.off() || unable != nil && unable() }).
+				Children(func() {
+					ui.Icon(icon).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+					ui.Text(text).Style(s.SingleLine(true), s.Grow(1))
+				}).
+				OnClick(a.do(func() {
+					open.Set(false)
+					p.save(rowKey, func(team map[string]any) {
+						if at := state.TeamModelIndex(team, p.part, identitySelection(key)); at >= 0 {
+							change(team, at)
+						}
+					}, nil)
+				}))
+		}
+		first := func() bool { return index() == 0 }
+		ui.Show(func() bool { return count() > 1 }, func() {
+			item("Make first choice", iconArrowToTop, first, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, 0) })
+			item("Move up", iconArrowUp, first, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, at-1) })
+			item("Move down", iconArrowDown, func() bool { return index() >= count()-1 }, func(team map[string]any, at int) { state.MoveTeamModel(team, p.part, at, at+1) })
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+		item("Remove", iconTrash, nil, func(team map[string]any, at int) { state.RemoveTeamModel(team, p.part, at) })
+	})
 }
 
 func (p *teamPart) addBackup() {
@@ -1010,21 +989,15 @@ func (p *teamPart) addBackup() {
 	key := p.r.key + ".add"
 	open := a.settingsMenu(e, key)
 	saving := live(a, func() bool { return e.saving[key] })
-	b := ui.ButtonBase().Label(p.title+": Add backup").Disabled(func() bool { return saving() || p.off() }).
-		Style(s.Height(scaled(teamControlHeight)), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.AlignSelf(s.Start), s.Padding(0, 8, 0, 0),
-			s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	b := addDashedButton(p.title + ": Add backup").Disabled(func() bool { return saving() || p.off() }).
+		Style(s.AlignSelf(s.Start)).
 		Children(func() {
-			ui.Box().Style(s.Width(scaled(teamRankWidth)), s.Height(scaled(teamRankWidth)), s.Radius(999), s.BorderWidth(1), s.BorderStyle(s.Dashed),
-				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
-					return s.BorderColor(ui.Current().Theme().TextMuted.Alpha(0.6))
-				})).Children(func() {
-				ui.Show(saving, func() {
-					ui.Spinner().Style(s.Width(14), s.Height(14))
-				}, func() {
-					ui.Icon(iconPlus).Style(fontSize(14))
-				})
+			ui.Show(saving, func() {
+				ui.Spinner().Style(s.Width(16), s.Height(16))
+			}, func() {
+				ui.Icon(iconPlus).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Text("Add backup")
+			ui.Text("Add backup").Style(textControl)
 		}).
 		OnClick(a.do(func() {
 			a.settings.modelQuery.Set("")

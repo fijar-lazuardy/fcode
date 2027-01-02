@@ -22,7 +22,26 @@ func device(id, label string, current, connected bool) map[string]any {
 	}
 }
 
+// showArchived chooses "Show archived" in the filter menu.
+func (h *harness) showArchived() {
+	h.t.Helper()
+	h.openMenu("Filter threads")
+	if err := h.chooseItem("Show archived"); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// openSidebar shows the sidebar of a folded window, over the page.
+func (h *harness) openSidebar() {
+	h.t.Helper()
+	if h.a.folded() && !h.a.sidebarOpen.Peek() {
+		h.click("Show sidebar")
+	}
+}
+
 func (h *harness) openSettings() {
+	h.t.Helper()
+	h.openSidebar()
 	h.click("Settings")
 	if h.a.page != pageSettings {
 		h.t.Fatalf("page %d", h.a.page)
@@ -32,6 +51,7 @@ func (h *harness) openSettings() {
 func (h *harness) openSettingsPage(title string) {
 	h.t.Helper()
 	h.openSettings()
+	h.openSidebar()
 	h.click(title)
 }
 
@@ -61,11 +81,16 @@ func TestSettingsListsDevicesAndRevokesOthers(t *testing.T) {
 	}
 
 	h.revoke = errors.New("server answered 403 (operation_forbidden)")
+	h.click("Revoke…")
+	if len(h.revoked) != 0 {
+		t.Fatal("revoked without asking")
+	}
 	h.click("Revoke")
 	if !h.tt.HasText("Not revoked: server answered 403 (operation_forbidden)") || h.a.settings.revoking["s2"] {
 		t.Fatalf("failed revoke: texts %q", h.tt.Texts())
 	}
 	h.revoke = nil
+	h.click("Revoke…")
 	h.click("Revoke")
 	if len(h.revoked) != 2 || h.revoked[1] != envID+"/s2" {
 		t.Fatalf("revoked %v", h.revoked)
@@ -90,17 +115,17 @@ func TestRemoveForgetsTheServerAfterConfirming(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.shell([]state.Project{project}, nil, 1)
 	h.openSettingsPage("Servers")
-	h.click("Remove")
+	h.click("Remove…")
 	if creds, _ := h.store.Load(); len(creds) != 1 {
 		t.Fatal("removed before confirming")
 	}
-	h.click("Keep it")
-	h.click("Remove")
+	h.click("Cancel")
+	h.click("Remove…")
 	h.click("Remove box")
 	if creds, _ := h.store.Load(); len(creds) != 0 || len(h.a.envs) != 0 || h.a.page != pagePair {
 		t.Fatalf("after remove: creds %v envs %d page %d", creds, len(h.a.envs), h.a.page)
 	}
-	if !h.tt.HasText("Pair with a Lokal server") {
+	if !h.tt.HasText("Connect to a Lokal server") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }
@@ -145,7 +170,7 @@ func TestPairingLinkOpensTheFilledForm(t *testing.T) {
 	if h.a.page != pagePair || h.a.pair.link.Peek() != link || len(got) != 0 {
 		t.Fatalf("page %d link %q, paired %v before the user confirmed", h.a.page, h.a.pair.link.Peek(), got)
 	}
-	h.click("Pair")
+	h.click("Connect")
 	if len(got) != 1 || got[0].HTTPBase != "http://box2:3773/" || got[0].Credential != "tok" {
 		t.Fatalf("paired %+v", got)
 	}
@@ -222,7 +247,13 @@ func newThreadPage(t *testing.T) *harness {
 
 func TestWorktreeLaunchBranchesFromTheDefaultBranch(t *testing.T) {
 	h := newThreadPage(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": true, "refName": "main"}, nil
+	}
 	h.b.reply["vcs.listRefs"] = refs("main", "feature")
+	h.a.refreshRefs()
+	h.settle()
+	h.click("Project folder")
 	h.click("New worktree")
 	if p := h.b.last("vcs.listRefs"); p["cwd"] != "/home/u/app" {
 		t.Fatalf("listRefs %v", p)
@@ -250,10 +281,20 @@ func TestProjectFolderLaunchIsTheDefault(t *testing.T) {
 
 func TestWorktreeOutsideGitIsRefused(t *testing.T) {
 	h := newThreadPage(t)
+	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
+		return map[string]any{"isRepo": false}, nil
+	}
 	h.b.reply["vcs.listRefs"] = func(map[string]any) (any, error) {
 		return map[string]any{"isRepo": false, "hasPrimaryRemote": false, "refs": []any{}, "nextCursor": nil, "totalCount": 0}, nil
 	}
-	h.click("New worktree")
+	h.a.refreshRefs()
+	h.settle()
+	if !h.tt.HasText("No git in this folder") {
+		t.Fatalf("expected non-git message, got %q", h.tt.Texts())
+	}
+	// Even if New worktree was remembered from before the repo lost .git, launch refuses it.
+	h.a.workspace(h.a.draftKey(h.a.env(envID))).where.Set(1)
+	h.settle()
 	h.tt.Type("Try it")
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle()
@@ -314,7 +355,7 @@ func TestCtrlTabCyclesArchivedThreadsWhileShowArchivedIsOn(t *testing.T) {
 		},
 	}})
 	h.settle()
-	h.click("Show archived")
+	h.showArchived()
 	if !h.tt.HasText("Archived newest") {
 		t.Fatalf("archived thread hidden with Show archived on: %q", h.tt.Texts())
 	}

@@ -37,13 +37,24 @@ func (h *harness) search(query string) {
 	}
 }
 
-// Enter right away goes to the latest other thread, so the palette has to
-// leave out the open one and put archived threads behind.
+// Per DECISIONS.md, "New thread" leads the empty command box so Ctrl+K, Enter
+// starts a new thread. Recent threads follow under "Recent threads", with the
+// latest other thread first and archived threads behind.
 func TestPaletteLeadsWithTheLatestOtherThread(t *testing.T) {
 	h := paletteHarness(t)
 	h.search("")
-	if h.a.threadID != "t3" {
-		t.Fatalf("opened %q, want t3", h.a.threadID)
+	if h.a.page != pageNewThread {
+		t.Fatalf("empty enter opened page %d, want pageNewThread", h.a.page)
+	}
+	threads := live(h.a, func() []paletteEntry {
+		th, _ := h.a.paletteThreads()
+		return th
+	})()
+	if len(threads) == 0 || threads[0].ID != itemID("thread", envID, "t3") {
+		t.Fatalf("first recent thread = %v, want t3", threads)
+	}
+	if last := threads[len(threads)-1]; last.ID != itemID("thread", envID, "t4") {
+		t.Fatalf("archived thread not last: %q", last.ID)
 	}
 }
 

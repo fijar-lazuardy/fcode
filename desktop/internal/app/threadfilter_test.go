@@ -59,14 +59,10 @@ func filterHarness(t *testing.T) (*harness, *fakeBackend) {
 
 func chooseFilter(h *harness, label string) {
 	h.t.Helper()
-	if err := h.tt.Click("Filter threads"); err != nil {
-		h.t.Fatalf("open filter menu: %v", err)
+	h.openMenu("Filter threads")
+	if err := h.chooseItem(label); err != nil {
+		h.t.Fatalf("choose filter %q: %v", label, err)
 	}
-	h.settle()
-	if err := h.tt.ChooseMenuItem(label); err != nil {
-		h.t.Fatalf("choose filter %q: %v; menu %q", label, err, h.tt.Menu())
-	}
-	h.settle()
 }
 
 func TestSidebarFiltersMatchAcrossServersAndHideArchivedAndChildren(t *testing.T) {
@@ -85,17 +81,34 @@ func TestSidebarFiltersMatchAcrossServersAndHideArchivedAndChildren(t *testing.T
 			chooseFilter(h, tc.filter)
 			h.wantOrder(tc.want...)
 			h.shows("Clear filter: " + tc.filter)
-			if h.tt.HasText("Show archived") {
+			h.openMenu("Filter threads")
+			if _, ok := h.menuEntry("Show archived", false); ok {
 				t.Fatal("archived toggle shown while filtered")
 			}
+			h.closeMenu()
 		})
 	}
 
 	chooseFilter(h, "Needs you")
-	h.shows("App · box")
+	// The row's tooltip says its project and server.
+	if !slices.ContainsFunc(h.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Description == "App · box" }) {
+		t.Fatalf("no row names its project: %q", h.tt.Texts())
+	}
 	h.snapshot("sidebar-filter")
 	h.resize(480, 360)
 	h.snapshot("sidebar-filter-narrow")
+}
+
+func TestUnreadFilterAlsoCoversFailedRuns(t *testing.T) {
+	h := newHarness(t, true, nil)
+	seen := unreadFailed(state.ThreadSummary{ID: "t-seen", ProjectID: "p1", Title: "Broke before", UpdatedAt: "2026-12-01T10:00:00.000Z"})
+	seen.LastVisitedAt = ptr("2026-12-02T10:00:00Z")
+	h.shell([]state.Project{project}, []state.ThreadSummary{
+		unreadFailed(state.ThreadSummary{ID: "t-failed", ProjectID: "p1", Title: "Broke", UpdatedAt: "2026-12-02T10:00:00.000Z"}),
+		seen,
+	}, 1)
+	chooseFilter(h, "Unread")
+	h.wantOrder("thread|env-1|t-failed")
 }
 
 func TestEmptyFilterShowsItsOwnMessage(t *testing.T) {
@@ -164,10 +177,10 @@ func TestFilterCanBeClearedFromBarMenuAndPalette(t *testing.T) {
 		t.Fatalf("expected all 5 listed threads after clearing, got %v", h.a.threadOrder())
 	}
 
-	// Filter menu "All Threads"
+	// Filter menu "All threads"
 	chooseFilter(h, "Unread")
 	h.wantOrder("thread|env-1|t-unread")
-	chooseFilter(h, "All Threads")
+	chooseFilter(h, "All threads")
 	if h.a.filter != nil || len(h.a.threadOrder()) != 5 {
 		t.Fatalf("menu did not clear filter: %v", h.a.filter)
 	}

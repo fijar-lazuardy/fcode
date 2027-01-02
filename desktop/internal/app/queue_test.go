@@ -55,7 +55,7 @@ func (h *harness) wantCommand(want map[string]any) {
 
 func TestQueueShowsDeliveryOrderAndSendsCommands(t *testing.T) {
 	h := openThread(t, queueSnap(append(threeQueued(false), activeRun)...))
-	order := []string{"3 queued", "Then run the tests", "Update the changelog with everything that changed since the last release, by area", "Open a pull request"}
+	order := []string{"Then run the tests", "Update the changelog with everything that changed since the last release, by area", "Open a pull request"}
 	last := float32(-1)
 	for _, text := range order {
 		r, ok := h.tt.Find(text)
@@ -73,24 +73,27 @@ func TestQueueShowsDeliveryOrderAndSendsCommands(t *testing.T) {
 	h.resize(1100, 760)
 	h.settle()
 
-	h.click("Move up message 3")
+	h.queueMenu(3, "Move up")
 	h.wantCommand(map[string]any{"type": "queued-run.reorder", "runId": "qc", "beforeRunId": "qb"})
-	h.click("Move down message 1")
+	h.queueMenu(1, "Move down")
 	h.wantCommand(map[string]any{"type": "queued-run.reorder", "runId": "qa", "beforeRunId": "qc"})
-	h.click("Move down message 2") // past the last one: no run to go before
+	h.queueMenu(2, "Move down") // past the last one: no run to go before
 	h.wantCommand(map[string]any{"type": "queued-run.reorder", "runId": "qb", "beforeRunId": nil})
 	h.click("Remove message 2")
 	h.wantCommand(map[string]any{"type": "queued-run.cancel", "runId": "qb"})
-	h.click("Send into the running turn: message 2")
+	h.queueMenu(2, "Send into running turn")
 	h.wantCommand(map[string]any{"type": "queued-message.promote-to-steer", "queuedRunId": "qb", "targetRunId": "r1"})
 
-	n := len(h.b.sent)
-	_ = h.tt.Click("Move up message 1")
-	_ = h.tt.Click("Move down message 3")
-	h.settle()
-	if len(h.b.sent) != n {
-		t.Fatalf("moved past an end: %v", h.b.last("dispatch"))
+	h.openMenu("Actions for queued message 1")
+	if entry, ok := h.menuEntry("Move up", false); !ok || !entry.Disabled {
+		t.Fatalf("Move up on first message: %+v ok=%v", entry, ok)
 	}
+	h.closeMenu()
+	h.openMenu("Actions for queued message 3")
+	if entry, ok := h.menuEntry("Move down", false); !ok || !entry.Disabled {
+		t.Fatalf("Move down on last message: %+v ok=%v", entry, ok)
+	}
+	h.closeMenu()
 }
 
 func TestSendNowHiddenWhereTheProviderCannotSteer(t *testing.T) {
@@ -100,9 +103,11 @@ func TestSendNowHiddenWhereTheProviderCannotSteer(t *testing.T) {
 	if !h.tt.HasText("Then run the tests") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	if h.tt.Click("Send into the running turn: message 1") == nil {
+	h.openMenu("Actions for queued message 1")
+	if _, ok := h.menuEntry("Send into running turn", false); ok {
 		t.Fatal("offered to steer a provider that cannot")
 	}
+	h.closeMenu()
 }
 
 // Stop holds the queue. Without a way out here, the user's messages would
@@ -111,9 +116,11 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 	h := openThread(t, queueSnap(append(threeQueued(false), activeRun)...))
 	h.click("Stop")
 	h.wantCommand(map[string]any{"type": "run.interrupt", "runId": "r1", "holdQueue": true})
-	if h.tt.Click("Send into the running turn: message 1") == nil {
+	h.openMenu("Actions for queued message 1")
+	if _, ok := h.menuEntry("Send into running turn", false); ok {
 		t.Fatal("offered to steer a turn that is stopping")
 	}
+	h.closeMenu()
 
 	stopped := activeRun
 	stopped.Status = "interrupted"
@@ -121,7 +128,7 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 	if !h.tt.HasText("Queue paused") {
 		t.Fatalf("hold not shown: %q", h.tt.Texts())
 	}
-	if h.tt.HasText("Queue a follow-up for after this turn") {
+	if h.tt.HasText("Add a message for after this") {
 		t.Fatal("the composer still acts as if a turn runs")
 	}
 	h.snapshot("queue-held")
@@ -130,7 +137,7 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 	h.resize(1100, 760)
 	h.settle()
 
-	h.click("Send now: message 2")
+	h.queueMenu(2, "Send now")
 	h.wantCommand(map[string]any{"type": "queued-run.start", "runId": "qb"})
 
 	h.b.reply["dispatch"] = func(map[string]any) (any, error) {
@@ -144,7 +151,7 @@ func TestStoppedQueueIsHeldThenResumed(t *testing.T) {
 	delete(h.b.reply, "dispatch")
 	h.click("Resume")
 	h.thread("t1", queueSnap(append(threeQueued(false), stopped)...))
-	if h.tt.HasText("Queue paused") || h.tt.HasText("Not resumed") || !h.tt.HasText("3 queued") {
+	if h.tt.HasText("Queue paused") || h.tt.HasText("Not resumed") || !h.tt.HasText("Then run the tests") {
 		t.Fatalf("still paused: %q", h.tt.Texts())
 	}
 }
@@ -160,7 +167,7 @@ func TestPartlyHeldQueueTellsWhichWait(t *testing.T) {
 
 func (h *harness) startEdit(add string) {
 	h.t.Helper()
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.tt.Key(ui.Cmd, ui.KeyA)
 	h.tt.Type(add)
 	h.settle()
@@ -238,7 +245,7 @@ func TestRunStartingDuringAnEditMovesTheTextToTheComposer(t *testing.T) {
 
 	// Opening the editor without typing leaves nothing to keep.
 	h = openThread(t, queueSnap(activeRun, queuedRun("qa", 1, false)))
-	h.click("Edit message 1")
+	h.queueMenu(1, "Edit")
 	h.thread("t1", queueSnap(started))
 	if got := h.a.draftText(envID + "/t1"); got != "" || h.tt.HasText("left the queue") {
 		t.Fatalf("draft %q, texts %q", got, h.tt.Texts())

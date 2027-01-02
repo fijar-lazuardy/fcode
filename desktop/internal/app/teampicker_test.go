@@ -28,9 +28,9 @@ func TestNewThreadStartsWithTheLeadOfItsTeam(t *testing.T) {
 		{"the project's own", `,"defaultAgentTeamId":"m","projectSettingsOverrides":{"p1":{"defaultAgentTeamId":"solo"}}`, nil, "solo", model("claude", "haiku")},
 		{"none for the project", `,"defaultAgentTeamId":"m","projectSettingsOverrides":{"p1":{"defaultAgentTeamId":null}}`, nil, nil, model("codex", "gpt")},
 		{"a default that is gone", `,"defaultAgentTeamId":"gone"`, nil, nil, model("codex", "gpt")},
-		{"picked", ``, []string{"Team: none", "Solo"}, "solo", model("claude", "haiku")},
-		{"none picked", `,"defaultAgentTeamId":"m"`, []string{"Team: Mixed", "No team"}, nil, model("codex", "gpt")},
-		{"another lead for this thread", `,"defaultAgentTeamId":"m"`, []string{"Model", "Codex", "GPT-6", "Model"}, "m", model("codex", "gpt")},
+		{"picked", ``, []string{"Add", "Team", "Solo"}, "solo", model("claude", "haiku")},
+		{"none picked", `,"defaultAgentTeamId":"m"`, []string{"Add", "Team", "No team"}, nil, model("codex", "gpt")},
+		{"another lead for this thread", `,"defaultAgentTeamId":"m"`, []string{"Model", "GPT-6", "Model"}, "m", model("codex", "gpt")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := openNewThread(t, withSettings(twoModels, teams+tc.settings))
@@ -52,9 +52,13 @@ func TestNewThreadStartsWithTheLeadOfItsTeam(t *testing.T) {
 func TestNoTeamButtonWithoutTeams(t *testing.T) {
 	for _, settings := range []string{`"agentTeams":{}`, `"defaultAutoPull":true`} {
 		h := openNewThread(t, withSettings(twoModels, settings))
-		if _, ok := h.tt.AccessNamed("Team: none"); ok {
-			t.Errorf("%s: offers teams", settings)
+		h.openMenu("Add")
+		for _, it := range h.drawnMenu() {
+			if it == "Team" {
+				t.Errorf("%s: offers teams", settings)
+			}
 		}
+		h.closeMenu()
 	}
 	h := openNewThread(t, withSettings(twoModels, `"defaultAutoPull":true`))
 	if _, sent := h.launched()["agentTeamId"]; sent {
@@ -77,7 +81,7 @@ func openTeamThread(t *testing.T, team any, lineage state.Lineage) *harness {
 
 func TestChoosingATeamMovesTheThreadToItsLead(t *testing.T) {
 	h := openTeamThread(t, nil, state.Lineage{})
-	h.click("Team: none")
+	h.plus("Team")
 	h.snapshot("team-menu")
 	h.click("Mixed")
 	if got := strings.Join(h.commands(), " "); got != "thread.metadata.update thread.model-selection.set" {
@@ -97,7 +101,7 @@ func TestChoosingATeamMovesTheThreadToItsLead(t *testing.T) {
 
 func TestLeavingATeamKeepsTheModel(t *testing.T) {
 	h := openTeamThread(t, "m", state.Lineage{})
-	h.click("Team: Mixed")
+	h.plus("Team")
 	h.click("No team")
 	h.wantCommand(jsonMap{"type": "thread.metadata.update", "agentTeamId": nil})
 	if got := h.commands(); len(got) != 1 {
@@ -108,9 +112,13 @@ func TestLeavingATeamKeepsTheModel(t *testing.T) {
 // A worker does its task; only the thread the user talks to leads.
 func TestAWorkerIsOfferedNoTeam(t *testing.T) {
 	h := openTeamThread(t, nil, state.Lineage{ParentThreadID: "t0", RelationshipToParent: "subagent"})
-	if _, ok := h.tt.AccessNamed("Team: none"); ok {
-		t.Fatal("offers a team")
+	h.openMenu("Add")
+	for _, it := range h.drawnMenu() {
+		if it == "Team" {
+			t.Fatal("offers a team")
+		}
 	}
+	h.closeMenu()
 }
 
 func TestTeamButtonFitsANarrowWindow(t *testing.T) {
@@ -119,7 +127,7 @@ func TestTeamButtonFitsANarrowWindow(t *testing.T) {
 	h.resize(480, 760)
 	h.settle()
 	h.snapshot("team-composer-narrow")
-	for _, label := range []string{"Mixed", "Full access", "GPT-6"} {
+	for _, label := range []string{"Mixed", "Permissions: Full access", "GPT-6"} {
 		r, ok := h.tt.Find(label)
 		if !ok || r.X+r.W > 480 {
 			t.Errorf("%q at %+v of 480", label, r)

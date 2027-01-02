@@ -112,7 +112,7 @@ func (a *App) changeServerScripts(e *Env, ss *serverScriptState, edit func([]sta
 			if a.page == pageSettings && a.settings.page == threadsPage && a.settings.serverScripts[e.ID()] == ss {
 				*show = msg
 			} else {
-				a.toast = msg
+				a.fail(msg)
 			}
 			return
 		}
@@ -247,6 +247,8 @@ func newScriptFormFor(c *state.Config, sc state.Script) *scriptForm {
 		opensPreview: ui.NewSignal(sc.OpensPreview),
 		icon:         ui.NewSignal(sc.Icon()),
 		shortcut:     ui.NewSignal(ui.KeyShortcut{}),
+		iconOpen:     ui.NewSignal(false),
+		startOpen:    ui.NewSignal(false),
 	}
 	if active := activeScriptRule(c, sc.ID); active != nil {
 		f.initialRule = active
@@ -397,7 +399,7 @@ func (a *App) saveScriptKey(h *scriptHost, f *scriptForm, scriptID string, k ui.
 			if h.stillHere() && *h.form == f {
 				f.err = msg
 			} else {
-				a.toast = msg
+				a.fail(msg)
 			}
 			return
 		}
@@ -405,7 +407,7 @@ func (a *App) saveScriptKey(h *scriptHost, f *scriptForm, scriptID string, k ui.
 		h.e.config.ApplyScriptKeys(raw)
 		h.e.unlock()
 		if issue := keybindingIssue(raw); issue != "" {
-			a.toast = issue
+			a.fail(issue)
 		}
 		if *h.form == f {
 			*h.form = nil
@@ -432,7 +434,7 @@ func (a *App) removeScriptRule(h *scriptHost, rule state.ScriptKey) {
 			} else if h.stillHere() {
 				*h.err = msg
 			} else {
-				a.toast = msg
+				a.fail(msg)
 			}
 			return
 		}
@@ -601,10 +603,9 @@ func validProjectJSON(contents string) bool {
 
 func (a *App) scriptListCard(h *scriptHost, off func() bool) {
 	scripts := h.scripts
-	adding := live(a, func() bool { return *h.form != nil && (*h.form).id == "" })
-	card().Children(func() {
-		ui.Show(func() bool { return len(scripts()) == 0 && !adding() }, func() {
-			ui.Text("No scripts.").Style(s.TextColor(s.Palette.TextMuted), s.Padding(12, 16))
+	settingsCard(func() {
+		ui.Show(func() bool { return len(scripts()) == 0 }, func() {
+			ui.Text("No scripts.").Style(textBody, s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
 		})
 		ids := func() []string {
 			var out []string
@@ -614,28 +615,12 @@ func (a *App) scriptListCard(h *scriptHost, off func() bool) {
 			return out
 		}
 		ui.For(ids, func(id string) string { return id }, func(scriptID string) {
-			line := ui.Column().Style(s.Padding(10, 16), s.Dynamic(func() s.Attr {
-				if all := ids(); len(all) > 0 && all[0] != scriptID {
-					return s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-				}
-				return s.Attr{}
-			}))
-			line.Children(func() {
-				ui.Show(live(a, func() bool { return *h.form != nil && (*h.form).id == scriptID }), func() {
-					a.scriptEditorFor(h, off)
-				}, func() {
+			first := func() bool { all := ids(); return len(all) > 0 && all[0] == scriptID }
+			dividedUnlessFirst(first, func() {
+				ui.Column().Style(s.Padding(12, 0)).Children(func() {
 					a.scriptRowFor(h, scriptID, off)
 				})
 			})
-		})
-		ui.Show(adding, func() {
-			form := ui.Column().Style(s.Padding(12, 16), s.Dynamic(func() s.Attr {
-				if len(scripts()) > 0 {
-					return s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-				}
-				return s.Attr{}
-			}))
-			form.Children(func() { a.scriptEditorFor(h, off) })
 		})
 	})
 }
@@ -663,9 +648,9 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 	inactiveCount := live(a, func() int { return len(inactiveScriptRules(&h.e.config, scriptID)) })
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(func() *ui.SVG { return scriptIconSVG(script().Icon()) }).Style(fontSize(14), muted, s.Shrink(0))
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(2), s.Align(s.Center)).Children(func() {
+			ui.Icon(func() *ui.SVG { return scriptIconSVG(script().Icon()) }).Style(iconSize(16), muted, s.Shrink(0))
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
 					ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 					ui.DynamicOn(activeKey, func(k string) {
 						if k != "" {
@@ -674,7 +659,7 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 					})
 				})
 				ui.Text(func() string { return strings.ReplaceAll(script().Command, "\n", " ↵ ") }).
-					Style(s.Font("monospace"), fontSize(11), muted, s.SingleLine(true))
+					Style(s.Font(monoFont), textSmall, muted, s.SingleLine(true))
 				preview := func() string {
 					sc := script()
 					if sc.PreviewURL == "" {
@@ -686,17 +671,17 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 					return "Preview: " + sc.PreviewURL
 				}
 				ui.Show(func() bool { return preview() != "" }, func() {
-					ui.Text(preview).Style(fontSize(12), muted, s.SingleLine(true))
+					ui.Text(preview).Style(textSmall, muted, s.SingleLine(true))
 				})
 				when := func() string { return scriptOccasions(script()) }
-				ui.Show(func() bool { return when() != "" }, func() { ui.Text(when).Style(fontSize(12), muted) })
+				ui.Show(func() bool { return when() != "" }, func() { ui.Text(when).Style(textSmall, muted) })
 				ui.Show(func() bool { return inactiveCount() > 0 }, func() {
 					ui.Text(func() string {
 						if inactiveCount() == 1 {
 							return "1 conditional shortcut not used here."
 						}
 						return fmt.Sprintf("%d conditional shortcuts not used here.", inactiveCount())
-					}).Style(fontSize(12), muted)
+					}).Style(textSmall, muted)
 				})
 			})
 			ui.Show(func() bool { return !locked() }, func() {
@@ -709,13 +694,15 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 						h.e.unlock()
 						*h.form, *h.confirm = form, ""
 					}))
-				iconButton(iconMore, func() string { return "More for " + name() }).Disabled(blocked).Menu(func(m *ui.Menu) {
+				open := ui.NewSignal(false)
+				more := toggleIconButton(iconMore, func() string { return "More for " + name() }, open.Get).Disabled(blocked)
+				menuButton(more, s.End, open, func(m *menu) {
 					list := ui.Untrack(scripts)
 					i := slices.IndexFunc(list, func(sc state.Script) bool { return sc.ID == scriptID })
-					m.Item("Move Up").Disabled(i <= 0).OnClick(a.do(func() { a.moveScriptForHost(h, scriptID, -1) }))
-					m.Item("Move Down").Disabled(i == len(list)-1).OnClick(a.do(func() { a.moveScriptForHost(h, scriptID, 1) }))
-					m.Separator()
-					m.Item("Remove…").Danger().OnClick(a.do(func() { *h.confirm = confirmScript + scriptID }))
+					m.item(iconArrowUp, "Move up").disabled(i <= 0).onClick(a.do(func() { a.moveScriptForHost(h, scriptID, -1) }))
+					m.item(iconArrowDown, "Move down").disabled(i == len(list)-1).onClick(a.do(func() { a.moveScriptForHost(h, scriptID, 1) }))
+					m.separator()
+					m.item(iconTrash, "Remove…").danger().onClick(a.do(func() { *h.confirm = confirmScript + scriptID }))
 				})
 			})
 		})
@@ -725,13 +712,13 @@ func (a *App) scriptRowFor(h *scriptHost, scriptID string, off func() bool) {
 				place = "the server defaults"
 			}
 			ui.Text(func() string { return "Remove “" + name() + "” from " + place + "?" })
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				dangerButton("Remove script").Disabled(off).OnClick(a.do(func() {
+			buttonRow(func() {
+				quietButton("Keep it").OnClick(a.do(func() { *h.confirm = "" }))
+				finalDeleteButton("Remove script").Disabled(off).OnClick(a.do(func() {
 					h.save(func(list []state.Script) []state.Script {
 						return slices.DeleteFunc(list, func(sc state.Script) bool { return sc.ID == scriptID })
 					}, nil)
 				}))
-				ui.Button("Keep it").OnClick(a.do(func() { *h.confirm = "" }))
 			})
 		})
 	})
@@ -747,84 +734,172 @@ func (a *App) moveScriptForHost(h *scriptHost, scriptID string, by int) {
 	}, nil)
 }
 
-func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
-	f := *h.form
+var scriptStartModes = []struct {
+	label        string
+	create, wait bool
+}{
+	{"Only when I press it", false, false},
+	{"When a worktree is created", true, false},
+	{"When a worktree is created (wait for it)", true, true},
+}
+
+func (a *App) scriptFormDialog(h *scriptHost, off func() bool) {
+	c := ui.Current()
+	open := ui.NewSignal(false)
+	active := live(a, func() *scriptForm { return *h.form })
+	ui.Watch(func() bool { return active() != nil }, func(now, _ bool) {
+		if open.Peek() != now {
+			open.Set(now)
+		}
+	})
+	ui.Watch(open.Get, func(now, was bool) {
+		if was && !now && *h.form != nil {
+			if *h.busy {
+				open.Set(true)
+				return
+			}
+			*h.form = nil
+			c.Post(a.changed)
+		}
+	})
+	title := live(a, func() string {
+		if f := *h.form; f != nil && f.id != "" {
+			return "Edit script"
+		}
+		return "Add script"
+	})
 	busy := live(a, func() bool { return *h.busy })
-	muted := s.TextColor(s.Palette.TextMuted)
 	save := a.do(func() { a.saveScriptForHost(h) })
-	toggle := func(on *ui.Signal[bool], title, detail string) {
+	muted := s.TextColor(s.Palette.TextMuted)
+	dialog(open, title, func() {
+		ui.DynamicOn(active, func(f *scriptForm) {
+			if f == nil {
+				return
+			}
+			a.scriptFormFields(h, f, busy, off, save, muted)
+		})
+	}, func() {
+		quietButton("Cancel").Disabled(busy).OnClick(a.do(func() { *h.form = nil }))
+		mainButton("Save script", busyWhile(busy)).Disabled(off).OnClick(save)
+	})
+}
+
+func (a *App) scriptFormFields(h *scriptHost, f *scriptForm, busy, off func() bool, save func(), muted s.Attr) {
+	switchRow := func(on *ui.Signal[bool], title, detail string) {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(title)
-				ui.Text(detail).Style(fontSize(12), muted)
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(title).Style(textBody, semibold)
+				if detail != "" {
+					ui.Text(detail).Style(textSmall, muted)
+				}
 			})
-			ui.Switch(on, "").Label(title).Disabled(busy)
+			toggle(on).Label(title).Disabled(busy)
 		})
 	}
 	inactive := live(a, func() []state.ScriptKey { return inactiveScriptRules(&h.e.config, f.id) })
-	ui.Column().Style(s.Gap(10)).Children(func() {
-		ui.TextInput(f.name).Placeholder("Name, such as Test").OnSubmit(save).Label("Script name").AutoFocus().Disabled(busy)
-		ui.TextArea(f.command).Lines(1, 6).Placeholder("Command, such as npm test").Label("Command").Disabled(busy).Style(s.Font("monospace"), fontSize(12))
+	iconOpen := f.iconOpen
+	startOpen := f.startOpen
+	startIdx := func() int {
+		if !f.create.Get() {
+			return 0
+		}
+		if f.wait.Get() {
+			return 2
+		}
+		return 1
+	}
 
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Text("Icon").Style(fontSize(12), muted)
-			ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-				for _, icon := range state.ScriptIcons() {
-					chosen := func() bool { return f.icon.Get() == icon }
-					ui.ButtonBase().Label("Icon: "+scriptIconLabel(icon)).Disabled(busy).
-						Style(s.Padding(5, 8), s.Radius(7), s.Gap(5), s.Align(s.Center), s.BorderWidth(1),
-							s.Dynamic(func() s.Attr {
-								if chosen() {
-									return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfaceHover))
-								}
-								return s.Of(s.BorderColor(s.Palette.Border))
-							})).
-						OnClick(a.do(func() { f.icon.Set(icon) })).
-						Children(func() {
-							ui.Icon(scriptIconSVG(icon)).Style(fontSize(13))
-							ui.Text(scriptIconLabel(icon)).Style(fontSize(12))
+	ui.Column().Style(s.Gap(16)).Children(func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text("Name").Style(textBody, semibold)
+			textField(f.name).Placeholder("Dev").OnSubmit(save).Label("Script name").AutoFocus().Disabled(busy)
+		})
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text("Command").Style(textBody, semibold)
+			areaField(f.command).Lines(1, 6).Placeholder("npm run dev").Label("Command").Disabled(busy).Style(s.Font(monoFont), textControl)
+		})
+		ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text("Icon").Style(textBody, semibold)
+				btn := chooserButton(func() string { return "Icon: " + scriptIconLabel(f.icon.Get()) }, iconOpen.Get).Disabled(busy).
+					Style(s.Width(s.Fill), tall(32)).
+					Children(func() {
+						ui.Icon(func() *ui.SVG { return scriptIconSVG(f.icon.Get()) }).Style(iconSize(16), muted, s.NoShrink(true))
+						ui.Text(func() string { return scriptIconLabel(f.icon.Get()) }).Style(textControl, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						dropdownArrow()
+					}).
+					OnClick(a.do(func() { iconOpen.Set(!iconOpen.Peek()) }))
+				choicePanel(btn, iconOpen, 180, ui.Placement{Align: s.Start, Offset: 6}, "", func() []choice {
+					var out []choice
+					for _, icon := range state.ScriptIcons() {
+						out = append(out, choice{
+							key:    "script-icon-" + icon,
+							label:  scriptIconLabel(icon),
+							icon:   func() { ui.Icon(scriptIconSVG(icon)).Style(iconSize(16), muted, s.NoShrink(true)) },
+							chosen: func() bool { return f.icon.Get() == icon },
+							pick: a.do(func() {
+								iconOpen.Set(false)
+								f.icon.Set(icon)
+							}),
 						})
-				}
+					}
+					return out
+				})
+			})
+			ui.Column().Style(s.Grow(2), s.Basis(180), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text("Page to open").Style(textBody, semibold)
+				textField(f.previewURL).Placeholder("http://localhost:5173").Label("Preview URL").Disabled(busy)
 			})
 		})
-
-		ui.TextInput(f.previewURL).Placeholder("Preview URL, such as http://localhost:5173").Label("Preview URL").Disabled(busy)
 		ui.Show(func() bool { return strings.TrimSpace(f.previewURL.Get()) != "" || f.opensPreview.Get() }, func() {
-			toggle(f.opensPreview, "Open preview when started", "Used by desktop builds with an embedded preview.")
+			switchRow(f.opensPreview, "Open preview when started", "Used by desktop builds with an embedded preview.")
 		})
-
-		toggle(f.create, "Run when a worktree is created", "For setup. Only one script of a project can do this.")
-		ui.Show(f.create.Get, func() {
-			toggle(f.wait, "Wait for it", "The agent starts once the script is done.")
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text("Start it").Style(textBody, semibold)
+			btn := chooserButton(func() string { return "Start it: " + scriptStartModes[startIdx()].label }, startOpen.Get).Disabled(busy).
+				Style(s.Width(s.Fill), tall(32)).
+				Children(func() {
+					ui.Text(func() string { return scriptStartModes[startIdx()].label }).Style(textControl, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					dropdownArrow()
+				}).
+				OnClick(a.do(func() { startOpen.Set(!startOpen.Peek()) }))
+			choicePanel(btn, startOpen, 280, ui.Placement{Align: s.Start, Offset: 6}, "", func() []choice {
+				var out []choice
+				for i, mode := range scriptStartModes {
+					out = append(out, choice{
+						key:    fmt.Sprintf("start-%d", i),
+						label:  mode.label,
+						chosen: func() bool { return startIdx() == i },
+						pick: a.do(func() {
+							startOpen.Set(false)
+							f.create.Set(mode.create)
+							f.wait.Set(mode.wait)
+						}),
+					})
+				}
+				return out
+			})
 		})
-		toggle(f.settle, "Run when a thread settles", "In the thread's own worktree. Only one script of a project can do this.")
-		toggle(f.stopping, "Stop when its thread settles", "For one that keeps running, such as a dev server.")
+		switchRow(f.stopping, "Stop when the thread settles", "For things that keep running, such as a dev server.")
+		switchRow(f.settle, "Run when a thread settles", "In the thread's own worktree. Only one script of a project can do this.")
 
-		ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Column().Style(s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text("Shortcut")
-					detail := "Saved on the server for all projects with this script."
+				ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(4)).Children(func() {
+					ui.Text("Shortcut").Style(textBody, semibold)
 					if f.initialRule != nil && f.initialKey.IsZero() {
-						detail = "Current rule: " + scriptKeyLabel(*f.initialRule) + ". Record a new shortcut to replace it."
+						ui.Text("Current rule: "+scriptKeyLabel(*f.initialRule)+". Record a new shortcut to replace it.").Style(textSmall, muted)
 					} else if f.initialRule != nil && f.initialRule.When != "" {
-						detail = "Applies when " + f.initialRule.When + ". Recording replaces it without a condition."
+						ui.Text("Applies when "+f.initialRule.When+". Recording replaces it without a condition.").Style(textSmall, muted)
 					}
-					ui.Text(detail).Style(fontSize(12), muted)
 				})
-				ui.Row().Style(s.Position(s.Relative)).Children(func() {
-					field := ui.ShortcutRecorder(f.shortcut).Label("Script shortcut").Placeholder("None").Validate(func(k ui.KeyShortcut) error {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					shortcutKey(f.shortcut, "Script shortcut", func(k ui.KeyShortcut) error {
 						if why := a.scriptShortcutConflict(h, f.id, k); why != "" {
 							return fmt.Errorf("%s", why)
 						}
 						return nil
-					})
-					field.Style(s.Width(170))
-					ui.Show(func() bool { return !field.Recording() && unnamedKeys[f.shortcut.Get().Key] != "" }, func() {
-						ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(26), s.Right(26), s.Align(s.Center), s.Justify(s.Center)).
-							OnClick(field.Record).
-							Children(func() { ui.Text(func() string { return keysText(f.shortcut.Get()) }) })
-					})
+					}, nil)
 				})
 			})
 			ui.Show(func() bool { return len(inactive()) > 0 }, func() {
@@ -832,11 +907,11 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 					ui.For(inactive, func(r state.ScriptKey) string {
 						return scriptKeyLabel(r) + "|" + r.When
 					}, func(r state.ScriptKey) {
-						ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(6, 10), s.Radius(6),
+						ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8),
 							s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 							keycap(scriptKeyLabel(r))
-							ui.Text("Inactive here · when "+r.When).Style(fontSize(12), muted, s.Grow(1), s.Basis(120), s.MinWidth(0))
-							ui.Button("Remove").Label("Remove shortcut " + scriptKeyLabel(r)).Disabled(off).
+							ui.Text("Inactive here · when "+r.When).Style(textSmall, muted, s.Grow(1), s.Basis(120), s.MinWidth(0))
+							normalButton("Remove").Label("Remove shortcut " + scriptKeyLabel(r)).Disabled(off).
 								OnClick(a.do(func() { a.removeScriptRule(h, r) }))
 						})
 					})
@@ -846,11 +921,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 
 		failure := live(a, func() string { return f.err })
 		ui.Show(func() bool { return failure() != "" }, func() {
-			ui.Text(failure).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
-		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Disabled(busy).OnClick(a.do(func() { *h.form = nil }))
-			ui.PrimaryButton("Save script").Disabled(off).OnClick(save)
+			ui.Text(failure).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 		})
 	})
 }
@@ -863,22 +934,10 @@ func (a *App) serverScriptsSection(e *Env) {
 		return ss.busy || e.config.Policy.Locks(projectScriptsKey) || e.conn.Kind != session.Ready
 	})
 
-	sectionLabel("Default project scripts").Style(s.Margin(12, 0, 0, 0))
-	ui.Text(live(a, func() string {
-		if e.config.Policy.Locks(projectScriptsKey) {
-			return e.config.Policy.Organization + " manages the scripts on this server, so they can't be changed here."
-		}
-		return "Shared by projects that don't have their own scripts. Changing a project's scripts gives that project its own copy."
-	})).Style(muted)
-	failure := live(a, func() string { return ss.err })
-	ui.Show(func() bool { return failure() != "" }, func() {
-		ui.Text(failure).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
-	})
-	a.scriptListCard(h, off)
-	ui.Show(func() bool { return !h.locked() }, func() {
-		editing := live(a, func() bool { return ss.form != nil })
-		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-			ui.Button("Add default script").Disabled(func() bool { return off() || editing() }).
+	sectionHeading("Default project scripts", func() {
+		ui.Show(func() bool { return !h.locked() }, func() {
+			editing := live(a, func() bool { return ss.form != nil })
+			normalButton("Add default script", withIcon(iconPlus)).Disabled(func() bool { return off() || editing() }).
 				OnClick(a.do(func() {
 					e.lock()
 					form := newScriptFormFor(&e.config, state.Script{})
@@ -887,4 +946,16 @@ func (a *App) serverScriptsSection(e *Env) {
 				}))
 		})
 	})
+	ui.Text(live(a, func() string {
+		if e.config.Policy.Locks(projectScriptsKey) {
+			return e.config.Policy.Organization + " manages the scripts on this server, so they can't be changed here."
+		}
+		return "Shared by projects that don't have their own scripts. Changing a project's scripts gives that project its own copy."
+	})).Style(textSmall, muted, s.Margin(0, 0, 8, 0))
+	failure := live(a, func() string { return ss.err })
+	ui.Show(func() bool { return failure() != "" }, func() {
+		ui.Text(failure).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
+	})
+	a.scriptListCard(h, off)
+	a.scriptFormDialog(h, off)
 }

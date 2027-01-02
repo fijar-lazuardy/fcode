@@ -78,7 +78,7 @@ func TestScheduledTaskCommands(t *testing.T) {
 	if h.b.last("scheduledTasks.delete") != nil {
 		t.Fatal("deleted without asking")
 	}
-	h.click("Keep it")
+	h.click("Cancel")
 	h.click("Delete…")
 	h.click("Delete task")
 	if p := h.b.last("scheduledTasks.delete"); p["id"] != "a" {

@@ -280,13 +280,13 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 	p := &gp.bases
 	muted := s.TextColor(s.Palette.TextMuted)
 	ui.Row().Style(s.Gap(8), s.Padding(8, 12, 0, 12), s.Align(s.Center)).Children(func() {
-		ui.Text("Compare with").Style(fontSize(12), muted, s.NoShrink(true))
+		ui.Text("Compare with").Style(textSmall, muted, s.NoShrink(true))
 		label := live(a, gp.baseLabel)
-		b := ui.ButtonBase().Label("Base branch").Tooltip("Base branch").Expanded(p.open.Get).
-			Style(s.Padding(4, 8), s.Radius(6), s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(p.open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+		b := chooserButton("Base branch", p.open.Get).Tooltip("Base branch").Expanded(p.open.Get).
+			Style(s.Gap(4), s.Padding(0, 8)).
 			Children(func() {
-				ui.Text(label).Style(fontSize(12), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				ui.Icon(iconChevron).Style(fontSize(12), muted, s.NoShrink(true))
+				ui.Text(label).Style(textSmall, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Icon(iconChevron).Style(iconSize(12), muted, s.NoShrink(true))
 			}).
 			OnClick(a.do(func() {
 				p.open.Set(!p.open.Peek())
@@ -296,10 +296,9 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 					a.loadBaseRefs(e, gp, cwd, false)
 				}
 			}))
-		ui.PopoverBase(b, p.open, func(panel ui.Element) {
-			panel.Style(panelLook, s.Width(fitWindow(360)))
+		framedPopover(b, p.open, 360, s.Attr{}, ui.Placement{Align: s.Start, Offset: 6}, func() {
 			a.basePopover(e, gp, cwd)
-		}, ui.Placement{Align: s.Start, Offset: 6})
+		})
 	})
 }
 
@@ -310,12 +309,12 @@ func (a *App) basePopover(e *Env, gp *gitPanel, cwd string) {
 	line := func(color func() s.Color, text func() string) {
 		text = live(a, text)
 		ui.Show(func() bool { return text() != "" }, func() {
-			ui.Text(text).Selectable().Style(fontSize(12), s.TextColor(color), s.Padding(0, 4), s.NoShrink(true))
+			ui.Text(text).Selectable().Style(textSmall, s.TextColor(color), s.Padding(0, 4), s.NoShrink(true))
 		})
 	}
-	ui.Column().Style(s.Gap(6), s.Padding(8)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(8)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			field := ui.SearchField(p.query)
+			field := searchField(p.query)
 			field.AutoFocus()
 			field.Placeholder("Find a branch").
 				OnChange(a.do(func() { a.typeBaseQuery(e, gp, cwd) })).
@@ -338,14 +337,9 @@ func (a *App) basePopover(e *Env, gp *gitPanel, cwd string) {
 					}
 					return true
 				}).
-				Label("Find a base branch").Style(s.Grow(1), s.MinWidth(80), fontSize(12))
+				Label("Find a base branch").Style(s.Grow(1), s.MinWidth(80), textSmall)
 			busy := live(a, func() bool { return p.fetching })
-			ui.ButtonBase().Label("Fetch").Tooltip("Fetch all remotes and drop deleted remote branches").Disabled(busy).
-				Style(s.Padding(5, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				Children(func() {
-					ui.Show(busy, func() { ui.Spinner() })
-					ui.Text("Fetch").Style(fontSize(12))
-				}).
+			normalButton("Fetch", busyWhile(busy)).Tooltip("Fetch all remotes and drop deleted remote branches").Disabled(busy).
 				OnClick(a.do(func() { a.fetchRemotes(e, gp, cwd) }))
 		})
 		line(func() s.Color {
@@ -380,15 +374,15 @@ func (a *App) basePopover(e *Env, gp *gitPanel, cwd string) {
 			if r.remote {
 				label += " (remote)"
 			}
-			ui.ButtonBase().Label("Compare with "+label).
-				Style(s.Gap(8), s.Padding(5, 8), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), lit(picked, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+			listRow("Compare with "+label, picked).
+				Style(s.Padding(4, 8), s.Width(s.Fill)).
 				Children(func() {
-					ui.Text(r.name).Style(fontSize(12), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					ui.Text(r.name).Style(textSmall, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 					ui.Spacer()
 					if r.remote {
-						ui.Text("Remote").Style(fontSize(12), muted, s.NoShrink(true))
+						ui.Text("Remote").Style(textSmall, muted, s.NoShrink(true))
 					}
-					ui.Show(current, func() { ui.Icon(iconCheck).Style(fontSize(13), muted, s.NoShrink(true)) })
+					ui.Show(current, func() { ui.Icon(iconCheck).Style(iconSize(16), muted, s.NoShrink(true)) })
 				}).
 				OnClick(a.do(func() { a.chooseBase(e, gp, cwd, r.ref) }))
 		})

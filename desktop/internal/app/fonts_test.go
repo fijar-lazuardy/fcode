@@ -16,4 +16,7 @@ func TestInterfaceUsesTheBundledFont(t *testing.T) {
 	if !slices.ContainsFunc(ui.FontFamilies(), func(f ui.FontFamily) bool { return f.Name == uiFont && f.Registered }) {
 		t.Fatalf("%s is not registered", uiFont)
 	}
+	if !slices.ContainsFunc(ui.FontFamilies(), func(f ui.FontFamily) bool { return f.Name == monoFont && f.Registered }) {
+		t.Fatalf("%s is not registered", monoFont)
+	}
 }

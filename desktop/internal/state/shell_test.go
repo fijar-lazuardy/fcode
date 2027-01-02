@@ -32,6 +32,36 @@ func TestEnrichmentSnapshotKeepsThreads(t *testing.T) {
 	}
 }
 
+func TestEnrichmentSnapshotUpdatesRepositoryIdentity(t *testing.T) {
+	var s Shell
+	full := `{"kind":"snapshot","snapshot":{"schemaVersion":2,"snapshotSequence":10,"archivedThreads":[],
+		"projects":[{"id":"p1","title":"lokal","workspaceRoot":"/w"},{"id":"p2","title":"other","workspaceRoot":"/o"}],
+		"threads":[{"id":"t1","projectId":"p1","title":"Keep me","status":"idle","updatedAt":"2026-11-28T10:00:00.000Z"}]}}`
+	enrich := `{"kind":"snapshot","resolvedRepositoryIdentityRoots":["/w"],"snapshot":{"schemaVersion":2,"snapshotSequence":10,
+		"archivedThreads":[],"threads":[],
+		"projects":[{"id":"p1","title":"lokal","workspaceRoot":"/w","repositoryIdentity":{"canonicalKey":"github.com/fork/lokal","displayName":"fork/lokal","origin":{"canonicalKey":"github.com/upstream/lokal"}}},
+			{"id":"p2","title":"other","workspaceRoot":"/o","repositoryIdentity":{"canonicalKey":"github.com/org/other"}}]}}`
+	if err := s.Apply(json.RawMessage(full)); err != nil {
+		t.Fatal(err)
+	}
+	revBefore := s.Rev
+	if err := s.Apply(json.RawMessage(enrich)); err != nil {
+		t.Fatal(err)
+	}
+	if s.Rev == revBefore {
+		t.Fatal("expected Rev to bump after identity enrichment")
+	}
+	if len(s.Threads) != 1 || s.Threads[0].ID != "t1" {
+		t.Fatalf("enrichment altered threads: %+v", s.Threads)
+	}
+	if got := s.Projects[0].RepoKey(); got != "github.com/upstream/lokal" {
+		t.Fatalf("p1 RepoKey = %q, want origin canonical key", got)
+	}
+	if got := s.Projects[1].RepoKey(); got != "github.com/org/other" {
+		t.Fatalf("p2 RepoKey = %q, want canonical key", got)
+	}
+}
+
 // A thread the server pins carries pinnedAt; the shell stream moves an
 // archived thread with location "archive".
 func TestPinAndArchiveFieldsDecode(t *testing.T) {
@@ -95,10 +125,10 @@ func TestNotificationShellFieldsAndHoldsCompletion(t *testing.T) {
 		t.Fatalf("pending tasks not decoded: %+v", t1.PendingBackgroundTasks)
 	}
 	cases := []struct {
-		id         string
-		wantBG     bool
-		wantMon    bool
-		wantHolds  bool
+		id        string
+		wantBG    bool
+		wantMon   bool
+		wantHolds bool
 	}{
 		{"t1", true, false, true},
 		{"t2", true, false, true},

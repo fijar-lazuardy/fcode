@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/markdown"
@@ -134,24 +133,21 @@ func (a *App) paletteZoom(cmd func(c Command, title, keywords string) *command.I
 
 // displaySettings are the rows of Appearance below the theme.
 func (a *App) displaySettings() {
-	card().Children(func() {
-		prefRow("Zoom", live(a, func() string {
+	sectionHeading("Size and text", nil)
+	settingsCard(func() {
+		settingRow("Zoom", live(a, func() string {
 			want := a.prefs.zoom()
 			if shown := zoomFor(ui.Current(), want); shown < want {
 				return fmt.Sprintf("Shown at %d%%, as this window is too small for more.", shown)
 			}
 			return "Scales the whole window: text, icons and spacing."
 		}), a.zoomSelect)
-		divided(func() {
-			a.sizeRow("Font size", "Text only, on top of your desktop's text size.", textSizes, a.textStep.Peek, a.setTextSize)
-		})
-		divided(func() {
-			a.sizeRow("Thread size", "How large the threads in the sidebar are.", threadSizes, threadSize.Peek, a.setThreadSize)
-		})
+		divided(a.fontSizeSetting)
+		divided(a.threadSizeSetting)
 		divided(func() {
 			clock := ui.NewSignal(slices.Index(clocks, a.prefs.Clock))
-			prefRow("Time format", func() string { return "How times show. Fields you type a time in follow the system." }, func() {
-				segmented(clock, "System", "12-hour", "24-hour").Label("Time format").OnChange(a.do(func() {
+			settingRow("Time format", func() string { return "Fields you type a time in follow the system." }, func() {
+				joined("Time format", clock, "System", "12-hour", "24-hour").OnChange(a.do(func() {
 					a.prefs.Clock = clocks[clock.Peek()]
 					a.savePrefs("The time format")
 					a.applyDisplay()
@@ -181,28 +177,48 @@ func (a *App) zoomSelect() {
 			a.do(func() { a.setZoom(zooms[i]) })()
 		}
 	})
-	ui.Select(picked, names).Label("Zoom")
+	selectBox(picked, names).Label("Zoom")
+}
+
+// stepNames are the names of the sizes in steps.
+func stepNames(steps []sizeStep) []string {
+	names := make([]string, len(steps))
+	for i, s := range steps {
+		names[i] = s.name
+	}
+	return names
+}
+
+func (a *App) fontSizeSetting() {
+	val := ui.NewSignal(float64(ui.Untrack(a.textStep.Get)))
+	ui.Watch(live(a, a.textStep.Peek), func(now, _ int) { val.Set(float64(now)) })
+	word := func() string { return textSizes[int(val.Get()+0.5)].name }
+	settingRow("Font size", func() string { return "Text only, on top of your desktop's text size." }, func() {
+		slider(val, 0, float64(len(textSizes)-1), 1, "Font size", word, a.do(func() {
+			a.setTextSize(int(val.Peek() + 0.5))
+		}))
+	})
+}
+
+func (a *App) threadSizeSetting() {
+	val := ui.NewSignal(float64(ui.Untrack(threadSize.Get)))
+	ui.Watch(live(a, threadSize.Get), func(now, _ int) { val.Set(float64(now)) })
+	word := func() string { return threadSizes[int(val.Get()+0.5)].name }
+	settingRow("Thread size", func() string { return "How large the threads in the sidebar are." }, func() {
+		slider(val, 0, float64(len(threadSizes)-1), 1, "Thread size", word, a.do(func() {
+			a.setThreadSize(int(val.Peek() + 0.5))
+		}))
+	})
 }
 
 func (a *App) prefSwitch(title, detail string, value bool, set func(on bool)) {
 	divided(func() {
 		on := ui.NewSignal(value)
-		prefRow(title, func() string { return detail }, func() {
-			ui.Switch(on, "").Label(title).OnChange(a.do(func() {
+		settingRow(title, func() string { return detail }, func() {
+			toggle(on).Label(title).OnChange(a.do(func() {
 				set(on.Peek())
 				a.savePrefs("Your choice")
 			}))
 		})
-	})
-}
-
-// prefRow is a setting of this client; settingRow is one of a server.
-func prefRow(title string, detail func() string, control func()) {
-	ui.Row().Style(style.Wrap(true), style.GapX(12), style.GapY(6), style.Padding(12, 16), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Basis(110), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(title)
-			ui.Text(detail).Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-		})
-		control()
 	})
 }

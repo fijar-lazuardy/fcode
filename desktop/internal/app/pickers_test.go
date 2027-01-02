@@ -77,7 +77,7 @@ func TestPickersCloseOnAChoice(t *testing.T) {
 				return json.RawMessage(`{"trackers":[{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,
 					"credential":{"label":"API token"},"scopes":[{"key":"ENG","name":"Engineering"}]}]}`), nil
 			}
-			h.openSettingsPage("Source control & issues")
+			h.openSettingsPage("Source control and issues")
 			s := h.a.getITSettings(h.a.env(h.a.envID))
 			return func() bool { return s.picker("jira", "p1").Peek() }
 		}, []string{"Not bound", "ENG · Engineering"}},
@@ -112,7 +112,7 @@ func TestScopePickerOpensForOneTracker(t *testing.T) {
 			{"tracker":"jira","displayName":"Jira","scopeNoun":"project","connected":true,"credential":{"label":"API token"},"scopes":[{"key":"ENG","name":"Engineering"}]},
 			{"tracker":"linear","displayName":"Linear","scopeNoun":"team","connected":true,"credential":{"label":"API key"},"scopes":[{"key":"WEB","name":"Website"}]}]}`), nil
 	}
-	h.openSettingsPage("Source control & issues")
+	h.openSettingsPage("Source control and issues")
 	h.click("Not bound") // the first is Jira's
 	h.snapshot("two-trackers")
 	if !h.tt.HasText("ENG · Engineering") || h.tt.HasText("WEB · Website") {

@@ -104,9 +104,9 @@ func TestUsagePageShowsLimitsAndRefreshes(t *testing.T) {
 		}
 		return n
 	}
-	h.click("Close usage")
+	h.keys(0, ui.KeyEscape)
 	if h.a.page != pageThread || h.a.threadID != "t1" {
-		t.Fatalf("closing went to page %d, thread %q", h.a.page, h.a.threadID)
+		t.Fatalf("Escape went to page %d, thread %q", h.a.page, h.a.threadID)
 	}
 	h.click("Usage")
 	if n := calls(); n != 1 {
@@ -180,4 +180,18 @@ func TestMetersFillWithWhatIsUsed(t *testing.T) {
 	h.click("All usage")
 	h.shows("25%", "used")
 	fill("Session: 25% used", func(r ui.Rect) float32 { return r.Y + 2 })
+}
+
+// The figure, the meter and the warning go by one percentage: rounded, and
+// nothing once the window has reset.
+func TestAUsageReadingHasOnePercentage(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	w := state.UsageWindow{Label: "Session", UsedPercent: 79.6, ResetsAt: "2026-12-01T13:00:00Z"}
+	if r := readUsage(w, "codex", 0, now); r.percent != 80 || r.warningColor() != meterColor(80) {
+		t.Errorf("before the reset: %d%%, %v", r.percent, r.warningColor())
+	}
+	w.UsedPercent = 97
+	if r := readUsage(w, "codex", 0, now.Add(2*time.Hour)); r.percent != 0 || r.warningColor() != meterColor(0) || r.warning() != "" {
+		t.Errorf("after the reset: %d%%, %v, %q", r.percent, r.warningColor(), r.warning())
+	}
 }

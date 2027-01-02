@@ -375,9 +375,34 @@ func (a *App) mentionSearch(e *Env, key, cwd, query string) {
 	})
 }
 
+// insertMention focuses the message box, inserts @ (with a preceding space if
+// needed), and opens the file mention list.
+func (a *App) insertMention(e *Env, key string, area *ui.TextAreaElement) {
+	if area == nil {
+		return
+	}
+	draft := a.draft(key)
+	text := draft.Peek()
+	runes := []rune(text)
+	_, caret := area.TextSelection()
+	if caret < 0 || caret > len(runes) {
+		caret = len(runes)
+	}
+	insert := "@"
+	if caret > 0 && !isTriggerSpace(runes[caret-1]) {
+		insert = " @"
+	}
+	area.ReplaceText(caret, caret, insert)
+	end := caret + len([]rune(insert))
+	area.SetTextSelection(end, end)
+	a.refs.composer.Focus()
+	a.mention.dismissed = false
+	a.trackMention(e, key, area)
+}
+
 func (a *App) mentionPopover(e *Env, area *ui.TextAreaElement) {
 	width := fitWindow(560)
-	ui.PopoverBase(area.Element, a.mention.open, func(panel ui.Element) {
+	framedPopover(area.Element, a.mention.open, 560, style.Of(style.MinWidth(340), style.Padding(4)), ui.Placement{Side: ui.SideTop, Offset: 6}, func() {
 		items := ui.NewMemoFunc(live(a, func() []menuItem { return a.menuItems(e) }), slices.Equal)
 		picked := func() menuItem {
 			if list := items.Get(); a.mention.index < len(list) {
@@ -386,9 +411,8 @@ func (a *App) mentionPopover(e *Env, area *ui.TextAreaElement) {
 			return menuItem{}
 		}
 		lead := live(a, func() string { return a.mention.lead(len(items.Get())) })
-		panel.Style(panelLook, style.MinWidth(340), style.MaxWidth(width))
 		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-			ui.Column().Style(style.Gap(2), style.Padding(6)).Children(func() {
+			ui.Column().Style(style.Gap(listGap)).Children(func() {
 				ui.DynamicOn(live(a, func() bool { return a.mention.err != "" }), func(failed bool) {
 					if failed {
 						ui.Text(lead).Style(style.TextColor(style.Palette.Danger), style.Padding(8))
@@ -407,7 +431,7 @@ func (a *App) mentionPopover(e *Env, area *ui.TextAreaElement) {
 				})
 			})
 		})
-	}, ui.Placement{Side: ui.SideTop, Offset: 6})
+	})
 }
 
 // lead is what the menu says in place of its n rows: that it failed, or why
@@ -436,19 +460,18 @@ func (m *mentionState) emptyLabel() string {
 }
 
 func (a *App) mentionRow(item menuItem, width func() style.Length, picked func() bool) ui.Element {
-	return ui.ButtonBase().Label(item.label).
-		Style(style.Padding(6, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), lit(picked, style.Palette.SurfaceHover, style.Palette.SurfaceHover)).
+	return listRow(item.label, picked).
 		Children(func() {
 			if item.icon != nil {
-				ui.Icon(item.icon).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(item.icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
 			} else {
-				providerIcon(item.driver, item.provider, 14)
+				providerIcon(item.driver, item.provider, 16)
 			}
 			// Files often differ only in their ending or their nearest folder, so
 			// both are cut in the middle, and the name leaves the folder some room.
 			ui.Text(item.label).Style(style.SingleLine(true), style.MaxWidth(func() style.Length { return width() - 200 })).TruncateMiddle()
 			if item.sub != "" {
-				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), fontSize(12), style.SingleLine(true), style.Shrink(1))
+				sub := ui.Text(item.sub).Style(style.TextColor(style.Palette.TextMuted), textSmall, style.SingleLine(true), style.Shrink(1))
 				if item.icon == iconFile {
 					sub.TruncateMiddle()
 				}

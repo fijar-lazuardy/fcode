@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -187,6 +188,29 @@ func TestProviderIsAddedAndRemoved(t *testing.T) {
 	h.wantInstance(`{"operation":"create","instanceId":"codex_2","instance":{"driver":"codex","enabled":true,"displayName":"Codex 2","config":{"setupMode":"existing"}}}`)
 }
 
+func TestProviderAddEscapeDismissesAndReopens(t *testing.T) {
+	h := openProviders(t, providersNow)
+	h.click("Add provider to box")
+	h.shows("Add")
+	if h.a.settings.providers.add == nil {
+		t.Fatal("provider add form should be set while the dialog is open")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.flush()
+	if h.a.settings.providers.add != nil {
+		t.Fatal("provider add form stayed set after Escape")
+	}
+	if h.control("Add provider to box").Disabled {
+		t.Fatal("Add provider button stayed disabled after Escape")
+	}
+	h.click("Add provider to box")
+	h.shows("Add")
+	if h.a.settings.providers.add == nil {
+		t.Fatal("provider add dialog did not reopen on second click")
+	}
+}
+
 func TestModelsAreHiddenAndOrderedOneByOne(t *testing.T) {
 	h := openProviders(t, providersNow)
 	h.openProvider("Codex")
@@ -347,11 +371,17 @@ func TestProviderEnvironmentVariablesPreserveSecrets(t *testing.T) {
 		{"name":"OP_TOKEN","value":"","sensitive":true,"secret":{"provider":"op","reference":"op://vault/item/key"}},
 		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
 	]}}`)
-	h.click("Remove OPENAI_API_KEY")
+	calls := len(h.b.sent)
+	h.click("Remove OPENAI_API_KEY…")
+	if len(h.b.sent) != calls {
+		t.Fatal("removed a saved secret without asking")
+	}
+	h.click("Delete")
 	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true,"environment":[
 		{"name":"LOG_LEVEL","value":"debug","sensitive":false}
 	]}}`)
-	h.click("Remove OP_TOKEN")
+	h.click("Remove OP_TOKEN…")
+	h.click("Delete")
 	h.replySettings(`"providerInstances":{"codex":{"driver":"codex","enabled":true}}`)
 	h.click("Remove LOG_LEVEL")
 	h.wantInstance(`{"operation":"upsert","instanceId":"codex","instance":{"driver":"codex","enabled":true}}`)
@@ -435,7 +465,11 @@ func TestProviderDriverSpecificOptions(t *testing.T) {
 	h.click("Save: API key")
 	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"apiKey":"AIza-secret","authMethod":"gemini-api-key"}}}`)
 	h.replySettings(`"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--chrome"}},"antigravity":{"driver":"antigravity","enabled":true,"config":{"authMethod":"gemini-api-key"}},"opencode":{"driver":"opencode","enabled":true}}`)
-	h.click("Clear API key")
+	h.click("Clear API key…")
+	if sent := fmt.Sprint(h.b.last("server.updateSettings")); strings.Contains(sent, "apiKey:<nil>") {
+		t.Fatalf("cleared without asking: %s", sent)
+	}
+	h.click("Delete")
 	h.wantInstance(`{"operation":"upsert","instanceId":"antigravity","instance":{"driver":"antigravity","enabled":true,"config":{"authMethod":"gemini-api-key"}}}`)
 
 	// OpenCode serverUrl.

@@ -1,0 +1,62 @@
+[
+  {
+    "role": 13,
+    "name": "Command palette"
+  },
+  {
+    "role": 32,
+    "name": "Command palette",
+    "placeholder": "Search threads, projects and commands…",
+    "expanded": true,
+    "hasPopup": 2,
+    "autoComplete": 2,
+    "controls": ["Command palette"]
+  },
+  {
+    "role": 11,
+    "name": "Command palette",
+    "selectable": true
+  },
+  {
+    "role": 27,
+    "name": "New thread",
+    "selected": true,
+    "selectable": true,
+    "focused": true
+  },
+  {
+    "role": 1,
+    "name": "New thread"
+  },
+  {
+    "role": 27,
+    "name": "Disabled action",
+    "description": "unavailable",
+    "selectable": true,
+    "disabled": true
+  },
+  {
+    "role": 1,
+    "name": "Disabled action",
+    "disabled": true
+  },
+  {
+    "role": 1,
+    "name": "unavailable",
+    "disabled": true
+  },
+  {
+    "role": 27,
+    "name": "Find in thread",
+    "description": "search",
+    "selectable": true
+  },
+  {
+    "role": 1,
+    "name": "Find in thread"
+  },
+  {
+    "role": 1,
+    "name": "search"
+  }
+]

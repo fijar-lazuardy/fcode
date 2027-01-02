@@ -126,6 +126,10 @@ func TestAddDuplicateAndDeleteATeam(t *testing.T) {
 	h.replySettings(`"agentTeams":{},"defaultAgentTeamId":null`)
 	h.click(mixedRow)
 	h.click("Delete…")
+	h.shows("Delete team?")
+	if n := len(h.patches()); n != 0 {
+		t.Fatalf("deleted without asking: %d patches", n)
+	}
 	h.click("Delete team")
 	h.wantPatches(jsonMap{"agentTeams": jsonMap{"m": nil}, "defaultAgentTeamId": nil})
 	h.shows("No teams. Threads use one model for everything.")
@@ -136,6 +140,7 @@ func TestTeamsSayWhatWillNotWork(t *testing.T) {
 	h := openThreadDefaults(t, withSettings(config, `"agentTeams":{"m":{"name":"Odd","lead":{"instanceId":"gone","model":"old"},
 		"roles":{"review":{"modelSelection":{"instanceId":"codex","model":"gpt"}},"implementation":{"modelSelection":{"instanceId":"codex","model":"gpt"}}}}}`))
 	h.resize(420, 1500)
+	h.openSidebar()
 	h.click("Teams")
 	h.click("Odd, old leads GPT-6")
 	warning := "This provider may still change files. Read-only work isn't enforced for it."

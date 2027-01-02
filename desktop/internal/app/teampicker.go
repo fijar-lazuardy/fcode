@@ -69,44 +69,22 @@ func (a *App) setTeam(e *Env, id string) {
 	}
 }
 
-// teamButton shows the thread's team and opens the menu that changes it.
-func (a *App) teamButton(e *Env) {
-	name := live(a, func() string {
-		if t, ok := a.currentTeam(e, a.loaded(e)); ok {
-			return t.Name
-		}
-		return ""
-	})
-	ui.Show(live(a, func() bool { return a.offersTeams(e) }), func() {
-		label := func() string {
-			if name() == "" {
-				return "Team: none"
-			}
-			return "Team: " + name()
-		}
-		fg := s.TextColor(s.Palette.TextMuted)
-		b := ui.ButtonBase().Label(label).Tooltip(label).
-			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(180), lit(a.teamMenu.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
-			Children(func() {
-				ui.Icon(iconUsers).Style(fontSize(15), fg)
-				ui.Show(func() bool { return name() != "" }, func() {
-					ui.Text(name).Style(fg, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				})
-			}).
-			OnClick(a.do(func() { a.teamMenu.Set(!a.teamMenu.Peek()) }))
-		a.teamPopover(e, b)
+// teamChip shows the active team as a removable chip above the text input.
+func (a *App) teamChip(e *Env, name func() string) {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.MaxWidth(220), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+		ui.Text(name).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		iconButton(iconX, func() string { return "Remove team " + name() }).Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			OnClick(a.do(func() { a.setTeam(e, "") }))
 	})
 }
 
 func (a *App) teamPopover(e *Env, anchor ui.Element) {
 	current := live(a, func() string { t, ok := a.currentTeam(e, a.loaded(e)); return teamID(t, ok) })
-	width := fitWindow(320)
-	ui.PopoverBase(anchor, a.teamMenu, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(width))
-		ui.Column().Style(s.Padding(8), s.Gap(2)).Children(func() {
+	framedPopover(anchor, a.teamMenu, 320, s.Padding(4), ui.Placement{Offset: 6}, func() {
+		ui.Column().Style(s.Gap(listGap)).Children(func() {
 			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Style(s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Gap(listGap)).Children(func() {
 					a.teamRows(e, func(id string) bool { return current() == id }, func(id string) {
 						a.teamMenu.Set(false)
 						a.setTeam(e, id)
@@ -114,15 +92,15 @@ func (a *App) teamPopover(e *Env, anchor ui.Element) {
 				})
 			})
 			ui.Column().Style(s.Margin(4, 0, 0, 0), s.Padding(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-				ui.Text("Choosing a team switches this thread to its lead model.").Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
-				textMenuRow("edit-teams", "Edit teams…").OnClick(a.do(func() {
+				ui.Text("Choosing a team switches this thread to its lead model.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8, 8))
+				textRow("Edit teams…").Key("edit-teams").OnClick(a.do(func() {
 					a.teamMenu.Set(false)
 					a.openSettings()
 					a.showSettingsPage(teamsPage)
 				}))
 			})
 		})
-	}, ui.Placement{Offset: 6})
+	})
 }
 
 func teamID(t state.AgentTeam, ok bool) string {
@@ -135,19 +113,23 @@ func teamID(t state.AgentTeam, ok bool) string {
 // teamRows lists no team, then the server's.
 func (a *App) teamRows(e *Env, chosen func(id string) bool, pick func(id string)) {
 	row := func(id string, name, detail func() string) {
-		menuRow("team-"+id, ui.Untrack(name)).Children(func() {
+		listRow(ui.Untrack(name), func() bool { return chosen(id) }).Key("team-" + id).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				ui.Text(name).Style(s.SingleLine(true))
-				ui.Text(detail).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(detail).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Show(func() bool { return chosen(id) }, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+			ui.Show(func() bool { return chosen(id) }, func() { ui.Icon(iconCheck).Style(iconSize(16)) })
 		}).OnClick(a.do(func() { pick(id) }))
 	}
-	row("", plain("No team"), plain("One model does everything."))
+	count := live(a, func() int { return len(e.config.AgentTeams()) + 1 })
+	query := searchWhenMany(count, nil)
+	ui.Show(func() bool { return query.Get() == "" }, func() { row("", plain("No team"), plain("One model does everything.")) })
 	ui.For(live(a, func() []string {
 		var ids []string
 		for _, t := range e.config.AgentTeams() {
-			ids = append(ids, t.ID)
+			if matches(query.Get(), t.Name) {
+				ids = append(ids, t.ID)
+			}
 		}
 		return ids
 	}), func(id string) string { return id }, func(id string) {
@@ -169,62 +151,75 @@ func (a *App) projectTeamRow(e *Env, id string, off func() bool) {
 		}
 		return "No team"
 	})
+	serverTeam := live(a, func() string {
+		if t, ok := e.config.AgentTeam(e.config.ProjectTeam("")); ok {
+			return t.Name
+		}
+		return "no team"
+	})
+	triggerLabel := func() string {
+		if !own() {
+			return sameAsServerLabel
+		}
+		return name()
+	}
 	open := pg.teamOpen
-	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(6), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("Team")
+	ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text("Team").Style(textBody)
 			ui.Text(live(a, func() string {
-				prefix := "Following server"
 				if e.config.HasOwn(id, defaultTeamKey) {
-					prefix = "Custom for this project"
+					return "Only for this project."
 				}
-				if t, ok := e.config.AgentTeam(e.config.ProjectTeam(id)); ok {
-					return prefix + " · " + teamSummary(&e.config, t)
-				}
-				return prefix
-			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				return "Same as the server: " + serverTeam() + "."
+			})).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			a.projectLockNote(e, defaultTeamKey)
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return own() && !locked() }, func() {
-				ui.Button("Follow server").Label("Follow server: Team").Disabled(disabled).OnClick(a.do(func() {
-					e.lock()
-					patch := e.config.ProjectReset(id, defaultTeamKey)
-					e.unlock()
-					a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-				}))
-			})
-			b := ui.ButtonBase().Label(func() string { return "Default team: " + name() }).Disabled(disabled).
-				Style(s.Padding(6, 10), s.Radius(8), s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(280), s.Shrink(1),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border), lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
-				Children(func() {
-					ui.Icon(iconUsers).Style(fontSize(15), s.TextColor(s.Palette.TextMuted))
-					ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-					ui.Icon(iconChevron).Style(fontSize(14), s.TextColor(s.Palette.TextMuted))
-				}).
-				OnClick(a.do(func() { open.Set(!open.Peek()) }))
-			width := fitWindow(320)
-			ui.PopoverBase(b, open, func(panel ui.Element) {
-				panel.Style(panelLook, s.Width(width))
-				ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-					ui.Column().Style(s.Gap(2), s.Padding(8)).Children(func() {
-						a.teamRows(e, func(team string) bool { return current() == team }, func(team string) {
-							open.Set(false)
-							if ui.Untrack(own) && ui.Untrack(current) == team {
-								return
-							}
-							var value any
-							if team != "" {
-								value = team
-							}
+		b := chooserButton(func() string { return "Default team: " + triggerLabel() }, open.Get).Disabled(disabled).
+			Style(s.Width(scaled(projectDropdownWidth)), s.MaxWidth(s.Percent(100)), s.Shrink(1)).
+			Children(func() {
+				ui.Show(own, func() {
+					ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				})
+				ui.Text(triggerLabel).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Spacer()
+				dropdownArrow()
+			}).
+			OnClick(a.do(func() { open.Set(!open.Peek()) }))
+		framedPopover(b, open, 320, s.Of(s.Padding(4), s.Gap(listGap)), ui.Placement{Align: s.End, Offset: 6}, func() {
+			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+				ui.Column().Style(s.Gap(listGap)).Children(func() {
+					listRow("Same as server", func() bool { return !own() }).Key("team-same-as-server").
+						Style(tall(32), s.Padding(0, 8)).
+						Children(func() {
+							ui.Icon(iconServer).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+							ui.Text("Same as server").Style(textControl, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+							checkMark(func() bool { return !own() })
+						}).OnClick(a.do(func() {
+						open.Set(false)
+						if ui.Untrack(own) {
 							e.lock()
-							patch := e.config.ProjectPatch(id, defaultTeamKey, value)
+							patch := e.config.ProjectReset(id, defaultTeamKey)
 							e.unlock()
 							a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
-						})
+						}
+					}))
+					a.teamRows(e, func(team string) bool { return own() && current() == team }, func(team string) {
+						open.Set(false)
+						if ui.Untrack(own) && ui.Untrack(current) == team {
+							return
+						}
+						var value any
+						if team != "" {
+							value = team
+						}
+						e.lock()
+						patch := e.config.ProjectPatch(id, defaultTeamKey, value)
+						e.unlock()
+						a.updateProjectSetting(e, id, patch, &pg.defaultsErr, nil)
 					})
 				})
-			}, ui.Placement{Align: s.End, Offset: 6})
+			})
 		})
 	})
 }

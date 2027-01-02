@@ -293,7 +293,7 @@ func TestCommitMenuItemsRunTheirAction(t *testing.T) {
 	} {
 		h := commitThread(t, merged(dirtyTree, map[string]any{"aheadCount": 1}))
 		h.click("More commit actions")
-		h.tt.ClickAt(h.item(func(a ui.AccessInfo) bool { return a.Role == ui.RoleMenuItemCheckBox && a.Name == item }))
+		h.tt.ClickAt(h.item(func(a ui.AccessInfo) bool { return a.Role == ui.RoleMenuItemRadio && a.Name == item }))
 		h.settle()
 		if got := h.b.last("git.runStackedAction"); got["action"] != action || got["threadId"] != "t1" || got["cwd"] != project.WorkspaceRoot {
 			t.Errorf("%s sent %v", item, got)

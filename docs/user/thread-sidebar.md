@@ -33,7 +33,7 @@ project** from the thread's menu.
 Pins, order, snoozes and settled threads are saved on the server, so all your devices show the same.
 
 In the desktop app you can act on several threads at once: hold Cmd/Ctrl or Shift and click them. You can
-also put related threads in a colored group with **Group → New Group…** in a thread's menu. On the phone,
+also put related threads in a colored group with **Group → New group…** in a thread's menu. On the phone,
 **Arrange threads** changes the order, and swiping a thread settles or snoozes it.
 
 ### Settle threads automatically
@@ -85,7 +85,7 @@ You can also switch the thread to another provider or account and go on at once.
 A side chat lets you ask about a thread without adding to it, also while the agent works. It knows the
 thread up to that moment and works in the same folder.
 
-- **Desktop app:** choose **Start Side Chat** in the thread's menu, or select text in a reply and press
+- **Desktop app:** choose **Start side chat** in the thread's menu, or select text in a reply and press
   **Ask in a side chat**.
 - **Phone:** start a message with `/side`, then your question.
 

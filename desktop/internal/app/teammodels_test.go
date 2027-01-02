@@ -61,6 +61,7 @@ func openDesign(t *testing.T, config, settings string, width, height float32) *h
 	h := openThreadDefaults(t, withSettings(config, settings))
 	h.replyOrder()
 	h.resize(width, height)
+	h.openSidebar()
 	h.click("Teams")
 	for _, info := range h.tt.AccessAll() {
 		if strings.HasPrefix(info.Name, "Avengers, ") {
@@ -425,10 +426,10 @@ func TestTeamRowsSlideUnlessMotionIsReduced(t *testing.T) {
 }
 
 func TestTeamRowsOnANarrowCard(t *testing.T) {
-	h := openDesign(t, designModels, avengers(designRoles), 600, 2500)
-	h.withinWindow(600)
+	h := openDesign(t, designModels, avengers(designRoles), 330, 2500)
+	h.withinWindow(330)
 	model, effort, fast := h.rect("Research: Sonnet 5.6"), h.rect("Research reasoning: High"), h.rect("Research fast mode")
-	if effort.Y != model.Y+model.H+6 || effort.X != model.X || fast.X != effort.X+156 || effort.W != 148 || fast.W != 68 {
+	if effort.Y != model.Y+model.H+8 || effort.X != model.X || fast.X != effort.X+156 || effort.W != 148 || fast.W != 68 {
 		t.Fatalf("model %v, reasoning %v, fast %v", model, effort, fast)
 	}
 	if more := h.rect("More: Research"); more.Y != model.Y || more.X != model.X+model.W+8 {

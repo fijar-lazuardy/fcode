@@ -320,7 +320,7 @@ func (a *App) runScript(e *Env, sc state.Script) {
 	}, func(_ json.RawMessage, err error) {
 		delete(a.scriptsStarting, key)
 		if err != nil {
-			a.toast = "Could not run " + sc.Name + ": " + friendly(err)
+			a.fail("Could not run " + sc.Name + ": " + friendly(err))
 			return
 		}
 		a.scriptsStarted[key] = time.Now()
@@ -338,7 +338,7 @@ func (a *App) terminalCall(e *Env, tag, id, failed string, extra map[string]any)
 		return e.backend.Call(ctx, tag, payload)
 	}, func(_ json.RawMessage, err error) {
 		if err != nil {
-			a.toast = failed + friendly(err)
+			a.fail(failed + friendly(err))
 		}
 	})
 }
@@ -350,7 +350,7 @@ func (a *App) canRun(e *Env) bool {
 }
 
 // scriptMenu is the header's button that runs the project's scripts.
-func (a *App) scriptMenu(e *Env) {
+func (a *App) scriptMenu(e *Env, narrow func() bool) {
 	busy := live(a, func() bool {
 		return slices.ContainsFunc(e.runs.terminals.Of(a.threadID), func(t state.Terminal) bool { return a.running(e, t) })
 	})
@@ -361,13 +361,14 @@ func (a *App) scriptMenu(e *Env) {
 		return "Run a script"
 	}
 	open := a.menus.run
-	toggleIconButton(iconPlay, label, open.Get).Disabled(live(a, func() bool { return !a.canRun(e) })).Children(func() {
+	button := toggleIconButton(iconPlay, label, open.Get).Style(tightSize(narrow))
+	button.Disabled(live(a, func() bool { return !a.canRun(e) })).Children(func() {
 		// Grey means open, so what runs shows as a dot.
 		ui.Show(busy, func() {
-			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Accent))
+			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(999), s.Background(s.Palette.Accent))
 		})
-	}).PopoverMenuButton(func(m *ui.Menu) {
-		menuLook(m)
+	})
+	menuButton(button, s.End, open, func(m *menu) {
 		e.lock()
 		list, terminals, keys := a.scripts(e), e.runs.terminals.Of(a.threadID), a.scriptKeys(e)
 		th, _ := e.summary(a.threadID)
@@ -378,20 +379,20 @@ func (a *App) scriptMenu(e *Env) {
 			if slices.ContainsFunc(terminals, func(t state.Terminal) bool { return t.ID == scriptTerminalID(sc) && a.running(e, t) }) {
 				title = "Show " + sc.Name + " (running)"
 			}
-			item := m.Item(title).OnClick(a.do(func() { a.runScript(e, sc) }))
+			item := m.item(iconPlay, title).onClick(a.do(func() { a.runScript(e, sc) }))
 			if k := keys[sc.ID]; !k.IsZero() {
-				item.Shortcut(k.Mods, k.Key)
+				item.keys(k)
 			}
 		}
 		if len(list) == 0 {
-			m.Item("No Scripts in This Project").Disabled(true)
+			m.item(nil, "No scripts in this project").disabled(true)
 		}
-		m.Separator()
-		m.Item("Show Output").OnClick(a.do(func() { a.showOutput(e, "") }))
+		m.separator()
+		m.item(iconFileText, "Show output").onClick(a.do(func() { a.showOutput(e, "") }))
 		if projectID != "" {
-			m.Item("Edit Scripts…").OnClick(a.do(func() { a.openProjectSettings(e, projectID) }))
+			m.item(iconPencil, "Edit scripts…").onClick(a.do(func() { a.openProjectSettings(e, projectID) }))
 		}
-	}, menuAt(s.End, open))
+	})
 }
 
 // outputTab is a terminal as the Output view lists it.
@@ -429,9 +430,6 @@ func (a *App) outputPane(e *Env) {
 	names := func() []string {
 		var out []string
 		for _, t := range tabs() {
-			if t.running {
-				t.title += " · running"
-			}
 			out = append(out, t.title)
 		}
 		return out
@@ -439,21 +437,32 @@ func (a *App) outputPane(e *Env) {
 	at := func() int {
 		return slices.IndexFunc(tabs(), func(t outputTab) bool { return t.id == shown().ID })
 	}
+	isRunning := func() bool {
+		if i := at(); i >= 0 {
+			return tabs()[i].running
+		}
+		return false
+	}
 	ui.Show(func() bool { return len(tabs()) > 0 }, func() {
 		filterRow(func() {
-			filterDropdown("Terminal", names, at, func(i int) {
+			dropdown("Terminal", names, at, func(i int) {
 				a.do(func() {
 					if all := tabs(); i < len(all) {
 						gp.terminal = all[i].id
 					}
 				})()
 			})
+			ui.Show(isRunning, func() {
+				ui.Row().Style(s.Gap(8), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					statusMark(threadStatus{wordRunning, s.Palette.Accent, true}, never, textSmall, 1)
+				})
+			})
 			ui.Spacer()
 			ui.DynamicOn(func() string { return shown().ID }, func(id string) { a.terminalButtons(e, id) })
 		})
 		ui.DynamicOn(func() [2]string { t := shown(); return [2]string{t.ThreadID, t.ID} }, func(at [2]string) { a.terminalOutput(e, at[1]) })
 	}, func() {
-		emptyState("Nothing has run in this thread yet.", "Run a script with the play button at the top.")
+		emptyPage(iconPlay, "Nothing has run in this thread yet.", "Run a script with the play button at the top.", nil)
 	})
 }
 
@@ -477,15 +486,23 @@ func (a *App) terminalButtons(e *Env, id string) {
 	running := live(a, func() bool { t, ok := a.shownTerminal(e); return ok && a.running(e, t) })
 	off := live(a, func() bool { return !a.canRun(e) })
 	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return script().PreviewURL != "" }, func() {
+			normalButton("Open page").Disabled(off).OnClick(a.do(func() {
+				url := script().PreviewURL
+				if !a.openDevLink(url) {
+					ui.Current().OpenURL(url)
+				}
+			}))
+		})
 		ui.Show(running, func() {
-			panelButton("Stop").Disabled(off).OnClick(a.do(func() {
+			normalButton("Stop").Disabled(off).OnClick(a.do(func() {
 				a.terminalCall(e, "terminal.write", id, "Not stopped: ", map[string]any{"data": "\x03"}) // Ctrl+C
 			}))
 		}, func() {
 			ui.Show(func() bool { return script().Command != "" }, func() {
-				panelButton("Run again").Disabled(off).OnClick(a.do(func() { a.runScript(e, ui.Untrack(script)) }))
+				normalButton("Run again").Disabled(off).OnClick(a.do(func() { a.runScript(e, ui.Untrack(script)) }))
 			})
-			panelButton("Close").Disabled(off).OnClick(a.do(func() {
+			normalButton("Close").Disabled(off).OnClick(a.do(func() {
 				a.terminalCall(e, "terminal.close", id, "Not closed: ", map[string]any{"deleteHistory": true})
 			}))
 		})
@@ -495,7 +512,7 @@ func (a *App) terminalButtons(e *Env, id string) {
 func (a *App) terminalOutput(e *Env, id string) {
 	script := a.scriptOf(e, id)
 	ui.Show(func() bool { return strings.HasPrefix(id, scriptTerminal) && script().Command != "" }, func() {
-		ui.Text(func() string { return script().Command }).Selectable().Style(s.Font("monospace"), fontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.Padding(0, 16, 8, 16))
+		ui.Text(func() string { return script().Command }).Selectable().Style(s.Font(monoFont), textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.Padding(0, 16, 8, 16))
 	})
 	problem := live(a, func() string { return e.runs.output.err })
 	ui.Show(func() bool { return problem() != "" }, func() {
@@ -509,7 +526,7 @@ func (a *App) terminalOutput(e *Env, id string) {
 		return nil
 	})
 	list := ui.List(lines, func(l state.Line) int { return l.N }, func(l state.Line, _ ui.ListRow) {
-		a.outputLine(l.Text).Selectable().Style(s.Font("monospace"), fontSize(12), s.Padding(0, 16))
+		a.outputLine(l.Text).Selectable().Style(s.Font(monoFont), textSmall, s.Padding(0, 16))
 	}).EstimatedRowHeight(16).FollowEnd().Label("Output")
-	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 10, 0))
+	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 8, 0))
 }

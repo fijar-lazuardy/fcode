@@ -33,6 +33,7 @@ const (
 	CmdNextWaiting
 	CmdSelectThreads
 	CmdFindFile
+	CmdToggleSidebar
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -68,10 +69,14 @@ func (a *App) run(cmd Command) {
 	}
 	if cmd == CmdPalette {
 		// The menu bar's accelerator works over a dialog too.
-		a.commands.Open.Set(!a.commands.Open.Peek() && !a.deleting.Peek())
+		a.commands.Open.Set(!a.commands.Open.Peek() && !a.deleting.Peek() && !a.asking.open.Peek())
 		return
 	}
 	a.commands.Open.Set(false)
+	switch cmd {
+	case CmdFocusComposer, CmdFind, CmdSearchFiles, CmdFindFile, CmdStash, CmdToggleChangesPanel:
+		a.closeSidebar() // what they do shows on the page
+	}
 	switch cmd {
 	case CmdNewThread:
 		a.newThreadHere()
@@ -105,10 +110,12 @@ func (a *App) run(cmd Command) {
 		if e, th, ok := a.currentThread(); ok {
 			_, link := threadReference(e, th)
 			a.refs.window.WriteClipboard(link)
-			a.toast = "Copied"
+			a.say("Copied")
 		}
 	case CmdSettings:
 		a.openSettings()
+	case CmdToggleSidebar:
+		a.toggleSidebar()
 	case CmdToggleChangesPanel:
 		a.toggleChangesPanelShortcut()
 	case CmdRenameThread, CmdPinThread, CmdArchiveThread:

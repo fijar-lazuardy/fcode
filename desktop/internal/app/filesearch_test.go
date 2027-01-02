@@ -37,7 +37,7 @@ func (h *harness) typeInto(field, text string) {
 func (h *harness) searchContents() {
 	h.t.Helper()
 	h.click("Files")
-	h.filter("Search by", "Contents")
+	h.click("Inside files")
 }
 
 // walrusFiles has a server that finds walruses, in files of 200 lines.
@@ -79,7 +79,7 @@ func TestFileSearchOpensTheFileAtTheLine(t *testing.T) {
 	if got := h.b.last("projects.searchContents"); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("asked %v, want %v", got, want)
 	}
-	h.shows("3 results in 2 files", "feed(walrus, fish)", "…filler filler filler é walrus")
+	h.shows("3 results in 2 files", "feed(", "walrus", ", fish)", "…", "filler filler filler é ")
 	h.snapshot("file-search")
 
 	h.tt.Key(0, ui.KeyDown) // over the heading of docs/zoo.md too
@@ -383,7 +383,7 @@ func TestFindingAFileReplacesFindInANarrowWindow(t *testing.T) {
 	h, _ := walrusFiles(t)
 	h.stale = true // a view made anew takes the panel for the one opened last
 	h.click("Files")
-	h.resize(700, 760)
+	h.resize(500, 760)
 	h.key(ui.Cmd, ui.KeyF)
 	if !h.a.find.open {
 		t.Fatal("find is not open")

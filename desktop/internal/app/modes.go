@@ -20,10 +20,10 @@ type permissionMode struct {
 }
 
 var permissionModes = map[string]permissionMode{
-	state.Supervised:      {"Supervised", "Ask before commands and file changes.", iconLock},
-	state.AutoAcceptEdits: {"Auto-accept edits", "Approve edits, ask before other actions.", iconPencil},
-	state.Auto:            {"Auto", "The provider approves routine actions and asks about others.", iconShieldCheck},
-	state.FullAccess:      {"Full access", "Run commands and edits without asking.", iconShieldOff},
+	state.Supervised:      {"Supervised", "Asks before commands and file changes.", iconMessage},
+	state.AutoAcceptEdits: {"Edit files", "Edits files, asks before anything else.", iconPencil},
+	state.Auto:            {"Auto", "The provider allows routine actions.", iconSparkles},
+	state.FullAccess:      {"Full access", "Never asks.", iconShield},
 }
 
 // permission describes mode, by its own name when this client is too old to know it.
@@ -58,7 +58,7 @@ func (a *App) changeMode(e *Env, threadID, typ, field string, value any, failed 
 			if a.page == pageThread && a.draftKey(e) == key {
 				a.sendErr = failed + friendly(err)
 			} else {
-				a.toast = failed + friendly(err)
+				a.fail(failed + friendly(err))
 			}
 			err = errors.New("the thread's settings did not change. " + friendly(err))
 		} else {
@@ -138,40 +138,44 @@ func (a *App) setPermission(e *Env, mode string) {
 }
 
 // permissionButton shows the mode in force and opens the menu that changes it.
-func (a *App) permissionButton(e *Env) {
+func (a *App) permissionButton(e *Env, narrow func() bool) {
 	mode := live(a, func() string { modes, _, _ := a.currentModes(e, a.loaded(e)); return modes.RuntimeMode })
 	ui.Show(live(a, func() bool { _, _, ok := a.currentModes(e, a.loaded(e)); return ok }), func() {
 		fg := s.TextColor(func() s.Color { return permissionColor(mode()) })
 		label := func() string { return "Permissions: " + permission(mode()).label }
-		b := ui.ButtonBase().Label(label).Tooltip(label).
+		b := chipButton(label, a.permissions.Get).Tooltip(label).
 			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(5, 8), s.Radius(8), s.Gap(6), s.Align(s.Center), lit(a.permissions.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
+			Style(s.NoShrink(true), s.Dynamic(func() s.Attr {
+				if narrow() {
+					return s.Of(s.Width(scaled(28)), s.Padding(0))
+				}
+				return s.Of(s.Padding(0, 8), s.Gap(4))
+			})).
 			Children(func() {
 				ui.Show(live(a, func() bool { return a.changingMode(e, a.loaded(e)) }), func() {
-					ui.Spinner().Style(s.Width(14), s.Height(14))
+					ui.Spinner().Style(s.Width(scaled(16)), high(16))
 				}, func() {
-					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(fontSize(15), fg)
+					ui.Icon(func() *ui.SVG { return permission(mode()).icon }).Style(iconSize(16), fg)
 				})
-				ui.Text(func() string { return permission(mode()).label }).Style(fg, s.NoWrap(true))
+				ui.Show(func() bool { return !narrow() }, func() {
+					ui.Text(func() string { return permission(mode()).label }).Style(textControl, fg, s.NoWrap(true))
+					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
+				})
 			}).
 			OnClick(a.do(func() { a.permissions.Set(!a.permissions.Peek()) }))
 		a.permissionMenu(e, b, mode)
 	})
 }
 
-// permissionColor makes Full access stand out.
-func permissionColor(mode string) s.Color {
-	if mode == state.FullAccess {
-		return s.Palette.Warning
-	}
+// permissionColor uses normal grey text for all modes, including Full access.
+func permissionColor(string) s.Color {
 	return s.Palette.TextMuted
 }
 
 func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 	stops := live(a, func() bool { th := a.loaded(e); return th != nil && th.RuntimeModeChangeStopsTurn() })
-	ui.PopoverBase(anchor, a.permissions, func(panel ui.Element) {
-		panel.Style(panelLook, s.Width(320), s.Padding(8))
-		ui.Column().Style(s.Gap(2)).Children(func() {
+	framedPopover(anchor, a.permissions, 300, s.Padding(4), ui.Placement{Offset: 6}, func() {
+		ui.Column().Style(s.Gap(listGap)).Children(func() {
 			ui.For(live(a, func() []string {
 				_, p, _ := a.currentModes(e, a.loaded(e))
 				return slices.Clone(p.RuntimeModes())
@@ -187,12 +191,12 @@ func (a *App) permissionMenu(e *Env, anchor ui.Element, current func() string) {
 				case stops():
 					return "Changing this now would end the running turn. Wait for it, or stop it first."
 				case a.loaded(e) == nil:
-					return "Applies to this thread only."
+					return "Only for this thread"
 				}
-				return "Applies from the next turn, to queued messages too."
-			})).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
+				return "Applies from the next turn"
+			})).Style(textSmall, s.TextColor(pal.textFaint), s.Padding(8, 8, 4, 8), s.Margin(4, 0, 0, 0), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0))
 		})
-	}, ui.Placement{Offset: 6})
+	})
 }
 
 // permissionRow offers mode in a menu, off where the server's policy or off
@@ -206,14 +210,15 @@ func (a *App) permissionRow(e *Env, mode string, off, chosen func() bool) ui.Ele
 		}
 		return m.description
 	})
-	return menuRow("permission-"+mode, m.label).Description(description).Disabled(func() bool { return denied() || off() }).
+	return listRow(m.label, chosen).Key("permission-"+mode).Description(description).Disabled(func() bool { return denied() || off() }).
+		Style(tall(48), s.Padding(8, 8)).
 		Children(func() {
-			ui.Icon(m.icon).Style(fontSize(16), s.TextColor(permissionColor(mode)))
+			ui.Icon(m.icon).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				ui.Text(m.label)
-				ui.Text(description).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(m.label).Style(textControl, semibold)
+				ui.Text(description).Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Show(chosen, func() { ui.Icon(iconCheck).Style(fontSize(14)) })
+			checkMark(chosen)
 		})
 }
 

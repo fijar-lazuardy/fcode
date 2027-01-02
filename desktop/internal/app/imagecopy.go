@@ -37,9 +37,14 @@ func (a *App) pictureFile(e *Env, r imageRef) pictureFile {
 	}}
 }
 
-func (a *App) pictureMenu(m *ui.Menu, p pictureFile) {
-	m.Item("Copy Image").OnClick(a.do(func() { a.copyPicture(p) }))
-	m.Item("Save Image…").OnClick(a.do(func() { a.savePicture(p) }))
+// pictureContext gives el the menu that copies or saves its picture.
+func (a *App) pictureContext(el ui.Element, p func() pictureFile) ui.Element {
+	return contextMenu(el, func(m *menu) { a.pictureMenu(m, p()) })
+}
+
+func (a *App) pictureMenu(m *menu, p pictureFile) {
+	m.item(iconCopy, "Copy image").onClick(a.do(func() { a.copyPicture(p) }))
+	m.item(iconDownload, "Save image…").onClick(a.do(func() { a.savePicture(p) }))
 }
 
 func (a *App) copyPicture(p pictureFile) {
@@ -51,11 +56,11 @@ func (a *App) copyPicture(p pictureFile) {
 		return toPNG(data)
 	}, func(data []byte, err error) {
 		if err != nil {
-			a.toast = "Could not copy the image: " + friendly(err)
+			a.fail("Could not copy the image: " + friendly(err))
 			return
 		}
 		a.refs.window.Clipboard().SetData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
-		a.toast = "Image copied"
+		a.say("Image copied")
 	})
 }
 
@@ -73,9 +78,9 @@ func (a *App) savePicture(p pictureFile) {
 	}, func(to string, err error) {
 		switch {
 		case err != nil:
-			a.toast = "Could not save the image: " + friendly(err)
+			a.fail("Could not save the image: " + friendly(err))
 		case to != "":
-			a.toast = "Saved as " + filepath.Base(to)
+			a.say("Saved as " + filepath.Base(to))
 		}
 	})
 }

@@ -193,7 +193,7 @@ func (a *App) bindProject(e *Env, projectID, tracker, scope string) {
 }
 
 // issueTrackerPage is the settings page that shows the trackers.
-const issueTrackerPage = "Source control & issues"
+const issueTrackerPage = "Source control and issues"
 
 // loadShownTrackers loads the trackers of every environment that lacks them
 // while their page shows, whether it was just opened or the environment is new.
@@ -209,7 +209,6 @@ func (a *App) loadShownTrackers() {
 }
 
 func (a *App) issueTrackerSettings() {
-	sectionLabel("Issue trackers")
 	ui.For(live(a, func() []*Env { return slices.Clone(a.envs) }), func(e *Env) *Env { return e }, a.issueTrackerEnv)
 }
 
@@ -220,74 +219,90 @@ func (a *App) issueTrackerEnv(e *Env) {
 		ready
 	)
 	s := a.getITSettings(e)
-	card().Style(style.Gap(10), style.Padding(14, 16)).Children(func() {
-		ui.Text(e.Label()).Style(style.FontWeight(style.Bold))
-		ui.Show(live(a, func() bool { return s.err != "" }), func() {
-			ui.Text(live(a, func() string { return s.err })).Style(fontSize(12), style.TextColor(style.Palette.Danger))
-		})
-		ui.DynamicOn(live(a, func() int {
-			switch {
-			case s.loading && !s.loaded:
-				return loading
-			case len(s.trackers) == 0:
-				return none
-			}
-			return ready
-		}), func(phase int) {
-			switch phase {
-			case loading:
-				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+	serverHeading(e, nil)
+	ui.Show(live(a, func() bool { return s.err != "" }), func() {
+		ui.Text(live(a, func() string { return s.err })).Style(textSmall, style.TextColor(style.Palette.Danger), style.Margin(0, 0, 8, 0))
+	})
+	ui.DynamicOn(live(a, func() int {
+		switch {
+		case s.loading && !s.loaded:
+			return loading
+		case len(s.trackers) == 0:
+			return none
+		}
+		return ready
+	}), func(phase int) {
+		switch phase {
+		case loading:
+			settingsCard(func() {
+				ui.Row().Style(style.Gap(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
 					ui.Spinner()
-					ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
+					ui.Text("Loading…").Style(textControl, style.TextColor(style.Palette.TextMuted))
 				})
-			case none:
-				ui.Text("This server offers no standalone issue trackers.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
-			case ready:
+			})
+		case none:
+			settingsCard(func() {
+				ui.Text("This server offers no standalone issue trackers.").Style(textControl, style.TextColor(style.Palette.TextMuted), style.Padding(12, 0))
+			})
+		case ready:
+			ui.Column().Style(style.Gap(12)).Children(func() {
 				ui.For(live(a, func() []issueConn { return s.trackers }), func(tr issueConn) string { return tr.Tracker },
 					func(tr issueConn) { a.issueTrackerCard(e, s, tr) })
-			}
-		})
+			})
+		}
 	})
 }
 
 func (a *App) issueTrackerCard(e *Env, s *itSettings, tr issueConn) {
 	busy := live(a, func() bool { return s.busy[tr.Tracker] })
-	ui.Column().Style(style.Gap(8), style.Padding(10, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Icon(iconCircleDot).Style(fontSize(14), style.TextColor(style.Palette.TextMuted))
-			ui.Text(tr.DisplayName).Style(style.FontWeight(600), style.Grow(1))
-			ui.Show(busy, func() { ui.Spinner() })
-		})
-
-		if tr.Connected {
-			if tr.Account != nil && *tr.Account != "" {
-				ui.Text("Connected as "+*tr.Account).Style(fontSize(12), style.TextColor(style.Palette.Success))
-			} else {
-				detail := "The stored credential was refused."
-				if tr.Detail != nil && *tr.Detail != "" {
-					detail = *tr.Detail
+	settingsCard(func() {
+		ui.Row().Style(style.Wrap(true), style.GapX(16), style.GapY(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(140), style.MinWidth(0), style.Gap(4)).Children(func() {
+				ui.Text(tr.DisplayName).Style(textBody, semibold)
+				if tr.Connected {
+					if tr.Account != nil && *tr.Account != "" {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Box().Style(style.Width(8), style.Height(8), style.Radius(999), style.NoShrink(true), style.Background(style.Palette.Success))
+							ui.Text("Connected as "+*tr.Account).Style(textSmall, style.TextColor(style.Palette.TextMuted))
+						})
+					} else {
+						detail := "The stored credential was refused."
+						if tr.Detail != nil && *tr.Detail != "" {
+							detail = *tr.Detail
+						}
+						ui.Text(detail).Style(textSmall, style.TextColor(style.Palette.Danger))
+					}
+				} else {
+					ui.Text("Paste a "+strings.ToLower(tr.Credential.Label)+" to connect.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
 				}
-				ui.Text(detail).Style(fontSize(12), style.TextColor(style.Palette.Danger))
+			})
+			ui.Show(busy, func() { ui.Spinner() })
+			if tr.Connected {
+				normalButton("Disconnect…").Disabled(busy).OnClick(a.do(func() {
+					a.askDelete("Disconnect "+tr.DisplayName+"?", "The "+tr.DisplayName+" credential saved on "+e.Label()+" is deleted, and projects linked to this account lose that link. This can't be undone.",
+						"Disconnect", busy, func() { a.disconnectTracker(e, tr.Tracker) }).closeWhen(func() bool {
+						return a.unpaired(e) || s.loaded && !slices.ContainsFunc(s.trackers, func(o issueConn) bool { return o.Tracker == tr.Tracker && o.Connected })
+					})
+				}))
 			}
-			ui.Button("Disconnect").Disabled(busy).OnClick(a.do(func() { a.disconnectTracker(e, tr.Tracker) }))
+		})
+		if tr.Connected {
 			a.issueTrackerBindings(e, s, tr)
 			return
 		}
-
-		// Not connected: the credential field + Connect.
 		token := s.token(tr.Tracker)
 		connect := a.do(func() {
 			if draft := strings.TrimSpace(token.Peek()); draft != "" {
 				a.connectTracker(e, tr.Tracker, draft)
 			}
 		})
-		ui.TextInput(token).Placeholder(tr.Credential.Label).Password(true).OnSubmit(connect).
-			Label(tr.Credential.Label).Disabled(busy).Style(style.Grow(1))
-		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Padding(0, 0, 12, 0), style.Align(style.Center)).Children(func() {
+			textField(token).Placeholder(tr.Credential.Label).Password(true).OnSubmit(connect).
+				Label(tr.Credential.Label).Disabled(busy).Style(style.Grow(1), style.Basis(160), style.MinWidth(0))
 			if tr.Credential.HelpURL != nil && *tr.Credential.HelpURL != "" {
-				ui.Button("Get a token").OnClick(func() { ui.Current().OpenURL(*tr.Credential.HelpURL) })
+				normalButton("Get a token").OnClick(func() { ui.Current().OpenURL(*tr.Credential.HelpURL) })
 			}
-			ui.PrimaryButton("Connect").
+			mainButton("Connect").
 				Disabled(func() bool { return busy() || strings.TrimSpace(token.Get()) == "" }).
 				OnClick(connect)
 		})
@@ -303,12 +318,12 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 		}
 		return out
 	})
-	ui.Text("Projects").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
 	ui.Show(func() bool { return len(projects()) == 0 }, func() {
-		ui.Text("No projects on this server yet.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted))
+		divided(func() {
+			ui.Text("No projects on this server yet.").Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Padding(12, 0))
+		})
 	})
 	ui.For(projects, func(p project) string { return p.id }, func(p project) {
-		// The scope of this tracker the project is bound to, if any.
 		scope := live(a, func() string {
 			if b := s.bindings[p.id]; b.Tracker == tr.Tracker {
 				return b.Scope
@@ -316,41 +331,51 @@ func (a *App) issueTrackerBindings(e *Env, s *itSettings, tr issueConn) {
 			return ""
 		})
 		open := s.picker(tr.Tracker, p.id)
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text(p.title).Style(style.Grow(1), style.SingleLine(true))
-			anchor := ui.Button(func() string {
-				if sc := scope(); sc != "" {
-					return scopeLabel(tr, sc)
-				}
-				return "Not bound"
-			}).Disabled(live(a, func() bool { return s.bindBusy[p.id] })).
-				OnClick(func() { open.Set(!open.Peek()) })
-			a.scopePicker(e, tr, p.id, anchor, open)
-			ui.Show(func() bool { return scope() != "" }, func() {
-				iconButton(iconX, "Unbind").OnClick(a.do(func() { a.bindProject(e, p.id, tr.Tracker, "") }))
+		divided(func() {
+			ui.Row().Style(style.Wrap(true), style.GapX(16), style.GapY(8), style.Padding(12, 0), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Basis(140), style.MinWidth(0), style.Gap(4)).Children(func() {
+					ui.Text(p.title).Style(textBody, style.SingleLine(true))
+					ui.Text("The "+tr.DisplayName+" "+tr.ScopeNoun+" its issues come from.").Style(textSmall, style.TextColor(style.Palette.TextMuted))
+				})
+				ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(0)).Children(func() {
+					anchor := chooserButton(func() string {
+						if sc := scope(); sc != "" {
+							return scopeLabel(tr, sc)
+						}
+						return "Not bound"
+					}, open.Get).Disabled(live(a, func() bool { return s.bindBusy[p.id] })).
+						Style(style.Width(scaled(settingsDropdownWidth)), style.MaxWidth(style.Percent(100))).
+						Children(func() {
+							ui.Text(func() string {
+								if sc := scope(); sc != "" {
+									return scopeLabel(tr, sc)
+								}
+								return "Not bound"
+							}).Style(textControl, style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+							dropdownArrow()
+						}).
+						OnClick(func() { open.Set(!open.Peek()) })
+					a.scopePicker(e, tr, p.id, anchor, open)
+					ui.Show(func() bool { return scope() != "" }, func() {
+						iconButton(iconX, "Unbind").OnClick(a.do(func() { a.bindProject(e, p.id, tr.Tracker, "") }))
+					})
+				})
 			})
 		})
 	})
 }
 
 func (a *App) scopePicker(e *Env, tr issueConn, projectID string, anchor ui.Element, open *ui.Signal[bool]) {
-	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Style(style.Width(fitWindow(260)))
-		card().Style(style.Gap(2), style.Padding(6)).Children(func() {
-			if len(tr.Scopes) == 0 {
-				ui.Text("No "+tr.ScopeNoun+"s are reachable.").Style(fontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(6))
-				return
-			}
-			ui.ScrollView().Style(style.MaxHeight(280)).Children(func() {
-				for _, scope := range tr.Scopes {
-					textMenuRow("sc-"+scope.Key, scope.Key+" · "+scope.Name).OnClick(a.do(func() {
-						open.Set(false)
-						a.bindProject(e, projectID, tr.Tracker, scope.Key)
-					}))
-				}
-			})
-		})
-	}, ui.Placement{Align: style.End, Offset: 4})
+	choicePanel(anchor, open, 260, ui.Placement{Align: style.End, Offset: 4}, "No "+tr.ScopeNoun+"s are reachable.", func() []choice {
+		var out []choice
+		for _, scope := range tr.Scopes {
+			out = append(out, choice{key: "sc-" + scope.Key, label: scope.Key + " · " + scope.Name, pick: a.do(func() {
+				open.Set(false)
+				a.bindProject(e, projectID, tr.Tracker, scope.Key)
+			})})
+		}
+		return out
+	})
 }
 
 func scopeLabel(tr issueConn, scope string) string {

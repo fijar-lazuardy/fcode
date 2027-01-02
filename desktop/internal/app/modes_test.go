@@ -196,7 +196,7 @@ func TestQueueWaitsForThePermissionChange(t *testing.T) {
 func TestOnlyTheProvidersPermissionModesAreOffered(t *testing.T) {
 	h := openModeThread(t, modeSnap{provider: "muse", runtime: state.FullAccess})
 	h.click("Permissions: Full access")
-	if !h.tt.HasText("Supervised") || h.tt.HasText("Auto") || h.tt.HasText("Auto-accept edits") {
+	if !h.tt.HasText("Supervised") || h.tt.HasText("Auto") || h.tt.HasText("Edit files") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	// The server runs a mode the provider lacks as Supervised, so that is what it says.
@@ -210,7 +210,7 @@ func TestPolicyCapsThePermissionModes(t *testing.T) {
 	h := openModeThread(t, modeSnap{runtime: state.FullAccess})
 	h.b.opts.OnConfig(modeConfig("", acme))
 	h.settle()
-	if !h.tt.HasText("Acme limits threads to Auto-accept edits. Change this thread's permissions to continue.") {
+	if !h.tt.HasText("Acme limits threads to Edit files. Change this thread's permissions to continue.") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	h.click("Permissions: Full access")
@@ -220,7 +220,7 @@ func TestPolicyCapsThePermissionModes(t *testing.T) {
 		t.Fatalf("sent a mode above the ceiling: %v", got)
 	}
 	h.snapshot("permissions-policy")
-	h.click("Auto-accept edits")
+	h.click("Edit files")
 	h.wantCommand(map[string]any{"type": "thread.runtime-mode.set", "runtimeMode": "auto-accept-edits"})
 }
 
@@ -319,13 +319,13 @@ func TestPermissionControlFitsANarrowWindow(t *testing.T) {
 	h.resize(480, 760)
 	h.settle()
 	h.snapshot("permissions-narrow")
-	for _, label := range []string{"Auto-accept edits", "Haiku"} {
-		r, ok := h.tt.Find(label)
-		if !ok || r.X+r.W > 480 {
-			t.Errorf("%q at %+v of 480", label, r)
-		}
+	if r, ok := h.tt.Find("Haiku"); !ok || r.X+r.W > 480 {
+		t.Errorf("%q at %+v of 480", "Haiku", r)
 	}
-	h.click("Permissions: Auto-accept edits")
+	if r, ok := h.tt.Find("Permissions: Edit files"); !ok || r.X+r.W > 480 {
+		t.Errorf("%q at %+v of 480", "Permissions: Edit files", r)
+	}
+	h.click("Permissions: Edit files")
 	h.snapshot("permissions-menu-narrow")
 	if !strings.Contains(strings.Join(h.tt.Texts(), "|"), "Applies from the next turn") {
 		t.Fatalf("texts %q", h.tt.Texts())

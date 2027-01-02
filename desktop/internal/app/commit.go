@@ -223,11 +223,11 @@ func (a *App) commitArea(e *Env, gp *gitPanel, cwd string) {
 		ui.Column().Style(s.Gap(8), s.Padding(12, 16), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Show(func() bool { st := now(); return st.err != "" || st.result != "" || st.dirty && st.modelErr != "" }, func() { commitReport(now) })
 			ui.Show(func() bool { return now().dirty && now().button }, func() {
-				ui.TextAreaBase(gp.commitMsg).
+				areaField(gp.commitMsg).
 					Placeholder("Message (empty = written for you)").
 					Lines(1, 4).
 					Label("Commit message").
-					Style(fontSize(13), s.LineHeight(18.0/13), s.Padding(6, 12), s.Radius(8), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					Style(s.NoShrink(true))
 			})
 			ui.Show(func() bool { return now().button }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -246,18 +246,17 @@ func commitReport(now func() commitState) {
 	ui.ScrollView().Style(s.MaxHeight(scaled(96)), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Gap(4), s.Align(s.Start)).Children(func() {
 			ui.Show(func() bool { return now().err != "" }, func() {
-				ui.Text(func() string { return now().err }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(func() string { return now().err }).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return now().dirty && now().modelErr != "" }, func() {
-				ui.Text(func() string { return now().modelErr }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.Danger))
+				ui.Text(func() string { return now().modelErr }).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return now().result != "" }, func() {
-				ui.Text(func() string { return now().result }).Selectable().Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return now().result }).Selectable().Style(textSmall, s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Show(func() bool { return now().url != "" }, func() {
-				ui.ButtonBase().Label("Open pull request").Tooltip(func() string { return now().url }).
-					Style(s.Padding(2, 0), s.Radius(4)).
-					Children(func() { ui.Text("Open PR").Style(fontSize(12), s.TextColor(s.Palette.Accent)) }).
+				linkButton("Open pull request").Tooltip(func() string { return now().url }).
+					Children(func() { ui.Text("Open PR").Style(textSmall, s.TextColor(s.Palette.Accent)) }).
 					OnClick(func() { ui.Current().OpenURL(now().url) })
 			})
 		})
@@ -268,14 +267,13 @@ func commitReport(now func() commitState) {
 func (a *App) commitModel(e *Env, gp *gitPanel) {
 	muted := s.TextColor(s.Palette.TextMuted)
 	name := live(a, func() string { return gp.textGenModelLabel(e) })
-	b := ui.ButtonBase().Label("Change model").
+	b := chipButton("Change model", gp.textGenModelOpen.Get).
 		Tooltip(func() string { return "Writes the commit message: " + name() }).
-		Style(s.Height(scaled(28)), s.Padding(0, 8), s.Margin(0, 0, 0, -8), s.Gap(6), s.Radius(8), s.Align(s.Center), s.Shrink(1), s.MinWidth(0),
-			lit(gp.textGenModelOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+		Style(s.Padding(0, 4), s.Gap(4), s.Shrink(1)).
 		Children(func() {
-			ui.Icon(iconSparkles).Style(fontSize(16), muted, s.NoShrink(true))
-			ui.Text(name).Style(fontSize(12), muted, s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
-			ui.Icon(iconChevron).Style(fontSize(12), muted, s.NoShrink(true))
+			ui.Icon(iconSparkles).Style(iconSize(16), muted, s.NoShrink(true))
+			ui.Text(name).Style(textSmall, muted, s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+			ui.Icon(iconChevron).Style(iconSize(12), muted, s.NoShrink(true))
 		}).
 		OnClick(func() { gp.textGenModelOpen.Set(!gp.textGenModelOpen.Peek()) })
 	a.textGenModelPopover(e, gp, b)
@@ -286,7 +284,7 @@ func (a *App) commitModel(e *Env, gp *gitPanel) {
 func (a *App) commitButton(e *Env, gp *gitPanel, cwd string, now func() commitState) {
 	part := func(b ui.Element) ui.Element {
 		return b.Style(s.Height(scaled(28)), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Accent),
-			s.Hover(s.Opacity(0.9)), s.Disabled(s.Opacity(0.5)))
+			s.Hover(s.Opacity(0.85)), s.Pressed(s.Opacity(0.7)), s.Disabled(s.Opacity(0.4)))
 	}
 	ink := s.TextColor(s.Palette.AccentText)
 	ui.Row().Style(s.NoShrink(true)).Children(func() {
@@ -297,31 +295,30 @@ func (a *App) commitButton(e *Env, gp *gitPanel, cwd string, now func() commitSt
 			}
 			return label()
 		}
-		part(ui.ButtonBase().Label(label).Tooltip(tip)).Disabled(func() bool { return !now().mainOK }).
+		part(splitPart(label).Tooltip(tip)).Disabled(func() bool { return !now().mainOK }).
 			Style(s.Padding(0, 8), s.Radius(8, 0, 0, 8)).
-			Children(func() { ui.Text(label).Style(fontSize(13), s.FontWeight(600), s.NoWrap(true), ink) }).
+			Children(func() { ui.Text(label).Style(textControl, s.FontWeight(600), s.NoWrap(true), ink) }).
 			OnClick(a.do(func() { a.runGitAction(e, cwd, now().main) }))
-		part(ui.ButtonBase().Label("More commit actions").Tooltip("More commit actions")).Disabled(func() bool { return now().running != "" }).
+		more := part(splitPart("More commit actions").Tooltip("More commit actions")).Disabled(func() bool { return now().running != "" }).
 			Style(s.Width(scaled(28)), s.Radius(0, 8, 8, 0), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.AccentText.Alpha(0.3))).
-			Children(func() { ui.Icon(iconChevron).Style(fontSize(12), ink) }).
-			PopoverMenuButton(func(m *ui.Menu) {
-				menuLook(m)
-				e.lock()
-				main := gp.mainAction()
-				off := map[string]bool{}
-				for _, c := range gitChoices {
-					off[c.action] = !a.canGit(e, gp, c.action)
+			Children(func() { ui.Icon(iconChevron).Style(iconSize(12), ink) })
+		menuButton(more, s.End, gp.commitMenu, func(m *menu) {
+			e.lock()
+			main := gp.mainAction()
+			off := map[string]bool{}
+			for _, c := range gitChoices {
+				off[c.action] = !a.canGit(e, gp, c.action)
+			}
+			e.unlock()
+			for _, c := range gitChoices {
+				action := c.action
+				m.item(nil, c.label).chosen(action == main).disabled(off[action]).
+					onClick(a.do(func() { a.runGitAction(e, cwd, action) }))
+				if action == gitCommitPushPR {
+					m.separator()
 				}
-				e.unlock()
-				for _, c := range gitChoices {
-					action := c.action
-					m.Item(c.label).Checked(action == main).Disabled(off[action]).
-						OnClick(a.do(func() { a.runGitAction(e, cwd, action) }))
-					if action == gitCommitPushPR {
-						m.Separator()
-					}
-				}
-			}, menuAt(s.End, gp.commitMenu))
+			}
+		})
 	})
 }
 

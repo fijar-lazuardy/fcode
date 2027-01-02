@@ -135,57 +135,40 @@ func (a *App) stashSummary(key string) (title, note string) {
 	return title, strings.Join(parts, ", ")
 }
 
-func (a *App) stashButton(key string) {
-	count := live(a, func() int { return len(a.stashed()) })
+func (a *App) stashPopover(key string, anchor ui.Element) {
 	written := live(a, func() bool { return !a.draftEmpty(key) })
-	roomy := func() bool { return a.mainWidth() >= 480 } // the keys work without it
-	ui.Show(func() bool { return roomy() && (count() > 0 || written() || a.draft(key).Get() != "") }, func() {
-		label := func() string {
-			if n := count(); n > 0 {
-				return fmt.Sprintf("Stashed messages (%d)", n)
-			}
-			return "Stash this message"
-		}
-		b := ui.ButtonBase().Label(label).Tooltip(live(a, func() string { return a.withKeys(label(), CmdStash) })).
-			Style(s.Padding(6), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(a.stashOpen.Get, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
-			Children(func() {
-				ui.Icon(iconInbox).Style(fontSize(16), s.TextColor(s.Palette.TextMuted))
-				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprint(count()) }).Style(fontSize(12), s.TextColor(s.Palette.TextMuted))
-				})
-			}).
-			OnClick(a.do(func() {
-				if len(a.stashed()) == 0 {
-					a.stashHere()
-					return
-				}
-				a.stashOpen.Set(!a.stashOpen.Peek())
-			}))
-		ui.PopoverBase(b, a.stashOpen, func(panel ui.Element) {
-			panel.Style(panelLook, s.Width(fitWindow(420)))
-			ui.Column().Style(s.Gap(4), s.Padding(8)).Children(func() {
-				ui.Show(func() bool { return a.draft(key).Get() != "" || written() }, func() {
-					textMenuRow("stash-this", "Stash this message").OnClick(a.do(func() { a.stashOpen.Set(false); a.stashHere() }))
-				})
-				ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
-					ui.Column().Style(s.Gap(2)).Children(func() {
-						ui.For(live(a, a.stashed), func(k string) string { return k }, func(k string) {
-							title, note := a.stashSummary(k) // a stashed message does not change
-							ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-								ui.ButtonBase().Label("Bring back "+title).
-									Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(6, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).
-									Children(func() {
-										ui.Text(title).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
-										if note != "" {
-											ui.Text(note).Style(fontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-										}
-									}).OnClick(a.do(func() { a.unstash(k) }))
-								iconButton(iconX, "Delete "+title).OnClick(a.do(func() { a.dropStashed(k) }))
-							})
+	framedPopover(anchor, a.stashOpen, 420, s.Padding(4), ui.Placement{Align: s.Start, Offset: 6}, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Show(func() bool { return a.draft(key).Get() != "" || written() }, func() {
+				textRow("Stash this message").Key("stash-this").OnClick(a.do(func() { a.stashOpen.Set(false); a.stashHere() }))
+			})
+			ui.Show(live(a, func() bool { return len(a.stashed()) == 0 }), func() {
+				ui.Text("No saved drafts yet.").Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(8))
+			})
+			ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
+				ui.Column().Style(s.Gap(listGap)).Children(func() {
+					ui.For(live(a, a.stashed), func(k string) string { return k }, func(k string) {
+						title, note := a.stashSummary(k) // a stashed message does not change
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							listRow("Bring back "+title).
+								Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(4, 8)).
+								Children(func() {
+									ui.Text(title).Style(s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0))
+									if note != "" {
+										ui.Text(note).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+									}
+								}).OnClick(a.do(func() { a.unstash(k) }))
+							iconButton(iconX, "Delete "+title+"…").OnClick(a.do(func() {
+								a.askDelete("Delete saved draft?", "Delete "+titleList([]string{title})+"? The message and anything attached to it are gone. This can't be undone.",
+									"Delete", nil, func() { a.dropStashed(k) }).closeWhen(func() bool {
+									_, ok := a.drafts[k]
+									return !ok
+								})
+							}))
 						})
 					})
 				})
 			})
-		}, ui.Placement{Align: s.Start, Offset: 6})
+		})
 	})
 }

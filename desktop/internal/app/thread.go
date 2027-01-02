@@ -21,9 +21,9 @@ import (
 // The changes panel's width in DIPs: where it starts, and the least it and the
 // chat beside it keep.
 const (
-	panelDefaultW = 420
+	panelDefaultW = 400
 	panelMinW     = 300
-	panelMinChatW = 238
+	panelMinChatW = 320
 )
 
 // loaded is the page's thread once the server sent it, else nil. Called with e locked.
@@ -85,7 +85,7 @@ func (a *App) threadView(e *Env) {
 			return wide
 		}
 	}
-	pad := style.PaddingX(pick(20, 12))
+	pad := style.PaddingX(pick(24, 12))
 
 	// Less the panel's divider. Without room for both, the panel takes the
 	// timeline's place until the header's toggle closes it.
@@ -98,17 +98,30 @@ func (a *App) threadView(e *Env) {
 	}
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		a.topBar(e, at, inThread, narrow, panelOpen)
-		a.threadBanners(e, pad)
+		barNarrow := func() bool { return a.slim() || mainW() < 480*max(1, textScale.Get()) }
+		a.topBar(e, at, inThread, barNarrow, panelOpen)
+		a.pageNotices(e, true, pad)
+		if !inThread {
+			ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinHeight(style.Fill), style.Justify(style.Center), pad, style.PaddingY(24)).Children(func() {
+					centered(func() {
+						a.newThreadHeading(e)
+						a.composer(e)
+						a.newThreadNote(e)
+					})
+				})
+			})
+			return
+		}
 		covered := func() bool { return panelOpen() && tight() }
 		a.refs.panelCovers = covered
 		chat := func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
-				a.findBar()
 				finding := live(a, func() bool { return a.find.open })
 				ui.Show(func() bool { return covered() && !finding() }, panel, func() {
 					ui.Show(live(a, func() bool { return a.inEmptySideChat(e) }), func() { a.sideChatIntro(e) }, func() { a.timeline(e) })
 				})
+				a.findBar()
 				// The panel opened last goes before the bar, which goes before
 				// one that was there.
 				ui.Watch(covered, func(on, _ bool) {
@@ -135,6 +148,23 @@ func (a *App) threadView(e *Env) {
 	})
 }
 
+// newThreadHeading centers the project prompt above the New thread message box.
+func (a *App) newThreadHeading(e *Env) {
+	name := live(a, func() string {
+		if p := a.pageProject(e); p != nil {
+			return p.Title
+		}
+		return "this project"
+	})
+	ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 24, 0)).Children(func() {
+		ui.RichText(func() {
+			ui.Text("What should the agent do in ").Style(textBig, style.FontWeight(400), style.TextColor(style.Palette.TextMuted))
+			ui.Text(name).Style(textBig, semibold, style.TextColor(style.Palette.Text))
+			ui.Text("?").Style(textBig, style.FontWeight(400), style.TextColor(style.Palette.TextMuted))
+		}).Style(textBig, style.FontWeight(400), style.TextAlign(style.Center), style.MinWidth(0), style.Shrink(1))
+	})
+}
+
 // threadHeading is the page's title. Called with e locked.
 func (a *App) threadHeading(e *Env) string {
 	if a.page == pageThread {
@@ -155,13 +185,6 @@ func (a *App) threadHeading(e *Env) string {
 
 // timeline is what the thread did so far.
 func (a *App) timeline(e *Env) {
-	if a.page == pageNewThread {
-		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-			ui.Icon(iconMessage).Style(fontSize(28), style.TextColor(pal.subtle))
-			ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
-		})
-		return
-	}
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
 		// Rows are ids, so an item that changes updates its row rather than
 		// making it anew: a reply being written keeps what it shows.
@@ -242,7 +265,12 @@ func (a *App) timeline(e *Env) {
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
-			Style(style.Grow(1), style.Padding(20, 20), style.Gap(14), style.Justify(style.End))
+			Style(style.Grow(1), style.Padding(func() float32 {
+				if a.mainWidth() < 480 {
+					return 12
+				}
+				return 24
+			}), style.Gap(16), style.Justify(style.End))
 		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
@@ -264,13 +292,16 @@ func (a *App) timeline(e *Env) {
 		ui.Show(func() bool {
 			return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == ""
 		}, func() {
-			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
-				pill("Go to what's new", iconArrowUp, func() {
-					wentToNews.Set(true)
-					if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
-						list.HoldPlace()
-						list.ScrollTo(i, style.Start)
-					}
+			// Over the end of the timeline, without taking or giving any height.
+			ui.Row().Style(style.Height(0), style.NoShrink(true), style.Justify(style.Center), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.NoShrink(true), style.Padding(0, 0, 8, 0)).Children(func() {
+					pill("Go to what's new", iconArrowUp, func() {
+						wentToNews.Set(true)
+						if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
+							list.HoldPlace()
+							list.ScrollTo(i, style.Start)
+						}
+					})
 				})
 			})
 		})
@@ -341,7 +372,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		rest := func() string { _, rest := state.Citations(sentText(parts.Get().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
-			ui.Column().Style(style.Gap(8), style.Padding(9, 14), style.Radius(16), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(12), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) {
 						if at.isImage() {
@@ -367,7 +398,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 			})
 		})
 	case "error":
-		ui.Text(func() string { return failureText(item.Get().Raw) }).Selectable().Style(breakLong(func() string { return failureText(item.Get().Raw) }), style.TextColor(style.Palette.Danger))
+		a.errorCard(e, item)
 	case "file_change":
 		a.fileChangeTurnItem(e, item)
 	case "checkpoint":
@@ -513,7 +544,7 @@ func (a *App) sayNotSent(key, why string) {
 	if now, ok := a.composing(); ok && now == key {
 		a.sendErr = why
 	} else if why != "" {
-		a.toast = why
+		a.fail(why)
 	}
 }
 
@@ -612,7 +643,7 @@ func (a *App) launch(e *Env, text string, quotes []quote, comments []state.Revie
 			a.draftIssues[draftKey] = append(issues, a.draftIssues[draftKey]...)
 		}
 		if err == nil && away {
-			a.toast = "Started in the background: " + titleFrom(named)
+			a.say("Started in the background: " + titleFrom(named))
 			return
 		}
 		// Only follow the new thread if the user is still on this new-thread page.

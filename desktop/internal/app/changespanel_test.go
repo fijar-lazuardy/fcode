@@ -577,17 +577,16 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	}
 	check := func(what string, winW, want float32) {
 		t.Helper()
-		// Less the margin and border of the page's panel.
-		if got := winW - divider() - 1 - 9; got < want-1 || got > want+1 {
+		if got := winW - divider() - 1; got < want-1 || got > want+1 {
 			t.Errorf("%s: the panel is %v wide, want %v", what, got, want)
 		}
 	}
 	h.snapshot("wide-panel-default")
-	check("default", 1100, 420)
+	check("default", 1100, 400)
 	win(1100, 480)
-	check("low window", 1100, 420)
+	check("low window", 1100, 400)
 	win(1600, 1000)
-	check("large window", 1600, 420)
+	check("large window", 1600, 400)
 
 	win(1100, 760)
 	x := divider()
@@ -595,22 +594,22 @@ func TestPanelWidthIsMeasuredInTheThreadPane(t *testing.T) {
 	h.tt.MoveTo(ui.Point{X: x - 100, Y: 380})
 	h.tt.Release(ui.Point{X: x - 100, Y: 380})
 	h.settle()
-	check("dragged", 1100, 520)
+	check("dragged", 1100, 500)
 	win(900, 760)
 	h.snapshot("wide-panel-900")
-	check("dragged, less room", 900, 900-260-11-panelMinChatW)
+	check("dragged, less room", 900, 900-sidebarW-2-panelMinChatW)
 	win(1100, 760)
-	check("dragged, room again", 1100, 520)
+	check("dragged, room again", 1100, 500)
 
 	x = divider()
 	h.tt.ClickCount(ui.Point{X: x, Y: 380}, 2)
 	h.settle()
-	check("reset", 1100, 420)
+	check("reset", 1100, 400)
 
 	for _, w := range []float32{-300, 0, 40, 5000} { // what the wrong measure could have left behind
 		h.a.rightPanelW.Set(w)
 		h.settle()
-		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-260-11-panelMinChatW))
+		check(fmt.Sprint("remembered ", w), 1100, min(max(w, panelMinW), 1100-sidebarW-2-panelMinChatW))
 	}
 }
 
@@ -990,7 +989,7 @@ func TestPanelKeepsItsPlace(t *testing.T) {
 	h.click("Files")
 	scrolled("tree", func() float64 { return float64(gp.treeScroll.Y()) })
 	tabs, _ := h.tt.Find("Files")
-	if !h.blank(ui.Rect{X: tabs.X - 60, Y: tabs.Y + tabs.H + 5, W: 60, H: 3}) { // the padding above the rows
+	if !h.blank(ui.Rect{X: tabs.X - 60, Y: tabs.Y + tabs.H + 1, W: 60, H: 3}) { // the padding above the filter controls
 		t.Error("the tree is drawn over the tabs")
 	}
 	at := gp.treeScroll.Y()

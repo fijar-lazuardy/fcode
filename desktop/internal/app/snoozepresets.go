@@ -116,24 +116,35 @@ func (a *App) snoozePresets(e *Env) {
 	editing := live(a, func() bool { return form() != nil })
 	adding := live(a, func() bool { return form() != nil && form().old == nil })
 
-	sectionLabel(r.title)
-	card().Children(func() {
-		ui.Show(func() bool { return len(presets()) == 0 && !adding() }, func() {
-			ui.Text("None. The menu still has Pick a Time.").Style(muted, s.Padding(12, 16))
+	serverHeading(e, nil)
+	settingsCard(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(8), s.Padding(12, 0), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(120), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(r.title).Style(textBody)
+				ui.Text("What the snooze menu offers.").Style(textSmall, muted)
+			})
+			ui.Show(func() bool { return !locked() }, func() {
+				full := live(a, func() bool { return e.config.SnoozePresetsFull() })
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
+					ui.Show(live(a, func() bool { return !e.config.DefaultSnoozePresets() }), func() {
+						normalButton("Back to defaults").Disabled(func() bool { return off() || editing() }).
+							OnClick(a.do(func() { a.saveSetting(r, state.ResetSnoozePatch(), nil) }))
+					})
+					normalButton("Add choice", withIcon(iconPlus)).Disabled(func() bool { return off() || editing() || full() }).
+						OnClick(a.do(func() { a.settings.snooze = newSnoozePresetForm(e, nil) }))
+				})
+			})
 		})
-		line := func(first func() bool) ui.Element {
-			return ui.Column().Style(s.Padding(6, 16), s.Dynamic(func() s.Attr {
-				if first() {
-					return s.Attr{}
-				}
-				return s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-			}))
-		}
+		ui.Show(func() bool { return len(presets()) == 0 && !adding() }, func() {
+			divided(func() {
+				ui.Text("None. The menu still has Pick a time.").Style(textControl, muted, s.Padding(12, 0))
+			})
+		})
 		ui.For(presets, func(p state.SnoozePreset) state.SnoozePreset { return p }, func(p state.SnoozePreset) {
-			line(func() bool { all := presets(); return len(all) > 0 && all[0] == p }).Children(func() {
+			divided(func() {
 				ui.Show(live(a, func() bool { return form() != nil && form().old != nil && *form().old == p }), func() { a.snoozePresetEditor(off) }, func() {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinHeight(32)).Children(func() {
-						ui.Text(p.Name()).Style(s.Grow(1), s.MinWidth(0))
+					ui.Row().Style(s.Gap(4), s.Padding(8, 0), s.Align(s.Center), tall(32)).Children(func() {
+						ui.Text(p.Name()).Style(textBody, s.Grow(1), s.MinWidth(0))
 						ui.Show(func() bool { return !locked() }, func() {
 							blocked := func() bool { return off() || editing() }
 							iconButton(iconPencil, "Edit "+p.Name()).Disabled(blocked).
@@ -150,52 +161,43 @@ func (a *App) snoozePresets(e *Env) {
 			})
 		})
 		ui.Show(adding, func() {
-			line(func() bool { return len(presets()) == 0 }).Children(func() { a.snoozePresetEditor(off) })
+			divided(func() { a.snoozePresetEditor(off) })
 		})
 	})
 	a.settingNotes(r)
-	ui.Show(func() bool { return !locked() }, func() {
-		full := live(a, func() bool { return e.config.SnoozePresetsFull() })
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Add choice").Disabled(func() bool { return off() || editing() || full() }).
-				OnClick(a.do(func() { a.settings.snooze = newSnoozePresetForm(e, nil) }))
-			ui.Show(live(a, func() bool { return !e.config.DefaultSnoozePresets() }), func() {
-				ui.Button("Back to defaults").Disabled(func() bool { return off() || editing() }).
-					OnClick(a.do(func() { a.saveSetting(r, state.ResetSnoozePatch(), nil) }))
-			})
-			ui.Show(full, func() { ui.Text("8 is the most.").Style(fontSize(12), muted) })
-		})
+	ui.Show(live(a, func() bool { return !locked() && e.config.SnoozePresetsFull() }), func() {
+		footNote("8 is the most.")
 	})
 }
 
 func (a *App) snoozePresetEditor(off func() bool) {
 	f := a.settings.snooze
-	ui.Column().Style(s.Gap(10), s.Padding(6, 0)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Padding(12, 0)).Children(func() {
 		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.SelectNamed(f.when, append([]string{afterSome}, state.SnoozeDays...), func(v string) string {
+			selectBox(f.when, append([]string{afterSome}, state.SnoozeDays...), func(v string) string {
 				if v == afterSome {
 					return "In"
 				}
 				return state.SnoozeDayName(v)
 			}).Label("Day").Disabled(off)
 			ui.Show(func() bool { return f.when.Get() == afterSome }, func() {
-				ui.NumberInput(f.amount, 1, state.MaxSnoozeMinutes, 1).Label("Amount")
-				ui.Select(f.unit, []string{"minutes", "hours", "days"}).Label("Unit").Disabled(off)
+				numberField(f.amount, 1, state.MaxSnoozeMinutes, 1).Label("Amount")
+				selectBox(f.unit, []string{"minutes", "hours", "days"}).Label("Unit").Disabled(off)
 			}, func() {
 				ui.Text("at").Style(s.TextColor(s.Palette.TextMuted))
-				ui.TimeInput(f.clock).Label("Time")
+				timeField(f.clock).Label("Time")
 			})
 		})
 		failure := live(a, func() string { return f.err })
 		ui.Show(func() bool { return failure() != "" }, func() {
-			ui.Text(failure).Role(ui.RoleAlert).Style(fontSize(12), s.TextColor(s.Palette.Danger))
+			ui.Text(failure).Role(ui.RoleAlert).Style(textSmall, s.TextColor(s.Palette.Danger))
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Disabled(off).OnClick(a.do(func() {
+		buttonRow(func() {
+			quietButton("Cancel").Disabled(off).OnClick(a.do(func() {
 				a.settings.snooze = nil
 				delete(a.settings.failed, snoozeSetting(f.e).id())
 			}))
-			ui.PrimaryButton("Save choice").Disabled(off).OnClick(a.do(a.saveSnoozePreset))
+			mainButton("Save choice").Disabled(off).OnClick(a.do(a.saveSnoozePreset))
 		})
 	})
 }
