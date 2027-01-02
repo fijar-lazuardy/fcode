@@ -69,42 +69,20 @@ func (a *App) setTeam(e *Env, id string) {
 	}
 }
 
-// teamButton shows the thread's team and opens the menu that changes it.
-func (a *App) teamButton(e *Env) {
-	name := live(a, func() string {
-		if t, ok := a.currentTeam(e, a.loaded(e)); ok {
-			return t.Name
-		}
-		return ""
-	})
-	ui.Show(live(a, func() bool { return a.offersTeams(e) }), func() {
-		label := func() string {
-			if name() == "" {
-				return "Team: none"
-			}
-			return "Team: " + name()
-		}
-		fg := s.TextColor(s.Palette.TextMuted)
-		b := chipButton(label, a.teamMenu.Get).Tooltip(label).
-			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.MaxWidth(180)).
-			Children(func() {
-				ui.Icon(iconUsers).Style(iconSize(16), fg)
-				ui.Show(func() bool { return name() != "" }, func() {
-					ui.Text(name).Style(fg, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				})
-			}).
-			OnClick(a.do(func() { a.teamMenu.Set(!a.teamMenu.Peek()) }))
-		a.teamPopover(e, b)
+// teamChip shows the active team as a removable chip above the text input.
+func (a *App) teamChip(e *Env, name func() string) {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.MaxWidth(220), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		ui.Icon(iconUsers).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+		ui.Text(name).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		iconButton(iconX, func() string { return "Remove team " + name() }).Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			OnClick(a.do(func() { a.setTeam(e, "") }))
 	})
 }
 
 func (a *App) teamPopover(e *Env, anchor ui.Element) {
 	current := live(a, func() string { t, ok := a.currentTeam(e, a.loaded(e)); return teamID(t, ok) })
-	width := fitWindow(320)
-	ui.PopoverBase(anchor, a.teamMenu, func(panel ui.Element) {
-		panel.Style(popupLook, s.Width(width))
-		ui.Column().Style(s.Padding(4), s.Gap(listGap)).Children(func() {
+	framedPopover(anchor, a.teamMenu, 320, s.Padding(4), ui.Placement{Offset: 6}, func() {
+		ui.Column().Style(s.Gap(listGap)).Children(func() {
 			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
 				ui.Column().Style(s.Gap(listGap)).Children(func() {
 					a.teamRows(e, func(id string) bool { return current() == id }, func(id string) {
@@ -122,7 +100,7 @@ func (a *App) teamPopover(e *Env, anchor ui.Element) {
 				}))
 			})
 		})
-	}, ui.Placement{Offset: 6})
+	})
 }
 
 func teamID(t state.AgentTeam, ok bool) string {

@@ -124,50 +124,30 @@ func (a *App) questionCard(requestID string, q question, draft *questionAnswer) 
 			return
 		}
 		key := questionKey(requestID, q.ID)
-		ui.Row().Style(s.Wrap(true), s.GapX(8), s.GapY(4), s.Align(s.Center)).Children(func() {
-			ui.Text("Other:").Style(textSmall, s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Grow(1), s.Basis(160), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
-				textField(draft.custom).Placeholder("Type a custom answer…").Style(textControl, s.Grow(1), s.MinWidth(0)).
-					OnChange(func() {
-						if draft.custom.Peek() != "" {
-							draft.selected.Clear()
-						}
-					})
-				iconButton(iconPaperclip, "Attach files to this answer").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
-			})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			textField(draft.custom).Placeholder("Something else").Label("Something else").Style(textControl, s.Grow(1), s.MinWidth(0)).
+				OnChange(func() {
+					if draft.custom.Peek() != "" {
+						draft.selected.Clear()
+					}
+				})
+			iconButton(iconPaperclip, "Attach files to this answer").OnClick(a.do(func() { a.attach(key, a.opts.PickFiles) }))
 		})
 		a.attachmentChips(key)
 	})
 }
 
 func optionRow(o questionOption, selected func() bool, multi bool, onClick func()) {
-	off, on := "○", "●"
-	if multi {
-		off, on = "☐", "☑"
-	}
 	listRow(o.Label, selected).
-		Style(s.Padding(8, 12), s.Align(s.Start), s.BorderWidth(1),
-			s.BorderColor(func() s.Color {
-				if selected() {
-					return s.Palette.Accent
-				}
-				return s.Palette.Border
-			})).
+		Style(tall(32), s.Padding(4, 12), s.Align(s.Center)).
 		Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-				ui.Text(func() string {
-					if selected() {
-						return on
-					}
-					return off
-				}).Style(textBody, s.TextColor(s.Palette.Accent), s.MinWidth(18))
-				ui.Column().Style(s.Gap(4), s.Grow(1)).Children(func() {
-					ui.Text(o.Label).Style(semibold)
-					if o.Description != "" {
-						ui.Text(o.Description).Style(textSmall, s.TextColor(pal.textFaint))
-					}
-				})
+			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(o.Label).Style(textControl)
+				if o.Description != "" {
+					ui.Text(o.Description).Style(textSmall, s.TextColor(pal.textFaint))
+				}
 			})
+			checkMark(selected)
 		}).
 		OnClick(onClick)
 }

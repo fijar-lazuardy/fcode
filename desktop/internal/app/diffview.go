@@ -89,11 +89,11 @@ func (a *App) checkpointTurnItem(e *Env, item *ui.Memo[state.TurnItem]) {
 func (a *App) diffRow(e *Env, name string, icon *ui.SVG, line *ui.Memo[changeLine]) func() {
 	open := a.do(func() { a.openDiffFor(e, line.Peek().path) })
 	listRow(name).
-		Style(s.Padding(4, 4), s.Gap(4)).
+		Style(tall(32), s.Padding(0, 8), s.Gap(8)).
 		Children(func() {
-			ui.Icon(icon).Style(iconSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(icon).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.DynamicOn(line.Get, func(l changeLine) {
-				ui.Text(l.label).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted), textSmall)
+				ui.Text(l.label).Style(textControl, s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 				if l.additions > 0 {
 					ui.Textf("+%d", l.additions).Style(textSmall, s.TextColor(s.Palette.Success))
 				}

@@ -66,57 +66,27 @@ func planPreview(body string) string {
 	}
 }
 
-// planToggle switches between planning and building.
-func (a *App) planToggle(e *Env) {
-	on := live(a, func() bool {
-		modes, _, _ := a.currentModes(e, a.loaded(e))
-		return modes.InteractionMode == state.PlanMode
+// planChip shows Plan mode as a removable chip above the text input. It stays
+// visible even if the provider no longer offers plan mode, so the user can turn
+// it off.
+func (a *App) planChip(e *Env) {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		ui.Icon(iconListTodo).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Plan mode").Style(textControl, s.NoWrap(true))
+		iconButton(iconX, "Turn plan mode off").Disabled(live(a, func() bool { return !a.modesOffered(e) })).
+			OnClick(a.do(func() { a.setPlanMode(e, state.BuildMode) }))
 	})
-	either := func(planning, building string) func() string {
-		return func() string {
-			if on() {
-				return planning
-			}
-			return building
-		}
+}
+
+func (a *App) setPlanMode(e *Env, next string) {
+	if a.page == pageNewThread {
+		key := a.draftKey(e)
+		pick := a.modes[key]
+		pick.InteractionMode = next
+		a.modes[key] = pick
+		return
 	}
-	// A thread left in plan mode keeps the way out, whatever it runs on now.
-	ui.Show(live(a, func() bool {
-		_, p, ok := a.currentModes(e, a.loaded(e))
-		return ok && (on() || p.OffersPlanMode())
-	}), func() {
-		fg := s.TextColor(func() s.Color {
-			if on() {
-				return s.Palette.Accent
-			}
-			return s.Palette.TextMuted
-		})
-		ui.ButtonBase().Label(either("Turn plan mode off", "Turn plan mode on")).
-			Tooltip(either("Plan mode is on. Turn it off to build. Applies from the next turn.",
-				"Plan mode: the agent proposes a plan before it changes anything. Applies from the next turn.")).
-			Disabled(live(a, func() bool { return !a.modesOffered(e) })).
-			Style(s.Padding(4, 8), s.Radius(8), s.Gap(4), s.Align(s.Center), lit(on, s.Palette.SurfacePressed, s.Palette.SurfacePressed)).
-			Children(func() {
-				ui.Icon(iconListTodo).Style(iconSize(16), fg)
-				ui.Text("Plan").Style(fg, s.NoWrap(true), s.Dynamic(func() s.Attr {
-					if on() {
-						return s.FontWeight(600)
-					}
-					return s.Attr{}
-				}))
-			}).
-			OnClick(a.do(func() {
-				next := either(state.BuildMode, state.PlanMode)()
-				if a.page == pageNewThread {
-					key := a.draftKey(e)
-					pick := a.modes[key]
-					pick.InteractionMode = next
-					a.modes[key] = pick
-					return
-				}
-				a.setInteractionMode(e, a.threadID, next)
-			}))
-	})
+	a.setInteractionMode(e, a.threadID, next)
 }
 
 func (a *App) setInteractionMode(e *Env, threadID, mode string) {

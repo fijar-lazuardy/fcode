@@ -62,7 +62,7 @@ func TestImagesUploadWithTheMessage(t *testing.T) {
 	up := h.takeUploads()
 	up.status = 500
 	h.picked = []string{writeFile(t, "shot.png", 3)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.snapshot("composer-attachment")
 	if !h.tt.HasText("shot.png") {
 		t.Fatalf("no chip: %q", h.tt.Texts())
@@ -101,7 +101,7 @@ func TestNewThreadStartsWithItsFiles(t *testing.T) {
 	}
 	h.click("New thread")
 	h.picked = []string{writeFile(t, "a.webp", 1), writeFile(t, "report.pdf", 2)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.click("Message")
 	h.tt.Type("hi")
 	h.tt.Key(0, ui.KeyEnter)
@@ -152,7 +152,7 @@ func TestOnlyAsManyFilesAsAMessageTakes(t *testing.T) {
 	for range maxAttachments + 2 {
 		h.picked = append(h.picked, writeFile(t, "n.txt", 1))
 	}
-	h.click("Attach files")
+	h.plus("Attach file")
 	if n := len(h.a.attachments[draftKeyT1]); n != maxAttachments || !h.tt.HasText("Not attached: 2 files over the 100 a message takes") {
 		t.Fatalf("attached %d, said %q", n, h.a.sendErr)
 	}
@@ -214,7 +214,7 @@ func TestMixedFilesKeepTheGoodAndNameTheRest(t *testing.T) {
 	folder := filepath.Base(dir) + " is a folder"
 	for name, add := range map[string]func(*harness, []string){
 		"dropped": func(h *harness, files []string) { h.tt.DropFiles(h.overMessage(), files...); h.settle() },
-		"picked":  func(h *harness, files []string) { h.picked = files; h.click("Attach files") },
+		"picked":  func(h *harness, files []string) { h.picked = files; h.plus("Attach file") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, c := range []struct {
@@ -338,14 +338,14 @@ func TestAttachedFileOutlivesTheOriginal(t *testing.T) {
 	h.write("read this")
 	path := writeFile(t, "notes.txt", 5)
 	h.picked = []string{path}
-	h.click("Attach files")
+	h.plus("Attach file")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	h.key(ui.Cmd, ui.KeyS)
 	h.relaunch()
 	h.stale = true
-	h.click("Stashed messages (1)")
+	h.plus("Saved drafts (1)")
 	h.shows("1 file")
 	h.click("Bring back read this")
 	h.shows("notes.txt", "5 B")
@@ -367,7 +367,7 @@ func TestAVanishedFileDoesNotStopDraftsFromBeingSaved(t *testing.T) {
 	h.write("keep me")
 	path := writeFile(t, "gone.txt", 1)
 	h.picked = []string{path}
-	h.click("Attach files")
+	h.plus("Attach file")
 	os.Remove(path)
 	h.a.Stop()
 	h.relaunch()
@@ -381,7 +381,7 @@ func TestChangedFileIsNotSentAsIfItWereTheOneAttached(t *testing.T) {
 	up := h.takeUploads()
 	path := writeFile(t, "a.txt", 1)
 	h.picked = []string{path}
-	h.click("Attach files")
+	h.plus("Attach file")
 	if err := os.WriteFile(path, []byte("more"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestSentFilesCanBeDownloaded(t *testing.T) {
 	}})
 	h.shows("report.pdf", "3.0 MB", "900 B")
 	h.picked = []string{writeFile(t, "settlement-2026.csv", 48<<10), writeFile(t, "trace.log", 700)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.snapshot("files")
 	h.tt.DragFiles(h.overMessage())
 	h.tt.Frame()

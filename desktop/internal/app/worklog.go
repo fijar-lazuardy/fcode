@@ -802,10 +802,10 @@ func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		opened := live(a, func() bool { return a.openWork[key] != nil })
 		el := ui.Column().Style(style.Gap(8)).Children(func() {
 			listRow(func() string { return head().label }).Expanded(opened).
-				Style(style.Padding(4, 4)).
+				Style(tall(32), style.Padding(0, 8), style.Gap(8)).
 				Children(func() {
 					ui.DynamicOn(head, func(h workHead) { workLine(typ, h, style.MaxLines(1)) })
-					ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted),
+					ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true),
 						style.Rotate(func() float32 { return chevronRotation(!opened()) }))
 				}).
 				OnClick(a.do(func() {
@@ -848,7 +848,7 @@ func (a *App) workItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 			made = true
 		})
 	}, func() {
-		ui.Row().Style(style.Padding(4, 4), style.Gap(8)).Children(func() {
+		ui.Row().Style(tall(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.DynamicOn(head, func(h workHead) { workLine(typ, h) })
 		})
 	})
@@ -872,9 +872,14 @@ func workLine(typ string, h workHead, label ...style.Attr) {
 	case h.running:
 		fg = style.Palette.Accent
 	}
-	ui.Icon(icon).Style(iconSize(12), style.TextColor(fg))
-	ui.Text(h.label).Style(style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), textSmall, style.Of(label...))
-	if h.status != "" {
+	ui.Icon(icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+	ui.Text(h.label).Style(textControl, style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted), style.Of(label...))
+	if h.running {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(999), style.Background(style.Palette.Accent))
+			ui.Text(wordRunning).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+		})
+	} else if h.status != "" {
 		ui.Text(h.status).Style(style.NoWrap(true), textSmall, style.TextColor(fg))
 	}
 }

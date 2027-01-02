@@ -359,9 +359,9 @@ func childTitle(t state.ThreadSummary) string {
 	return title
 }
 
-// childSummary counts the children by state.
-func childSummary(rows []childRow) string {
-	parts := []string{fmt.Sprintf("%d child thread%s", len(rows), plural(len(rows)))}
+// childCounts counts the children by state for the right-hand summary.
+func childCounts(rows []childRow) string {
+	var parts []string
 	for st, look := range childStates {
 		n := 0
 		for _, r := range rows {
@@ -370,50 +370,51 @@ func childSummary(rows []childRow) string {
 			}
 		}
 		if n > 0 && look.word != "" {
-			parts = append(parts, fmt.Sprintf("%d %s", n, look.word))
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(look.word)))
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, ", ")
+}
+
+// childSummary counts the children by state.
+func childSummary(rows []childRow) string {
+	title := fmt.Sprintf("%d child thread%s", len(rows), plural(len(rows)))
+	if rest := childCounts(rows); rest != "" {
+		return title + " · " + rest
+	}
+	return title
 }
 
 const childListMax float32 = 150
 
 // childList names the threads the page's thread handed work to. It is open
-// while one is live, and a line of text once all are over.
+// while one is live, and folded to its header once all are over.
 func (a *App) childList(e *Env) {
 	if a.page != pageThread {
 		return
 	}
 	key := e.ID() + "/" + a.threadID
 	rows := ui.NewMemoFunc(live(a, func() []childRow { return a.childRows(e) }), slices.Equal)
-	lead := func() childState {
-		if r := rows.Get(); len(r) > 0 {
-			return r[0].state
-		}
-		return childIdle
-	}
-	active := func() bool { return lead() <= childWorking }
 	open := live(a, func() bool { return a.childListOpen(key, rows.Get()) })
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
-		ui.Column().Style(s.Margin(0, 0, 8, 0), s.Radius(12), s.BorderWidth(1), s.Dynamic(func() s.Attr {
-			if active() || open() {
-				return s.Of(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border))
-			}
-			return s.BorderColor(s.Transparent)
-		})).Children(func() {
-			summary := func() string { return childSummary(rows.Get()) }
-			listRow(summary).Expanded(open).
-				Style(s.Padding(8, 12)).
+		chatCard().Style(s.Margin(0, 0, 8, 0), s.Padding(8, 12), s.Gap(4)).Children(func() {
+			title := func() string { return fmt.Sprintf("%d child thread%s", len(rows.Get()), plural(len(rows.Get()))) }
+			counts := func() string { return childCounts(rows.Get()) }
+			listRow(func() string { return childSummary(rows.Get()) }).Expanded(open).
+				Style(tall(32), s.Padding(0, 4), s.Gap(8)).
 				Children(func() {
-					childDot(func() s.Color { return childStates[lead()].color() })
-					ui.Text(summary).Style(textSmall, s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted),
+					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 						s.Rotate(func() float32 { return chevronRotation(!open()) }))
+					ui.Text(title).Style(textBody, semibold, s.NoWrap(true))
+					ui.Spacer()
+					ui.Show(func() bool { return counts() != "" }, func() {
+						ui.Text(counts).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					})
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
 			ui.Show(open, func() {
 				ui.ScrollView().Style(s.MaxHeight(childListMax)).Children(func() {
-					ui.Column().Style(s.Padding(0, 4, 4, 4)).Children(func() {
+					ui.Column().Style(s.Gap(listGap)).Children(func() {
 						ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
 					})
 				})
@@ -495,18 +496,20 @@ func (a *App) childRow(e *Env, r childRow) {
 	wide := func() bool { return !below() }
 	status := func() {
 		if word != "" {
-			ui.Text(word).Style(textSmall, s.NoWrap(true), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				childDot(look.color)
+				ui.Text(word).Style(textSmall, s.NoWrap(true), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+			})
 		}
 	}
 	muted := func() {
-		ui.Text(meta).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+		ui.Text(meta).Style(textSmall, s.TextColor(pal.textFaint), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 	}
 	ui.Column().Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			listRow(label).
-				Style(s.Grow(1), s.MinWidth(0), s.Padding(4, 8)).
+				Style(tall(32), s.Grow(1), s.MinWidth(0), s.Padding(0, 8)).
 				Children(func() {
-					childDot(look.color)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 						ui.Text(r.title).Style(textControl, s.SingleLine(true), s.MinWidth(0))
 						ui.Show(below, func() {
@@ -522,6 +525,7 @@ func (a *App) childRow(e *Env, r childRow) {
 						}
 						status()
 					})
+					ui.Icon(iconChevron).Style(iconSize(12), s.Rotate(-90), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				}).
 				OnClick(a.do(func() { a.choose(itemID("thread", e.ID(), r.id)) }))
 			if judged {

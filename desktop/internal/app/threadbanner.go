@@ -268,35 +268,86 @@ func failureRowID(th *state.Thread, t state.ThreadSummary) string {
 	return ""
 }
 
+// retryableUserMessage returns the last user message's text when the latest
+// failed run can be refilled into the composer without losing attachments,
+// quotes, or review comments.
+func retryableUserMessage(th *state.Thread, sum state.ThreadSummary) (string, bool) {
+	if th == nil || sum.Status != "failed" {
+		return "", false
+	}
+	if i := slices.IndexFunc(th.Runs, func(r state.Run) bool { return r.ID == sum.LatestRunID }); i >= 0 {
+		msgID := th.Runs[i].UserMessageID
+		if msgID != "" {
+			if j := slices.IndexFunc(th.Messages, func(m state.UserMessage) bool { return m.ID == msgID }); j >= 0 {
+				m := th.Messages[j]
+				if len(m.Attachments) > 0 || len(m.Context.Records) > 0 || strings.Contains(m.Text, "t3-citation://") {
+					return "", false
+				}
+				text := strings.TrimSpace(sentText(m.Text))
+				return text, text != ""
+			}
+		}
+	}
+	for _, r := range slices.Backward(th.Visible) {
+		it := r.Item
+		if it.Type != "user_message" || (it.CreatedBy != "" && it.CreatedBy != "user") {
+			continue
+		}
+		if len(messageAttachments(it)) > 0 || len(userRecords(it.Raw)) > 0 || strings.Contains(it.Text, "t3-citation://") {
+			return "", false
+		}
+		text := strings.TrimSpace(sentText(it.Text))
+		return text, text != ""
+	}
+	return "", false
+}
+
 // errorCard is a failure in the chat, said once: the latest run's also has what
 // it means for the user and what may help.
 func (a *App) errorCard(e *Env, item *ui.Memo[state.TurnItem]) {
-	latest := live(a, func() pageNotice {
+	type cardState struct {
+		notice   pageNotice
+		retry    string
+		canRetry bool
+	}
+	latest := live(a, func() cardState {
 		if a.failureRow(e) != item.Get().ID {
-			return pageNotice{}
+			return cardState{}
 		}
 		n := a.failureNotice(e)
 		if e.conn.Kind != session.Ready || a.readOnly(e) {
 			n.changeModel = false
+			return cardState{notice: n}
 		}
-		return n
+		sum, _ := e.summary(a.threadID)
+		retry, ok := retryableUserMessage(a.loaded(e), sum)
+		return cardState{notice: n, retry: retry, canRetry: ok}
 	})
 	text := func() string { return failureText(item.Get().Raw) }
 	chatCard().Style(s.BorderColor(s.Palette.Danger)).Children(func() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
-			ui.Icon(iconCircleAlert).Style(iconSize(16), s.TextColor(s.Palette.Danger), s.NoShrink(true))
+			ui.Icon(iconTriangleAlert).Style(iconSize(16), s.TextColor(s.Palette.Danger), s.NoShrink(true))
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
-				ui.Show(func() bool { return latest().title != "" }, func() {
-					ui.Text(func() string { return latest().title }).Selectable().Style(semibold)
+				ui.Show(func() bool { return latest().notice.title != "" }, func() {
+					ui.Text(func() string { return latest().notice.title }).Selectable().Style(semibold)
 				})
 				ui.Text(text).Selectable().Style(breakLong(text))
-				ui.Show(func() bool { return latest().detail != "" }, func() {
-					ui.Text(func() string { return latest().detail }).Selectable().Style(textControl, s.TextColor(s.Palette.TextMuted))
+				ui.Show(func() bool { return latest().notice.detail != "" }, func() {
+					ui.Text(func() string { return latest().notice.detail }).Selectable().Style(textControl, s.TextColor(s.Palette.TextMuted))
 				})
 			})
 		})
-		ui.Show(func() bool { return latest().changeModel }, func() {
-			buttonRow(func() { normalButton("Change model").OnClick(a.do(func() { a.openPicker(e) })) })
+		ui.Show(func() bool { return latest().notice.changeModel || latest().canRetry }, func() {
+			buttonRow(func() {
+				ui.Show(func() bool { return latest().notice.changeModel }, func() {
+					normalButton("Change model").OnClick(a.do(func() { a.openPicker(e) }))
+				})
+				ui.Show(func() bool { return latest().canRetry }, func() {
+					normalButton("Try again").OnClick(a.do(func() {
+						a.putBack(a.draftKey(e), latest().retry)
+					}))
+				})
+			})
 		})
 	})
 }

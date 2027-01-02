@@ -206,7 +206,7 @@ func TestLongPlanCollapsesAndCopiesWhole(t *testing.T) {
 	h.settle()
 	h.snapshot("plan-narrow")
 	const cardEnd = 480 - 20
-	for _, label := range []string{"Show all", "Implement", "Full access"} {
+	for _, label := range []string{"Show all", "Implement", "Permissions: Full access"} {
 		if info, ok := h.tt.Find(label); !ok || info.W == 0 || info.X+info.W > cardEnd {
 			t.Errorf("%q at %+v, past the card's end at %v", label, info, cardEnd)
 		}
@@ -215,12 +215,14 @@ func TestLongPlanCollapsesAndCopiesWhole(t *testing.T) {
 
 func TestPlanToggleSetsTheThreadsMode(t *testing.T) {
 	h := openModeThread(t, modeSnap{runtime: state.FullAccess})
-	h.press("Turn plan mode on")
+	h.plus("Plan mode")
 	h.press("Message")
 	h.tt.Type("add a login page")
 	h.tt.Key(0, ui.KeyEnter)
-	h.wantCommand(map[string]any{"type": "thread.interaction-mode.set", "interactionMode": "plan"})
-	h.settle() // sent earlier, the message would have been built, not planned
+	h.settle()
+	if got := h.b.lastOfType("thread.interaction-mode.set"); got["interactionMode"] != "plan" || got["threadId"] != "t1" {
+		t.Fatalf("interaction-mode.set %v", got)
+	}
 	if got := h.commands(); !slices.Equal(got, []string{"thread.interaction-mode.set", "message.dispatch"}) {
 		t.Fatalf("commands %v", got)
 	}
@@ -231,9 +233,11 @@ func TestPlanToggleSetsTheThreadsMode(t *testing.T) {
 
 func TestPlanModeIsHiddenWhereTheProviderHasNone(t *testing.T) {
 	h := openModeThread(t, modeSnap{provider: "muse", runtime: state.FullAccess})
-	if h.offered("Turn plan mode on") {
+	h.openMenu("Add")
+	if slices.Contains(h.drawnMenu(), "Plan mode") {
 		t.Fatal("offered plan mode on a provider without it")
 	}
+	h.closeMenu()
 	// Left on by an earlier provider, it still needs a way out.
 	h.thread("t1", modeSnap{provider: "muse", runtime: state.FullAccess, interaction: state.PlanMode}.snap())
 	h.click("Turn plan mode off")
@@ -242,14 +246,14 @@ func TestPlanModeIsHiddenWhereTheProviderHasNone(t *testing.T) {
 
 func TestNewThreadCanStartInPlanMode(t *testing.T) {
 	h := openNewThread(t, modeConfig("", ""))
-	h.click("Turn plan mode on")
+	h.plus("Plan mode")
 	h.snapshot("plan-new-thread")
 	if got := h.launchModes(); got != [2]any{"full-access", "plan"} {
 		t.Fatalf("launched %v", got)
 	}
 
 	h = openNewThread(t, modeConfig("", ""))
-	h.click("Turn plan mode on")
+	h.plus("Plan mode")
 	h.a.models[envID+"/new/p1"] = state.ModelSelection{InstanceID: "muse", Model: "muse"}
 	h.settle()
 	if got := h.launchModes(); got != [2]any{"full-access", "default"} {

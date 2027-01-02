@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
@@ -264,10 +265,9 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 		}
 		a.refs.composer.Focus()
 	}
-	ui.PopoverBase(b, open, func(panel ui.Element) {
+	framedPopover(b, open, 224, style.Padding(8), ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 4}, func() {
 		found := ui.NewMemoFunc(func() []codeLanguage { return matchingLanguages(query.Get()) }, slices.Equal)
-		panel.Style(popupLook, style.Width(fitWindow(224)))
-		ui.Column().Style(style.Gap(8), style.Padding(8)).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			findField(query).Placeholder("Search languages").
 				OnSubmit(func() {
 					if list := found.Peek(); len(list) > 0 {
@@ -285,6 +285,45 @@ func (a *App) languageButton(current func() codeLanguage, pick func(codeLanguage
 				})
 			})
 		})
-	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 4})
+	})
 	return b
+}
+
+// codeCardBlock renders a fenced code block matching the chat card design:
+// language label 12 muted top-left, copy icon button top-right.
+func codeCardBlock(b *markdown.CodeBlockView) {
+	copied := ui.NewSignal(false)
+	var cancel func()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	label := "Code"
+	if b.Language != "" {
+		label = "Code, " + b.Language
+	}
+	ui.Column().Role(ui.RoleGroup).Label(label).
+		Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			style.Radius(12), style.Overflow(style.Clip)).
+		Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Padding(8, 8, 0, 16), style.Gap(8)).Children(func() {
+				ui.Text(b.Language).Style(textSmall, style.TextColor(style.Palette.TextMuted)).Unselectable()
+				ui.Spacer()
+				ui.Show(copied.Get, func() {
+					iconButton(iconCheck, "Copied").Disabled(b.Open)
+				}, func() {
+					iconButton(iconCopy, "Copy code").Disabled(b.Open).OnClick(func() {
+						c := ui.Current()
+						c.WriteClipboard(b.Code())
+						copied.Set(true)
+						if cancel != nil {
+							cancel()
+						}
+						cancel = c.After(2*time.Second, func() { copied.Set(false) })
+					})
+				})
+			})
+			b.Body()
+		})
 }

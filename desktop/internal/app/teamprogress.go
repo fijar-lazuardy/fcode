@@ -330,26 +330,35 @@ func (a *App) teamStep(e *Env, r stepRow) {
 	name := roleName(r.Step)
 	label := name + ": " + look.word
 	content := func() {
-		ui.Icon(look.icon).Style(iconSize(12), s.TextColor(look.color), s.NoShrink(true))
-		muted := r.State != "running" && r.State != "done"
+		switch r.State {
+		case "done":
+			ui.Icon(iconCheck).Style(iconSize(12), s.TextColor(s.Palette.Success), s.NoShrink(true))
+		case "running":
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(s.Palette.Accent), s.NoShrink(true))
+		case "skipped":
+			ui.Icon(iconSkip).Style(iconSize(12), s.TextColor(pal.textFaint), s.NoShrink(true))
+		default:
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(pal.textFaint), s.NoShrink(true))
+		}
 		text := ui.Text(name).Style(textSmall, s.NoWrap(true), s.Strikethrough(r.State == "skipped"))
-		if muted {
+		if r.State == "running" {
+			text.Style(semibold, s.TextColor(s.Palette.Text))
+		} else {
 			text.Style(s.TextColor(s.Palette.TextMuted))
 		}
 	}
 	narrow := live(a, func() bool { return a.narrowRows(e) })
-	chip := s.Of(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8), s.BorderWidth(1))
+	chip := s.Of(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8))
 	if !r.CanSkip && !r.CanUndo {
-		ui.Row().Label(label).Style(chip, s.BorderColor(s.Transparent)).Children(content)
+		ui.Row().Label(label).Style(chip).Children(content)
 		return
 	}
 	item, skip := "Skip this step", true
 	if !r.CanSkip {
 		item, skip = "Undo skip", false
 	}
-	// The border and the chevron say that it can be clicked.
 	step := chipButton(label, never).Disabled(r.busy).
-		Style(chip, s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.5))).
+		Style(chip, s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.5))).
 		Children(func() {
 			content()
 			ui.Show(func() bool { return !narrow() }, func() {

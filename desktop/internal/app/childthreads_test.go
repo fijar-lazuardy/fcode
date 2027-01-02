@@ -145,7 +145,7 @@ func TestOnlyQuestionsForTheUserNotify(t *testing.T) {
 func TestChildListOpensAChildAndTheWayBack(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Subagent: Write tests", "running", nil), childOf("t1", "c2", "/root/find_cause", "failed", nil),
 		childOf("t1", "c3", "Update docs", "completed", nil), childOf("t1", "c4", "Run migration", "waiting", approve))
-	if !h.tt.HasText("4 child threads · 1 Needs you · 1 Running · 1 Failed · 1 Done") {
+	if !h.tt.HasText("4 child threads · 1 needs you, 1 running, 1 failed, 1 done") {
 		t.Fatalf("no summary: %q", h.tt.Texts())
 	}
 	h.childStream("c4", approval("pending"))
@@ -176,7 +176,7 @@ func TestChildListIsQuietOnceAllAreDone(t *testing.T) {
 		t.Fatal("still open with nothing live")
 	}
 	h.snapshot("children-done")
-	h.click("1 child thread · 1 Done")
+	h.click("1 child thread · 1 done")
 	if !h.tt.HasText("Write tests") {
 		t.Fatal("a finished child cannot be reached")
 	}
@@ -215,7 +215,7 @@ func TestManyChildrenLeaveRoomForTheThread(t *testing.T) {
 func TestAChildsApprovalIsAnsweredFromTheParent(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "waiting", approve))
 	h.childStream("c1", approval("pending"))
-	if !h.tt.HasText("From “Write tests”") || !h.tt.HasText("rm -rf build") {
+	if !h.tt.HasText("Asked by the child thread Write tests") || !h.tt.HasText("rm -rf build") {
 		t.Fatalf("does not say what is asked by whom: %q", h.tt.Texts())
 	}
 	fail := true
@@ -244,7 +244,7 @@ func TestAChildsQuestionIsAnsweredFromTheParent(t *testing.T) {
 			map[string]any{"id": "db", "header": "Database", "question": "Which one?", "options": []any{map[string]any{"label": "Postgres"}, map[string]any{"label": "SQLite"}}}}}}})
 	h.snapshot("child-question")
 	h.click("SQLite")
-	h.click("Submit")
+	h.click("Answer")
 	cmd := h.b.last("dispatch")
 	if cmd["threadId"] != "c1" || cmd["requestId"] != "q2" || cmd["answers"].(map[string]any)["db"] != "SQLite" {
 		t.Fatalf("respond %v", cmd)
@@ -280,7 +280,7 @@ func TestAProvidersOwnSubagentTakesNoMessages(t *testing.T) {
 	native.CreationSource = "provider"
 	h := withChildren(t, native)
 	h.thread("t1", threadSnap{runs: running, items: []any{map[string]any{"id": "i1", "type": "subagent", "title": "Explore", "status": "running", "childThreadId": "c1", "prompt": "Look around"}}})
-	if !h.tt.HasText("1 Running") {
+	if !h.tt.HasText("1 running") {
 		t.Fatalf("its shell has no run, so the parent's item has to speak for it: %q", h.tt.Texts())
 	}
 	h.snapshot("subagent-row")
@@ -327,7 +327,7 @@ func TestAProvidersOwnSubagentHasNoBanners(t *testing.T) {
 // Pinning, settling or archiving a thread without a row could not be seen or undone.
 func TestAChildsMenuLeavesOutTheSidebar(t *testing.T) {
 	h := withChildren(t, childOf("t1", "c1", "Write tests", "completed", nil))
-	h.click("1 child thread · 1 Done")
+	h.click("1 child thread · 1 done")
 	h.click("Write tests, Done")
 	h.click("Thread actions")
 	if menu := strings.Join(h.drawnMenu(), "|"); strings.Contains(menu, "Pin") || strings.Contains(menu, "Archive") || strings.Contains(menu, "Rename") || !strings.Contains(menu, "Delete") {
@@ -361,7 +361,7 @@ func TestJumpToLatestLeavesTheTimelineAboveTheChildThreads(t *testing.T) {
 	h.shows("Jump to latest", "1 child thread")
 	h.snapshot("timeline-above-children")
 	list := h.a.refs.timeline.Bounds()
-	if strip, ok := h.tt.Find("1 child thread · 1 Done"); !ok || list.Y+list.H > strip.Y {
+	if strip, ok := h.tt.Find("1 child thread · 1 done"); !ok || list.Y+list.H > strip.Y {
 		t.Fatalf("timeline to %v, child threads from %v", list.Y+list.H, strip.Y)
 	}
 	h.click("Jump to latest")
@@ -561,7 +561,7 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 			map[string]any{"id": "a", "header": "Plan", "question": long, "options": []any{map[string]any{"label": "Go ahead"}, map[string]any{"label": "Wait"}}}}}}})
 	inReach := func(what string) {
 		t.Helper()
-		for _, label := range []string{"Submit", "Dismiss", "Attach files"} {
+		for _, label := range []string{"Answer", "Skip", "Add"} {
 			if r := h.control(label).Bounds; r.Y < 48 || r.Y+r.H > h.height || r.X+r.W > h.width {
 				t.Errorf("%s: %q at %+v", what, label, r)
 			}
@@ -571,16 +571,16 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 	h.resize(480, 600)
 	inReach("small window")
 	h.resize(1100, 760)
-	h.click("7 child threads · 7 Done")
+	h.click("7 child threads · 7 done")
 	inReach("list open")
 	h.snapshot("question-long")
 
-	r := h.control("Submit").Bounds
+	r := h.control("Answer").Bounds
 	h.tt.Wheel(ui.Point{X: r.X - 300, Y: r.Y - 40}, 0, 5000, true, 0) // the buttons are at the right of the card
 	h.settle()
 	h.snapshot("question-long-end")
 	h.click("Go ahead")
-	h.click("Submit")
+	h.click("Answer")
 	if got := h.b.last("dispatch"); fmt.Sprint(got["answers"]) != "map[a:Go ahead]" {
 		t.Fatalf("answered %v", got)
 	}

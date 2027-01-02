@@ -414,13 +414,13 @@ func (a *App) attachmentChip(key string, c chip) {
 		}
 		return nil
 	})
-	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(4, 8, 4, 4), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Row().Style(high(28), style.Gap(4), style.Align(style.Center), style.Padding(0, 4, 0, 8), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Show(func() bool { return thumb() != nil }, func() {
-			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(28), style.Height(28), style.Radius(8), style.Overflow(style.Clip))
+			ui.Image(thumb).Fit(ui.Cover).Style(style.Width(scaled(20)), high(20), style.Radius(4), style.Overflow(style.Clip))
 		}, func() {
-			ui.Row().Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() { fileIcon(fileIconFor(c.name)).Style(iconSize(16)) })
+			fileIcon(fileIconFor(c.name)).Style(iconSize(16))
 		})
-		ui.Text(c.name).Style(style.SingleLine(true), style.MaxWidth(180))
+		ui.Text(c.name).Style(textControl, style.SingleLine(true), style.MaxWidth(180))
 		fileSize(c.size)
 		iconButton(iconX, "Remove "+c.name).OnClick(a.do(func() { a.dropSent(key, []attachment{{id: c.id}}) }))
 	})
@@ -438,9 +438,8 @@ func (at chatAttachment) resource() map[string]any {
 // sentFile shows a file of a sent message. A click opens it in the panel.
 func (a *App) sentFile(e *Env, at chatAttachment) {
 	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-		ui.ButtonBase().Label("Open "+at.Name).
-			Style(style.Padding(4, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.MinWidth(0), style.Shrink(1),
-				style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover))).
+		tileButton("Open " + at.Name).
+			Style(style.Padding(4, 8)).
 			Children(func() {
 				fileIcon(fileIconFor(at.Name)).Style(iconSize(16))
 				ui.Text(at.Name).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.MaxWidth(320))

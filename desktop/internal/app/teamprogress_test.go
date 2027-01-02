@@ -416,7 +416,7 @@ func TestTeamTaskRowsSayWhoAndWhat(t *testing.T) {
 	progress := jsonMap{"steps": []any{}, "rounds": nil}
 	snap, children := reviews()
 	h := openLead(t, &progress, snap, children...)
-	h.click("8 child threads · 8 Done")
+	h.click("8 child threads · 8 done")
 	h.resize(1100, 800)
 	for _, label := range []string{
 		"Check the login page, Review, Haiku", "Verdict of Check the login page: Pass",
@@ -473,16 +473,16 @@ func TestCardsStayInReachBelowTheSteps(t *testing.T) {
 		snap    threadSnap
 		buttons []string
 	}{
-		"plan":     {question, []string{"Approve plan", "Request changes", "Edit", "Dismiss", "Attach files"}},
-		"question": {long, []string{"Submit", "Dismiss", "Attach files"}},
+		"plan":     {question, []string{"Approve plan", "Request changes", "Edit", "Dismiss", "Add"}},
+		"question": {long, []string{"Answer", "Skip", "Add"}},
 	} {
 		h := openLead(t, &progress, tc.snap, children...)
 		h.resize(480, 600)
 		h.settle()
-		h.shows("5 child threads · 5 Running")
+		h.shows("5 child threads · 5 running")
 		for _, label := range tc.buttons {
 			r, ok := h.tt.Find(label)
-			if label == "Attach files" { // the bottom of the message box
+			if label == "Add" { // the bottom of the message box
 				r, ok = h.control(label).Bounds, true
 			}
 			if !ok || r.X+r.W > 480 || r.Y+r.H > 600 {

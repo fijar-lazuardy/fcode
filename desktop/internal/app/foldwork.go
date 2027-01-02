@@ -1,10 +1,12 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -90,8 +92,15 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 		item   state.TurnItem
 		failed bool
 	}
+	type foldHead struct {
+		title   string // "Worked for 2m 10s", "Working", or ""
+		steps   string // "8 steps"
+		current string // active step while running
+		failed  string // "1 Failed" when any step failed
+		running bool
+	}
 	known := map[string]outcome{} // so an update decodes one item, not all
-	head := ui.NewMemo(func() workHead {
+	head := ui.NewMemo(func() foldHead {
 		all, failed := items.Get(), 0
 		for _, it := range all {
 			o, ok := known[it.ID]
@@ -103,26 +112,53 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 				failed++
 			}
 		}
-		h := workHead{label: fmt.Sprintf("%d steps", len(all))}
+		h := foldHead{steps: fmt.Sprintf("%d steps", len(all))}
 		if failed > 0 {
-			h.status = fmt.Sprintf("%d %s", failed, wordFailed)
+			h.failed = fmt.Sprintf("%d %s", failed, wordFailed)
 		}
 		if len(all) > 0 {
 			if now := newWorkRow(all[len(all)-1]); now.running {
 				h.running = true
-				h.label += " · " + now.label
+				h.title = "Working"
+				h.current = now.label
+			} else if d := workedDuration(all); d > 0 {
+				h.title = "Worked for " + shortDuration(d)
 			}
 		}
 		return h
 	})
 	key := a.workKey(id)
 	opened := live(a, func() bool { return a.openWork[key] != nil })
-	listRow(func() string { return head.Get().label }).Expanded(opened).
-		Style(style.Padding(4, 4)).
+	rowLabel := func() string {
+		h := head.Get()
+		parts := []string{}
+		if h.title != "" {
+			parts = append(parts, h.title)
+		}
+		parts = append(parts, h.steps)
+		if h.current != "" {
+			parts = append(parts, h.current)
+		}
+		return strings.Join(parts, " · ")
+	}
+	listRow(rowLabel).Expanded(opened).
+		Style(tall(32), style.Padding(0, 4), style.Gap(8)).
 		Children(func() {
-			ui.DynamicOn(head.Get, func(h workHead) { workLine("", h, style.MaxLines(1)) })
-			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted),
+			ui.Icon(iconChevron).Style(iconSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true),
 				style.Rotate(func() float32 { return chevronRotation(!opened()) }))
+			ui.DynamicOn(head.Get, func(h foldHead) {
+				if h.title != "" {
+					ui.Text(h.title).Style(textControl, style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+				}
+				steps := h.steps
+				if h.current != "" {
+					steps += " · " + h.current
+				}
+				ui.Text(steps).Style(textSmall, style.TextColor(pal.textFaint), style.Shrink(1), style.MinWidth(0), style.MaxLines(1))
+				if h.failed != "" {
+					ui.Text(h.failed).Style(textSmall, style.TextColor(style.Palette.Danger), style.NoWrap(true))
+				}
+			})
 		}).
 		OnClick(a.do(func() {
 			if a.openWork[key] != nil {
@@ -133,6 +169,61 @@ func (a *App) foldedWork(e *Env, id string, rows *ui.Memo[[]timelineRow]) {
 			a.openWorkRev++
 			a.refs.timeline.HoldPlace()
 		}))
+}
+
+func workedDuration(items []state.TurnItem) time.Duration {
+	var start, end time.Time
+	for _, it := range items {
+		var ts struct {
+			StartedAt   string `json:"startedAt"`
+			CreatedAt   string `json:"createdAt"`
+			CompletedAt string `json:"completedAt"`
+		}
+		_ = json.Unmarshal(it.Raw, &ts)
+		for _, raw := range []string{ts.StartedAt, ts.CreatedAt} {
+			if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				if start.IsZero() || t.Before(start) {
+					start = t
+				}
+				break
+			}
+		}
+		finished := ts.CompletedAt
+		if finished == "" && it.CompletedAt != nil {
+			finished = *it.CompletedAt
+		}
+		if t, err := time.Parse(time.RFC3339Nano, finished); err == nil {
+			if end.IsZero() || t.After(end) {
+				end = t
+			}
+		}
+	}
+	if start.IsZero() || end.IsZero() || !end.After(start) {
+		return 0
+	}
+	return end.Sub(start)
+}
+
+func shortDuration(d time.Duration) string {
+	secs := int(d.Round(time.Second).Seconds())
+	if secs < 1 {
+		return ""
+	}
+	if secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	m, s := secs/60, secs%60
+	if m < 60 {
+		if s == 0 {
+			return fmt.Sprintf("%dm", m)
+		}
+		return fmt.Sprintf("%dm %ds", m, s)
+	}
+	h, m := m/60, m%60
+	if m == 0 {
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
 }
 
 func isFold(id string) bool { return strings.HasPrefix(id, foldPrefix) }

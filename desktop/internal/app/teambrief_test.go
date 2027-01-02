@@ -103,7 +103,7 @@ func TestPlanCardReplacesTheQuestion(t *testing.T) {
 	if h.tt.HasText("The agent asked a question") {
 		t.Fatal("the plain question shows too")
 	}
-	if _, ok := h.tt.AccessNamed("Submit"); ok {
+	if _, ok := h.tt.AccessNamed("Answer"); ok {
 		t.Fatal("offers the question's Submit")
 	}
 	h.snapshot("team-plan")
@@ -248,7 +248,7 @@ func TestPlanCardTakesUntouchedChecksOfManyLines(t *testing.T) {
 // The plain question, shown until its brief is here, stays while it is answered.
 func TestPlainPlanQuestionStaysWhileAnswered(t *testing.T) {
 	h := openPlan(t, with(teamPlan(), jsonMap{"pendingApprovalRequestId": nil}))
-	h.click("Dismiss")
+	h.click("Skip")
 	h.shows("The agent asked a question")
 }
 
@@ -353,7 +353,7 @@ func TestOtherQuestionsStayAsTheyWere(t *testing.T) {
 	} {
 		h := openPlan(t, teamPlan())
 		h.thread("t1", snap)
-		h.shows("The agent asked a question", "Submit", "Dismiss")
+		h.shows("The agent asked a question", "Answer", "Skip")
 		if h.tt.HasText("Approve this plan?") {
 			t.Fatalf("%s: shows the plan card", name)
 		}
@@ -372,9 +372,9 @@ func TestLongPlansFold(t *testing.T) {
 	h.shows("The very end.", "Show less")
 
 	h.resize(480, 600)
-	for _, label := range []string{"Approve plan", "Request changes", "Edit", "Dismiss", "Attach files"} {
+	for _, label := range []string{"Approve plan", "Request changes", "Edit", "Dismiss", "Add"} {
 		r, ok := h.tt.Find(label)
-		if label == "Attach files" { // the bottom of the message box
+		if label == "Add" { // the bottom of the message box
 			r, ok = h.control(label).Bounds, true
 		}
 		if !ok || r.X+r.W > 480 || r.Y+r.H > 600 {
@@ -383,9 +383,9 @@ func TestLongPlansFold(t *testing.T) {
 	}
 	h.snapshot("team-plan-narrow")
 	h.click("Edit")
-	for _, label := range []string{"Approve my version", "Discard edits", "Dismiss", "Attach files"} {
+	for _, label := range []string{"Approve my version", "Discard edits", "Dismiss", "Add"} {
 		r, ok := h.tt.Find(label)
-		if label == "Attach files" {
+		if label == "Add" {
 			r, ok = h.control(label).Bounds, true
 		}
 		if !ok || r.X+r.W > 480 || r.Y+r.H > 600 {

@@ -203,6 +203,13 @@ var featureRenames = map[string]string{
 	"button-label scheduledtasks.go: Keep it":  "button-label surfaces.go: Cancel",
 	"button-label teams.go: Keep it":           "button-label surfaces.go: Cancel",
 	"button-label projectsettings.go: Keep it": "button-label surfaces.go: Cancel",
+	// Step 7: composer controls moved into the + menu, and question card buttons renamed.
+	"button new thread: Turn plan mode on":              "menu-item plus: Plan mode",
+	"button thread: Attach files":                       "menu-item plus: Attach file",
+	"button thread: Toggle Markdown preview":            "menu-item plus: Preview",
+	"button-label composer.go: Attach files":            "button-label composer.go: Attach file",
+	"button-label composer.go: Toggle Markdown preview": "button-label composer.go: Preview",
+	"button-label turncontrol.go: Submit":               "button-label turncontrol.go: Answer",
 }
 
 type featureList map[string][]string

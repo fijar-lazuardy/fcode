@@ -81,7 +81,7 @@ func fullProjectHarness(t *testing.T, settings, keybindings, more string) *harne
 func TestProjectDefaultsOverrideAndFollowServer(t *testing.T) {
 	const base = `"projectSettingsFolded":true,"defaultModelSelection":{"instanceId":"claude","model":"opus"},"defaultRuntimeMode":"full-access","projectSettingsOverrides":{"p1":{"unknownKey":"keep"}}`
 	h := fullProjectHarness(t, base, "", "")
-	h.shows("Following server · Claude", "Following server · Run commands and edits without asking.")
+	h.shows("Following server · Claude", "Following server · Never asks.")
 	if _, ok := h.tt.AccessNamed("Follow server: Default model"); ok {
 		t.Fatal("reset button shown while already following server")
 	}

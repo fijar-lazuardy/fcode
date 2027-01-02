@@ -28,8 +28,8 @@ func (a *App) toolItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 func (a *App) pageCard(e *Env, t state.ToolShown) {
 	key := e.ID() + "/" + t.AttachmentID
 	open := a.do(func() { a.openPage(e, key, t) })
-	card().Children(func() {
-		ui.Row().Style(s.Gap(12), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+	chatCard().Children(func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconTrendingUp).Style(iconSize(16), s.TextColor(s.Palette.Accent), s.Shrink(0))
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Text(t.Title).Selectable().Style(s.FontWeight(600), s.MaxLines(2))

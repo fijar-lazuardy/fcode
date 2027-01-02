@@ -277,6 +277,7 @@ func walkMenus(w *walk) {
 	w.press(h, "Run a script", "script")
 	h.openSidebar()
 	h.click("New thread")
+	w.press(h, "Add", "plus")
 	h.a.draft(h.a.draftKey(h.a.env(envID))).Set("Ship it")
 	h.settle()
 	w.rightClick(h, "Send", "send in a new thread")

@@ -17,7 +17,7 @@ func TestFilesGoWithoutAText(t *testing.T) {
 		t.Fatal("Send offered for nothing")
 	}
 	h.picked = []string{writeFile(t, "report.pdf", 3)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.click("Send")
 	sent := h.b.lastOfType("message.dispatch")
 	if sent == nil || sent["text"] != attachmentsOnly || len(sent["attachments"].([]any)) != 1 {
@@ -40,7 +40,7 @@ func TestAThreadOfFilesAloneIsNamedAfterThem(t *testing.T) {
 	h.takeUploads()
 	h.click("New thread")
 	h.picked = []string{writeFile(t, "report.pdf", 3)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.click("Send")
 	launch := h.b.last("orchestration.launchThread")
 	if launch["title"] != "report.pdf" || launch["initialMessage"].(map[string]any)["text"] != attachmentsOnly {
@@ -80,7 +80,7 @@ func (h *harness) background() (wait func()) {
 func TestAnUploadShowsHowFarItIsAndCanBeCancelled(t *testing.T) {
 	h := openThread(t, threadSnap{})
 	h.picked = []string{writeFile(t, "a.pdf", 1), writeFile(t, "b.pdf", 1), writeFile(t, "c.pdf", 1)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.write("look")
 	started, let := h.holdUploads()
 	wait := h.background()
@@ -127,10 +127,10 @@ func TestFilesGoWithAnAnswer(t *testing.T) {
 		t.Fatal("the file is on the message too")
 	}
 	up.status = 500
-	h.click("Submit")
+	h.click("Answer")
 	h.shows("Not answered: schema.sql could not be uploaded", "schema.sql")
 	up.status = 204
-	h.click("Submit")
+	h.click("Answer")
 	got := h.b.last("dispatch")
 	files, _ := got["attachmentsByQuestionId"].(map[string]any)
 	if got["type"] != "runtime-request.respond" || got["requestId"] != "q1" || fmt.Sprint(got["answers"]) != "map[a: b:[Redis]]" ||

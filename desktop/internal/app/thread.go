@@ -23,7 +23,7 @@ import (
 const (
 	panelDefaultW = 420
 	panelMinW     = 300
-	panelMinChatW = 238
+	panelMinChatW = 320
 )
 
 // loaded is the page's thread once the server sent it, else nil. Called with e locked.
@@ -105,11 +105,11 @@ func (a *App) threadView(e *Env) {
 		a.refs.panelCovers = covered
 		chat := func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
-				a.findBar()
 				finding := live(a, func() bool { return a.find.open })
 				ui.Show(func() bool { return covered() && !finding() }, panel, func() {
 					ui.Show(live(a, func() bool { return a.inEmptySideChat(e) }), func() { a.sideChatIntro(e) }, func() { a.timeline(e) })
 				})
+				a.findBar()
 				// The panel opened last goes before the bar, which goes before
 				// one that was there.
 				ui.Watch(covered, func(on, _ bool) {
@@ -157,10 +157,7 @@ func (a *App) threadHeading(e *Env) string {
 // timeline is what the thread did so far.
 func (a *App) timeline(e *Env) {
 	if a.page == pageNewThread {
-		ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
-			ui.Icon(iconMessage).Style(iconSize(20), style.TextColor(pal.textFaint))
-			ui.Text("Send the first message to start the thread on the server.").Style(style.TextColor(style.Palette.TextMuted))
-		})
+		emptyPage(iconMessage, "What should the agent do?", "Your first message starts the thread.", nil)
 		return
 	}
 	ui.Show(live(a, func() bool { return a.loaded(e) != nil }), func() {
@@ -243,7 +240,12 @@ func (a *App) timeline(e *Env) {
 				ui.DynamicOn(func() string { return item.Get().Type }, func(typ string) { a.turnItem(e, typ, item) })
 			})
 		}).FollowEnd().FollowAnimation(ui.Smooth).
-			Style(style.Grow(1), style.Padding(24, 24), style.Gap(16), style.Justify(style.End))
+			Style(style.Grow(1), style.Padding(func() float32 {
+				if a.mainWidth() < 480 {
+					return 12
+				}
+				return 24
+			}), style.Gap(16), style.Justify(style.End))
 		list.Keep(a.findRow)
 		a.refs.timeline = list
 		a.keepPlace(e.ID()+"/"+a.threadID, list)
@@ -342,7 +344,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		rest := func() string { _, rest := state.Citations(sentText(parts.Get().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
-			ui.Column().Style(style.Gap(8), style.Padding(8, 16), style.Radius(12), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(12), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) {
 						if at.isImage() {

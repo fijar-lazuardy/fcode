@@ -70,11 +70,5 @@ func newsLine() ui.Element {
 
 // pill is a button that floats over the timeline.
 func pill(label string, icon *ui.SVG, onClick func()) {
-	ui.ButtonBase().Label(label).Style(style.Padding(4, 12, 4, 8), style.Gap(8), style.Radius(999), style.Align(style.Center), style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-		style.Shadow(popupShadow)).
-		Children(func() {
-			ui.Icon(icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
-			ui.Text(label).Style(textSmall)
-		}).
-		OnClick(onClick)
+	floatingPill(label, icon, onClick)
 }

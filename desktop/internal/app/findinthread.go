@@ -253,6 +253,10 @@ func (a *App) found(id string) *ui.TextHighlight {
 			}
 			return -1
 		}),
+		// MyGo paints the highlight behind the text without changing text color,
+		// so keep Accent semi-transparent for contrast on both light and dark.
+		Color:        style.Palette.SurfacePressed,
+		CurrentColor: style.Palette.Accent.Alpha(0.42),
 	}
 }
 
@@ -268,11 +272,21 @@ func (a *App) findRow() []int {
 func (a *App) findBar() {
 	ui.Show(live(a, func() bool { return a.find.open }), func() {
 		none := live(a, func() bool { return a.find.total == 0 })
+		count := live(a, func() string {
+			switch f := &a.find; {
+			case f.term == "":
+				return ""
+			case f.total == 0:
+				return "No matches"
+			default:
+				return fmt.Sprintf("%d of %d", f.index+1, f.total)
+			}
+		})
 		bar := ui.Row().Role(ui.RoleToolbar).Label("Find in thread").
-			Style(style.Wrap(true), style.GapX(8), style.GapY(4), style.Align(style.Center), style.Justify(style.End), style.Padding(4, 12), style.NoShrink(true),
-				style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0))
+			Style(popupLook, style.Overflow(style.Clip), style.Position(style.Absolute), style.Top(12), style.Right(12),
+				style.Gap(4), style.Align(style.Center), style.Padding(8), style.Width(fitWindow(380)))
 		bar.Children(func() {
-			field := findField(a.find.query)
+			field := findFieldWithCount(a.find.query, count)
 			field.Placeholder("Find in thread").
 				OnChange(a.do(a.findTerm)).
 				OnTextKey(func(k ui.TextKey) bool {
@@ -286,23 +300,11 @@ func (a *App) findBar() {
 					a.do(func() { a.stepFind(by) })()
 					return true
 				}).
-				Label("Find").AutoFocus().Style(style.Grow(1), style.MinWidth(120), style.MaxWidth(360))
+				Label("Find").AutoFocus()
 			a.refs.find = field
-			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-				ui.Text(live(a, func() string {
-					switch f := &a.find; {
-					case f.term == "":
-						return ""
-					case f.total == 0:
-						return "No matches"
-					default:
-						return fmt.Sprintf("%d of %d", f.index+1, f.total)
-					}
-				})).Role(ui.RoleStatus).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.MinWidth(76))
-				iconButton(iconChevronUp, "Previous match").Disabled(none).OnClick(a.do(func() { a.stepFind(-1) }))
-				iconButton(iconChevron, "Next match").Disabled(none).OnClick(a.do(func() { a.stepFind(1) }))
-				iconButton(iconX, "Close find").OnClick(a.do(a.closeFindBar))
-			})
+			iconButton(iconChevronUp, "Previous match").Disabled(none).OnClick(a.do(func() { a.stepFind(-1) }))
+			iconButton(iconChevron, "Next match").Disabled(none).OnClick(a.do(func() { a.stepFind(1) }))
+			iconButton(iconX, "Close find").OnClick(a.do(a.closeFindBar))
 		})
 		bar.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key != ui.KeyEscape || k.Mods != 0 {

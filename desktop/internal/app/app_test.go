@@ -425,6 +425,24 @@ func (h *harness) openMenu(button string) {
 	h.click(button)
 }
 
+// plus opens the message box's + menu and chooses item.
+func (h *harness) plus(item string) {
+	h.t.Helper()
+	h.openMenu("Add")
+	if err := h.chooseItem(item); err != nil {
+		h.t.Fatalf("plus menu %q: %v", item, err)
+	}
+}
+
+// queueMenu opens the actions menu for the nth (1-based) queued message and chooses item.
+func (h *harness) queueMenu(n int, item string) {
+	h.t.Helper()
+	h.openMenu(fmt.Sprintf("Actions for queued message %d", n))
+	if err := h.chooseItem(item); err != nil {
+		h.t.Fatalf("queue menu %d %q: %v", n, item, err)
+	}
+}
+
 // describe lists what the window shows and the state of its controls.
 func describe(tt *ui.Tester) []string {
 	out := slices.Clone(tt.Texts())

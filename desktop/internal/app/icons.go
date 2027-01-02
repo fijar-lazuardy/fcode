@@ -83,6 +83,7 @@ var (
 	iconTrendingDown   = mustIcon("trending-down")
 	iconLock           = mustIcon("lock")
 	iconListTodo       = mustIcon("list-todo")
+	iconShield         = mustIcon("shield")
 	iconShieldCheck    = mustIcon("shield-check")
 	iconShieldOff      = mustIcon("shield-off")
 	iconArrowLeft      = mustIcon("arrow-left")

@@ -171,13 +171,40 @@ func roundButton(icon *ui.SVG, label string, fill, ink style.Color, enabled, bus
 		}
 	}
 	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
-		Style(style.Width(scaled(32)), high(32), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
+		Style(style.Width(scaled(28)), high(28), style.NoShrink(true), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
 			style.Background(pick(fill, style.Palette.SurfacePressed))).
 		Children(func() {
-			ui.Show(busy, func() { ui.Spinner() }, func() {
+			ui.Show(busy, func() { ui.Spinner().Style(style.Width(scaled(12)), high(12)) }, func() {
 				ui.Icon(icon).Style(iconSize(16), style.TextColor(pick(ink, style.Palette.TextMuted)))
 			})
 		})
+}
+
+// composerArea is the borderless text area inside the message box.
+func composerArea(value *ui.Signal[string]) *ui.TextAreaElement {
+	return ui.TextAreaBase(value)
+}
+
+// tileButton is a surface button with a border and 8 corners, for files and
+// links inside chat messages.
+func tileButton[V ui.StringValue](label V) ui.Element {
+	return ui.ButtonBase().Label(label).
+		Style(style.Padding(8, 12), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
+			style.MinWidth(0), style.Shrink(1), style.Background(style.Palette.Surface),
+			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover)))
+}
+
+// floatingPill is a pill button that floats over the timeline.
+func floatingPill(label string, icon *ui.SVG, onClick func()) {
+	ui.ButtonBase().Label(label).
+		Style(style.Padding(4, 12, 4, 8), style.Gap(8), style.Radius(999), style.Align(style.Center),
+			style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			style.Shadow(popupShadow), openLook()).
+		Children(func() {
+			ui.Icon(icon).Style(iconSize(16), style.TextColor(style.Palette.TextMuted))
+			ui.Text(label).Style(textSmall)
+		}).
+		OnClick(onClick)
 }
 
 // keepFocus gives the focus back to one of els once busy ends, as disabling
@@ -268,6 +295,29 @@ func searchField(query *ui.Signal[string]) *ui.TextInputElement {
 		})
 	})
 	return t
+}
+
+// findFieldWithCount is a search field with a short status count shown inside
+// its right edge without ever colliding with the typed query at any text scale.
+func findFieldWithCount(query *ui.Signal[string], count func() string) *ui.TextInputElement {
+	var field *ui.TextInputElement
+	focused := ui.NewSignal(false)
+	ui.Row().Style(fieldLook(), tall(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(120),
+		style.BorderColor(func() style.Color {
+			if focused.Get() {
+				return style.Palette.Accent
+			}
+			return pal.fieldBorder()
+		})).Children(func() {
+		ui.Icon(iconSearch).Style(iconSize(16), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		field = ui.TextInputBase(query)
+		field.Search().FocusRing(false).Style(textControl, style.Grow(1), style.MinWidth(0), style.Padding(4, 0))
+		field.OnFocus(func(on bool) { focused.Set(on) })
+		ui.Show(func() bool { return count() != "" }, func() {
+			ui.Text(count).Role(ui.RoleStatus).Style(textSmall, style.TextColor(pal.textFaint), style.NoWrap(true), style.NoShrink(true))
+		})
+	})
+	return field
 }
 
 // fieldProblem marks a field as wrong while problem says why, and says it on a

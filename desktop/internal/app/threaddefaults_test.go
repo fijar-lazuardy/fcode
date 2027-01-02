@@ -171,13 +171,13 @@ func TestDefaultModelSearch(t *testing.T) {
 func TestPolicyCapsTheDefaultPermissions(t *testing.T) {
 	h := openThreadDefaults(t, modeConfig(`"defaultRuntimeMode":"approval-required"`, acme))
 	h.click("Default permissions: Supervised")
-	if !h.tt.HasText("Acme limits threads to Auto-accept edits.") {
+	if !h.tt.HasText("Acme limits threads to Edit files.") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 	_ = h.tt.Click("Full access")
 	h.settle()
 	h.wantPatches()
-	h.click("Auto-accept edits")
+	h.click("Edit files")
 	h.wantPatches(map[string]any{"defaultRuntimeMode": "auto-accept-edits"})
 }
 

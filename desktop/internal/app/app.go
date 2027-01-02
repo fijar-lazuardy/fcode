@@ -143,6 +143,8 @@ type App struct {
 	modes             map[string]state.Modes                   // modes picked for a new thread, per draft key; "" is the default
 	modeChanges       map[string]*modeChange                   // a mode change the thread's stream has yet to show, per draft key
 	permissions       *ui.Signal[bool]                         // the permissions menu is open
+	plusOpen          *ui.Signal[bool]                         // the message box plus menu is open
+	boxFocused        *ui.Signal[bool]                         // the message box text area has focus
 	teams             map[string]string                        // team picked for a new thread, per draft key; "" is none
 	teamMenu          *ui.Signal[bool]
 	planOpen          map[string]bool             // long plans shown whole, by env/item id
@@ -260,6 +262,8 @@ func New(opts Options) *App {
 		find:            findState{query: ui.NewSignal("")},
 		drafts:          map[string]*ui.Signal[string]{},
 		permissions:     ui.NewSignal(false),
+		plusOpen:        ui.NewSignal(false),
+		boxFocused:      ui.NewSignal(false),
 		teams:           map[string]string{},
 		teamMenu:        ui.NewSignal(false),
 		commands:        newCommandPalette(),
@@ -335,6 +339,7 @@ func New(opts Options) *App {
 		// A code block is a card like the others in the chat.
 		md.Theme = &markdown.Theme{CodeFont: monoFont, CodeBlockBackground: style.Palette.Surface,
 			CodeBlockBorder: style.Palette.Border, CodeBlockRadius: 12, CodeBlockPadding: 1.15}
+		md.CodeBlock = codeCardBlock
 		md.Math, md.InlineMath = a.mathBlock, a.inlineMath
 		md.Code = map[string]func(*markdown.CodeBlockView){"mermaid": a.mermaidBlock, "math": a.mathCode}
 		md.OnLink, md.CodeLink = a.openLink, a.codeLink

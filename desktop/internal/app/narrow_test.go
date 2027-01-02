@@ -127,7 +127,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"settings-new-threads-permissions", func(h *harness) {
 			h.b.opts.OnConfig(modeConfig(`"defaultRuntimeMode":"auto-accept-edits","defaultModelSelection":{"instanceId":"gone","model":"`+longFile+`"}`, acme))
 			h.openSettingsPage("New threads")
-			h.click("Default permissions: Auto-accept edits")
+			h.click("Default permissions: Edit files")
 		}},
 		{"settings-keybindings", func(h *harness) { h.openSettingsPage("Keybindings") }},
 		{"settings-issues", func(h *harness) {
@@ -158,7 +158,7 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 				h.snapshot(name)
 				h.withinWindow(width)
 				if box, ok := h.tt.Find("Message"); ok {
-					h.inOrder(box.X+box.W+4, "Attach files", "Toggle Markdown preview", "Model", "Send")
+					h.inOrder(box.X+box.W+4, "Add", "Model", "Send")
 				}
 			})
 		}

@@ -109,7 +109,7 @@ func TestRolledBackChildSaysSo(t *testing.T) {
 		t.Fatalf("word %q", got)
 	}
 	rows := []childRow{{state: st}, {state: stateOfChild(childOf("t1", "c2", "Other", "interrupted", nil), "")}}
-	if got := childSummary(rows); got != "2 child threads · 1 Stopped · 1 Rolled back" {
+	if got := childSummary(rows); got != "2 child threads · 1 stopped, 1 rolled back" {
 		t.Fatalf("summary %q", got)
 	}
 }

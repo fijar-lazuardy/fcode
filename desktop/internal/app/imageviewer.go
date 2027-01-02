@@ -117,8 +117,7 @@ func (a *App) replyImages(d *parser.Document, i int) bool {
 // itself: that would tell its site who reads the thread, and when.
 func remoteImage(n parser.Inline) {
 	label := firstNonEmpty(n.Text, "Image")
-	ui.ButtonBase().Label("Open "+label).Tooltip(n.Dest).
-		Style(s.Padding(8, 12), s.Radius(8), s.Gap(8), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover))).
+	tileButton("Open " + label).Tooltip(n.Dest).
 		Children(func() {
 			ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 			ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(300))
@@ -250,12 +249,10 @@ func (a *App) imageViewer() {
 			a.viewing.Set(imageRef{})
 		}
 	})
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(viewerBackdrop))
+	lightboxDialog(open, viewerBackdrop, func() string { return a.viewing.Peek().title() }, func(panel ui.Element, closeIt func()) {
 		r := a.viewing.Peek()
-		panel.Label(r.title())
 		if e := a.env(r.env); e != nil {
-			a.viewerContent(e, r, panel, func() { open.Set(false) })
+			a.viewerContent(e, r, panel, closeIt)
 		}
 	})
 }
@@ -362,14 +359,36 @@ func (a *App) viewerContent(e *Env, r imageRef, panel ui.Element, closeIt func()
 			})
 		})
 	})
-	bar := s.Of(s.Gap(4), s.Padding(4, 8), s.Radius(12), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	ui.Row().Style(s.Position(s.Absolute), s.Top(12), s.Right(12), bar).Children(func() {
-		ui.Text(r.title()).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MaxWidth(260), s.Padding(0, 8))
-		textIconButton("−", "Zoom out").OnClick(out)
-		quietButton(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }).Label("Show all of it").Tooltip("Show all of it (0)").OnClick(whole)
-		textIconButton("+", "Zoom in").OnClick(in)
-		iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
-		iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+	narrow := func() bool { return size.Get().Width < 560 }
+	pct := func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(now().zoom)*100))) }
+	ui.Row().Style(popupLook, s.Overflow(s.Clip), s.Position(s.Absolute), s.Top(12), s.Left(12), s.Right(12),
+		s.Gap(8), s.Padding(8, 8, 8, 16), s.Align(s.Center)).Children(func() {
+		ui.Text(r.title()).Style(textBody, semibold, s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("−", "Zoom out").OnClick(out)
+		})
+		zoomBtn := chooserButton(func() string { return "Zoom: " + pct() }, never).
+			Tooltip("Zoom options").
+			Children(func() {
+				ui.Text(pct).Style(textControl, s.NoWrap(true))
+				dropdownArrow()
+			})
+		menuButton(zoomBtn, s.End, nil, func(m *menu) {
+			m.item(nil, "Zoom in").onClick(in)
+			m.item(nil, "Zoom out").onClick(out)
+			m.item(nil, "Fit to window").onClick(whole)
+			m.item(nil, "Actual size (100%)").onClick(func() { zoom(1/ui.Untrack(now).zoom, 0, 0) })
+		})
+		ui.Show(func() bool { return !narrow() }, func() {
+			textIconButton("+", "Zoom in").OnClick(in)
+		})
+		ui.Show(narrow, func() {
+			iconButton(iconCopy, "Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			iconButton(iconDownload, "Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		}, func() {
+			quietButton("Copy").Label("Copy image").OnClick(a.do(func() { a.copyPicture(a.pictureFile(e, r)) }))
+			quietButton("Save…").Label("Save image…").OnClick(a.do(func() { a.savePicture(a.pictureFile(e, r)) }))
+		})
 		iconButton(iconX, "Close").OnClick(closeIt)
 	})
 }

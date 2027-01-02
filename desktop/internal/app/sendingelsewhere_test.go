@@ -16,7 +16,7 @@ func uploadingInT1(t *testing.T, more string) (h *harness, let chan struct{}, wa
 	h.shell([]state.Project{project}, []state.ThreadSummary{
 		{ID: "t1", ProjectID: "p1", Title: "Fix the bug"}, {ID: "t2", ProjectID: "p1", Title: "Other"}}, 2)
 	h.picked = []string{writeFile(t, "a.pdf", 1)}
-	h.click("Attach files")
+	h.plus("Attach file")
 	h.write("look")
 	started, let := h.holdUploads()
 	wait = h.background()

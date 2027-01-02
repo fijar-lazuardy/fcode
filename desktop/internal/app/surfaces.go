@@ -385,3 +385,12 @@ func cardTitle(dot s.Color, text string) {
 		ui.Text(text).Style(semibold, s.Shrink(1), s.MinWidth(0))
 	})
 }
+
+// lightboxDialog shows a full-window panel over backdrop for viewing a picture.
+func lightboxDialog(open *ui.Signal[bool], backdrop s.Color, label func() string, body func(panel ui.Element, closeIt func())) {
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		back.Style(s.Background(backdrop))
+		panel.Label(label)
+		body(panel, func() { open.Set(false) })
+	})
+}

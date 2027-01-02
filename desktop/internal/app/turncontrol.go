@@ -212,7 +212,7 @@ func requestCard(p pendingRequest, gap float32, children func()) {
 func titledCard(p pendingRequest, heading string, gap float32, children func()) {
 	chatCard().Style(style.Gap(gap), style.Margin(0, 0, 8, 0)).Children(func() {
 		if p.from != "" {
-			ui.Text("From “"+p.from+"”").Style(style.SingleLine(true), textSmall, style.TextColor(style.Palette.TextMuted))
+			ui.Text("Asked by the child thread "+p.from).Style(style.SingleLine(true), textSmall, style.TextColor(style.Palette.TextMuted))
 		}
 		cardTitle(style.Palette.Warning, heading)
 		children()
@@ -265,8 +265,10 @@ func (a *App) userInputCard(e *Env, p pendingRequest, busy func() bool) {
 		a.uploadRow(questionKey(p.id, ""))
 		answered := live(a, func() bool { return a.questionAnswers(p, draft) != nil })
 		buttonRow(func() {
-			a.dismissButton(e, p, busy)
-			mainButton("Submit", busyWhile(busy)).Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
+			quietButton("Skip").Disabled(busy).OnClick(a.do(func() {
+				a.respond(e, p.id, map[string]any{"type": "thread.user-input.dismiss", "threadId": p.threadID, "requestId": p.id})
+			}))
+			mainButton("Answer", busyWhile(busy)).Disabled(func() bool { return busy() || !answered() }).OnClick(a.do(func() {
 				a.answerQuestions(e, p, a.questionAnswers(p, draft))
 			}))
 		})
