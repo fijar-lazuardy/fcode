@@ -348,7 +348,7 @@ func (a *App) teamStep(e *Env, r stepRow) {
 		}
 	}
 	narrow := live(a, func() bool { return a.narrowRows(e) })
-	chip := s.Of(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(4))
+	chip := s.Of(s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8))
 	if !r.CanSkip && !r.CanUndo {
 		ui.Row().Label(label).Style(chip).Children(content)
 		return
@@ -359,7 +359,7 @@ func (a *App) teamStep(e *Env, r stepRow) {
 	}
 	open := ui.NewSignal(false)
 	step := chipButton(label, open.Get).Disabled(r.busy).
-		Style(chip, s.Disabled(s.Opacity(0.5))).
+		Style(chip, s.Disabled(s.Opacity(0.4))).
 		Children(func() {
 			content()
 			ui.Show(func() bool { return !narrow() }, func() {
@@ -393,7 +393,7 @@ func (a *App) verdictButton(e *Env, r childRow, verdict verdictLook) {
 		a.verdictsOpen[key] = open
 	}
 	b := ui.ButtonBase().Label("Verdict of "+r.title+": "+verdict.word).
-		Style(s.Padding(4, 8), s.Radius(4), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Margin(0, 8, 0, 0), // the list's scroll bar
 			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
 		Children(func() {

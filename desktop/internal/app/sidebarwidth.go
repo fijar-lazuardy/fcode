@@ -10,7 +10,7 @@ const (
 	sidebarW    = 240 // until the user drags it
 	sidebarMinW = 200
 	sidebarMaxW = 360
-	mainMinW    = 440 // the top bar needs it
+	mainMinW    = 448 // the top bar needs it
 )
 
 var sidebarLimits = ui.SplitLimits{FirstMin: sidebarMinW, FirstMax: sidebarMaxW, SecondMin: mainMinW}

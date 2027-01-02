@@ -888,7 +888,7 @@ func (a *App) issueDetailBody(e *Env, ip *issuePanel, projectID string, detail f
 		ui.Show(func() bool { return strings.TrimSpace(body()) != "" }, func() {
 			ui.Column().Style(style.Gap(4)).Children(func() {
 				sectionLabel("Description")
-				ui.Column().Style(style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
+				ui.Column().Style(style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 					a.markdownView(body, &a.md, nil)
 				})
 			})
@@ -980,7 +980,7 @@ func (a *App) issueStateControl(e *Env, ip *issuePanel, projectID string, detail
 		}
 		color := func() style.Color { return issueStateColor(state()) }
 		anchor := ui.ButtonBase().Label(label).Disabled(live(a, func() bool { return ip.writing })).
-			Style(style.Padding(4, 8), style.Radius(999), style.Gap(4), style.Align(style.Center),
+			Style(style.Padding(4, 8), style.Radius(8), style.Gap(4), style.Align(style.Center),
 				style.Background(func() style.Color { return color().Alpha(0.14) })).
 			Children(func() {
 				ui.Text(label).Style(textSmall, style.FontWeight(600), style.TextColor(color))
@@ -1067,7 +1067,7 @@ func (ip *issuePanel) scopeByKey(key string) (issueScopeRef, bool) {
 }
 
 func (a *App) issueCommentRow(cm issueComment) {
-	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		if author := cm.Author.label(); author != "" {
 			ui.Text(author).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.Text))
 		}
@@ -1246,7 +1246,7 @@ func issueStateBadge(s issueState) {
 	default:
 		label = "Unknown"
 	}
-	ui.Row().Style(style.Padding(4, 8), style.Radius(999), style.Background(color.Alpha(0.14))).Children(func() {
+	ui.Row().Style(style.Padding(4, 8), style.Radius(8), style.Background(color.Alpha(0.14))).Children(func() {
 		ui.Text(label).Style(textSmall, style.FontWeight(600), style.TextColor(color))
 	})
 }

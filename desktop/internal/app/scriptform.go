@@ -773,7 +773,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 				for _, icon := range state.ScriptIcons() {
 					chosen := func() bool { return f.icon.Get() == icon }
 					ui.ButtonBase().Label("Icon: "+scriptIconLabel(icon)).Disabled(busy).
-						Style(s.Padding(4, 8), s.Radius(4), s.Gap(4), s.Align(s.Center), s.BorderWidth(1),
+						Style(s.Padding(4, 8), s.Radius(8), s.Gap(4), s.Align(s.Center), s.BorderWidth(1),
 							s.Dynamic(func() s.Attr {
 								if chosen() {
 									return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfaceHover))
@@ -833,7 +833,7 @@ func (a *App) scriptEditorFor(h *scriptHost, off func() bool) {
 					ui.For(inactive, func(r state.ScriptKey) string {
 						return scriptKeyLabel(r) + "|" + r.When
 					}, func(r state.ScriptKey) {
-						ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(4),
+						ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(4, 8), s.Radius(8),
 							s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 							keycap(scriptKeyLabel(r))
 							ui.Text("Inactive here · when "+r.When).Style(textSmall, muted, s.Grow(1), s.Basis(120), s.MinWidth(0))

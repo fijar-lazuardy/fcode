@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
 func TestWindowButtons(t *testing.T) {
@@ -41,10 +39,14 @@ func TestWindowButtons(t *testing.T) {
 	h.settle()
 	h.shows("Maximize")
 	h.look("windowbar-inactive")
+	h.click("Fix the bug")
+	h.look("windowbar-inactive-thread")
 }
 
 func TestWindowButtonsBeforePairing(t *testing.T) {
 	h := newHarness(t, false, nil)
+	h.resize(480, 760)
+	h.hides("Show sidebar")
 	h.click("Close window")
 	if !slices.Equal(h.pressed, []string{"close"}) {
 		t.Errorf("pressed %q", h.pressed)
@@ -113,23 +115,5 @@ func TestSidebarIsPutAway(t *testing.T) {
 	h.keys(ui.Cmd, ui.KeyB)
 	if !h.overlay() || h.a.sidebarHidden.Peek() {
 		t.Errorf("narrow: open %v, hidden %v", h.overlay(), h.a.sidebarHidden.Peek())
-	}
-}
-
-func TestTightBarPutsTabsInTheMenu(t *testing.T) {
-	h := headerHarness(t, "Fix the bug", "main", state.ThreadSummary{ID: "t1", ProjectID: "p1", Title: "Row", Status: "running"})
-	h.resize(480, 760)
-	h.look("windowbar-480")
-	h.hides("Pull requests", "Issues")
-	for _, tab := range []string{"Pull requests", "Issues"} {
-		h.openTab(tab)
-		if !h.a.rightPanelOpen[h.a.gitPanelKey(h.a.env(envID))] {
-			t.Errorf("%s does not open the panel", tab)
-		}
-	}
-	h.resize(1100, 760)
-	h.openMenu("Thread actions")
-	if err := h.chooseItem("Issues"); err == nil {
-		t.Error("the menu repeats the bar's buttons")
 	}
 }

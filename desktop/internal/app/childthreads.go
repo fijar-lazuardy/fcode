@@ -579,7 +579,7 @@ func (a *App) childHeaderStop(e *Env, narrow func() bool) {
 				text = func() string { return "Stop" }
 			}
 			stop := barButton(iconStop, "Stop "+tg.title, text, never).Disabled(busy).
-				Style(s.Disabled(s.Opacity(0.5)))
+				Style(s.Disabled(s.Opacity(0.4)))
 			if slim {
 				stop.Style(tightSize(narrow))
 			}

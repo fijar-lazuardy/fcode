@@ -35,7 +35,7 @@ func textButton[V ui.StringValue](label V, look style.Attr, ink func() style.Col
 		o(&parts)
 	}
 	return ui.ButtonBase().Label(label).
-		Style(style.Width(style.Fit), high(28), style.Padding(0, 12), style.Gap(8), style.Radius(4),
+		Style(style.Width(style.Fit), high(28), style.Padding(0, 12), style.Gap(8), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center), style.BorderWidth(1), look).
 		Children(func() {
 			icon := func() {
@@ -125,7 +125,7 @@ func toggleIconButton[V ui.StringValue](icon *ui.SVG, label V, active func() boo
 // it. Its label is its tooltip too.
 func plainIconButton[V ui.StringValue](label V) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).
-		Style(style.Width(scaled(28)), high(28), style.NoShrink(true), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+		Style(style.Width(scaled(28)), high(28), style.NoShrink(true), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
 			openLook())
 }
 
@@ -150,7 +150,7 @@ func barButton[V ui.StringValue](icon *ui.SVG, label V, text func() string, open
 		size = style.Of(style.Padding(0, 8), style.Gap(8))
 	}
 	return ui.ButtonBase().Label(label).Tooltip(label).
-		Style(size, style.Height(scaled(28)), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+		Style(size, style.Height(scaled(28)), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
 			lit(open, style.Palette.SurfacePressed, style.Palette.SurfaceHover)).
 		Children(func() {
 			ui.Icon(icon).Style(iconSize(16), style.TextColor(ink))
@@ -160,9 +160,9 @@ func barButton[V ui.StringValue](icon *ui.SVG, label V, text func() string, open
 		})
 }
 
-// squareButton is the composer's send or stop button, filled with fill while it
+// roundButton is the composer's send or stop button, filled with fill while it
 // can be pressed and quiet otherwise.
-func squareButton(icon *ui.SVG, label string, fill, ink style.Color, enabled, busy func() bool) ui.Element {
+func roundButton(icon *ui.SVG, label string, fill, ink style.Color, enabled, busy func() bool) ui.Element {
 	pick := func(on, off style.Color) func() style.Color {
 		return func() style.Color {
 			if enabled() {
@@ -172,7 +172,7 @@ func squareButton(icon *ui.SVG, label string, fill, ink style.Color, enabled, bu
 		}
 	}
 	return ui.ButtonBase().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).
-		Style(style.Width(scaled(28)), high(28), style.NoShrink(true), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+		Style(style.Width(scaled(28)), high(28), style.NoShrink(true), style.Radius(999), style.Align(style.Center), style.Justify(style.Center),
 			style.Background(pick(fill, style.Palette.SurfacePressed))).
 		Children(func() {
 			ui.Show(busy, func() { ui.Spinner().Style(style.Width(scaled(12)), high(12)) }, func() {
@@ -186,19 +186,19 @@ func composerArea(value *ui.Signal[string]) *ui.TextAreaElement {
 	return ui.TextAreaBase(value)
 }
 
-// tileButton is a surface button with a border, for files and
+// tileButton is a surface button with a border and 8 corners, for files and
 // links inside chat messages.
 func tileButton[V ui.StringValue](label V) ui.Element {
 	return ui.ButtonBase().Label(label).
-		Style(style.Padding(8, 12), style.Radius(4), style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
+		Style(style.Padding(8, 12), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
 			style.MinWidth(0), style.Shrink(1), style.Background(style.Palette.Surface),
 			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Hover(style.Background(style.Palette.SurfaceHover)))
 }
 
-// floatingPill is a pill button that floats over the timeline.
+// floatingPill is a button that floats over the timeline.
 func floatingPill(label string, icon *ui.SVG, onClick func()) {
 	ui.ButtonBase().Label(label).
-		Style(style.Padding(4, 12, 4, 8), style.Gap(8), style.Radius(999), style.Align(style.Center),
+		Style(style.Padding(4, 12, 4, 8), style.Gap(8), style.Radius(8), style.Align(style.Center),
 			style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 			style.Shadow(popupShadow), openLook()).
 		Children(func() {
@@ -228,7 +228,7 @@ func keepFocus(busy func() bool, els ...ui.Element) func() {
 func fieldLook() style.Attr {
 	return style.Dynamic(func() style.Attr {
 		border := pal.fieldBorder()
-		return style.Of(textControl, style.Radius(4), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(border),
+		return style.Of(textControl, style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(border),
 			style.Hover(style.BorderColor(border)), style.Focused(style.BorderColor(style.Palette.Accent)),
 			style.Invalid(style.BorderColor(style.Palette.Danger)), style.CaretColor(style.Palette.Accent))
 	})
@@ -345,7 +345,7 @@ func timeField(value *ui.Signal[time.Time]) *ui.TimeInputElement {
 
 // dropdownLook is the frame of a chooser that opens a list: a normal button.
 func dropdownLook() style.Attr {
-	return style.Of(high(28), style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(0, 12), style.Gap(8), style.Radius(4),
+	return style.Of(high(28), style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(0, 12), style.Gap(8), style.Radius(8),
 		style.Align(style.Center), style.BorderWidth(1), borderedLook())
 }
 
@@ -433,7 +433,7 @@ func selectBox[V ui.ListValue[string]](selected *ui.Signal[string], options V, n
 		fill := func(o string, item ui.Element) {
 			on := func() bool { return selected.Get() == o }
 			item.Label(shown(o)).FocusRing(false).
-				Style(tall(32), style.NoShrink(true), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Radius(4),
+				Style(tall(32), style.NoShrink(true), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Radius(8),
 					lit(on, style.Palette.SurfacePressed, style.Palette.SurfaceHover), style.Focused(style.Background(style.Palette.SurfaceHover))).
 				Children(func() {
 					ui.Text(shown(o)).Style(textControl, style.SingleLine(true), style.Grow(1), style.MinWidth(0))
@@ -465,7 +465,7 @@ func selectBox[V ui.ListValue[string]](selected *ui.Signal[string], options V, n
 const (
 	joinedPad    = 2
 	joinedGap    = 2
-	joinedCorner = 2
+	joinedCorner = 6
 )
 
 // joined is two to four short choices side by side. Where its container has no
@@ -503,7 +503,7 @@ func joined[V ui.StringValue](label V, selected *ui.Signal[int], choices ...stri
 					Children(func() { ui.Text(choice).Style(textControl, style.SingleLine(true), style.TextColor(ink)) }))
 			}
 		})
-		row.Style(style.NoShrink(true), style.Align(style.Stretch), style.Padding(joinedPad), style.Gap(joinedGap), style.Radius(4),
+		row.Style(style.NoShrink(true), style.Align(style.Stretch), style.Padding(joinedPad), style.Gap(joinedGap), style.Radius(8),
 			style.BorderWidth(1), style.BorderColor(pal.fieldBorder),
 			style.Dynamic(func() style.Attr {
 				if fits.Get() {
@@ -635,7 +635,7 @@ func slider(value *ui.Signal[float64], lo, hi, step float64, label string, word 
 // the pointer, and SurfacePressed with a right-aligned check mark when chosen.
 func choiceTile[V ui.StringValue](label V, chosen func() bool, body func()) ui.Element {
 	return ui.ButtonBase().Label(label).AccessSelected(chosen).
-		Style(high(40), style.Padding(0, 12), style.Gap(8), style.Radius(4), style.Align(style.Center), style.Justify(style.Start),
+		Style(high(40), style.Padding(0, 12), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start),
 			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.MinWidth(0),
 			style.Dynamic(func() style.Attr {
 				if chosen() {
@@ -695,7 +695,7 @@ func shortcutKey(value *ui.Signal[ui.KeyShortcut], label string, validate func(u
 		}
 		return value.Get().String()
 	}).
-		Style(high(28), style.Padding(0, 8), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+		Style(high(28), style.Padding(0, 8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
 			style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.BorderWidth(1),
 			style.Dynamic(func() style.Attr {
 				switch {
@@ -793,7 +793,7 @@ func shortcutKey(value *ui.Signal[ui.KeyShortcut], label string, validate func(u
 // indicator, used for role Instructions buttons and similar secondary actions.
 func quietActionButton[V ui.StringValue](label V) ui.Element {
 	return ui.ButtonBase().Label(label).
-		Style(high(28), style.Padding(0, 8), style.Radius(4), style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.MaxWidth(style.Percent(100)),
+		Style(high(28), style.Padding(0, 8), style.Radius(8), style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.MaxWidth(style.Percent(100)),
 			style.TextColor(style.Palette.TextMuted), openLook())
 }
 
@@ -810,6 +810,6 @@ func togglePill[V ui.StringValue](on *ui.Signal[bool], label V, look style.Attr)
 // addDashedButton is a row-aligned button with a leading dashed circle/icon.
 func addDashedButton[V ui.StringValue](label V) ui.Element {
 	return ui.ButtonBase().Label(label).
-		Style(high(28), style.Padding(0, 12), style.Gap(8), style.Radius(4), style.Align(style.Center), style.Justify(style.Center),
+		Style(high(28), style.Padding(0, 12), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Center),
 			style.BorderWidth(1), borderedLook())
 }

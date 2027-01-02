@@ -158,7 +158,7 @@ func (a *App) answerCard(e *Env, p pendingRequest) {
 	requestCard(p, 12, func() {
 		if p.prompt != "" {
 			ui.Text(p.prompt).Selectable().Style(breakLong(func() string { return p.prompt }), style.Font(monoFont), textControl, style.MaxLines(8),
-				style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover))
+				style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover))
 		}
 		buttonRow(func() {
 			if p.kind == "user_input" {

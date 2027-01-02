@@ -53,6 +53,7 @@ var designExceptions = []designException{
 	{"textsize", "textsize.go", "", "the named text styles"},
 	// Invisible text for a selection across a TeX block.
 	{"textsize", "math.go", "mathBlock", "invisible text for copying"},
+	{"textsize", "windowbar.go", "sidebarHead", "the logo is 18"},
 	{"gap", "windowbar.go", "*", "lines the bar's icon up with the sidebar's"},
 	{"rawcontrol", "windowbar.go", "windowButtons", "the window buttons"},
 	// Initials.
@@ -128,7 +129,7 @@ var designExceptions = []designException{
 	{"rawcontrol", "projectoverrides.go", "projectModeRow", "a page's own control, rebuilt in step 9"},
 	{"rawcontrol", "teampicker.go", "projectTeamRow", "a page's own control, rebuilt in step 9"},
 	{"gap", "controls.go", "joined", "the joined buttons' padding 2 and gap 2"},
-	{"corner", "controls.go", "joined", "the joined buttons' inner corner 2"},
+	{"corner", "controls.go", "joined", "the joined buttons' inner corner 6"},
 }
 
 func excepted(v designViolation) bool {
@@ -168,7 +169,7 @@ var rawControlNames = map[string]bool{
 }
 
 var allowedGaps = map[float64]bool{0: true, 4: true, 8: true, 12: true, 16: true, 24: true, 40: true}
-var allowedCorners = map[float64]bool{0: true, 4: true, 999: true}
+var allowedCorners = map[float64]bool{0: true, 4: true, 8: true, 12: true, 999: true}
 var allowedHeights = map[float64]bool{12: true, 16: true, 20: true, 24: true, 28: true, 32: true, 40: true, 48: true}
 
 // designScan knows the package's constants and which of its helpers hand a
@@ -632,7 +633,7 @@ func view(p *ui.Painter, r ui.Rect, c s.Color) {
 	outer(1, 10)
 	outer(10, 8)
 	p.Fill(r, c, 6)
-	p.Border(r, c, 1, 4)
+	p.Border(r, c, 1, 8)
 	p.Clip(r, 5, nil)
 }
 `
@@ -670,7 +671,7 @@ func view(x m, roomy bool) {
 		if roomy {
 			return 5
 		}
-		return 4
+		return 8
 	}
 	_ = s.Radius(corner())
 	_ = s.Height(func() float32 { return 30 })

@@ -536,7 +536,7 @@ func (a *App) providerDetails(e *Env, id, driver string) {
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
 			ui.Text("To sign in, run this on " + e.Label() + ", then check again:").Style(muted)
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(4), s.Background(s.Palette.SurfaceHover)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 				ui.Text(command).Selectable().Style(s.Font(monoFont), textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0))
 				iconButton(iconFile, "Copy command").OnClick(func() { a.copyText(ui.Untrack(command)) })
 			})

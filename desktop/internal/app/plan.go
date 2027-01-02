@@ -70,7 +70,7 @@ func planPreview(body string) string {
 // visible even if the provider no longer offers plan mode, so the user can turn
 // it off.
 func (a *App) planChip(e *Env) {
-	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(4), s.Align(s.Center), s.Background(s.Palette.SurfaceHover)).Children(func() {
+	ui.Row().Style(high(28), s.Padding(0, 4, 0, 8), s.Gap(4), s.Radius(8), s.Align(s.Center), s.Background(s.Palette.SurfaceHover)).Children(func() {
 		ui.Icon(iconListTodo).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 		ui.Text("Plan mode").Style(textControl, s.NoWrap(true))
 		iconButton(iconX, "Turn plan mode off").Disabled(live(a, func() bool { return !a.modesOffered(e) })).

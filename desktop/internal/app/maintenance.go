@@ -565,7 +565,7 @@ func (a *App) providerVersion(e *Env, u *upkeepPage, id string) {
 		})
 		ui.Show(func() bool { return command() != "" }, func() {
 			ui.Text("To update, run this on the server:").Style(textSmall, s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(4), s.Background(s.Palette.SurfaceHover)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 4, 4, 8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 				ui.Text(command).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.Basis(0), s.MinWidth(0))
 				iconButton(iconCopy, "Copy update command").OnClick(func() { a.copyText(ui.Untrack(command)) })
 			})

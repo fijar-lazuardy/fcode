@@ -873,7 +873,7 @@ func (a *App) prDetailBody(e *Env, pp *prPanel, projectID string, d func() *prDe
 			ui.Show(func() bool { return strings.TrimSpace(body()) != "" }, func() {
 				ui.Column().Style(style.Gap(4)).Children(func() {
 					sectionLabel("Description")
-					ui.Column().Style(style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
+					ui.Column().Style(style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 						a.markdownView(body, &a.md, nil)
 					})
 				})
@@ -1022,7 +1022,7 @@ func (a *App) prConversation(pp *prPanel) {
 }
 
 func (a *App) prCommentRow(cm commentLine) {
-	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(4), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(4), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			if cm.author != "" {
 				ui.Text(cm.author).Style(textSmall, style.FontWeight(600), style.TextColor(style.Palette.Text))
@@ -1237,7 +1237,7 @@ func prStateBadge(state string, isDraft bool) {
 		label = "Draft"
 		color = style.Palette.TextMuted
 	}
-	ui.Row().Style(style.Padding(4, 8), style.Radius(999), style.Background(tintOf(color))).Children(func() {
+	ui.Row().Style(style.Padding(4, 8), style.Radius(8), style.Background(tintOf(color))).Children(func() {
 		ui.Text(label).Style(textSmall, style.FontWeight(600), style.TextColor(color))
 	})
 }
@@ -1249,7 +1249,7 @@ func prLabelChip(l prLabel) {
 			color = parsed
 		}
 	}
-	ui.Row().Style(style.Padding(4, 8), style.Radius(999), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
+	ui.Row().Style(style.Padding(4, 8), style.Radius(8), style.BorderWidth(1), style.BorderColor(color)).Children(func() {
 		ui.Text(l.Name).Style(textSmall, style.TextColor(color), style.NoWrap(true))
 	})
 }

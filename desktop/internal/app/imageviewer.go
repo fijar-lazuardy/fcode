@@ -193,14 +193,14 @@ func (a *App) picture(e *Env, r imageRef) {
 	ui.Show(func() bool { return st().src != nil }, func() {
 		now := ui.Untrack(st)
 		w, h := fitWithin(now.w, now.h, 360, 320)
-		open := pictureButton("Open " + r.title()).Style(s.Radius(4)).
+		open := pictureButton("Open " + r.title()).Style(s.Radius(12)).
 			Children(func() {
-				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(4), s.Overflow(s.Clip))
+				ui.Image(func() ui.ImageSource { return st().src }).Style(s.Width(w), s.Height(h), s.Radius(12), s.Overflow(s.Clip))
 			}).
 			OnClick(a.do(func() { a.viewing.Set(r) }))
 		a.pictureContext(open, func() pictureFile { return a.pictureFile(e, r) })
 	}, func() {
-		ui.Row().Style(s.Width(200), tall(120), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(200), tall(120), s.Radius(12), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return st().err != nil }, func() {
 				ui.Icon(iconImage).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 				ui.Text("Image unavailable").Style(textSmall, s.TextColor(s.Palette.TextMuted))

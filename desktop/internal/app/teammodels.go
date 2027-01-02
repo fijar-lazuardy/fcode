@@ -271,7 +271,7 @@ func (p *teamPart) row(key string) {
 	el := ui.Column()
 	p.rows[key] = el
 	drag := a.settings.teamDrag
-	el.Style(s.Radius(4), s.Dynamic(func() s.Attr {
+	el.Style(s.Radius(8), s.Dynamic(func() s.Attr {
 		if d := drag.Get(); d.moving && !d.placed && p.owns(d) && d.key == key {
 			return s.Of(s.Y(d.offset()), s.ZIndex(1), s.Background(s.Palette.Surface))
 		}
@@ -914,7 +914,7 @@ func (p *teamPart) fastButton(rowKey string, selected func(c *state.Config) *sta
 		return th.TextMuted
 	}
 	togglePill(on, func() string { return name() + " fast mode" },
-		s.Of(s.Direction(s.Horizontal), s.Height(scaled(teamControlHeight)), s.Radius(4), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
+		s.Of(s.Direction(s.Horizontal), s.Height(scaled(teamControlHeight)), s.Radius(8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
 			s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 				if on.Get() {
 					return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfacePressed))

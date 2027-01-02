@@ -18,9 +18,6 @@ const longBranch = "feature/disbursement-for-merchants-with-several-settlement-a
 
 var barControls = []string{"Switch branch", "Pull requests", "Issues", "Context window: not reported yet", "Run a script", "Show changes panel", "Thread actions"}
 
-// tightControls are those of a bar whose menu has the two tabs.
-var tightControls = append([]string{barControls[0]}, barControls[3:]...)
-
 func headerHarness(t *testing.T, title, branch string, threads ...state.ThreadSummary) *harness {
 	h := newHarness(t, true, nil)
 	h.b.reply["vcs.refreshStatus"] = func(map[string]any) (any, error) {
@@ -96,7 +93,7 @@ func TestThreadHeaderNarrow(t *testing.T) {
 		h := headerHarness(t, "T "+longName, longBranch)
 		h.a.sidebarWidth.Set(sidebarMaxW)
 		h.resize(mainMinW+sidebarMaxW, 760)
-		h.inOrder(h.width, tightControls...)
+		h.inOrder(h.width, barControls...)
 		h.hides(longBranch)
 		if dot := h.bounds("Running"); dot.W != 8 {
 			t.Errorf("the status is %v wide, want its dot alone", dot.W)
@@ -120,7 +117,7 @@ func TestThreadHeaderNarrow(t *testing.T) {
 				stop = info.Name
 			}
 		}
-		h.inOrder(h.width, back, "Switch branch", "Context window: not reported yet", stop, "Run a script", "Show changes panel", "Thread actions")
+		h.inOrder(h.width, back, "Switch branch", "Pull requests", "Issues", "Context window: not reported yet", stop, "Run a script", "Show changes panel", "Thread actions")
 		h.withinWindow(h.width)
 		if title := h.bounds("Row"); title.W < 23 {
 			t.Errorf("the title has %v, too little for more than dots", title.W)

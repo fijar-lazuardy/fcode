@@ -98,7 +98,7 @@ func (a *App) threadView(e *Env) {
 	}
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		barNarrow := func() bool { return a.slim() || narrow() }
+		barNarrow := func() bool { return a.slim() || mainW() < 480*max(1, textScale.Get()) }
 		a.topBar(e, at, inThread, barNarrow, panelOpen)
 		a.pageNotices(e, true, pad)
 		covered := func() bool { return panelOpen() && tight() }
@@ -344,7 +344,7 @@ func (a *App) turnItem(e *Env, typ string, item *ui.Memo[state.TurnItem]) {
 		rest := func() string { _, rest := state.Citations(sentText(parts.Get().text)); return rest }
 		ui.Row().Children(func() {
 			ui.Spacer()
-			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(4), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
+			ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(12), style.Background(pal.message), style.MaxWidth(560)).Children(func() {
 				ui.For(func() []chatAttachment { return messageAttachments(item.Get()) }, func(at chatAttachment) string { return at.ID },
 					func(at chatAttachment) {
 						if at.isImage() {

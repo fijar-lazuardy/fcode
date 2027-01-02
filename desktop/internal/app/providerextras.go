@@ -430,7 +430,7 @@ func (a *App) envVarFormView(e *Env, id string, r setting, f *envVarForm, off fu
 		placeholder = "Leave blank to keep saved secret"
 	}
 	failed := live(a, func() string { return f.err })
-	ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(4), s.Background(s.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 		textField(f.name).Placeholder("OPENAI_API_KEY").OnSubmit(save).Label("Variable name").Disabled(off)
 		ui.DynamicOn(f.sensitive.Get, func(secret bool) {
 			p := "Value"
@@ -515,7 +515,7 @@ func (a *App) providerCustomModelEditor(e *Env, id, driver string) {
 				})
 			})
 			failed := live(a, func() string { return f.err })
-			ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(4), s.Background(s.Palette.SurfaceHover)).Children(func() {
+			ui.Column().Style(s.Gap(8), s.Padding(8), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 					textField(f.slug).Placeholder("e.g. gpt-5-custom").OnSubmit(save).Label("Custom model ID").Disabled(off).
 						Style(s.Grow(1), s.Basis(140), s.MinWidth(0))

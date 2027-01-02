@@ -366,11 +366,11 @@ func (a *App) shortMessages() {
 		ui.Icon(icon).Style(iconSize(16), s.TextColor(ink), s.NoShrink(true))
 		ui.Text(title).Tooltip(title).Style(textControl, s.Grow(1), s.Basis(0), s.MinWidth(0), s.MaxLines(4))
 		if t.Action != "" {
-			t.ActionButton().Style(borderedLook(), high(28), s.NoShrink(true), s.Padding(0, 12), s.Radius(4), s.Align(s.Center), s.BorderWidth(1)).
+			t.ActionButton().Style(borderedLook(), high(28), s.NoShrink(true), s.Padding(0, 12), s.Radius(8), s.Align(s.Center), s.BorderWidth(1)).
 				Children(func() { ui.Text(t.Action).Style(textControl, s.NoWrap(true)) })
 		}
 		t.CloseButton().Label("Close message").Tooltip("Close message").
-			Style(s.Width(scaled(28)), high(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), openLook()).
+			Style(s.Width(scaled(28)), high(28), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), openLook()).
 			Children(func() { ui.Icon(iconX).Style(iconSize(16), s.TextColor(s.Palette.TextMuted)) })
 	})
 }

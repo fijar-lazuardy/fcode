@@ -20,12 +20,8 @@ import (
 	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 )
 
-// windowCorners are those of the app's own boxes. GTK's themes round more, and
-// some desktops' only the top ones.
-const windowCorners = `
-window.csd { border-radius: 4px; }
-window.csd.maximized, window.csd.fullscreen, window.csd.tiled { border-radius: 0; }
-`
+// windowCorners are square, where GTK's and the desktop's themes round them.
+const windowCorners = `window.csd { border-radius: 0; }`
 
 func main() {
 	// The client holds little; collect sooner than Go would, unless told not to.

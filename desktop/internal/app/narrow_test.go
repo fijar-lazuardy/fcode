@@ -34,20 +34,6 @@ func repoThread(t *testing.T) *harness {
 	return h
 }
 
-// openTab opens a tab of the panel from the bar, or from the thread menu where
-// the bar has no room for its button.
-func (h *harness) openTab(name string) {
-	h.t.Helper()
-	if !h.a.barTight() {
-		h.click(name)
-		return
-	}
-	h.openMenu("Thread actions")
-	if err := h.chooseItem(name); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
 // The window may be as narrow as 480, with the sidebar folded away.
 func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 	press := func(label string) func(*harness) { return func(h *harness) { h.click(label) } }
@@ -98,10 +84,10 @@ func TestEverythingStaysInsideANarrowWindow(t *testing.T) {
 		{"branch", press("Switch branch")},
 		{"ring", press("Context window: not reported yet")},
 		{"more", press("Thread actions")},
-		{"prs", func(h *harness) { h.openTab("Pull requests") }},
-		{"issues", func(h *harness) { h.openTab("Issues") }},
+		{"prs", press("Pull requests")},
+		{"issues", press("Issues")},
 		{"pr", func(h *harness) {
-			h.openTab("Pull requests")
+			h.click("Pull requests")
 			pp := h.a.getPRPanel(h.a.env(h.a.envID), "p1")
 			pp.selected = &prListEntry{ProjectID: "p1", Number: 1}
 			pp.detail = &prDetail{Number: 1, Title: longName, State: "open", HeadBranch: longFile, BaseBranch: "main", Body: longName,

@@ -284,7 +284,7 @@ func (a *App) commitModel(e *Env, gp *gitPanel) {
 func (a *App) commitButton(e *Env, gp *gitPanel, cwd string, now func() commitState) {
 	part := func(b ui.Element) ui.Element {
 		return b.Style(s.Height(scaled(28)), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Accent),
-			s.Hover(s.Opacity(0.9)), s.Disabled(s.Opacity(0.5)))
+			s.Hover(s.Opacity(0.85)), s.Pressed(s.Opacity(0.7)), s.Disabled(s.Opacity(0.4)))
 	}
 	ink := s.TextColor(s.Palette.AccentText)
 	ui.Row().Style(s.NoShrink(true)).Children(func() {
@@ -296,11 +296,11 @@ func (a *App) commitButton(e *Env, gp *gitPanel, cwd string, now func() commitSt
 			return label()
 		}
 		part(splitPart(label).Tooltip(tip)).Disabled(func() bool { return !now().mainOK }).
-			Style(s.Padding(0, 8), s.Radius(4, 0, 0, 4)).
+			Style(s.Padding(0, 8), s.Radius(8, 0, 0, 8)).
 			Children(func() { ui.Text(label).Style(textControl, s.FontWeight(600), s.NoWrap(true), ink) }).
 			OnClick(a.do(func() { a.runGitAction(e, cwd, now().main) }))
 		more := part(splitPart("More commit actions").Tooltip("More commit actions")).Disabled(func() bool { return now().running != "" }).
-			Style(s.Width(scaled(28)), s.Radius(0, 4, 4, 0), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.AccentText.Alpha(0.3))).
+			Style(s.Width(scaled(28)), s.Radius(0, 8, 8, 0), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.AccentText.Alpha(0.3))).
 			Children(func() { ui.Icon(iconChevron).Style(iconSize(12), ink) })
 		menuButton(more, s.End, gp.commitMenu, func(m *menu) {
 			e.lock()

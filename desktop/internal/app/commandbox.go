@@ -340,7 +340,7 @@ func renderCommandDialog(s *commandBox, readEntries func() []paletteEntry, panel
 			return r.label
 		}
 		return r.title
-	}).RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Radius(4),
+	}).RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Radius(8),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 		style.Checked(style.Background(style.Palette.SurfacePressed))))
 

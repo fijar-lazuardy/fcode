@@ -411,7 +411,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 					sign, label string
 				}{{f.matchCase, "Aa", "Match case"}, {f.wholeWord, "ab", "Match whole word"}, {f.regex, ".*", "Use regular expression"}} {
 					ui.Toggle(o.on, "").Label(o.label).Tooltip(o.label).
-						Style(s.Padding(4, 8), s.Radius(4), textSmall, s.Font(monoFont)).
+						Style(s.Padding(4, 8), s.Radius(8), textSmall, s.Font(monoFont)).
 						Children(func() { ui.Text(o.sign).Style(s.Underline(o.on == f.wholeWord)) }).
 						OnChange(a.do(func() { a.searchFiles(e, gp, cwd) }))
 				}
