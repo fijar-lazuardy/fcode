@@ -292,13 +292,16 @@ func (a *App) timeline(e *Env) {
 		ui.Show(func() bool {
 			return list.AtEnd() && news() != "" && !newsInView.Get() && !wentToNews.Get() && a.selection.Get().Text == ""
 		}, func() {
-			ui.Row().Style(style.Justify(style.Center), style.Margin(0, 0, 8, 0)).Children(func() {
-				pill("Go to what's new", iconArrowUp, func() {
-					wentToNews.Set(true)
-					if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
-						list.HoldPlace()
-						list.ScrollTo(i, style.Start)
-					}
+			// Over the end of the timeline, without taking or giving any height.
+			ui.Row().Style(style.Height(0), style.NoShrink(true), style.Justify(style.Center), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.NoShrink(true), style.Padding(0, 0, 8, 0)).Children(func() {
+					pill("Go to what's new", iconArrowUp, func() {
+						wentToNews.Set(true)
+						if i := slices.Index(ids.Peek(), ui.Untrack(news)); i >= 0 {
+							list.HoldPlace()
+							list.ScrollTo(i, style.Start)
+						}
+					})
 				})
 			})
 		})

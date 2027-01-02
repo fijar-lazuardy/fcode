@@ -400,11 +400,27 @@ func (a *App) childList(e *Env) {
 		chatCard().Style(s.Margin(0, 0, 8, 0), s.Padding(8, 12), s.Gap(4)).Children(func() {
 			title := func() string { return fmt.Sprintf("%d child thread%s", len(rows.Get()), plural(len(rows.Get()))) }
 			counts := func() string { return childCounts(rows.Get()) }
+			// Expand above the toggle bar so toggling never shifts the button
+			// out from under the user's cursor.
+			ui.Show(open, func() {
+				ui.Column().Style(s.Padding(0, 0, 4, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+					ui.ScrollView().Style(s.MaxHeight(childListMax)).Children(func() {
+						ui.Column().Style(s.Gap(listGap)).Children(func() {
+							ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
+						})
+					})
+				})
+			})
 			listRow(func() string { return childSummary(rows.Get()) }).Expanded(open).
 				Style(tall(32), s.Padding(0, 4), s.Gap(8)).
 				Children(func() {
 					ui.Icon(iconChevron).Style(iconSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
-						s.Rotate(func() float32 { return chevronRotation(!open()) }))
+						s.Rotate(func() float32 {
+							if open() {
+								return 0
+							}
+							return 180
+						}))
 					ui.Text(title).Style(textBody, semibold, s.NoWrap(true))
 					ui.Spacer()
 					ui.Show(func() bool { return counts() != "" }, func() {
@@ -412,13 +428,6 @@ func (a *App) childList(e *Env) {
 					})
 				}).
 				OnClick(a.do(func() { a.childrenOpen[key] = !open() }))
-			ui.Show(open, func() {
-				ui.ScrollView().Style(s.MaxHeight(childListMax)).Children(func() {
-					ui.Column().Style(s.Gap(listGap)).Children(func() {
-						ui.For(rows.Get, func(r childRow) string { return r.id }, func(r childRow) { a.childRow(e, r) })
-					})
-				})
-			})
 		})
 	})
 }

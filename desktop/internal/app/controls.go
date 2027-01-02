@@ -208,6 +208,15 @@ func floatingPill(label string, icon *ui.SVG, onClick func()) {
 		OnClick(onClick)
 }
 
+// floatingNote is a non-interactive pill floating over the timeline.
+func floatingNote(text string) {
+	ui.Row().Style(style.Padding(4, 12), style.Radius(8), style.Align(style.Center),
+		style.Background(pal.popup), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Shadow(popupShadow)).Children(func() {
+		ui.Text(text).Style(textSmall, style.TextColor(style.Palette.TextMuted))
+	})
+}
+
 // keepFocus gives the focus back to one of els once busy ends, as disabling
 // takes it away. Call what it returns before busy begins.
 func keepFocus(busy func() bool, els ...*ui.Element) func() {

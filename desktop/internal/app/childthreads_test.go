@@ -585,3 +585,28 @@ func TestLongQuestionsKeepTheirButtonsInReach(t *testing.T) {
 		t.Fatalf("answered %v", got)
 	}
 }
+
+func TestChildListToggleStaysUnderCursor(t *testing.T) {
+	var kids []state.ThreadSummary
+	for i := range 6 {
+		kids = append(kids, childOf("t1", fmt.Sprintf("c%d", i), fmt.Sprintf("Job %d", i), "completed", nil))
+	}
+	h := withChildren(t, kids...)
+	const toggleLabel = "6 child threads · 6 done"
+	before := h.control(toggleLabel).Bounds
+	pt := ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2}
+	h.tt.ClickAt(pt)
+	h.settle()
+	if !h.tt.HasText("Job 0") {
+		t.Fatalf("child list did not open: %q", h.tt.Texts())
+	}
+	after := h.control(toggleLabel).Bounds
+	if after.Y != before.Y || after.H != before.H {
+		t.Fatalf("toggle moved on open: before=%+v after=%+v", before, after)
+	}
+	h.tt.ClickAt(pt)
+	h.settle()
+	if h.tt.HasText("Job 0") {
+		t.Fatalf("second click at the same point did not close the list: %q", h.tt.Texts())
+	}
+}

@@ -108,3 +108,24 @@ func TestQuotesSurviveARestart(t *testing.T) {
 		t.Fatalf("restored %+v", q)
 	}
 }
+
+func TestSelectingTextDoesNotShiftTimeline(t *testing.T) {
+	h := openThread(t, threadSnap{items: replyItems("I would use **clamp** here.", "Another reply.")})
+	before, ok := h.tt.Find("I would use clamp here.")
+	if !ok {
+		t.Fatal("reply text not found")
+	}
+	listBefore := h.a.refs.timeline.Bounds()
+	h.selectText("I would use clamp here.")
+	h.shows(quoteButton)
+	after, ok := h.tt.Find("I would use clamp here.")
+	if !ok {
+		t.Fatal("reply text missing after selection")
+	}
+	listAfter := h.a.refs.timeline.Bounds()
+	if after.Y != before.Y || listAfter.H != listBefore.H {
+		t.Fatalf("selection shifted timeline: text Y %v -> %v, list H %v -> %v", before.Y, after.Y, listBefore.H, listAfter.H)
+	}
+	h.click(quoteButton)
+	h.hides(quoteButton)
+}
