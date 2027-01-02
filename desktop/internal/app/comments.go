@@ -509,7 +509,7 @@ func (a *App) commentBoxView(c diffComment) {
 		a.closeCommentBox()
 		a.refs.composer.Focus()
 	})
-	ui.Column().Style(s.Gap(8), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 		area := areaField(c.text)
 		area.Style(breakLong(c.text.Get))
 		area.Placeholder("What should change here?").Lines(2, 8).

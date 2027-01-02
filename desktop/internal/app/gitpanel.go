@@ -655,14 +655,9 @@ func (a *App) fileRow(e *Env, gp *gitPanel, f changedFile) {
 		})).Group()
 }
 
-// The tints of a diff's added, deleted and hunk header lines.
-var (
-	diffAddBg  = s.Palette.Success.Alpha(0.12)
-	diffDelBg  = s.Palette.Danger.Alpha(0.12)
-	diffHunkBg = s.Palette.SurfaceHover
-)
-
-// diffBlock renders a unified diff as a styled code block with line-level coloring.
+// diffBlock renders a unified diff as a styled code block: changed lines use
+// the surface fill, a 2-px left bar and +/- in success or danger, and normal
+// code text color.
 func (a *App) diffBlock(diff string) {
 	type diffLine struct {
 		n    int
@@ -673,25 +668,33 @@ func (a *App) diffBlock(diff string) {
 		lines = append(lines, diffLine{i + 1, text})
 	}
 	ui.List(lines, func(l diffLine) int { return l.n }, func(l diffLine, _ ui.ListRow) {
-		var bg s.Color
+		var bg, bar, markColor s.Color
 		fg := s.Palette.Text
+		mark, body := "", l.text
 		switch {
 		case strings.HasPrefix(l.text, "+++") || strings.HasPrefix(l.text, "---"):
 			fg = s.Palette.TextMuted
 		case strings.HasPrefix(l.text, "@@"):
-			bg, fg = diffHunkBg, s.Palette.Accent
+			bg, fg = s.Palette.SurfaceHover, s.Palette.TextMuted
 		case strings.HasPrefix(l.text, "+"):
-			bg, fg = diffAddBg, s.Palette.Success
+			bg, bar, markColor = s.Palette.Surface, s.Palette.Success, s.Palette.Success
+			mark, body = "+", l.text[1:]
 		case strings.HasPrefix(l.text, "-"):
-			bg, fg = diffDelBg, s.Palette.Danger
+			bg, bar, markColor = s.Palette.Surface, s.Palette.Danger, s.Palette.Danger
+			mark, body = "-", l.text[1:]
 		}
-		ui.ButtonBase().Label("Diff line").
-			Style(s.Padding(0, 4), s.Radius(0), s.Gap(0), s.Align(s.Start), s.Justify(s.Start), s.Background(bg)).
-			Children(func() {
-				ui.Textf("%4d", l.n).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint), s.MinWidth(36))
-				ui.Text(l.text).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.TextColor(fg))
-			})
-	}).Style(s.MaxHeight(400), s.Radius(8), s.Background(s.Palette.SurfaceHover), s.Padding(4, 0))
+		row := ui.Row().Style(s.Padding(0, 8), s.Gap(8), s.Align(s.Start), s.Background(bg))
+		if bar.IsSet() {
+			row.Style(s.BorderWidth(0, 0, 0, 2), s.BorderColor(bar))
+		}
+		row.Children(func() {
+			ui.Textf("%4d", l.n).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint), s.MinWidth(32), s.NoShrink(true))
+			if mark != "" {
+				ui.Text(mark).Style(textSmall, s.Font(monoFont), s.TextColor(markColor), s.NoShrink(true))
+			}
+			ui.Text(body).Selectable().Style(textSmall, s.Font(monoFont), s.Grow(1), s.MinWidth(0), s.TextColor(fg))
+		})
+	}).Style(s.MaxHeight(400), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Background), s.Padding(4, 0))
 }
 
 // prefillComposer sets the composer draft to reference a file path.

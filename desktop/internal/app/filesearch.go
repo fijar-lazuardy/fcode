@@ -352,14 +352,8 @@ func (a *App) showFileSpot(gp *gitPanel) {
 func (a *App) fileSearchFilter(e *Env, gp *gitPanel, cwd string) {
 	f := &gp.search
 	filterRow(func() {
-		dropdown("Search by", func() []string { return []string{"Names", "Contents"} }, f.mode.Get, func(i int) {
-			a.do(func() {
-				if f.mode.Peek() != i {
-					f.mode.Set(i)
-					a.switchFileSearch(e, gp, cwd)
-				}
-			})()
-		})
+		joined("Search by", f.mode, "File names", "Inside files").
+			OnChange(a.do(func() { a.switchFileSearch(e, gp, cwd) }))
 	})
 }
 
@@ -367,7 +361,7 @@ func (a *App) fileSearchFilter(e *Env, gp *gitPanel, cwd string) {
 // match.
 func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 	f := &gp.search
-	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.PaddingX(8), s.PaddingBottom(4), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.PaddingBottom(4), s.NoShrink(true)).Children(func() {
 		label := live(a, func() string {
 			if f.mode.Get() == searchNames {
 				return "Find a file"
@@ -410,8 +404,7 @@ func (a *App) fileSearchField(e *Env, gp *gitPanel, cwd string) {
 					on          *ui.Signal[bool]
 					sign, label string
 				}{{f.matchCase, "Aa", "Match case"}, {f.wholeWord, "ab", "Match whole word"}, {f.regex, ".*", "Use regular expression"}} {
-					ui.Toggle(o.on, "").Label(o.label).Tooltip(o.label).
-						Style(s.Padding(4, 8), s.Radius(8), textSmall, s.Font(monoFont)).
+					toggleChip(o.on, o.label).
 						Children(func() { ui.Text(o.sign).Style(s.Underline(o.on == f.wholeWord)) }).
 						OnChange(a.do(func() { a.searchFiles(e, gp, cwd) }))
 				}
@@ -570,14 +563,16 @@ func (a *App) foundLineResults(e *Env, gp *gitPanel, cwd string) {
 			Style(s.Padding(4, 8), s.Width(s.Fill)).
 			Children(func() {
 				ui.Text(fmt.Sprint(l.spot.line)).Style(textSmall, s.Font(monoFont), s.TextColor(pal.textFaint), s.MinWidth(32), s.TextAlign(s.End), s.NoShrink(true))
-				spans := make([]ui.Span, len(l.parts))
-				for i, p := range l.parts {
-					spans[i].Text = p.text
-					if p.found {
-						spans[i].Style = s.Of(s.Background(foundBg), s.Radius(4))
+				ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+					for _, p := range l.parts {
+						if p.found {
+							ui.Text(p.text).Style(textSmall, s.Font(monoFont), semibold, s.NoWrap(true), s.NoShrink(true),
+								s.Padding(0, 4), s.Radius(4), s.BorderWidth(1), s.BorderColor(pal.fieldBorder))
+						} else {
+							ui.Text(p.text).Style(textSmall, s.Font(monoFont), s.SingleLine(true), s.NoShrink(true))
+						}
 					}
-				}
-				ui.Spans(spans).Style(textSmall, s.Font(monoFont), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				})
 			}).
 			OnClick(a.do(func() {
 				f.pick.Set(r.Index())
@@ -587,9 +582,6 @@ func (a *App) foundLineResults(e *Env, gp *gitPanel, cwd string) {
 	f.list = list
 	list.Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).FocusGroup(ui.Vertical).TrackScroll(f.scroll)
 }
-
-// foundBg marks the found text.
-var foundBg = s.Palette.Warning.Alpha(0.35)
 
 // foundFile heads the lines found in a file: its name, then its folder.
 func foundFile(l foundLine) {

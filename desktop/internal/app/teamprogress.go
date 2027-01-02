@@ -392,23 +392,20 @@ func (a *App) verdictButton(e *Env, r childRow, verdict verdictLook) {
 		open = ui.NewSignal(false)
 		a.verdictsOpen[key] = open
 	}
-	b := ui.ButtonBase().Label("Verdict of "+r.title+": "+verdict.word).
-		Style(s.Padding(4, 8), s.Radius(8), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Margin(0, 8, 0, 0), // the list's scroll bar
-			lit(open.Get, s.Palette.SurfacePressed, s.Palette.SurfaceHover)).
+	b := chipButton("Verdict of "+r.title+": "+verdict.word, open.Get).
+		Style(s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Margin(0, 8, 0, 0)). // the list's scroll bar
 		Children(func() {
 			ui.Icon(verdict.icon).Style(iconSize(12), s.TextColor(verdict.color))
 			ui.Text(verdict.word).Style(textSmall, s.NoWrap(true), s.TextColor(verdict.color))
 		}).
 		OnClick(a.do(func() { open.Set(!open.Peek()) }))
-	fit := fitWindow(420)
-	ui.PopoverBase(b, open, func(panel ui.Element) {
-		panel.Style(popupLook, s.Width(fit))
+	framedPopover(b, open, 420, s.Attr{}, ui.Placement{Align: s.End, Offset: 6}, func() {
 		size := ui.Current().Size()
 		ui.ScrollView().Style(s.MaxHeight(func() float32 { return min(360, size.Get().Height*0.6) })).Children(func() {
 			verdictDetails(ui.Untrack(live(a, func() state.ReviewVerdict { return a.verdict(e, r.verdictTask) })))
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+	})
 }
 
 // verdict is what the review task id found. Called with e locked.

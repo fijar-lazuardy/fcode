@@ -511,7 +511,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 	ui.DynamicOn(live(a, gp.selectedDiff), func(fd *parsedFileDiff) {
 		if fd == nil {
 			back := a.do(func() { a.selectDiff(gp, "") })
-			ui.Row().Style(s.Gap(8), s.PaddingX(8), s.PaddingY(4), s.Align(s.Center)).OnClick(back).Children(func() {
+			panelBackRow(back, func() {
 				backButton("Back to files").OnClick(back)
 				ui.Text(live(a, func() string { return gp.selectedFile })).Style(textSmall, s.Grow(1), s.SingleLine(true))
 			})
@@ -527,7 +527,7 @@ func (a *App) changesDiff(e *Env, gp *gitPanel) {
 			return
 		}
 		back := a.do(func() { a.selectDiff(gp, "") })
-		ui.Row().Style(s.Gap(8), s.Padding(4, 8), s.Align(s.Center)).OnClick(back).Children(func() {
+		panelBackRow(back, func() {
 			backButton("Back to files").OnClick(back)
 			ui.Text(changeLabel(fd.ChangeType())).Style(textSmall, s.FontWeight(600), s.TextColor(func() s.Color {
 				return changeColor(ui.Current().Theme(), fd.ChangeType())
@@ -886,7 +886,7 @@ func fileIconFor(path string) (*ui.SVG, s.Color) {
 func (a *App) fileViewer(e *Env, gp *gitPanel, src fileSource) {
 	path := src.Path
 	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.PaddingX(8), s.PaddingY(4), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		panelBackRow(nil, func() {
 			back := "Back to tree"
 			if !blank(gp.search.query.Peek()) {
 				back = "Back to results"
@@ -945,10 +945,20 @@ func (a *App) fileEditorState(gp *gitPanel) *editor.State {
 	return gp.fileEditor
 }
 
-// backButton is a left-pointing chevron button (iconChevron points down).
+// panelBackRow is the 40-high header row of an open item inside a panel tab.
+func panelBackRow(onClick func(), children func()) ui.Element {
+	row := ui.Row().Style(tall(40), s.Gap(8), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	if onClick != nil {
+		row.OnClick(onClick)
+	}
+	return row.Children(children)
+}
+
+// backButton is a 28x28 left-arrow button for returning to a panel list.
 func backButton(label string) ui.Element {
 	return plainIconButton(label).
 		Children(func() {
-			ui.Icon(iconChevron).Style(iconSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(90))
+			ui.Icon(iconArrowLeft).Style(iconSize(16), s.TextColor(s.Palette.TextMuted))
 		})
 }

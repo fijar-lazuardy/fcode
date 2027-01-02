@@ -3,12 +3,13 @@
 A project is a folder on a server. Its settings change how agents work in that folder. What you don't
 change follows the server's settings.
 
-- **Desktop app:** right-click the project in the sidebar and choose **Project Settings…**.
+- **Desktop app:** right-click the project in the sidebar and choose **Project settings…**.
 - **Phone:** open **Settings** and pick the project in the filter at the top. The pages you open then
   change that project. **Use defaults** goes back to the server's settings.
 
 You can give a project its own default model, permission mode, [agent team](./agent-teams.md), worktree
-cleanup rules and scripts, and turn providers off for it. **Follow server** undoes a choice.
+cleanup rules and scripts, and turn providers off for it. **Same as server** undoes a choice in the desktop
+app (**Follow server** on the phone).
 
 The server's own settings are under **Settings → New threads**, **Threads** and **Worktrees** in the
 desktop app, and under **Settings → Threads** and **Worktrees** on the phone. Both apps save them on the

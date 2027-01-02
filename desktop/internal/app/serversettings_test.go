@@ -246,7 +246,7 @@ func TestEditedPresetRemovedElsewhereCanStillBeSaved(t *testing.T) {
 	h.click("Save choice")
 	h.wantPatches(jsonMap{"snoozePresets": []any{jsonMap{"kind": "after", "minutes": 240.0}}})
 	h.settingsUpdated(`"snoozePresets":[]`)
-	h.shows("None. The menu still has Pick a Time.")
+	h.shows("None. The menu still has Pick a time.")
 	h.wantControl("Add choice")
 }
 

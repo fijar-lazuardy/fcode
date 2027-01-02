@@ -540,6 +540,13 @@ func joined[V ui.StringValue](label V, selected *ui.Signal[int], choices ...stri
 	return box
 }
 
+// toggleChip is a small toggle button for search options (Aa, ab, .*).
+func toggleChip(on *ui.Signal[bool], label string) ui.Element {
+	return ui.Toggle(on, "").Label(label).Tooltip(label).
+		Style(style.Padding(4, 8), style.Radius(8), textSmall, style.Font(monoFont),
+			lit(on.Get, style.Palette.SurfacePressed, style.Palette.SurfaceHover))
+}
+
 // toggle is an on or off switch, 32 by 20. Name it with Label.
 func toggle(on *ui.Signal[bool]) ui.Element {
 	s := ui.SwitchBase(on).Style(style.Width(scaled(32)), high(20), style.Radius(999), style.NoShrink(true))

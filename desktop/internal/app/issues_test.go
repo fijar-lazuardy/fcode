@@ -79,7 +79,7 @@ func TestIssueBrowserListsAndOpensDetail(t *testing.T) {
 	if !h.tt.HasText("Description") || !h.tt.HasText("The button is off by a few pixels.") {
 		t.Fatalf("detail missing body: %q", h.tt.Texts())
 	}
-	if !h.tt.HasText("Assignees") || !h.tt.HasText("Linus") {
+	if !h.tt.HasText("Assigned to") || !h.tt.HasText("Linus") {
 		t.Fatalf("detail missing assignees: %q", h.tt.Texts())
 	}
 	if !h.tt.HasText("Comments (1)") || !h.tt.HasText("Looking into it.") {

@@ -130,7 +130,7 @@ func (a *App) detailsContent(e *Env) {
 			value = live(a, value)
 			ui.Show(func() bool { return value() != "" }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-					ui.Text(label).Style(small, s.Width(scaled(64)), s.NoShrink(true))
+					ui.Text(label).Style(small, s.Width(scaled(96)), s.NoShrink(true))
 					ui.Text(value).Selectable().Style(textSmall, s.Grow(1), s.Basis(0), s.MinWidth(0))
 				})
 			})

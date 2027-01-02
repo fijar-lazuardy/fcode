@@ -182,7 +182,7 @@ func (a *App) barTitle(e *Env, inThread bool, narrow func() bool) {
 
 // attentionDot marks the corner of the button it is a child of.
 func attentionDot() {
-	ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(4), s.Background(s.Palette.Warning))
+	ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(999), s.Background(s.Palette.Warning))
 }
 
 // contextUsage is the open thread's, zero while not reported.

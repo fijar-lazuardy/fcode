@@ -81,16 +81,18 @@ func (pk *prPicker) set(id string, on bool) {
 func (a *App) prLabels(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	can := func() bool { return d().canLabel() }
 	ui.Show(func() bool { return len(d().Labels) > 0 || can() }, func() {
-		ui.Column().Style(style.Gap(4)).Children(func() {
-			a.prPickerHead("Labels", can, pp, pp.labels, "Edit labels", func() { a.loadPRChoices(e, pp, pp.labels, "pullRequests.labelCandidates") }, func(it prChoice) {
-				pk := pp.labels
-				a.postPR(e, projectID, prPost{tag: "pullRequests.setLabels", fields: map[string]any{"labels": []string{it.id}, "applied": !it.on}, done: func() { pk.set(it.id, !it.on) }})
-			})
-			ui.Show(func() bool { return len(d().Labels) > 0 }, func() {
-				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		a.prDetailFactRow("Labels", func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Show(func() bool { return len(d().Labels) > 0 }, func() {
 					ui.For(func() []prLabel { return d().Labels }, func(l prLabel) string { return l.Name }, prLabelChip)
+				}, func() { prNote("None") })
+				ui.Show(can, func() {
+					a.prPickerTrigger(pp, pp.labels, "Edit labels", func() { a.loadPRChoices(e, pp, pp.labels, "pullRequests.labelCandidates") }, func(it prChoice) {
+						pk := pp.labels
+						a.postPR(e, projectID, prPost{tag: "pullRequests.setLabels", fields: map[string]any{"labels": []string{it.id}, "applied": !it.on}, done: func() { pk.set(it.id, !it.on) }})
+					})
 				})
-			}, func() { prNote("None") })
+			})
 		})
 	})
 }
@@ -100,42 +102,46 @@ func (a *App) prLabels(e *Env, pp *prPanel, projectID string, d func() *prDetail
 func (a *App) prReviewers(e *Env, pp *prPanel, projectID string, d func() *prDetail) {
 	can := func() bool { return d().canAskReviewers() }
 	ui.Show(func() bool { return len(d().Reviewers) > 0 || can() }, func() {
-		ui.Column().Style(style.Gap(4)).Children(func() {
-			a.prPickerHead("Reviewers", can, pp, pp.reviewers, "Edit reviewers", func() { a.loadPRChoices(e, pp, pp.reviewers, "pullRequests.reviewerCandidates") }, func(it prChoice) {
-				pk := pp.reviewers
-				a.postPR(e, projectID, prPost{tag: "pullRequests.requestReviewers", fields: map[string]any{
-					"reviewers": []any{map[string]any{"id": it.id, "kind": it.kind}}, "requested": !it.on,
-				}, done: func() { pk.set(it.id, !it.on) }})
-			})
-			ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
-				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		a.prDetailFactRow("Reviewers", func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Show(func() bool { return len(d().Reviewers) > 0 }, func() {
 					ui.For(func() []prActor { return d().Reviewers }, func(r prActor) string { return r.Login }, func(r prActor) {
 						ui.Text(r.label()).Style(textSmall, style.TextColor(style.Palette.Text), style.NoWrap(true))
 					})
+				}, func() { prNote("None") })
+				ui.Show(can, func() {
+					a.prPickerTrigger(pp, pp.reviewers, "Edit reviewers", func() { a.loadPRChoices(e, pp, pp.reviewers, "pullRequests.reviewerCandidates") }, func(it prChoice) {
+						pk := pp.reviewers
+						a.postPR(e, projectID, prPost{tag: "pullRequests.requestReviewers", fields: map[string]any{
+							"reviewers": []any{map[string]any{"id": it.id, "kind": it.kind}}, "requested": !it.on,
+						}, done: func() { pk.set(it.id, !it.on) }})
+					})
 				})
-			}, func() { prNote("None") })
+			})
 		})
 	})
 }
 
-// prPickerHead heads a section and holds its picker.
-func (a *App) prPickerHead(title string, can func() bool, pp *prPanel, pk *prPicker, edit string, load func(), toggle func(prChoice)) {
-	ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		sectionLabel(title)
-		ui.Show(can, func() {
-			pencil := iconButton(iconPencil, edit).
-				OnClick(a.do(func() {
-					pk.open.Set(!pk.open.Peek())
-					if pk.open.Peek() {
-						pk.query.Set("")
-						load()
-					}
-				}))
-			ui.PopoverBase(pencil, pk.open, func(panel ui.Element) {
-				panel.Style(popupLook, style.Width(fitWindow(260)), caret)
-				ui.Column().Style(style.Gap(4), style.Padding(4)).Children(func() { a.prPickerList(pp, pk, toggle) })
-			}, ui.Placement{Offset: 4})
-		})
+// prDetailFactRow lays out a 96-wide fact label beside its value.
+func (a *App) prDetailFactRow(label string, body func()) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+		ui.Text(label).Style(textSmall, style.TextColor(style.Palette.TextMuted), style.Width(scaled(96)), style.NoShrink(true), style.PaddingY(4))
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(4)).Children(body)
+	})
+}
+
+// prPickerTrigger renders the edit pencil and its framed popover.
+func (a *App) prPickerTrigger(pp *prPanel, pk *prPicker, edit string, load func(), toggle func(prChoice)) {
+	pencil := iconButton(iconPencil, edit).
+		OnClick(a.do(func() {
+			pk.open.Set(!pk.open.Peek())
+			if pk.open.Peek() {
+				pk.query.Set("")
+				load()
+			}
+		}))
+	framedPopover(pencil, pk.open, 260, style.Of(style.Padding(4), style.Gap(listGap)), ui.Placement{Offset: 4}, func() {
+		a.prPickerList(pp, pk, toggle)
 	})
 }
 

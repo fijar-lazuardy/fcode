@@ -173,7 +173,7 @@ func TestRunningScriptsAreNamedInTheSharedWord(t *testing.T) {
 	h.press("Run a script (one is running)")
 	h.settle()
 	h.click("Show output")
-	if !h.tt.HasText("Test · " + wordRunning) {
+	if !h.tt.HasText("Test") || !h.tt.HasText(wordRunning) {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
 }

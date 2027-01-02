@@ -210,7 +210,7 @@ func (a *App) prThreadCard(e *Env, pp *prPanel, projectID string, d func() *prDe
 	folded := is(func(t *prThread) bool { return t.IsResolved && !pp.unfolded[id] })
 	writing := live(a, func() bool { return pp.writing })
 
-	ui.Column().Style(style.Gap(8), style.Padding(8, 12), style.Radius(8), style.Background(style.Palette.SurfaceHover)).Children(func() {
+	ui.Column().Style(style.Gap(8), style.Padding(12), style.Radius(12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
 		tags := is(func(t *prThread) bool { return t.IsResolved || t.IsOutdated })
 		ui.Show(func() bool { return !inDiff || tags() }, func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {

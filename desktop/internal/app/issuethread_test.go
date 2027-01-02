@@ -205,7 +205,7 @@ func TestStartThreadFitsANarrowWindow(t *testing.T) {
 	h.openIssueNamed("ENG-7", longName)
 	h.snapshot("issue-start-thread-narrow")
 	h.withinWindow(480)
-	h.inOrder(480, "Back to list", "Start thread", "Edit title and description", "Open in browser")
+	h.inOrder(480, "Back to list", "Edit title and description", "Open in browser")
 	h.click("Start thread")
 	h.snapshot("issue-new-thread-narrow")
 	h.withinWindow(480)

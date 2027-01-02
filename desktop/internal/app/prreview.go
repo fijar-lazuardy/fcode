@@ -220,7 +220,10 @@ func (a *App) prDetailTabs(e *Env, pp *prPanel, projectID string) {
 		if tab == 1 {
 			a.prChanges(e, pp, projectID, d)
 		} else {
-			a.prDetailBody(e, pp, projectID, d)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Children(func() {
+				a.prDetailBody(e, pp, projectID, d)
+				a.prBottomBar(e, pp, projectID, d)
+			})
 		}
 	})
 }

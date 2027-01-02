@@ -426,7 +426,7 @@ func TestPullRequestRefreshKeepsTheReviewBeingWritten(t *testing.T) {
 			builds++
 		}
 	}
-	if builds != 2 || h.tt.HasText("lint") || !h.tt.HasText("#42  Add night mode") {
+	if builds != 2 || h.tt.HasText("lint") || !h.tt.HasText("#42") || !h.tt.HasText("Add night mode") {
 		t.Errorf("want both build checks and the new title in %q", h.tt.Texts())
 	}
 }

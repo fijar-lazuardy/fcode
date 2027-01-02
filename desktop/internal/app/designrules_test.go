@@ -6,19 +6,14 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// The rules from DESIGN_RULES.md that the view code can be checked for from
-// source. The baseline in testdata/design_baseline.txt is a ratchet: a count
-// may not rise, and may not fall without the baseline being updated. Step 10
-// deletes the baseline and its code.
+// The rules from DESIGN.md that the view code can be checked for from source.
 type designViolation struct {
 	rule, file, fn, detail string
 }
@@ -108,10 +103,6 @@ var designExceptions = []designException{
 	// The shared components.
 	{"rawcontrol", "controls.go", "*", "the shared controls"},
 	{"rawcontrol", "menus.go", "*", "the shared menus and rows"},
-	{"rawcontrol", "gitpanel.go", "diffBlock", "a line of a diff rather than a row of a list, rebuilt in step 10"},
-	{"rawcontrol", "issues.go", "issueStateControl", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "filesearch.go", "fileSearchField", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "teamprogress.go", "verdictButton", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "surfaces.go", "dialog", "the shared dialog"},
 	{"rawcontrol", "surfaces.go", "topDialog", "the shared top-aligned dialog"},
 	{"rawcontrol", "surfaces.go", "lightboxDialog", "the shared image viewer dialog"},
@@ -119,10 +110,6 @@ var designExceptions = []designException{
 	{"rawcontrol", "surfaces.go", "handMessage", "the one place that gives MyGo a short message"},
 	{"rawcontrol", "surfaces.go", "closeMessage", "takes back a short message that shows"},
 	{"rawcontrol", "surfaces.go", "fillMessages", "takes back the messages there is no room for"},
-	{"rawcontrol", "branches.go", "branchPopup", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "basepicker.go", "branchCompareRow", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "issues.go", "issueCheckPicker", "a panel's own control, rebuilt in step 10"},
-	{"rawcontrol", "prpicker.go", "prPickerHead", "a panel's own control, rebuilt in step 10"},
 	{"gap", "controls.go", "joined", "the joined buttons' padding 2 and gap 2"},
 	{"corner", "controls.go", "joined", "the joined buttons' inner corner 6"},
 }
@@ -697,75 +684,11 @@ func TestDesignExceptionsAreAllNeeded(t *testing.T) {
 	}
 }
 
-// baselinePath is the ratchet's recorded counts, one "rule<TAB>file<TAB>count"
-// per line.
-func designCounts(t *testing.T) map[string]int {
-	t.Helper()
-	counts := map[string]int{}
+func TestDesignRules(t *testing.T) {
 	for _, v := range designViolations(t) {
 		if excepted(v) {
 			continue
 		}
-		counts[v.rule+"\t"+v.file]++
-	}
-	return counts
-}
-
-func baselineText(counts map[string]int) string {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	b.WriteString("# Ratchet baseline for TestDesignRules: rule<TAB>file<TAB>count.\n")
-	b.WriteString("# Update only when a count falls (or a new exception is added); step 10 deletes this file.\n")
-	for _, k := range keys {
-		fmt.Fprintf(&b, "%s\t%d\n", k, counts[k])
-	}
-	return b.String()
-}
-
-func TestDesignRules(t *testing.T) {
-	counts := designCounts(t)
-	path := filepath.Join("testdata", "design_baseline.txt")
-	if os.Getenv("UPDATE_DESIGN_BASELINE") != "" {
-		if err := os.WriteFile(path, []byte(baselineText(counts)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v (run UPDATE_DESIGN_BASELINE=1 go test ./internal/app -run TestDesignRules to create it)", err)
-	}
-	baseline := map[string]int{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 {
-			t.Fatalf("bad baseline line %q", line)
-		}
-		n, err := strconv.Atoi(fields[2])
-		if err != nil {
-			t.Fatal(err)
-		}
-		baseline[fields[0]+"\t"+fields[1]] = n
-	}
-	for key, n := range counts {
-		was := baseline[key]
-		if n > was {
-			t.Errorf("%s rose from %d to %d", strings.ReplaceAll(key, "\t", " "), was, n)
-		}
-		if n < was {
-			t.Errorf("%s fell from %d to %d; update testdata/design_baseline.txt", strings.ReplaceAll(key, "\t", " "), was, n)
-		}
-	}
-	for key, was := range baseline {
-		if counts[key] == 0 && was > 0 {
-			t.Errorf("%s fell from %d to 0; update testdata/design_baseline.txt", strings.ReplaceAll(key, "\t", " "), was)
-		}
+		t.Errorf("%s %s %s: %s", v.rule, v.file, v.fn, v.detail)
 	}
 }

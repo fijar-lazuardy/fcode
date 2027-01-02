@@ -137,7 +137,7 @@ func (a *App) snoozePresets(e *Env) {
 		})
 		ui.Show(func() bool { return len(presets()) == 0 && !adding() }, func() {
 			divided(func() {
-				ui.Text("None. The menu still has Pick a Time.").Style(textControl, muted, s.Padding(12, 0))
+				ui.Text("None. The menu still has Pick a time.").Style(textControl, muted, s.Padding(12, 0))
 			})
 		})
 		ui.For(presets, func(p state.SnoozePreset) state.SnoozePreset { return p }, func(p state.SnoozePreset) {

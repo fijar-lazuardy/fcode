@@ -365,7 +365,7 @@ func (a *App) scriptMenu(e *Env, narrow func() bool) {
 	button.Disabled(live(a, func() bool { return !a.canRun(e) })).Children(func() {
 		// Grey means open, so what runs shows as a dot.
 		ui.Show(busy, func() {
-			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(4), s.Background(s.Palette.Accent))
+			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(6), s.Height(6), s.Radius(999), s.Background(s.Palette.Accent))
 		})
 	})
 	menuButton(button, s.End, open, func(m *menu) {
@@ -430,15 +430,18 @@ func (a *App) outputPane(e *Env) {
 	names := func() []string {
 		var out []string
 		for _, t := range tabs() {
-			if t.running {
-				t.title += " · " + wordRunning
-			}
 			out = append(out, t.title)
 		}
 		return out
 	}
 	at := func() int {
 		return slices.IndexFunc(tabs(), func(t outputTab) bool { return t.id == shown().ID })
+	}
+	isRunning := func() bool {
+		if i := at(); i >= 0 {
+			return tabs()[i].running
+		}
+		return false
 	}
 	ui.Show(func() bool { return len(tabs()) > 0 }, func() {
 		filterRow(func() {
@@ -448,6 +451,11 @@ func (a *App) outputPane(e *Env) {
 						gp.terminal = all[i].id
 					}
 				})()
+			})
+			ui.Show(isRunning, func() {
+				ui.Row().Style(s.Gap(8), s.PaddingX(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					statusMark(threadStatus{wordRunning, s.Palette.Accent, true}, never, textSmall, 1)
+				})
 			})
 			ui.Spacer()
 			ui.DynamicOn(func() string { return shown().ID }, func(id string) { a.terminalButtons(e, id) })
@@ -478,6 +486,14 @@ func (a *App) terminalButtons(e *Env, id string) {
 	running := live(a, func() bool { t, ok := a.shownTerminal(e); return ok && a.running(e, t) })
 	off := live(a, func() bool { return !a.canRun(e) })
 	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return script().PreviewURL != "" }, func() {
+			normalButton("Open page").Disabled(off).OnClick(a.do(func() {
+				url := script().PreviewURL
+				if !a.openDevLink(url) {
+					ui.Current().OpenURL(url)
+				}
+			}))
+		})
 		ui.Show(running, func() {
 			normalButton("Stop").Disabled(off).OnClick(a.do(func() {
 				a.terminalCall(e, "terminal.write", id, "Not stopped: ", map[string]any{"data": "\x03"}) // Ctrl+C

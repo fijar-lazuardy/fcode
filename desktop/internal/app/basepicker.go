@@ -296,10 +296,9 @@ func (a *App) branchCompareRow(e *Env, gp *gitPanel, cwd string) {
 					a.loadBaseRefs(e, gp, cwd, false)
 				}
 			}))
-		ui.PopoverBase(b, p.open, func(panel ui.Element) {
-			panel.Style(popupLook, s.Width(fitWindow(360)))
+		framedPopover(b, p.open, 360, s.Attr{}, ui.Placement{Align: s.Start, Offset: 6}, func() {
 			a.basePopover(e, gp, cwd)
-		}, ui.Placement{Align: s.Start, Offset: 6})
+		})
 	})
 }
 

@@ -2,6 +2,8 @@
 
 A native desktop client for a Lokal server, built with MyGo native UI (no webview). It never runs agents itself: projects, provider CLIs and threads all live on the server, and the client drives them over Tailscale. macOS and Linux.
 
+See [DESIGN.md](DESIGN.md) for the desktop visual and interaction design rules.
+
 ## Install
 
 ### Linux
@@ -94,7 +96,7 @@ Press Cmd/Ctrl+F in a thread to find text in its messages. Enter and Shift+Enter
 
 ## Find files and search in them
 
-Press Cmd/Ctrl+P in a thread to find a file by name in the folder the thread works in. Type any letters of the path, in order, and the best matches come first. Press Cmd/Ctrl+Shift+F to search the text of the files instead, or switch between **Names** and **Contents** above the file tree in the **Files** tab of the changes panel. The arrow keys and Enter, or a click, open a result, and the back button returns to the results. Clear the field to have the file tree back.
+Press Cmd/Ctrl+P in a thread to find a file by name in the folder the thread works in. Type any letters of the path, in order, and the best matches come first. Press Cmd/Ctrl+Shift+F to search the text of the files instead, or switch between **File names** and **Inside files** above the file tree in the **Files** tab of the changes panel. The arrow keys and Enter, or a click, open a result, and the back button returns to the results. Clear the field to have the file tree back.
 
 A text search lists lines by file and opens the file at the line. You can match case, whole words or a regular expression. Files that Git ignores are not searched.
 
@@ -110,7 +112,7 @@ In the **Changes** tab of the changes panel, **Filter files** narrows the list o
 
 A team is a lead, which you talk to, and the models it hands work to: research, planning, implementation, review, and an advisor for hard decisions. Each can be any model of any provider your server has signed in, so Claude can lead while Gemini writes the code. Only implementation can change files.
 
-Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. **Add backup** gives a role a model to move on to when the first one fails or reaches its limit. To change the order, drag a model's number, select the number and press Up or Down, or use the menu beside the model, which can also remove it. Picking a model the role already has swaps the two. Each model has its reasoning and **Fast** settings beside it. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project settings…**. The team button in the message box changes it for a single thread, which then moves to that team's lead model.
+Set teams up under **Settings → Teams**. A role without a model is work the lead does itself. **Add backup** gives a role a model to move on to when the first one fails or reaches its limit. To change the order, drag a model's number, select the number and press Up or Down, or use the menu beside the model, which can also remove it. Picking a model the role already has swaps the two. Each model has its reasoning and **Fast** settings beside it. Turn on **Use for new threads** to make a team the default; a project can have another one, or none, in **Project settings…**. Choose a team for a single thread from the **+** menu in the message box; the active team shows as a removable chip above the text and moves the thread to that team's lead model.
 
 A team whose **Flow** is **Fixed** follows its steps in order, and the thread shows where it stands above the message box: click a step that is not done to skip it, and again to take that back. **Fix rounds after a failed review** says how often the lead may try to fix things before it waits for your reply. Each subagent in the list shows its role and model, and a finished review its verdict: click it for the reviewer's answer to each check.
 
@@ -118,7 +120,7 @@ Before its team changes files, the lead shows you its plan: **Approve plan**, **
 
 ## Subagent threads
 
-When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. Running app-owned subagents, side chats, and stoppable Claude native subagents (including workflow runs) show **Stop** both in that list and in the child thread's header. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
+When an agent hands work to subagents, their threads are listed above the message box of the thread that started them, with what each is doing. Click one to open it, and use the button at the start of its header to go back. Running app-owned subagents, side chats, and stoppable Claude native subagents (including workflow runs) show **Stop** both in that list and in the child thread's header. A subagent's approvals and questions appear on the parent thread, where you can answer them. Subagent threads are not in the sidebar; the parent says **Needs you** when one waits for your approval. Subagents that a provider runs itself can be read but take no messages.
 
 ## Side chats
 
@@ -206,7 +208,7 @@ If the server doesn't allow it, the client says so. Opening pages needs a server
 
 ## Arrange your projects
 
-Click a project in the sidebar to fold it away; it stays so after a restart. A folded project still shows the thread you have open, and says **needs you** or **running** when a hidden thread does. Of a project with many threads you see the most recent ones first, then **Show more**.
+Click a project in the sidebar to fold it away; it stays so after a restart. A folded project still shows the thread you have open, and says **Needs you** or **Running** when a hidden thread does. Of a project with many threads you see the most recent ones first, then **Show more**.
 
 Click **Add project** at the bottom of the sidebar to open the folder browser card. Type a path or prefix to filter the list, use the Up/Down arrow keys and Enter (or click a row) to open a folder, and use the up-arrow button to go up one folder. If the folder is already added, the button changes to **Open <Name>**.
 
@@ -272,7 +274,7 @@ After you archive, settle, snooze or unpin a thread, **Undo** shows for a few se
 
 ## Attachments
 
-Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with the paperclip. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why. Files can go without a message.
+Drop files anywhere on the window to attach them to the message you are writing, paste them, or pick them with **Attach file** in the **+** menu. Any type of file works, up to 50 MB each, or 10 MB for PNG, JPEG, GIF and WebP images. A message takes up to 100 files and 80 MB of images. Folders cannot be attached. The app names what it leaves out and why. Files can go without a message.
 
 To answer an agent's question with files, use the paperclip next to the answer.
 

@@ -251,6 +251,8 @@ var featureRenames = map[string]string{
 	"button-label projectsettings.go: Remove project…": "button-label projectsettings.go: Remove…",
 	"button-label teampicker.go: Follow server":        "button-label teampicker.go: Same as server",
 	"button usage: Close usage":                        "key usage: Escape",
+	// Step 10: Files search switched from dropdown to joined buttons.
+	"button panel Files: Search by: Names": "button panel Files: File names",
 }
 
 type featureList map[string][]string

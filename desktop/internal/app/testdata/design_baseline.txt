@@ -1,2 +1,0 @@
-# Ratchet baseline for TestDesignRules: rule<TAB>file<TAB>count.
-# Update only when a count falls (or a new exception is added); step 10 deletes this file.

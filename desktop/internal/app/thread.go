@@ -21,7 +21,7 @@ import (
 // The changes panel's width in DIPs: where it starts, and the least it and the
 // chat beside it keep.
 const (
-	panelDefaultW = 420
+	panelDefaultW = 400
 	panelMinW     = 300
 	panelMinChatW = 320
 )

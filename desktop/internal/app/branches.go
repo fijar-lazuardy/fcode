@@ -191,7 +191,7 @@ func (a *App) branchButton(e *Env, cwd string, narrow func() bool) {
 				}, func() {
 					ui.Text(name).Style(textSmall, s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 					ui.Show(changed, func() {
-						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(4), s.NoShrink(true), s.Background(s.Palette.Warning))
+						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(999), s.NoShrink(true), s.Background(s.Palette.Warning))
 					})
 				})
 			}).
@@ -240,85 +240,82 @@ func (a *App) branchPopup(e *Env, gp *gitPanel, cwd string, anchor ui.Element) {
 	note := func(color s.Color, text string) {
 		ui.Text(text).Style(textSmall, s.TextColor(color), s.Padding(4, 8))
 	}
-	ui.PopoverBase(anchor, b.open, func(panel ui.Element) {
-		panel.Style(popupLook, s.Width(fitWindow(320)), caret)
-		ui.Column().Style(s.Padding(4), s.Gap(4)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				in := findField(b.query)
-				in.Placeholder("Find a branch, or name a new one").Label("Find a branch").AutoFocus().Style(s.Grow(1), s.MinWidth(0))
-				in.OnChange(a.do(func() {
-					b.err = ""
-					if b.more || b.query.Peek() == "" {
-						a.loadBranches(e, gp, cwd, newBranchName(b.query.Peek()))
-					}
-				}))
-				ui.Show(live(a, func() bool { return b.loading || b.switching }), func() { ui.Spinner() })
-			})
-			ui.Show(busy, func() {
-				note(s.Palette.Warning, "An agent is working in this folder. Switch once it is done.")
-			}, func() {
-				ui.Show(live(a, func() bool { return gp.hasChanges }), func() {
-					note(s.Palette.TextMuted, "Uncommitted changes come along. Git refuses to switch if it would overwrite one.")
-				})
-			})
-			problem := live(a, func() string { return b.err })
-			ui.Show(func() bool { return problem() != "" }, func() {
-				ui.Text(problem).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger), s.Padding(4, 8))
-			})
-			ui.ScrollView().Style(s.MaxHeight(func() float32 { return max(64, min(240, window.Get().Height-260)) })).Children(func() {
-				ui.Column().Style(s.Gap(listGap)).Children(func() {
-					ui.For(matching, func(r branch) string { return r.Name }, func(r branch) {
-						elsewhere := r.WorktreePath != "" && r.WorktreePath != cwd && !r.Current
-						on := live(a, func() bool { return r.Current })
-						line := listRow(r.Name, on).Key("branch-" + r.Name).Style(s.NoShrink(true)).Disabled(func() bool { return off() || elsewhere })
-						line.Children(func() {
-							fg := s.Palette.Text
-							if elsewhere {
-								fg = s.Palette.TextMuted
-							}
-							ui.Icon(iconGitBranch).Style(iconSize(16), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
-							ui.Text(r.Name).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.TextColor(fg)).TruncateMiddle()
-							ui.Spacer()
-							side := func(text string) {
-								ui.Text(text).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-							}
-							switch {
-							case r.Current:
-								ui.Icon(iconCheck).Style(iconSize(16), s.TextColor(s.Palette.Text))
-							case elsewhere:
-								side("In another worktree")
-							case r.IsRemote:
-								side("Remote")
-							}
-						}).OnClick(a.do(func() {
-							if r.Current { // nothing to switch to
-								b.open.Set(false)
-								return
-							}
-							a.switchBranch(e, gp, cwd, r.Name, false)
-						}))
-					})
-					ui.Show(func() bool { return fresh() != "" }, func() {
-						label := func() string { return "Create “" + fresh() + "”" }
-						listRow(label).Key("branch-create").Style(s.NoShrink(true)).Disabled(off).Children(func() {
-							ui.Text(label).Style(textControl, s.SingleLine(true), s.MinWidth(0))
-						}).OnClick(a.do(func() {
-							if name := ui.Untrack(fresh); name != "" {
-								a.switchBranch(e, gp, cwd, name, true)
-							}
-						}))
-					})
-					ui.Show(live(a, func() bool {
-						list, isNew := b.matching(b.query.Get())
-						return len(list) == 0 && !isNew && !b.loading && b.err == ""
-					}), func() { note(s.Palette.TextMuted, "No branches.") })
-				})
-			})
-			ui.Box().Style(s.Height(1), s.Margin(4, 0), s.Background(s.Palette.Border), s.NoShrink(true))
-			ui.Text(live(a, func() string { return syncText(gp.hasUpstream, gp.aheadCount, gp.behindCount) })).
-				Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(4, 8))
+	framedPopover(anchor, b.open, 320, s.Of(s.Padding(4), s.Gap(4)), ui.Placement{Align: s.End, Offset: 6}, func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			in := findField(b.query)
+			in.Placeholder("Find a branch, or name a new one").Label("Find a branch").AutoFocus().Style(s.Grow(1), s.MinWidth(0))
+			in.OnChange(a.do(func() {
+				b.err = ""
+				if b.more || b.query.Peek() == "" {
+					a.loadBranches(e, gp, cwd, newBranchName(b.query.Peek()))
+				}
+			}))
+			ui.Show(live(a, func() bool { return b.loading || b.switching }), func() { ui.Spinner() })
 		})
-	}, ui.Placement{Align: s.End, Offset: 6})
+		ui.Show(busy, func() {
+			note(s.Palette.Warning, "An agent is working in this folder. Switch once it is done.")
+		}, func() {
+			ui.Show(live(a, func() bool { return gp.hasChanges }), func() {
+				note(s.Palette.TextMuted, "Uncommitted changes come along. Git refuses to switch if it would overwrite one.")
+			})
+		})
+		problem := live(a, func() string { return b.err })
+		ui.Show(func() bool { return problem() != "" }, func() {
+			ui.Text(problem).Selectable().Style(textSmall, s.TextColor(s.Palette.Danger), s.Padding(4, 8))
+		})
+		ui.ScrollView().Style(s.MaxHeight(func() float32 { return max(64, min(240, window.Get().Height-260)) })).Children(func() {
+			ui.Column().Style(s.Gap(listGap)).Children(func() {
+				ui.For(matching, func(r branch) string { return r.Name }, func(r branch) {
+					elsewhere := r.WorktreePath != "" && r.WorktreePath != cwd && !r.Current
+					on := live(a, func() bool { return r.Current })
+					line := listRow(r.Name, on).Key("branch-" + r.Name).Style(s.NoShrink(true)).Disabled(func() bool { return off() || elsewhere })
+					line.Children(func() {
+						fg := s.Palette.Text
+						if elsewhere {
+							fg = s.Palette.TextMuted
+						}
+						ui.Icon(iconGitBranch).Style(iconSize(16), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+						ui.Text(r.Name).Style(textControl, s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.TextColor(fg)).TruncateMiddle()
+						ui.Spacer()
+						side := func(text string) {
+							ui.Text(text).Style(textSmall, s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+						}
+						switch {
+						case r.Current:
+							ui.Icon(iconCheck).Style(iconSize(16), s.TextColor(s.Palette.Text))
+						case elsewhere:
+							side("In another worktree")
+						case r.IsRemote:
+							side("Remote")
+						}
+					}).OnClick(a.do(func() {
+						if r.Current { // nothing to switch to
+							b.open.Set(false)
+							return
+						}
+						a.switchBranch(e, gp, cwd, r.Name, false)
+					}))
+				})
+				ui.Show(func() bool { return fresh() != "" }, func() {
+					label := func() string { return "Create “" + fresh() + "”" }
+					listRow(label).Key("branch-create").Style(s.NoShrink(true)).Disabled(off).Children(func() {
+						ui.Text(label).Style(textControl, s.SingleLine(true), s.MinWidth(0))
+					}).OnClick(a.do(func() {
+						if name := ui.Untrack(fresh); name != "" {
+							a.switchBranch(e, gp, cwd, name, true)
+						}
+					}))
+				})
+				ui.Show(live(a, func() bool {
+					list, isNew := b.matching(b.query.Get())
+					return len(list) == 0 && !isNew && !b.loading && b.err == ""
+				}), func() { note(s.Palette.TextMuted, "No branches.") })
+			})
+		})
+		ui.Box().Style(s.Height(1), s.Margin(4, 0), s.Background(s.Palette.Border), s.NoShrink(true))
+		ui.Text(live(a, func() string { return syncText(gp.hasUpstream, gp.aheadCount, gp.behindCount) })).
+			Style(textSmall, s.TextColor(s.Palette.TextMuted), s.Padding(4, 8))
+	})
 }
 
 func newBranchPicker() branchPicker {
