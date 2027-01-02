@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
@@ -189,7 +188,7 @@ type App struct {
 	groupCollapse     map[string]bool   // sidebar groups and long lists the user opened or closed, by key
 	sidebarErr        string
 	sides             sideChats
-	commands          *command.State
+	commands          *commandBox
 	groupFind         []string // the threads "Find group…" opened the command box for
 	messages          messageSearch
 	picker            pickerState

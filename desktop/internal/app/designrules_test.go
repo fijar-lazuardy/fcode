@@ -116,6 +116,7 @@ var designExceptions = []designException{
 	{"rawcontrol", "filesearch.go", "fileSearchField", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "teamprogress.go", "verdictButton", "a panel's own control, rebuilt in step 10"},
 	{"rawcontrol", "surfaces.go", "dialog", "the shared dialog"},
+	{"rawcontrol", "surfaces.go", "topDialog", "the shared top-aligned dialog"},
 	{"rawcontrol", "surfaces.go", "lightboxDialog", "the shared image viewer dialog"},
 	{"rawcontrol", "surfaces.go", "shortMessages", "the shared short messages"},
 	{"rawcontrol", "surfaces.go", "handMessage", "the one place that gives MyGo a short message"},

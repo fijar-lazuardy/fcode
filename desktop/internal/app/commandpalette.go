@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 
+	"github.com/fijar-lazuardy/lokal/desktop/internal/session"
 	"github.com/fijar-lazuardy/lokal/desktop/internal/state"
 )
 
@@ -19,13 +20,23 @@ const recentThreads = 6
 // paletteEntry is a row of the command palette and what choosing it does.
 type paletteEntry struct {
 	command.Item
-	run func()
+	icon    *ui.SVG
+	group   string // "commands", "recent", or "" ("more")
+	snippet string // line 2 for message matches
+	right   string // right-aligned muted label (project, age, etc.)
+	isMsg   bool
+	run     func()
 }
 
-func newCommandPalette() *command.State {
-	s := command.NewState()
-	s.Label, s.Placeholder, s.EmptyText = "Command palette", "Search threads, projects and commands…", "Nothing matches."
-	return s
+func newCommandPalette() *commandBox {
+	return &commandBox{
+		Open:        ui.NewSignal(false),
+		Query:       ui.NewSignal(""),
+		Label:       "Command palette",
+		Placeholder: "Search threads, projects and commands",
+		EmptyText:   "Nothing matches.",
+		at:          ui.NewSignal(-1),
+	}
 }
 
 func (a *App) commandPalette() {
@@ -35,14 +46,7 @@ func (a *App) commandPalette() {
 			a.groupFind = nil
 		}
 	})
-	command.Palette(a.commands, live(a, func() []command.Item {
-		entries := a.paletteEntries()
-		items := make([]command.Item, len(entries))
-		for i, e := range entries {
-			items[i] = e.Item
-		}
-		return items
-	}), func(id string) {
+	commandDialog(a.commands, live(a, a.paletteEntries), func(id string) {
 		entries := live(a, a.paletteEntries)()
 		if i := slices.IndexFunc(entries, func(e paletteEntry) bool { return e.ID == id }); i >= 0 {
 			a.do(entries[i].run)()
@@ -89,14 +93,28 @@ func (a *App) paletteData() *paletteCache {
 	return c
 }
 
-// paletteEntries lists the palette before anything is typed: the latest
-// threads besides the open one, the commands, a new thread per project, then
-// the older threads and the archived ones, and each project's settings. Threads
-// found by their messages come last. Called with every env locked.
+// paletteEntries lists the command box entries: the board's core commands,
+// recent threads besides the open one, all remaining commands, a new thread per
+// project, older/archived threads, project settings, and message matches.
+// Called with every env locked.
 func (a *App) paletteEntries() []paletteEntry {
 	d := a.paletteData()
-	recent := min(recentThreads, len(d.threads))
-	return slices.Concat(d.threads[:recent], a.paletteCommands(), d.projects, d.threads[recent:], d.settings, a.paletteMessages())
+	recentN := min(recentThreads, len(d.threads))
+	recent := make([]paletteEntry, recentN)
+	for i := range recentN {
+		recent[i] = d.threads[i]
+		recent[i].group = "recent"
+	}
+	cmds := a.paletteCommands()
+	var core, rest []paletteEntry
+	for _, e := range cmds {
+		if e.group == "commands" {
+			core = append(core, e)
+		} else {
+			rest = append(rest, e)
+		}
+	}
+	return slices.Concat(core, recent, rest, d.projects, d.threads[recentN:], d.settings, a.paletteMessages())
 }
 
 func (a *App) buildPaletteProjectSettings() []paletteEntry {
@@ -104,9 +122,13 @@ func (a *App) buildPaletteProjectSettings() []paletteEntry {
 	for _, e := range a.envs {
 		projects := e.sortedProjects()
 		for _, p := range projects {
-			out = append(out, paletteEntry{command.Item{
-				ID: itemID("project", e.ID(), p.ID), Title: "Project settings: " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "rename edit scripts remove delete",
-			}, func() { a.openProjectSettings(e, p.ID) }})
+			out = append(out, paletteEntry{
+				Item: command.Item{
+					ID: itemID("project", e.ID(), p.ID), Title: "Project settings: " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "rename edit scripts remove delete",
+				},
+				icon: iconFolder,
+				run:  func() { a.openProjectSettings(e, p.ID) },
+			})
 		}
 	}
 	return out
@@ -130,9 +152,13 @@ func (a *App) buildPaletteThreads() (threads, projects []paletteEntry) {
 		for _, p := range list {
 			titles[p.ID] = p.Title
 			id := itemID("new", e.ID(), p.ID)
-			projects = append(projects, paletteEntry{command.Item{
-				ID: id, Title: "New thread in " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "project",
-			}, func() { a.choose(id) }})
+			projects = append(projects, paletteEntry{
+				Item: command.Item{
+					ID: id, Title: "New thread in " + p.Title, Detail: a.onServer(e, p.WorkspaceRoot), Keywords: "project",
+				},
+				icon: iconFolderAdd,
+				run:  func() { a.choose(id) },
+			})
 		}
 		for i := range e.shell.Threads {
 			th := &e.shell.Threads[i]
@@ -163,9 +189,14 @@ func (a *App) buildPaletteThreads() (threads, projects []paletteEntry) {
 		if st := statusOf(*r.th, r.th.IsUnread(), time.Now()); st.word != "" {
 			detail = append(detail, st.word)
 		}
-		threads = append(threads, paletteEntry{command.Item{
-			ID: id, Title: threadTitle(*r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
-		}, func() { a.choose(id) }})
+		threads = append(threads, paletteEntry{
+			Item: command.Item{
+				ID: id, Title: threadTitle(*r.th), Detail: a.onServer(r.e, strings.Join(detail, " · ")), Keywords: strings.Join(keywords, " "),
+			},
+			icon:  iconMessage,
+			right: a.onServer(r.e, r.project),
+			run:   func() { a.choose(id) },
+		})
 	}
 	return threads, projects
 }
@@ -185,16 +216,126 @@ func (a *App) onServer(e *Env, detail string) string {
 	return detail + " · " + e.Label()
 }
 
+func paletteIcon(id string) *ui.SVG {
+	switch {
+	case strings.HasPrefix(id, "settings|"), id == fmt.Sprintf("cmd|%d", CmdSettings):
+		return iconSettings
+	case id == "add-project":
+		return iconFolderAdd
+	case id == "usage":
+		return iconGauge
+	case strings.HasPrefix(id, "theme|"), strings.HasPrefix(id, "palette|"), strings.HasPrefix(id, "code|"):
+		return iconPalette
+	case strings.HasPrefix(id, "text-"), id == fmt.Sprintf("cmd|%d", CmdZoomIn), id == fmt.Sprintf("cmd|%d", CmdZoomOut), id == fmt.Sprintf("cmd|%d", CmdZoomReset):
+		return iconEye
+	case strings.HasPrefix(id, "sort|"), strings.HasPrefix(id, "filter"):
+		return iconFilter
+	case id == "archived":
+		return iconArchive
+	case strings.HasPrefix(id, "script|"):
+		return iconPlay
+	case id == "side-chat":
+		return iconMessageCircle
+	case id == "send-new-thread":
+		return iconNewThread
+	case id == "details":
+		return iconInfo
+	case strings.HasPrefix(id, "snooze"), id == "unsnooze":
+		return iconClock
+	case strings.HasPrefix(id, "group|"):
+		return iconFolder
+	case strings.HasPrefix(id, "picks|"):
+		if icon, ok := lotIcons[strings.TrimPrefix(id, "picks|")]; ok {
+			return icon
+		}
+		return iconCheck
+	case strings.HasPrefix(id, "page|"):
+		return iconEye
+	case strings.HasPrefix(id, "page-stop|"):
+		return iconX
+	case id == fmt.Sprintf("cmd|%d", CmdNewThread):
+		return iconNewThread
+	case id == fmt.Sprintf("cmd|%d", CmdFind), id == fmt.Sprintf("cmd|%d", CmdSearchFiles):
+		return iconSearch
+	case id == fmt.Sprintf("cmd|%d", CmdFindFile):
+		return iconFile
+	case id == fmt.Sprintf("cmd|%d", CmdToggleChangesPanel):
+		return iconPanelRight
+	case id == fmt.Sprintf("cmd|%d", CmdCopyReference):
+		return iconCopy
+	case id == fmt.Sprintf("cmd|%d", CmdStop):
+		return iconStop
+	case id == fmt.Sprintf("cmd|%d", CmdStash):
+		return iconArchive
+	case id == fmt.Sprintf("cmd|%d", CmdBack):
+		return iconArrowLeft
+	case id == fmt.Sprintf("cmd|%d", CmdForward):
+		return iconArrowDown
+	case id == fmt.Sprintf("cmd|%d", CmdNextWaiting):
+		return iconBell
+	case id == fmt.Sprintf("cmd|%d", CmdRenameThread):
+		return iconPencil
+	case id == fmt.Sprintf("cmd|%d", CmdPinThread):
+		return iconPin
+	case id == fmt.Sprintf("cmd|%d", CmdArchiveThread):
+		return iconArchive
+	case id == fmt.Sprintf("cmd|%d", CmdSelectThreads):
+		return iconCheck
+	}
+	return iconChevron
+}
+
+func (a *App) canSendDraft(e *Env) (key string, ok bool) {
+	key = a.draftKey(e)
+	ready := e.conn.Kind == session.Ready
+	sending := a.isSending(key)
+	draft := a.draft(key).Peek()
+	typed := strings.TrimSpace(draft) != ""
+	quoted := len(a.quotes[key]) > 0
+	commented := hasWritten(a.comments[key])
+	attached := len(a.attachments[key]) > 0
+	over := a.overLimit(key, draft)
+	return key, ready && !sending && (typed || quoted || commented || attached) && over == ""
+}
+
+func (a *App) sendAwayFrom(e *Env) {
+	e.lock()
+	key, ok := a.canSendDraft(e)
+	if !ok {
+		e.unlock()
+		return
+	}
+	th := a.loaded(e)
+	active := th != nil && th.ActiveRun() != nil
+	text := strings.TrimSpace(a.draft(key).Peek())
+	a.draft(key).Set("")
+	e.unlock()
+	a.send(e, text, active, true)
+}
+
 func (a *App) paletteCommands() []paletteEntry {
 	var out []paletteEntry
 	add := func(id, title, detail, keywords string, run func()) *command.Item {
-		out = append(out, paletteEntry{command.Item{ID: id, Title: title, Detail: detail, Keywords: keywords}, run})
+		out = append(out, paletteEntry{
+			Item: command.Item{ID: id, Title: title, Detail: detail, Keywords: keywords},
+			icon: paletteIcon(id),
+			run:  run,
+		})
 		return &out[len(out)-1].Item
 	}
 	cmd := func(c Command, title, keywords string) *command.Item {
 		item := add(fmt.Sprintf("cmd|%d", c), title, "", keywords, func() { a.run(c) })
 		a.showKeys(item, a.keys[c])
 		return item
+	}
+	coreID := map[string]bool{
+		fmt.Sprintf("cmd|%d", CmdNewThread):          true,
+		fmt.Sprintf("cmd|%d", CmdFind):               true,
+		fmt.Sprintf("cmd|%d", CmdFindFile):           true,
+		fmt.Sprintf("cmd|%d", CmdSearchFiles):        true,
+		fmt.Sprintf("cmd|%d", CmdToggleChangesPanel): true,
+		"details":                                    true,
+		fmt.Sprintf("cmd|%d", CmdCopyReference):      true,
 	}
 
 	a.palettePicks(add)
@@ -284,6 +425,11 @@ func (a *App) paletteCommands() []paletteEntry {
 			a.showSidebar()
 		})
 	}
+	for i := range out {
+		if coreID[out[i].ID] {
+			out[i].group = "commands"
+		}
+	}
 	return out
 }
 
@@ -296,6 +442,12 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	cmd(CmdFindFile, "Find file", "open go to name path fuzzy")
 	cmd(CmdSearchFiles, "Search in files", "find text contents code project")
 	cmd(CmdToggleChangesPanel, "Show or hide changes", "diff files panel")
+	add("details", "Thread details", "", "context usage limits pull requests issues related", func() { a.details.open.Set(true) })
+	label, _ := threadReference(e, th)
+	cmd(CmdCopyReference, label, "reference url share")
+	if _, canSend := a.canSendDraft(e); canSend {
+		add("send-new-thread", awayLabel(true), "", "background submit new chat", func() { a.sendAwayFrom(e) })
+	}
 	if a.canRun(e) {
 		keys := a.scriptKeys(e)
 		for _, sc := range a.scripts(e) {
@@ -306,9 +458,6 @@ func (a *App) paletteThreadCommands(e *Env, th state.ThreadSummary, cmd func(c C
 	if a.canSideChat(e, th) {
 		add("side-chat", "Start side chat", "Ask without adding to this thread", "btw aside question fork", func() { a.startSideChat(e, th.ID, state.Citation{}) })
 	}
-	add("details", "Thread details", "", "context usage limits pull requests issues related", func() { a.details.open.Set(true) })
-	label, _ := threadReference(e, th)
-	cmd(CmdCopyReference, label, "reference url share")
 	if !th.IsListed() {
 		return // what follows arranges the sidebar
 	}
