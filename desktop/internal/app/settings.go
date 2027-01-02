@@ -42,10 +42,11 @@ type prefs struct {
 	TextSize   string `json:"textSize,omitempty"`
 	ThreadSize string `json:"threadSize,omitempty"`
 	// SidebarWidth is what the user dragged the sidebar to; 0 follows the window.
-	SidebarWidth float32      `json:"sidebarWidth,omitempty"`
-	NoWrap       bool         `json:"noWrap,omitempty"`
-	FoldWork     bool         `json:"foldWork,omitempty"`
-	Sidebar      sidebarPrefs `json:"sidebar,omitzero"`
+	SidebarWidth  float32      `json:"sidebarWidth,omitempty"`
+	SidebarHidden bool         `json:"sidebarHidden,omitempty"`
+	NoWrap        bool         `json:"noWrap,omitempty"`
+	FoldWork      bool         `json:"foldWork,omitempty"`
+	Sidebar       sidebarPrefs `json:"sidebar,omitzero"`
 
 	// Shortcuts are the keys the user gave commands, by shortcutCommand.id:
 	// an accelerator, or noKeys. The others have their defaults.
@@ -242,6 +243,7 @@ var settingsGroups = []settingsGroup{
 // settingsNav stands in for the sidebar while settings are open.
 func (a *App) settingsNav() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
+		a.sidebarHead()
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
 			ui.Column().Style(style.Gap(listGap), style.Padding(8, 8)).Children(func() {
 				sidebarRow(iconArrowLeft, "Back", never).OnClick(a.do(a.closeSettings))

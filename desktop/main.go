@@ -20,6 +20,13 @@ import (
 	"github.com/fijar-lazuardy/lokal/desktop/internal/auth"
 )
 
+// windowCorners are those of the app's own boxes. GTK's themes round more, and
+// some desktops' only the top ones.
+const windowCorners = `
+window.csd { border-radius: 4px; }
+window.csd.maximized, window.csd.fullscreen, window.csd.tiled { border-radius: 0; }
+`
+
 func main() {
 	// The client holds little; collect sooner than Go would, unless told not to.
 	// The limit stays well above a busy heap: near it, collections run without
@@ -48,6 +55,15 @@ func main() {
 	}
 	host, _ := os.Hostname()
 	var win *mygo.Window
+	// macOS keeps its own window buttons, over the top of the sidebar.
+	var controls *app.WindowControls
+	if runtime.GOOS != "darwin" {
+		controls = &app.WindowControls{
+			Minimize:       func() { win.Minimize() },
+			ToggleMaximize: func() { win.ToggleMaximize() },
+			Close:          func() { win.Close() },
+		}
+	}
 	a := app.New(app.Options{
 		Version:   mygo.App.Version(),
 		Store:     auth.NewStore(filepath.Join(dir, "credentials.json")),
@@ -64,6 +80,7 @@ func main() {
 				win.SetTitle(t)
 			}
 		},
+		Controls: controls,
 		PickFiles: func() ([]string, error) {
 			return mygo.Dialog.Open(mygo.OpenDialogOptions{
 				Parent:   win,
@@ -100,6 +117,9 @@ func main() {
 	mygo.App.OnSecondInstance(func([]string, string) {
 		present()
 	})
+	if err := mygo.Theme.SetGTKCSS(windowCorners); err != nil {
+		log.Printf("window corners: %v", err)
+	}
 	mygo.App.WhenReady(func() {
 		var menu *mygo.Menu
 		setMenu := func() {
@@ -120,12 +140,21 @@ func main() {
 			MinWidth:  480,
 			MinHeight: 360,
 			// Linux keeps the bar out of sight until Alt; its accelerators still work.
-			AutoHideMenuBar: true,
-			Content:         ui.View(a.View),
+			AutoHideMenuBar:   true,
+			TitleBarStyle:     mygo.TitleBarHidden,
+			TitleBarHeight:    app.TitleBarHeight,
+			HideWindowButtons: controls != nil,
+			Content:           ui.View(a.View),
 		})
 		if err := a.Start(win); err != nil {
 			log.Printf("loading paired servers: %v", err)
 		}
+		state := func() { win.Update(func() { a.SetWindowState(win.IsMaximized(), win.IsFocused()) }) }
+		win.OnMaximize(state)
+		win.OnUnmaximize(state)
+		win.OnFocus(state)
+		win.OnBlur(state)
+		state()
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.Stop() })
 	if err := mygo.App.Run(); err != nil {
@@ -182,6 +211,8 @@ func appMenu(a *app.App) *mygo.Menu {
 		{Role: mygo.RoleEditMenu},
 		// The zoom roles would do nothing here: they are for web pages.
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			item("Show or Hide Sidebar", app.CmdToggleSidebar),
+			mygo.Separator(),
 			item("Zoom In", app.CmdZoomIn),
 			item("Zoom Out", app.CmdZoomOut),
 			item("Actual Size", app.CmdZoomReset),

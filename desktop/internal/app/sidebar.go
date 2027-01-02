@@ -19,6 +19,7 @@ func (a *App) sidebar() {
 	on := func(page int) func() bool { return live(a, func() bool { return a.page == page }) }
 	a.refs.threads = map[string]ui.Element{}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.sidebar)).Children(func() {
+		a.sidebarHead()
 		ui.Column().Style(style.Padding(8, 8, 0, 8)).Children(func() {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				a.searchRow()

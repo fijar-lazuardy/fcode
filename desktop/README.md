@@ -70,13 +70,15 @@ Each device pairs on its own, and several can stay connected at once. Under **Se
 
 ## Window
 
+The window has no separate title bar. Drag the top of the sidebar or of the page to move it, and double-click there to maximize it. On Linux the window buttons are always at the top right; on macOS they are the system's, at the top left.
+
 The window reopens at the size it had when you closed it, maximized or in full screen if it was. It also returns to its place on the screen, except under Wayland, where the compositor places windows. To start over, delete `window-state.json` next to the client's `settings.json` while the client is closed.
 
 ## Size, times and other display options
 
 Cmd/Ctrl and plus, minus or 0 make everything in the window larger, smaller, or its normal size, from 75% to 200%. A window too small for the zoom you chose shows as much of it as leaves room to work, and the rest once you make the window larger.
 
-Drag the sidebar's divider to change its width; double-click it to go back to the usual one. In a narrow window the sidebar folds away, and the button at the top left opens it over the page. **Show archived** is in the menu of the filter button at the top of the sidebar.
+Drag the sidebar's divider to change its width; double-click it to go back to the usual one. Cmd/Ctrl+B, or the button at the top left, hides the sidebar and brings it back. In a narrow window the sidebar folds away by itself, and the same button opens it over the page. In a narrow window the thread's ⋮ menu also holds **Pull requests** and **Issues**, which have no room in the bar. **Show archived** is in the menu of the filter button at the top of the sidebar.
 
 **Settings → Appearance** lets you pick a color palette (including **High Contrast**, Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine and Solarized, also in Cmd/Ctrl+K), change the zoom, change the size of text (**Font size**, also **Larger text** and **Smaller text** in Cmd/Ctrl+K) or of the threads in the sidebar (**Thread size**), choose between 12-hour and 24-hour times, stop long lines of code, files and changes from wrapping, and fold what an agent does between two messages into one line. Click that line to see the steps; an open running command streams its output live, raster images returned by tools show as zoomable previews, and notification, created-thread, and fork rows link to their thread. Messages, errors, plans, checkpoints and what an agent shows or asks you are never folded. These options apply to this device only.
 

@@ -261,6 +261,8 @@ func paletteIcon(id string) *ui.SVG {
 		return iconFile
 	case id == fmt.Sprintf("cmd|%d", CmdToggleChangesPanel):
 		return iconPanelRight
+	case id == fmt.Sprintf("cmd|%d", CmdToggleSidebar):
+		return iconPanelLeft
 	case id == fmt.Sprintf("cmd|%d", CmdCopyReference):
 		return iconCopy
 	case id == fmt.Sprintf("cmd|%d", CmdStop):
@@ -369,6 +371,7 @@ func (a *App) paletteCommands() []paletteEntry {
 			a.openUsage()
 		}
 	})
+	cmd(CmdToggleSidebar, "Show or hide sidebar", "collapse")
 	cmd(CmdSettings, "Settings", "preferences")
 	for _, g := range settingsGroups {
 		for _, p := range g.pages {

@@ -53,6 +53,8 @@ var designExceptions = []designException{
 	{"textsize", "textsize.go", "", "the named text styles"},
 	// Invisible text for a selection across a TeX block.
 	{"textsize", "math.go", "mathBlock", "invisible text for copying"},
+	{"gap", "windowbar.go", "*", "lines the bar's icon up with the sidebar's"},
+	{"rawcontrol", "windowbar.go", "windowButtons", "the window buttons"},
 	// Initials.
 	{"textsize", "projecticon.go", "projectIcon", "project initials"},
 	{"textsize", "icons.go", "providerIcon", "provider initials"},

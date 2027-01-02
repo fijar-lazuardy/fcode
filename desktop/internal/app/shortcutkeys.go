@@ -37,6 +37,7 @@ var shortcutCommands = []shortcutCommand{
 	{CmdFindFile, "findFile", "Find file", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyP}},
 	{CmdSearchFiles, "searchFiles", "Search in files", ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyF}},
 	{CmdToggleChangesPanel, "changesPanel", "Show or hide changes", ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyD}},
+	{CmdToggleSidebar, "sidebar", "Show or hide sidebar", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyB}},
 	{CmdZoomIn, "zoomIn", "Zoom in", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyEqual}},
 	{CmdZoomOut, "zoomOut", "Zoom out", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyMinus}},
 	{CmdZoomReset, "zoomReset", "Actual size", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.Key0}},
@@ -335,7 +336,7 @@ func (a *App) keybindingSettings() {
 		title string
 		items []shortcutCommand
 	}{
-		{"Getting around", byCmd(CmdPalette, CmdNewThread, CmdSettings, CmdNextThread, CmdPrevThread, CmdNextWaiting, CmdBack, CmdForward)},
+		{"Getting around", byCmd(CmdPalette, CmdNewThread, CmdSettings, CmdNextThread, CmdPrevThread, CmdNextWaiting, CmdBack, CmdForward, CmdToggleSidebar)},
 		{"In a thread", byCmd(CmdFocusComposer, CmdStash, CmdStop, CmdFind, CmdFindFile, CmdSearchFiles, CmdToggleChangesPanel, CmdRenameThread, CmdPinThread, CmdArchiveThread, CmdSelectThreads, CmdCopyReference)},
 		{"Zoom", byCmd(CmdZoomIn, CmdZoomOut, CmdZoomReset)},
 	}

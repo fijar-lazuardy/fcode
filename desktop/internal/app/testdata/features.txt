@@ -23,6 +23,7 @@ command CmdRenameThread
 command CmdPinThread
 command CmdArchiveThread
 command CmdToggleChangesPanel
+command CmdToggleSidebar
 command CmdPalette
 command CmdFind
 command CmdBack
@@ -223,6 +224,7 @@ menu-bar Copy Link
 menu-bar Pin or Unpin Thread
 menu-bar Archive or Unarchive Thread
 menu-bar Show changes panel
+menu-bar Show or Hide Sidebar
 
 # Settings pages
 page Appearance
@@ -325,6 +327,7 @@ shortcut find Find in thread
 shortcut findFile Find file
 shortcut searchFiles Search in files
 shortcut changesPanel Show or hide changes
+shortcut sidebar Show or hide sidebar
 shortcut zoomIn Zoom in
 shortcut zoomOut Zoom out
 shortcut zoomReset Actual size

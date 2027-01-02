@@ -10,9 +10,10 @@ const (
 	sidebarW    = 240 // until the user drags it
 	sidebarMinW = 200
 	sidebarMaxW = 360
+	mainMinW    = 440 // the top bar needs it
 )
 
-var sidebarLimits = ui.SplitLimits{FirstMin: sidebarMinW, FirstMax: sidebarMaxW}
+var sidebarLimits = ui.SplitLimits{FirstMin: sidebarMinW, FirstMax: sidebarMaxW, SecondMin: mainMinW}
 
 // savedSidebarWidth is the width to show for what settings.json holds. The
 // file keeps what it had until the divider is dragged.
@@ -28,16 +29,16 @@ func (a *App) sidebarRoom() float32 {
 	if a.folded() {
 		return 0
 	}
-	return a.sidebarWidth.Get()
+	return min(a.sidebarWidth.Get(), a.refs.window.Size().Get().Width-mainMinW)
 }
 
-// mainWidth is the width inside the page's panel.
+// mainWidth is the width inside the page.
 func (a *App) mainWidth() float32 {
 	w := a.refs.window.Size().Get().Width
 	if a.folded() {
 		return w
 	}
-	return w - a.sidebarRoom() - panelMargin(w) - 2
+	return w - a.sidebarRoom() - 1 // the line between
 }
 
 // keepSidebarWidth saves what the divider is dragged to. A double click on it

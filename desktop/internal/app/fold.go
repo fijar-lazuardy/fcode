@@ -7,19 +7,14 @@ import "github.com/egoist/mygo/ui"
 
 const foldBelow = 720
 
-// folded reports that the window is too narrow for the sidebar beside the page.
-func (a *App) folded() bool {
+// slim reports that the window is too narrow for the sidebar beside the page.
+func (a *App) slim() bool {
 	return a.refs.window != nil && a.refs.window.Size().Get().Width < foldBelow
 }
 
-// panelMargin is the room around the page's panel in a window this wide. A
-// folded window is all page.
-func panelMargin(window float32) float32 {
-	if window < foldBelow {
-		return 0
-	}
-	return 8
-}
+// folded reports that the sidebar is not beside the page: there is no room, or
+// the user put it away.
+func (a *App) folded() bool { return a.slim() || a.sidebarHidden.Get() }
 
 // openSidebar opens the folded sidebar, on the open thread's row.
 func (a *App) openSidebar() {
@@ -66,9 +61,29 @@ func (a *App) nav() {
 	ui.Show(live(a, func() bool { return a.page == pageSettings }), a.settingsNav, a.sidebar)
 }
 
-// sidebarButton opens the folded sidebar.
+// sidebarTip is a label with the keys that do it.
+func (a *App) sidebarTip(label string) func() string {
+	return live(a, func() string { return a.withKeys(label, CmdToggleSidebar) })
+}
+
+// sidebarButton brings the folded sidebar back.
 func (a *App) sidebarButton() ui.Element {
-	return iconButton(iconPanelLeft, "Show sidebar").OnClick(a.do(a.openSidebar))
+	return iconButton(iconPanelLeft, "Show sidebar").Tooltip(a.sidebarTip("Show sidebar")).OnClick(a.do(a.toggleSidebar))
+}
+
+// toggleSidebar shows or hides the sidebar: over the page in a narrow window,
+// else beside it.
+func (a *App) toggleSidebar() {
+	switch {
+	case a.sidebarOpen.Peek():
+		a.closeSidebar()
+	case a.slim():
+		a.openSidebar()
+	default:
+		a.prefs.SidebarHidden = !a.prefs.SidebarHidden
+		a.sidebarHidden.Set(a.prefs.SidebarHidden)
+		a.savePrefs("The sidebar")
+	}
 }
 
 // escapeInSidebar ends the rename, then the selection, before Escape closes

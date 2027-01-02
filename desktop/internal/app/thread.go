@@ -98,7 +98,7 @@ func (a *App) threadView(e *Env) {
 	}
 
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		barNarrow := func() bool { return a.folded() || narrow() }
+		barNarrow := func() bool { return a.slim() || narrow() }
 		a.topBar(e, at, inThread, barNarrow, panelOpen)
 		a.pageNotices(e, true, pad)
 		covered := func() bool { return panelOpen() && tight() }

@@ -155,6 +155,7 @@ func asMap(v any) map[string]any {
 }
 
 type harness struct {
+	pressed       []string // window buttons
 	t             *testing.T
 	a             *App
 	b             *fakeBackend
@@ -203,6 +204,11 @@ func (h *harness) start(pair func(context.Context, auth.Target) (auth.Credential
 	h.a = New(Options{
 		Store:     h.store,
 		PrefsPath: h.prefs,
+		Controls: &WindowControls{
+			Minimize:       func() { h.pressed = append(h.pressed, "minimize") },
+			ToggleMaximize: func() { h.pressed = append(h.pressed, "maximize") },
+			Close:          func() { h.pressed = append(h.pressed, "close") },
+		},
 		DraftsDir: h.drafts,
 		SetTheme:  func(theme string) { h.themes = append(h.themes, theme) },
 		Pair:      pair,

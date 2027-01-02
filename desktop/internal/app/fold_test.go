@@ -326,7 +326,7 @@ func TestTopBarFitsEveryWidth(t *testing.T) {
 			WorktreePath: ptr("/home/u/worktrees/settlement"), Lineage: state.Lineage{ParentThreadID: "t0", RelationshipToParent: "subagent"}},
 		{ID: "t2", ProjectID: "p1", Title: "T " + longName, Status: "running", WorktreePath: ptr("/home/u/worktrees/settlement")},
 	}
-	buttons := []string{"Switch branch", "Pull requests", "Issues", "Context window", "Run a script", "changes panel", "Thread actions"}
+	buttons := []string{"Minimize", "Maximize", "Close window", "Switch branch", "Context window", "Run a script", "changes panel", "Thread actions"}
 	for _, thread := range []struct {
 		id    string
 		extra []string
@@ -340,7 +340,7 @@ func TestTopBarFitsEveryWidth(t *testing.T) {
 			h.a.setTextSize(text)
 			for _, panel := range []bool{false, true} {
 				h.a.do(func() { h.a.rightPanelOpen[h.a.gitPanelKey(h.a.env(envID))] = panel })()
-				for _, width := range []float32{480, 520, 600, 719, 720, 800, 900, 1100, 1240} {
+				for _, width := range []float32{480, 520, 559, 560, 600, 719, 720, 800, 900, 925, 1100, 1240} {
 					// The widest sidebar leaves the narrowest bar beside it.
 					h.a.sidebarWidth.Set(sidebarMaxW)
 					h.resize(width, 760)
@@ -354,7 +354,11 @@ func TestTopBarFitsEveryWidth(t *testing.T) {
 						}
 						rects, names = append(rects, r), append(names, n)
 					}
-					for _, want := range append(slices.Clone(buttons), thread.extra...) {
+					wanted := append(slices.Clone(buttons), thread.extra...)
+					if !h.a.barTight() {
+						wanted = append(wanted, "Pull requests", "Issues")
+					}
+					for _, want := range wanted {
 						if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, want) }) {
 							t.Errorf("%s: no %q among %q", name, want, names)
 						}

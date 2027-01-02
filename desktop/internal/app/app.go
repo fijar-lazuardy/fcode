@@ -48,6 +48,8 @@ type Options struct {
 	Focused  func() bool
 	SetBadge func(n int)
 	SetTitle func(title string)
+	// Controls are for the window buttons; nil where the system draws its own.
+	Controls *WindowControls
 	// PickFiles asks for files to attach. It is called off the main thread.
 	PickFiles func() ([]string, error)
 	// SaveFile asks where to save a file of that name, returning "" if the user
@@ -104,6 +106,8 @@ type App struct {
 	threadID          string
 	projectID         string
 	sidebarWidth      *ui.Signal[float32]
+	sidebarHidden     *ui.Signal[bool] // put away by the user, in a window with room for it
+	window            windowState
 	sidebarShown      float32 // the width last seen, to tell a drag from our own
 	sidebarUnsaved    bool
 	sidebarOpen       *ui.Signal[bool] // the folded sidebar shows over the page
@@ -255,6 +259,7 @@ func New(opts Options) *App {
 		opts:            opts,
 		sidebarWidth:    ui.NewSignal[float32](sidebarW),
 		sidebarOpen:     ui.NewSignal(false),
+		window:          windowState{ui.NewSignal(false), ui.NewSignal(false)},
 		rightPanelW:     ui.NewSignal[float32](panelDefaultW),
 		rev:             ui.NewSignal(0),
 		find:            findState{query: ui.NewSignal("")},
@@ -328,6 +333,7 @@ func New(opts Options) *App {
 	threadSize.Set(sizeIndex(threadSizes, a.prefs.ThreadSize))
 	a.sidebarWidth.Set(savedSidebarWidth(a.prefs.SidebarWidth))
 	a.sidebarShown = a.sidebarWidth.Peek()
+	a.sidebarHidden = ui.NewSignal(a.prefs.SidebarHidden)
 	activePalette.Set(a.prefs.Palette)
 	activeCodePalette.Set(a.prefs.CodePalette)
 	a.keys = resolveShortcuts(a.prefs.Shortcuts)
@@ -447,10 +453,11 @@ func (a *App) View() {
 	c.After(30*time.Second, tick)
 	a.shortcuts()
 	ui.Show(live(a, func() bool { return a.page == pagePair && len(a.envs) == 0 }), func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), caret).Children(a.pairView)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), caret).Children(func() {
+			a.plainBar()
+			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center)).Children(a.pairView)
+		})
 	}, func() {
-		// No line between: the page's panel stands apart by itself, and the
-		// divider still drags.
 		// One Split at every width, so that the page is not made anew by a resize.
 		ui.Split(a.sidebarWidth, func() {
 			ui.Show(live(a, func() bool { return !a.folded() }), a.nav)
@@ -480,34 +487,23 @@ func (a *App) place() place {
 	return place{a.page, a.env(a.envID), a.threadID, a.projectID}
 }
 
-// content is the page, in a panel set into the sidebar-colored window. Folded,
-// the page is the window.
+// content is the page, with a line between it and the sidebar beside it.
 func (a *App) content() {
-	size := ui.Current().Size()
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
-		m := panelMargin(size.Get().Width)
-		return style.Padding(m, m, m, 0)
-	})).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip),
-			style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background),
-			style.Dynamic(func() style.Attr {
-				if size.Get().Width < foldBelow {
-					return style.Of(style.Radius(0), style.BorderWidth(0))
-				}
-				return style.Of(style.Radius(12), style.BorderWidth(1))
-			})).Children(a.pageContent)
-	})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip),
+		style.BorderColor(style.Palette.Border), style.Background(style.Palette.Background),
+		style.Dynamic(func() style.Attr {
+			if a.folded() {
+				return style.BorderWidth(0)
+			}
+			return style.BorderWidth(0, 0, 0, 1)
+		})).Children(a.pageContent)
 }
 
 func (a *App) pageContent() {
 	ui.DynamicOn(live(a, a.place), func(p place) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			// A page without the top bar needs its own way to the folded sidebar.
 			if p.env == nil || p.page != pageThread && p.page != pageNewThread {
-				ui.Show(live(a, a.folded), func() {
-					ui.Row().Style(tall(topBarH), style.Padding(0, 12), style.Align(style.Center), style.NoShrink(true)).
-						Children(func() { a.sidebarButton() })
-				})
+				a.plainBar()
 			}
 			// A page with a message box has its message below the top bar.
 			if p.env != nil && p.page != pageThread && p.page != pageNewThread {

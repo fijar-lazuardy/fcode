@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	topBarH = 48
 	// ringDotAt is how used a limit is when the ring says so with a dot.
 	ringDotAt = 90
 )
@@ -39,15 +38,15 @@ func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOp
 			return wide
 		}
 	}
-	// Beside the widest sidebar, a child thread's buttons need the smaller gap.
+	// In the narrowest pages, a child thread's buttons need the smaller gap.
 	gap := func() float32 {
-		if a.mainWidth() < 400 {
+		if a.mainWidth() < 500 {
 			return 8
 		}
 		return pick(16, 12)()
 	}
-	ui.Row().Style(s.Gap(gap), s.PaddingLeft(gap), s.PaddingRight(8), tall(topBarH), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Show(live(a, a.folded), func() { a.sidebarButton().Style(tightSize(narrow)) })
+	a.windowBar(gap, func() {
+		ui.Show(live(a, a.folded), func() { a.sidebarButton().Style(tightSize(narrow), a.barInk()) })
 		child := live(a, func() bool { th, ok := e.summary(a.threadID); return inThread && ok && !th.IsListed() })
 		cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.Align(s.Center), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 			// The way back to the parent is never cut away.
@@ -65,10 +64,12 @@ func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOp
 				return
 			}
 			// The branch gives way; the buttons beside it keep their size.
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), a.barInk()).Children(func() {
 				a.branchButton(e, w.cwd, narrow)
-				a.prBadge(e, w.projectID, narrow)
-				a.issueBadge(e, w.projectID, narrow)
+				ui.Show(func() bool { return !a.barTight() }, func() {
+					a.prBadge(e, w.projectID, narrow)
+					a.issueBadge(e, w.projectID, narrow)
+				})
 			})
 		})
 		if !inThread {
@@ -77,7 +78,7 @@ func (a *App) topBar(e *Env, at func() workplace, inThread bool, narrow, panelOp
 		summary := live(a, func() state.ThreadSummary { th, _ := e.summary(a.threadID); return th })
 		ui.Show(func() bool { return summary().ID != "" }, func() { a.ringButton(e, narrow) })
 		threadID := a.threadID
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true), a.barInk()).Children(func() {
 			a.childHeaderStop(e, narrow)
 			ui.Show(func() bool { return at().cwd != "" }, func() {
 				a.scriptMenu(e, narrow)
@@ -144,7 +145,11 @@ func (a *App) barTitle(e *Env, inThread bool, narrow func() bool) {
 		return ""
 	})
 	// The title is cut first.
-	title := ui.Text(heading).Style(textBody, s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+	ui.Show(func() bool { return project() != "" && a.sidebarHidden.Get() && !narrow() }, func() {
+		ui.Text(func() string { return project() + " /" }).Style(textBody, s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+			s.MaxWidth(scaled(160)), s.MinWidth(0), s.Shrink(1), s.Margin(0, 4, 0, 0), a.barInk())
+	})
+	title := ui.Text(heading).Style(a.barInk(), textBody, s.FontWeight(600), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 	if !inThread {
 		return
 	}
@@ -395,6 +400,10 @@ func (a *App) moreButton(e *Env, threadID string, narrow func() bool) {
 // headerItems are what the header's menu has over the sidebar row's.
 func (a *App) headerItems(m *menu, e *Env) {
 	cwd := a.threadCwd(e, a.threadID)
+	if p := a.pageProject(e); cwd != "" && p != nil && a.barTight() {
+		m.item(iconGitPullRequest, "Pull requests").onClick(a.do(func() { a.togglePanelTab(e, panelPRs) }))
+		m.item(iconCircleDot, "Issues").onClick(a.do(func() { a.togglePanelTab(e, panelIssues) }))
+	}
 	if cwd != "" {
 		m.item(iconFolder, "Copy folder path").onClick(func() { a.copyText(cwd) })
 	}

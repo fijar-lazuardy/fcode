@@ -33,6 +33,7 @@ const (
 	CmdNextWaiting
 	CmdSelectThreads
 	CmdFindFile
+	CmdToggleSidebar
 )
 
 // RunCommand runs cmd on the main thread, for the menu bar.
@@ -113,6 +114,8 @@ func (a *App) run(cmd Command) {
 		}
 	case CmdSettings:
 		a.openSettings()
+	case CmdToggleSidebar:
+		a.toggleSidebar()
 	case CmdToggleChangesPanel:
 		a.toggleChangesPanelShortcut()
 	case CmdRenameThread, CmdPinThread, CmdArchiveThread:
